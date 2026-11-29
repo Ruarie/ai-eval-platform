@@ -803,6 +803,25 @@ def rebalance_by_strategy(
     return rebalance_with_stats(items, max_count, weights=weights)[0]
 
 
+def missing_p0_ids(source_text: str, cases: list[dict]) -> list[str]:
+    """返回需求原文里标了 P0、但用例名称和功能点都没有提到的编号。
+
+    没有编号的 P0 行不在这里计数。P1 即使没被用例提到也不算缺失。
+    """
+    covered = {rule_id for case in cases for rule_id in case_requirement_ids(case)}
+    missing: list[str] = []
+    for rule in requirement_rules(source_text or ""):
+        if not _P0_MARK.search(rule):
+            continue
+        match = _REQ_ID.search(rule)
+        if match is None:
+            continue
+        rule_id = match.group(0).upper()
+        if rule_id not in covered and rule_id not in missing:
+            missing.append(rule_id)
+    return missing
+
+
 def selfcheck(
     cases: list[dict],
     weights: dict[str, int] | None = None,
@@ -833,17 +852,7 @@ def selfcheck(
         if not negatives:
             checks.append({"level": "error", "code": "missing_constraint_negative", "message": "自检未通过：缺少反向（约束/异常）策略用例"})
     if source_text:
-        covered = {rule_id for case in cases for rule_id in case_requirement_ids(case)}
-        missing: list[str] = []
-        for rule in requirement_rules(source_text):
-            if not _P0_MARK.search(rule):
-                continue
-            match = _REQ_ID.search(rule)
-            if match is None:
-                continue
-            rule_id = match.group(0).upper()
-            if rule_id not in covered and rule_id not in missing:
-                missing.append(rule_id)
+        missing = missing_p0_ids(source_text, cases)
         if missing:
             shown = "、".join(missing[:8])
             checks.append({
