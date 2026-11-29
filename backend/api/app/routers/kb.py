@@ -585,7 +585,6 @@ def delete_doc(
 # ─── 检索 Playground ────────────────────────────────────────────────────
 
 
-@router.post("/{kb_id}/query", response_model=KbQueryOut)
 def _query_external_chat(db: Session, kb: KnowledgeBase, user: User, query: str, k: int) -> tuple[str, list[dict]]:
     """按绑定协议档问一次外部 RAG。不回退到本地文档检索。"""
     if not kb.profile_id:
@@ -599,6 +598,7 @@ def _query_external_chat(db: Session, kb: KnowledgeBase, user: User, query: str,
     return ask_external_chat(base_url, model, api_key, query, limit=k)
 
 
+@router.post("/{kb_id}/query", response_model=KbQueryOut)
 def query_kb(
     kb_id: str,
     body: KbQueryIn,
