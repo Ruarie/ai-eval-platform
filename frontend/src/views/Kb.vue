@@ -339,7 +339,41 @@
     <!-- 外部 Chat 库对接视图 -->
     <div v-else-if="currentKb" class="panel page-narrow" style="max-width: 760px; margin: 20px auto">
       <div class="info-strip mb16" style="border-radius: 12px">
-        外部库仅通过 <span class="mono">POST {base}/v1/chat/completions</span> 对接：检索切块过程对平台黑盒不可见，不展示分块与空间投影，评测关注端到端答案侧指标（contain / judge）。
+        外部库只调用绑定协议档的 <span class="mono">POST {base}/v1/chat/completions</span>。平台展示返回答案和上下文，不展示分块或向量投影。
+      </div>
+
+      <div class="panel mb16">
+        <div class="panel-title">试问</div>
+        <div class="row mb8" style="gap: 8px">
+          <input
+            v-model="queryText"
+            class="input"
+            placeholder="向绑定的 RAG 服务提问"
+            aria-label="外部知识库问题"
+            @keyup.enter="handleExternalQuery"
+          />
+          <button class="btn btn-sign btn-sm" :disabled="isQuerying" @click="handleExternalQuery">
+            {{ isQuerying ? '询问中…' : '询问' }}
+          </button>
+        </div>
+        <p v-if="externalAsked && !externalAnswer && !externalItems.length" class="small tertiary">服务没有返回答案或上下文。</p>
+        <div v-if="externalAnswer" class="mt8">
+          <div class="small tertiary">答案</div>
+          <p style="white-space: pre-wrap; margin: 4px 0 0">{{ externalAnswer }}</p>
+        </div>
+        <div v-if="externalItems.length" class="mt8">
+          <div class="small tertiary">返回的上下文</div>
+          <div v-for="(item, index) in externalItems" :key="`${item.chunk}-${index}`" style="margin-top: 8px">
+            <div class="row-between">
+              <span class="mono small">{{ item.doc }} · {{ item.chunk }}</span>
+              <span v-if="item.hit" class="tag-soft">命中</span>
+            </div>
+            <p class="small" style="white-space: pre-wrap; margin: 4px 0 0">{{ item.text }}</p>
+          </div>
+        </div>
+        <p v-if="externalAsked" class="small tertiary mt8">
+          contain {{ formatMetric(queryMetrics.contain) }} · hit {{ formatMetric(queryMetrics.hit_rate) }} · mrr {{ formatMetric(queryMetrics.mrr) }} · recall {{ formatMetric(queryMetrics.recall) }}
+        </p>
       </div>
 
       <div class="panel mb16">
@@ -529,6 +563,9 @@ watch(showCreateKbModal, (show) => {
 const recallResults = ref<Array<{ chunk: string; doc: string; sim: number | null; hit: boolean; text: string }>>([])
 const rerankedIds = ref<string[]>([])
 const queryMetrics = ref({ hit_rate: null as number | null, mrr: null as number | null, recall: null as number | null, contain: null as number | null })
+const externalAsked = ref(false)
+const externalAnswer = ref('')
+const externalItems = ref<Array<{ chunk: string; doc: string; text: string; hit: boolean }>>([])
 
 /** 左栏切块流容器与当前闪烁定位的切块 ID，用于召回点击联动定位。 */
 const chunkFlowRef = ref<HTMLElement | null>(null)
@@ -589,6 +626,9 @@ async function selectKb(k: KnowledgeBase) {
   recallResults.value = []
   rerankedIds.value = []
   queryMetrics.value = { hit_rate: null, mrr: null, recall: null, contain: null }
+  externalAsked.value = false
+  externalAnswer.value = ''
+  externalItems.value = []
   queried.value = false
   await Promise.all([loadDocs(), loadGoldQas()])
 }
@@ -597,6 +637,45 @@ function fillAndQuery(q: string) {
   // 快速填充预置查询后复用正式检索流程。
   queryText.value = q
   void handleQuery()
+}
+
+async function handleExternalQuery() {
+  if (!currentKb.value) {
+    message.warning('请先创建或选择知识库')
+    return
+  }
+  if (!queryText.value.trim()) {
+    message.warning('请输入要提问的内容')
+    return
+  }
+  isQuerying.value = true
+  try {
+    const result = await api.kb.query(currentKb.value.id, {
+      query: queryText.value.trim(),
+      k: 5,
+    })
+    const items = Array.isArray(result.items) ? result.items : []
+    externalAnswer.value = typeof result.answer === 'string' ? result.answer : ''
+    externalItems.value = items.map((item: Record<string, unknown>) => ({
+      chunk: String(item.chunk_id || ''),
+      doc: String(item.doc_name || '上下文'),
+      hit: item.hit === true,
+      text: String(item.text || ''),
+    }))
+    const metrics = result.metrics || {}
+    queryMetrics.value = {
+      hit_rate: Number.isFinite(Number(metrics.hit_rate)) ? Number(metrics.hit_rate) : null,
+      mrr: Number.isFinite(Number(metrics.mrr)) ? Number(metrics.mrr) : null,
+      recall: Number.isFinite(Number(metrics.recall)) ? Number(metrics.recall) : null,
+      contain: Number.isFinite(Number(metrics.contain)) ? Number(metrics.contain) : null,
+    }
+    externalAsked.value = true
+  } catch (err) {
+    externalAsked.value = false
+    message.error(err instanceof Error ? err.message : '外部知识库询问失败')
+  } finally {
+    isQuerying.value = false
+  }
 }
 
 // 调用 LightRAG 原生 query，并用契约中的 Top-K 与指标回填 Playground。

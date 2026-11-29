@@ -84,12 +84,16 @@ class KbQueryItemOut(ApiModel):
     hit: bool = False
 
 class KbQueryOut(ApiModel):
-    """检索 Playground 响应：指标按「question 匹配的黄金 QA 行」计算。"""
+    """检索 Playground 响应：指标按「question 匹配的黄金 QA 行」计算。
+
+    ``answer`` 只在外部 Chat 库有值。LightRAG 只召回切块，该字段为 null。
+    """
 
     query: str
     mode: str
     items: list[KbQueryItemOut] = Field(default_factory=list)
     reranked_ids: list[str] = Field(default_factory=list)
+    answer: str | None = None
     metrics: dict = Field(default_factory=lambda: {"hit_rate": 0.0, "mrr": 0.0, "recall": 0.0, "contain": 0.0})
 
 class KbGraphNodeOut(ApiModel):

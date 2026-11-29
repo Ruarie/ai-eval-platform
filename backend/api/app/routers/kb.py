@@ -33,6 +33,7 @@ from ..config import settings
 from ..db import get_db
 from ..deps import get_current_user
 from ..errors import AppError, ErrorCode
+from ..external_chat import ask_external_chat
 from ..llm_client import call_agent_model
 from ..models import (
     AuditLog,
@@ -43,6 +44,7 @@ from ..models import (
     User,
     uuid_str,
 )
+from ..profile_access import require_visible_profile
 from ..schemas import (
     GoldQaDraftOut,
     GoldQaGenerateIn,
@@ -59,6 +61,7 @@ from ..schemas import (
     KbUpdate,
 )
 from ._common import client_ip
+from .profiles import _profile_connection
 
 logger = logging.getLogger("ai-eval.api.kb")
 
@@ -582,6 +585,19 @@ def delete_doc(
 # ─── 检索 Playground ────────────────────────────────────────────────────
 
 
+def _query_external_chat(db: Session, kb: KnowledgeBase, user: User, query: str, k: int) -> tuple[str, list[dict]]:
+    """按绑定协议档问一次外部 RAG。不回退到本地文档检索。"""
+    if not kb.profile_id:
+        raise AppError(ErrorCode.VALIDATION, "外部 Chat 知识库尚未绑定协议档")
+    profile = require_visible_profile(db, kb.profile_id, user)
+    if profile.protocol != "openai_chat":
+        raise AppError(ErrorCode.VALIDATION, "外部 Chat 知识库只支持 OpenAI Chat 协议档")
+    base_url, model, api_key = _profile_connection(profile, allow_global_alias=False)
+    if not base_url or not model or not api_key:
+        raise AppError(ErrorCode.VALIDATION, "绑定的协议档缺少地址、模型或密钥")
+    return ask_external_chat(base_url, model, api_key, query, limit=k)
+
+
 @router.post("/{kb_id}/query", response_model=KbQueryOut)
 def query_kb(
     kb_id: str,
@@ -593,13 +609,22 @@ def query_kb(
 
     指标按「question 匹配的黄金 QA 行」计算：先精确后包含匹配该库下的
     黄金 QA 行，取期望文档与参考答案计算 hit_rate/mrr/recall/contain。
+    外部 Chat 库改为调用绑定协议档，答案本身也参与 contain。
     """
-    _get_kb_or_404(db, kb_id)
-    items = retrieve(db, kb_id, body.query, mode=body.mode, k=body.k)
+    kb = _get_kb_or_404(db, kb_id)
+    answer = ""
+    if kb.kind == "external_chat":
+        answer, items = _query_external_chat(db, kb, user, body.query, body.k)
+    elif kb.kind != "lightrag":
+        raise AppError(ErrorCode.VALIDATION, "不支持的知识库类型")
+    else:
+        items = retrieve(db, kb_id, body.query, mode=body.mode, k=body.k)
 
     expected, reference = _match_gold_qa(db, kb_id, body.query)
     expected_set = set(expected)
     metrics = compute_metrics(items, expected, reference)
+    if answer and reference and reference in answer:
+        metrics = {**metrics, "contain": 1.0}
     reranked = [item["chunk_id"] for item in items]
     out_items = [
         KbQueryItemOut(
@@ -616,6 +641,7 @@ def query_kb(
         mode=body.mode,
         items=out_items,
         reranked_ids=reranked,
+        answer=answer or None,
         metrics=metrics,
     )
 
