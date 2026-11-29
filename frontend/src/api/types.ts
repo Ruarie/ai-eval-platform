@@ -548,6 +548,7 @@ export interface Dataset {
   owner: string
   folder_id?: string | null
   column_schema?: ColumnSchemaItem[]
+  active_version_id?: string | null
   created_at: string
   updated_at?: string
   rows?: DatasetRow[]
