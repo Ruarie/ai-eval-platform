@@ -20,6 +20,8 @@
 | 最近修订 | 2026-09-03：V1.67 混合引擎执行落地（H2 Workflow DAG / H3 Agent TAOR）：恢复持久事件 `tool_call` / `tool_result`（payload 见 §4.3，ToolCard 只渲染脱敏摘要，观察全文不进任何事件）；`response.completed` 的 `engine` 从「分流结论」升级为「真实执行引擎」——`workflow`（H2，W0–W7 硬编码 DAG）与 `agent`（H3，plan→discover→orchestrator⇄tools 单图内 TAOR）均已真实执行，`agent_id` 审计随 Worker 目录（§3.6.3）供归属核验；`thought` / `tool_progress` / `tool_output_delta` / `confirm` / `clarify` 仍不产生。历史 `ws_events` 中的旧工具事件仍不重放。 |2026-09-03：V1.66 混合引擎 H1 Router 审计契约：`response.completed` payload 新增可选 `engine` / `router_confidence` / `router_reason`（仅 `hybrid_engine_enabled=true` 时出现，旧客户端忽略未知字段即可）；新增 `GET /api/agents` Worker 只读目录（§3.6.3）。本版不新增 WS 事件名、不恢复 `thought` / `tool_*`；`workflow` / `agent` 引擎在 H1 阶段降级按 `chat` 执行，`engine` 如实记录分流结论并经 `router_reason` 标注降级。2026-09-02：V1.65 工具契约加固（T1–T3）：JSON Schema 子集新增 `minItems`/`maxItems` 并为 8 处数组参数补上限；`output_schema` 从装饰字段升级为强制契约（注册期拒绝未声明，运行期按声明比对展示投影）；`platform.tasks` 三工具补全 `output_schema`；移除 `/api/mcp/tools/{name}/code` 端点与 `code_snippet` 字段。2026-08-28：V1.53 `web_fetch` 直抓路径接入 trafilatura 正文提取：可读性算法识别文章主体，保留标题层级/链接/图片/表格，未安装或提取失败降级回内置 `_TextExtractor`；提取真实产出 Markdown 时才声明 `format=markdown`（§4.3.1）。V1.52 优化 `web_fetch` 长文完整性与卡片预览：模型正文预算 8,000→60,000 字符，卡片预览与 `read` 同源对齐 `TOOL_PREVIEW_MAX_CHARS` 并随 `web.preview_limit_chars` 下发，直接抓取字节窗口 256KB→1MB（§4.3.1）。2026-08-27：V1.51 新增持久事件 `session_title`（§4.3）与会话标题 AI 生成契约（§4.3.2）：默认标题会话首条消息后由 Agent 协议档弱结构化生成标题并落库广播，修复标题不持久化问题。V1.50 统一 Agent 文本附件 staging 与 `read` 的 20MB 边界；`read` 模型窗口为 2,000 行 / 600,000 字符。V1.49 协议档新增 `max_output_tokens`（256–131072，默认 8192），创建/更新/列表/详情均支持；Agent 模型调用从协议档读取输出上限，长文档总结/导出类任务可调大避免回答被截断。2026-08-26：V1.48 同轮多调用默认串行，灰度开启后仅 `read`/`web_search`/`web_fetch` 可并行，回填按原始 `call_id`。V1.47 新增 `GET /api/agent/metrics`，不含正文/参数，不新增 WS 事件。V1.46 明确 native 一次 ToolCall 结束当前上游响应，结果回填后再请求，不新增事件名。V1.45 思考链只下发可展示摘要，隐藏 CoT（`Here's a thinking process` / `Analyze User Input`）由服务端替换，不原样推给前端。V1.44 ToolCall 在执行前持久化，新增瞬态 `tool_progress` / `tool_output_delta`，并冻结原生工具的输出 Schema、权限边界和失败恢复字段。V1.43 思考增量允许合并下发；有思考链时 `think_final` 在 `response.completed` 之前。V1.42 Direct `/help`、未知斜杠与图内防御提示在业务事件后必须再发 `response.completed`（成功 `stop`，校验/防御 `error`），结束整轮生成态。V1.41 确认卡预填与 `confirm_ack` 入队前丢掉已删除的协议档/数据集/知识库 ID，避免 Worker 再报「协议档不存在或已删除」。V1.40 `/cancel` 与 `/stress` 按 §4.4 解禁（仍走 `user_message`）：`/cancel` 取消本会话非终态任务，`/stress` 发出质量任务确认卡且 `with_stress=true`，禁止 `kind=stress`。V1.39 原生工具卡片收起态副标题统一为 `ToolCall`，不在卡片摘要区回显文件路径、命令或写入内容；详细参数仍在展开区展示。V1.38 明确原生基础 ToolCall 卡片使用英文工具名，展开区统一显示 `ToolCall` 与 `输出`，文件、命令和代码/文档结果使用行号展示；MCP/平台短工具仍按下方中文名映射。2026-08-24：V1.24 修复 Agent 附件上下文链路：服务端校验文件归属并在模型窗口解析文本、PDF、DOCX、XLSX，图片按三协议图文内容块发送；历史消息附件补齐安全元数据，前端可在刷新后继续预览。同步调整输入框内附件按钮与用户消息附件位序。V1.23 扩展 Agent 附件契约，支持图片、Word 文档与多附件拖拽上传；保留 `POST /api/files` 后再以既有 `file_id` 引用的消息链路，补充图片缩略图、PDF/文本预览与 Office 文件打开/下载说明。V1.22 修复 V1.21 遗留：§4.4 标题「仅此三条」改「仅此四条」、§9 禁止清单「第四种」改「第五种」并补四类上行事件枚举、§4.3 `tool_result.source` 语义对齐 M7 `Observation.source`（溯源标识字符串，非 short\|long 枚举）、§4.3 共享流规则补 clarify/plan/confirm 持久化广播说明、§4.4 clarify 多副本限制注明、§9 Ask/Plan 补注非 Harness plan 事件；V1.20 及更早版本沿用历史修订记录。 |
 | 适用范围 | V1.0：浏览器 `web/` ↔ `api`；全域 REST + WS 接口规范 |
 
+> V2.72（2026-11-29）：`POST /api/kb/{id}/query` 对 `kind=external_chat` 改为调用绑定协议档的 `POST {base}/v1/chat/completions`。响应增加可空 `answer`。上下文来自 `message.contexts`，没有数组时使用 `message.context`。不回退 LightRAG 或本地关键词。未绑定协议档、协议不是 `openai_chat`、地址不合法返回 `VALIDATION`；上游失败返回 `UPSTREAM`，超时返回 `TIMEOUT`。LightRAG 库的 `answer` 为 null，检索行为不变。
+>
 > V2.71（2026-11-29）：历史数据集增加只读版本对比。`GET /api/datasets/{id}/versions` 返回已发布版本编号与是否当前版，不读行正文。`GET /api/datasets/{id}/versions/diff?left=&right=` 按内容指纹和问句对比两个版本，返回新增、删除、修改和未改计数；明细最多 50 条，`truncated=true` 表示还有未展示的行。不切换 `active_version_id`，不提供回滚。
 >
 > V2.70（2026-11-29）：`POST /api/case-sets/{id}/confirm` 增加可选 `p0_waiver_reason`。生成来源中的 P0 编号没有出现在用例名称或功能点时，缺少至少 4 个字的豁免原因返回 `VALIDATION`，`fields.missing_p0` 列出缺口。原因写入 `CaseSetOut.p0_waiver_reason` 与确认审计。没有来源的手工用例集不启用该门禁。
@@ -1513,6 +1515,8 @@ JSON body 必须传读取时的整数 `expected_revision`，可附 `reason`。�
 ```
 
 检索服务不可达时回退本地关键词检索，RAG 报告以 `degraded` / `engine_counts` 标注来源；引擎可用但召回为空属于真实未命中，仍记 `lightrag`，不得用本地兜底掩盖引擎状态。
+
+`kind=external_chat` 不使用 `mode`，也不回退本地文档。服务端向该库绑定的 OpenAI Chat 协议档发送用户问题，60 秒超时。响应在上述字段外增加 `answer`（模型正文，最长 8000 字）。`items` 为上游 `message.contexts` 中的上下文，缺少数组时用 `message.context` 字符串合成一条；每条 `text` 最长 4000 字，条数不超过 `k`。`similarity` 为 null。命中仍用上下文里的 `doc_id`（没有则用 `id`）对照黄金 QA 的 `expected_doc_ids`。`contain` 在参考答案出现于答案或任一上下文时为 1。未绑定协议档、协议不是 `openai_chat`、地址不是 http/https 返回 `VALIDATION`。调用失败不回显上游正文。
 
 #### `GET /api/kb/{id}/graph?limit=200`
 
@@ -5318,4 +5322,15 @@ diff 响应：
 - `backend/api/app/routers/datasets.py`：版本列表与对比端点。
 - `backend/api/tests/test_dataset_version_diff.py`：新增、删除、修改、空指纹与截断。
 - `frontend/src/api/http.ts`、`frontend/src/api/types.ts`、`frontend/src/views/Datasets.vue`：数据集工具栏「版本对比」。
+
+## V2.72 外部 Chat 知识库试问（2026-11-29）
+
+`POST /api/kb/{id}/query` 对外部 Chat 库改为调用绑定协议档。契约见 §3.9。不新增路径，不恢复 RAG 评测任务。
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/external_chat.py`：发送 Chat Completions 并解析答案与上下文。
+- `backend/api/app/routers/kb.py`、`backend/api/app/schemas/kb.py`：按知识库类型分派，响应增加 `answer`。
+- `backend/api/tests/test_external_chat.py`：上下文解析、非法地址、上游正文不回显、超时。
+- `frontend/src/views/Kb.vue`：外部库页面增加试问。
 
