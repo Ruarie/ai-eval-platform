@@ -27,6 +27,7 @@ from shared.casegen import (
     STRATEGY_WEIGHTS,
     build_coverage_prompt,
     clip_source,
+    missing_p0_ids,
     parse_coverage,
 )
 from sqlalchemy import func
@@ -165,6 +166,43 @@ def _lock_editable_case_set(db: Session, set_id: str) -> tuple[CaseSet, Task | N
     return case_set, task
 
 
+def _generation_source_text(db: Session, case_set: CaseSet, user_id: str) -> str:
+    """取生成该用例集时的需求正文。没有来源时不把手工用例集当成缺 P0。"""
+    if not case_set.task_id:
+        return ""
+    task = db.query(Task).filter(Task.id == case_set.task_id).first()
+    source = ((task.config or {}).get("case_source") or {}) if task else {}
+    text = str(source.get("text") or "").strip()
+    file_id = str(source.get("file_id") or "").strip()
+    if not text and file_id:
+        try:
+            text = _read_stored_file_text(db, file_id, user_id)
+        except AppError:
+            return ""
+    if not text:
+        return ""
+    clipped, _truncated = clip_source(text)
+    return clipped
+
+
+def _require_p0_waiver(db: Session, case_set: CaseSet, user_id: str, reason: str | None) -> None:
+    """来源需求里的 P0 编号没有对应用例时，必须写下豁免原因才能确认。"""
+    source_text = _generation_source_text(db, case_set, user_id)
+    if not source_text:
+        return
+    items = [_case_to_item(case) for case in _list_cases(db, case_set)]
+    missing = missing_p0_ids(source_text, items)
+    if not missing:
+        return
+    waiver = (reason or "").strip()
+    if len(waiver) >= 4:
+        return
+    shown = "、".join(missing[:8])
+    raise AppError(
+        ErrorCode.VALIDATION,
+        f"仍有 P0 未覆盖：{shown}。确认入库须填写至少 4 个字的豁免原因",
+        fields={"p0_waiver_reason": "请填写豁免原因", "missing_p0": shown},
+    )
 
 
 def _list_cases(db: Session, case_set: CaseSet) -> list[CaseItem]:
@@ -860,6 +898,9 @@ def confirm_case_set(
     if body.ok:
         if case_set.generated_count < 1:
             raise AppError(ErrorCode.VALIDATION, "用例集至少需要一条用例才能确认入库")
+        _require_p0_waiver(db, case_set, user.id, body.p0_waiver_reason)
+        if (body.p0_waiver_reason or "").strip():
+            case_set.p0_waiver_reason = body.p0_waiver_reason.strip()[:500]
         # 入库即形成不可变版本；后续回滚只新建草稿，不改写该快照。
         create_version(db, case_set, user_id=user.id, reason="confirm")
         case_set.status = "confirmed"
@@ -887,6 +928,7 @@ def confirm_case_set(
                 "ok": body.ok,
                 "mapping_target": body.mapping_target,
                 "target_id": body.target_id,
+                "p0_waiver_reason": (body.p0_waiver_reason or "").strip() or None,
             },
             ip=client_ip(request),
         )

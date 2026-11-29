@@ -170,7 +170,7 @@
                     <kbd class="shortcut-key" aria-hidden="true">{{ saveShortcut }}</kbd>
                   </button>
 
-                  <button class="btn btn-primary btn-md primary-cta" :disabled="!canEditCases" aria-label="确认入库用例集" @click="confirmCaseSet">
+                  <button class="btn btn-primary btn-md primary-cta" :disabled="!canEditCases" aria-label="确认入库用例集" @click="confirmCaseSet()">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <polyline points="20 6 9 17 4 12" />
                     </svg>
@@ -890,11 +890,25 @@
         </div>
       </template>
     </n-modal>
+
+    <n-modal v-model:show="p0Waiver.show" preset="card" title="P0 未覆盖，确认前需说明" class="center-dialog-card" style="width: 480px; max-width: calc(100vw - 32px)">
+      <p class="field-hint">这些 P0 编号还没有对应用例：{{ p0Waiver.missing }}。可以补用例后再确认，或写下至少 4 个字的豁免原因。</p>
+      <div class="field" style="margin-top: 12px">
+        <label class="field-label" for="p0-waiver-reason">豁免原因 <span class="req">*</span></label>
+        <n-input id="p0-waiver-reason" v-model:value="p0Waiver.reason" type="textarea" placeholder="例如：本轮范围不含撤回，下个版本补用例" :autosize="{ minRows: 3, maxRows: 6 }" />
+      </div>
+      <template #footer>
+        <div style="display: flex; justify-content: flex-end; gap: 8px">
+          <n-button @click="p0Waiver.show = false">取消</n-button>
+          <n-button type="primary" :loading="confirmingSet" :disabled="p0Waiver.reason.trim().length < 4" @click="confirmWithWaiver">确认入库</n-button>
+        </div>
+      </template>
+    </n-modal>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, computed, reactive, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { useMessage, useDialog, type DropdownOption } from 'naive-ui'
 import { api } from '../api/http'
@@ -967,6 +981,7 @@ const justSaved = ref(false)
 const hasUnsavedChanges = ref(false)
 const showImportExcel = ref(false)
 const confirmingSet = ref(false)
+const p0Waiver = reactive({ show: false, missing: '', reason: '' })
 const filterStrategy = ref('')
 const reviewOpen = ref(false)
 const reviewFlowOpen = ref(false)
@@ -1631,13 +1646,13 @@ async function persistCases(): Promise<boolean> {
   return saveRequest
 }
 
-async function confirmCaseSet() {
+async function confirmCaseSet(reason = '') {
   if (!currentSet.value || !canEditCases.value) return
   const set = currentSet.value
   confirmingSet.value = true
   try {
     // 本次点击先保存的草稿需让用户核对服务端自检，再由第二次点击确认入库。
-    if (hasUnsavedChanges.value || savingCases.value) {
+    if (!reason && (hasUnsavedChanges.value || savingCases.value)) {
       if (!await persistCases()) return
       if (activeSetId.value !== set.id || hasUnsavedChanges.value) return
       message.info('修改已保存，请核对最新自检提示后再次点击“确认入库”')
@@ -1645,16 +1660,30 @@ async function confirmCaseSet() {
     }
     if (activeSetId.value !== set.id || hasUnsavedChanges.value) return
     if (loadedRevision.value === null) return
-    await api.cases.confirmSet(set.id, { ok: true, expected_revision: loadedRevision.value })
+    await api.cases.confirmSet(set.id, {
+      ok: true,
+      expected_revision: loadedRevision.value,
+      ...(reason.trim() ? { p0_waiver_reason: reason.trim() } : {}),
+    })
     set.status = 'confirmed'
-    message.success('用例集已确认入库，当前版本已锁定')
+    p0Waiver.show = false
+    message.success(reason.trim() ? '已按豁免原因确认入库，当前版本已锁定' : '用例集已确认入库，当前版本已锁定')
     await loadCases(set.id)
   } catch (err: any) {
     if (err.status === 409) message.warning('用例已在其他窗口更新，请刷新核对后再确认入库')
-    else message.error(err.message || '确认入库失败')
+    else if (err.fields?.p0_waiver_reason) {
+      p0Waiver.missing = err.fields.missing_p0 || ''
+      p0Waiver.reason = reason
+      p0Waiver.show = true
+    } else message.error(err.message || '确认入库失败')
   } finally {
     confirmingSet.value = false
   }
+}
+
+function confirmWithWaiver() {
+  if (p0Waiver.reason.trim().length < 4) return
+  void confirmCaseSet(p0Waiver.reason.trim())
 }
 
 /** 下载成功前不展示成功消息；当前草稿先保存，避免导出旧内容。 */

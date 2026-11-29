@@ -169,6 +169,7 @@ class CaseSetOut(OrmOut):
     review_assignee_id: str | None = None
     column_schema: list[dict[str, Any]] = Field(default_factory=list)
     checks: list[dict[str, Any]] = Field(default_factory=list)
+    p0_waiver_reason: str | None = None
     expires_at: Any | None = None
     created_at: Any
     updated_at: Any | None = None
@@ -266,6 +267,8 @@ class CaseConfirmIn(ApiModel):
     edits: dict[str, Any] | None = None
     mapping_target: Literal["dataset", "gold_qa"] | None = None
     target_id: str | None = Field(default=None, max_length=64)
+    # 来源需求的 P0 编号没有对应用例时必填，至少 4 个字；没有缺口时忽略。
+    p0_waiver_reason: str | None = Field(default=None, max_length=500)
 
 class CaseCancelIn(ApiModel):
     """废弃用例集请求，可附废弃原因。"""

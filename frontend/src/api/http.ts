@@ -1160,7 +1160,7 @@ export const api = {
       const { data } = await http.post(`/api/case-sets/${id}/ai-fill`, payload, { timeout: 130000 })
       return Array.isArray(data) ? data : data.items || []
     },
-    async confirmSet(id: string, payload: { ok: boolean; expected_revision: number }): Promise<void> {
+    async confirmSet(id: string, payload: { ok: boolean; expected_revision: number; p0_waiver_reason?: string }): Promise<void> {
       if (getDataMode() === 'mock') {
         const cs = mockStore.caseSets.find((x) => x.id === id)
         if (cs) {

@@ -400,6 +400,36 @@ def test_terminal_set_rejects_save_and_ai_fill(cases_db, monkeypatch, status):
     assert cases_db.query(CaseItem).count() == 1
 
 
+def test_confirm_requires_waiver_when_source_p0_is_missing(cases_db, monkeypatch):
+    """生成来源里的 P0 没有对应用例时，必须写下豁免原因才能确认。"""
+    monkeypatch.setattr(routes, "create_version", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "materialize_case_set", lambda *args, **kwargs: None)
+    task = _waiting_task(cases_db)
+    task.config = {"case_source": {"text": "| FR-101 | 提交 | P0 |\n| FR-204 | 撤回 | P0 |"}}
+    case_set = cases_db.get(CaseSet, "set")
+    case_set.generated_count = 1
+    cases_db.add(CaseItem(
+        id="c1", case_set_id="set", name="提交成功", strategy="正向", priority="HX",
+        feature_point="FR-101 提交", expected="已提交",
+    ))
+    cases_db.commit()
+    with pytest.raises(AppError) as error:
+        routes.confirm_case_set("set", CaseConfirmIn(ok=True, expected_revision=0),
+                                _request(), cases_db, _actor())
+    assert error.value.code == ErrorCode.VALIDATION
+    assert "FR-204" in error.value.message
+    assert error.value.fields["missing_p0"] == "FR-204"
+    assert cases_db.get(CaseSet, "set").status == "generated"
+    confirmed = routes.confirm_case_set(
+        "set",
+        CaseConfirmIn(ok=True, expected_revision=0, p0_waiver_reason="本轮不做撤回"),
+        _request(), cases_db, _actor(),
+    )
+    assert confirmed.status == "confirmed"
+    assert confirmed.p0_waiver_reason == "本轮不做撤回"
+    assert task.status == "succeeded"
+
+
 def test_confirm_expired_set_cannot_succeed_before_expiry_scan(cases_db):
     """扫描尚未执行也不能确认过期结果，任务和用例集不会出现相反终态。"""
     task = _waiting_task(cases_db, expired=True)
