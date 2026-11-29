@@ -64,6 +64,9 @@
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                   新增列
                 </button>
+                <button class="btn btn-secondary btn-md" aria-label="对比已发布版本" @click="openVersionDiff">
+                  版本对比
+                </button>
                 <button class="btn btn-secondary btn-md" aria-label="打开数据自动合成抽屉" @click="openAiGenDrawer">
                   数据合成向导
                 </button>
@@ -363,11 +366,31 @@
       </template>
     </n-modal>
 
+    <n-modal v-model:show="versionDiff.show" preset="card" title="已发布版本对比" class="center-dialog-card" style="width: 640px; max-width: calc(100vw - 32px)">
+      <p v-if="!versionDiff.versions.length" class="field-hint">这个数据集还没有已发布的不可变版本。</p>
+      <template v-else>
+        <div class="field" style="display: flex; gap: 8px; flex-wrap: wrap">
+          <n-select v-model:value="versionDiff.left" :options="versionOptions" placeholder="较早版本" style="min-width: 160px" aria-label="较早版本" @update:value="loadVersionDiff" />
+          <n-select v-model:value="versionDiff.right" :options="versionOptions" placeholder="较新版本" style="min-width: 160px" aria-label="较新版本" @update:value="loadVersionDiff" />
+        </div>
+        <p v-if="versionDiff.left && versionDiff.left === versionDiff.right" class="field-hint" style="margin-top: 12px">请选择两个不同的已发布版本。</p>
+        <p v-if="versionDiff.result" class="field-hint" style="margin-top: 12px">
+          新增 {{ versionDiff.result.counts.added }}，删除 {{ versionDiff.result.counts.removed }}，修改 {{ versionDiff.result.counts.changed }}，未改 {{ versionDiff.result.counts.unchanged }}
+          <template v-if="versionDiff.result.truncated">。列表只展示前 50 条</template>
+        </p>
+        <ul v-if="versionDiff.result" style="margin: 12px 0 0; padding-left: 18px; max-height: 320px; overflow: auto">
+          <li v-for="(row, index) in versionDiff.result.changed" :key="'c' + index">改：{{ row.question }}（{{ row.left_reference }} → {{ row.right_reference }}）</li>
+          <li v-for="(row, index) in versionDiff.result.added" :key="'a' + index">增：{{ row.question }}</li>
+          <li v-for="(row, index) in versionDiff.result.removed" :key="'r' + index">删：{{ row.question }}</li>
+        </ul>
+      </template>
+    </n-modal>
+
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, computed, reactive, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useMessage, useDialog, type DropdownOption } from 'naive-ui'
 import { api, ApiError } from '../api/http'
 import {
@@ -1608,6 +1631,56 @@ function openAiGenDrawer() {
   }
   if (target.id !== activeDatasetId.value) void selectDataset(target.id)
   aiGenShow.value = true
+}
+
+const versionDiff = reactive({
+  show: false,
+  versions: [] as Array<{ id: string; version_no: number; current: boolean }>,
+  left: '',
+  right: '',
+  result: null as null | {
+    counts: { added: number; removed: number; changed: number; unchanged: number }
+    added: Array<{ question: string }>
+    removed: Array<{ question: string }>
+    changed: Array<{ question: string; left_reference: string; right_reference: string }>
+    truncated: boolean
+  },
+})
+const versionOptions = computed(() => versionDiff.versions.map(item => ({
+  label: `v${item.version_no}${item.current ? '（当前）' : ''}`,
+  value: item.id,
+})))
+
+async function openVersionDiff() {
+  const target = currentDataset.value
+  if (!target) return
+  versionDiff.show = true
+  versionDiff.result = null
+  try {
+    const listed = await api.datasets.versions(target.id)
+    versionDiff.versions = listed.items
+    const newest = listed.items[0]
+    const previous = listed.items[1]
+    versionDiff.right = newest?.id || ''
+    versionDiff.left = previous?.id || newest?.id || ''
+    await loadVersionDiff()
+  } catch (err) {
+    message.error(err instanceof Error ? err.message : '读取版本失败')
+  }
+}
+
+async function loadVersionDiff() {
+  const target = currentDataset.value
+  if (!target || !versionDiff.left || !versionDiff.right || versionDiff.left === versionDiff.right) {
+    versionDiff.result = null
+    return
+  }
+  try {
+    versionDiff.result = await api.datasets.versionDiff(target.id, versionDiff.left, versionDiff.right)
+  } catch (err) {
+    versionDiff.result = null
+    message.error(err instanceof Error ? err.message : '对比版本失败')
+  }
 }
 
 /** 合成抽屉确认后把候选追加到本地行（仍走「保存修改」落库）。 */

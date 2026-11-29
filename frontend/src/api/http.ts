@@ -813,6 +813,21 @@ export const api = {
       const { data } = await http.get(`/api/datasets/${id}`)
       return data
     },
+    async versions(id: string): Promise<{ items: Array<{ id: string; version_no: number; published_at: string; current: boolean }>; total: number }> {
+      if (getDataMode() === 'mock') return { items: [], total: 0 }
+      const { data } = await http.get(`/api/datasets/${id}/versions`)
+      return data
+    },
+    async versionDiff(id: string, left: string, right: string): Promise<{
+      counts: { added: number; removed: number; changed: number; unchanged: number }
+      added: Array<{ question: string; reference: string }>
+      removed: Array<{ question: string; reference: string }>
+      changed: Array<{ question: string; left_reference: string; right_reference: string }>
+      truncated: boolean
+    }> {
+      const { data } = await http.get(`/api/datasets/${id}/versions/diff`, { params: { left, right } })
+      return data
+    },
     async create(payload: { name: string; metric?: string }): Promise<Dataset> {
       if (getDataMode() === 'mock') {
         const ds: Dataset = {

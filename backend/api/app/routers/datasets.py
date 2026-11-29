@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, File, Query, UploadFile
 from fastapi import Request as FastApiRequest
 from sqlalchemy.orm import Session
 
+from ..dataset_version_diff import diff_dataset_rows
 from ..db import get_db
 from ..deps import get_current_user
 from ..errors import AppError, ErrorCode
@@ -29,6 +30,7 @@ from ..models import (
     DatasetImport,
     DatasetImportRow,
     DatasetRow,
+    DatasetVersion,
     DatasetVersionRow,
     User,
 )
@@ -226,6 +228,87 @@ def get_dataset(
 ):
     """读取单个数据集详情。"""
     return _get_dataset_or_404(db, dataset_id)
+
+
+def _version_summary(version: DatasetVersion, dataset: Dataset) -> dict:
+    """版本列表只给编号、时间和是否为当前发布版，不读行正文。"""
+    return {
+        "id": version.id,
+        "version_no": version.version_no,
+        "published_at": version.published_at,
+        "content_sha256": version.content_sha256,
+        "current": version.id == dataset.active_version_id,
+    }
+
+
+@router.get("/{dataset_id}/versions")
+def list_dataset_versions(
+    dataset_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """列出已发布的不可变版本。手工草稿没有版本时返回空列表。"""
+    _ = user
+    dataset = _get_dataset_or_404(db, dataset_id)
+    versions = (
+        db.query(DatasetVersion)
+        .filter(DatasetVersion.dataset_id == dataset.id)
+        .order_by(DatasetVersion.version_no.desc())
+        .all()
+    )
+    return {
+        "items": [_version_summary(version, dataset) for version in versions],
+        "total": len(versions),
+        "active_version_id": dataset.active_version_id,
+    }
+
+
+@router.get("/{dataset_id}/versions/diff")
+def diff_dataset_versions(
+    dataset_id: str,
+    left: str = Query(min_length=1, max_length=64),
+    right: str = Query(min_length=1, max_length=64),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """对比同一数据集的两个已发布版本。只读，不切换当前版本。"""
+    _ = user
+    if left == right:
+        raise AppError(ErrorCode.VALIDATION, "请选择两个不同的版本")
+    dataset = _get_dataset_or_404(db, dataset_id)
+    versions = (
+        db.query(DatasetVersion)
+        .filter(DatasetVersion.dataset_id == dataset.id, DatasetVersion.id.in_([left, right]))
+        .all()
+    )
+    found = {version.id: version for version in versions}
+    if left not in found or right not in found:
+        raise AppError(ErrorCode.NOT_FOUND, "版本不存在或不属于该数据集")
+    left_version, right_version = found[left], found[right]
+
+    def rows_of(version_id: str) -> list[dict]:
+        rows = (
+            db.query(DatasetVersionRow)
+            .filter(DatasetVersionRow.dataset_version_id == version_id)
+            .order_by(DatasetVersionRow.row_no.asc())
+            .all()
+        )
+        return [
+            {
+                "question": row.question,
+                "reference": row.reference,
+                "context": row.context,
+                "content_sha256": row.content_sha256,
+            }
+            for row in rows
+        ]
+
+    compared = diff_dataset_rows(rows_of(left_version.id), rows_of(right_version.id))
+    return {
+        "left": _version_summary(left_version, dataset),
+        "right": _version_summary(right_version, dataset),
+        **compared,
+    }
 
 
 @router.put("/{dataset_id}", response_model=DatasetOut)

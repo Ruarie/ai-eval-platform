@@ -20,6 +20,8 @@
 | 最近修订 | 2026-09-03：V1.67 混合引擎执行落地（H2 Workflow DAG / H3 Agent TAOR）：恢复持久事件 `tool_call` / `tool_result`（payload 见 §4.3，ToolCard 只渲染脱敏摘要，观察全文不进任何事件）；`response.completed` 的 `engine` 从「分流结论」升级为「真实执行引擎」——`workflow`（H2，W0–W7 硬编码 DAG）与 `agent`（H3，plan→discover→orchestrator⇄tools 单图内 TAOR）均已真实执行，`agent_id` 审计随 Worker 目录（§3.6.3）供归属核验；`thought` / `tool_progress` / `tool_output_delta` / `confirm` / `clarify` 仍不产生。历史 `ws_events` 中的旧工具事件仍不重放。 |2026-09-03：V1.66 混合引擎 H1 Router 审计契约：`response.completed` payload 新增可选 `engine` / `router_confidence` / `router_reason`（仅 `hybrid_engine_enabled=true` 时出现，旧客户端忽略未知字段即可）；新增 `GET /api/agents` Worker 只读目录（§3.6.3）。本版不新增 WS 事件名、不恢复 `thought` / `tool_*`；`workflow` / `agent` 引擎在 H1 阶段降级按 `chat` 执行，`engine` 如实记录分流结论并经 `router_reason` 标注降级。2026-09-02：V1.65 工具契约加固（T1–T3）：JSON Schema 子集新增 `minItems`/`maxItems` 并为 8 处数组参数补上限；`output_schema` 从装饰字段升级为强制契约（注册期拒绝未声明，运行期按声明比对展示投影）；`platform.tasks` 三工具补全 `output_schema`；移除 `/api/mcp/tools/{name}/code` 端点与 `code_snippet` 字段。2026-08-28：V1.53 `web_fetch` 直抓路径接入 trafilatura 正文提取：可读性算法识别文章主体，保留标题层级/链接/图片/表格，未安装或提取失败降级回内置 `_TextExtractor`；提取真实产出 Markdown 时才声明 `format=markdown`（§4.3.1）。V1.52 优化 `web_fetch` 长文完整性与卡片预览：模型正文预算 8,000→60,000 字符，卡片预览与 `read` 同源对齐 `TOOL_PREVIEW_MAX_CHARS` 并随 `web.preview_limit_chars` 下发，直接抓取字节窗口 256KB→1MB（§4.3.1）。2026-08-27：V1.51 新增持久事件 `session_title`（§4.3）与会话标题 AI 生成契约（§4.3.2）：默认标题会话首条消息后由 Agent 协议档弱结构化生成标题并落库广播，修复标题不持久化问题。V1.50 统一 Agent 文本附件 staging 与 `read` 的 20MB 边界；`read` 模型窗口为 2,000 行 / 600,000 字符。V1.49 协议档新增 `max_output_tokens`（256–131072，默认 8192），创建/更新/列表/详情均支持；Agent 模型调用从协议档读取输出上限，长文档总结/导出类任务可调大避免回答被截断。2026-08-26：V1.48 同轮多调用默认串行，灰度开启后仅 `read`/`web_search`/`web_fetch` 可并行，回填按原始 `call_id`。V1.47 新增 `GET /api/agent/metrics`，不含正文/参数，不新增 WS 事件。V1.46 明确 native 一次 ToolCall 结束当前上游响应，结果回填后再请求，不新增事件名。V1.45 思考链只下发可展示摘要，隐藏 CoT（`Here's a thinking process` / `Analyze User Input`）由服务端替换，不原样推给前端。V1.44 ToolCall 在执行前持久化，新增瞬态 `tool_progress` / `tool_output_delta`，并冻结原生工具的输出 Schema、权限边界和失败恢复字段。V1.43 思考增量允许合并下发；有思考链时 `think_final` 在 `response.completed` 之前。V1.42 Direct `/help`、未知斜杠与图内防御提示在业务事件后必须再发 `response.completed`（成功 `stop`，校验/防御 `error`），结束整轮生成态。V1.41 确认卡预填与 `confirm_ack` 入队前丢掉已删除的协议档/数据集/知识库 ID，避免 Worker 再报「协议档不存在或已删除」。V1.40 `/cancel` 与 `/stress` 按 §4.4 解禁（仍走 `user_message`）：`/cancel` 取消本会话非终态任务，`/stress` 发出质量任务确认卡且 `with_stress=true`，禁止 `kind=stress`。V1.39 原生工具卡片收起态副标题统一为 `ToolCall`，不在卡片摘要区回显文件路径、命令或写入内容；详细参数仍在展开区展示。V1.38 明确原生基础 ToolCall 卡片使用英文工具名，展开区统一显示 `ToolCall` 与 `输出`，文件、命令和代码/文档结果使用行号展示；MCP/平台短工具仍按下方中文名映射。2026-08-24：V1.24 修复 Agent 附件上下文链路：服务端校验文件归属并在模型窗口解析文本、PDF、DOCX、XLSX，图片按三协议图文内容块发送；历史消息附件补齐安全元数据，前端可在刷新后继续预览。同步调整输入框内附件按钮与用户消息附件位序。V1.23 扩展 Agent 附件契约，支持图片、Word 文档与多附件拖拽上传；保留 `POST /api/files` 后再以既有 `file_id` 引用的消息链路，补充图片缩略图、PDF/文本预览与 Office 文件打开/下载说明。V1.22 修复 V1.21 遗留：§4.4 标题「仅此三条」改「仅此四条」、§9 禁止清单「第四种」改「第五种」并补四类上行事件枚举、§4.3 `tool_result.source` 语义对齐 M7 `Observation.source`（溯源标识字符串，非 short\|long 枚举）、§4.3 共享流规则补 clarify/plan/confirm 持久化广播说明、§4.4 clarify 多副本限制注明、§9 Ask/Plan 补注非 Harness plan 事件；V1.20 及更早版本沿用历史修订记录。 |
 | 适用范围 | V1.0：浏览器 `web/` ↔ `api`；全域 REST + WS 接口规范 |
 
+> V2.71（2026-11-29）：历史数据集增加只读版本对比。`GET /api/datasets/{id}/versions` 返回已发布版本编号与是否当前版，不读行正文。`GET /api/datasets/{id}/versions/diff?left=&right=` 按内容指纹和问句对比两个版本，返回新增、删除、修改和未改计数；明细最多 50 条，`truncated=true` 表示还有未展示的行。不切换 `active_version_id`，不提供回滚。
+>
 > V2.70（2026-11-29）：`POST /api/case-sets/{id}/confirm` 增加可选 `p0_waiver_reason`。生成来源中的 P0 编号没有出现在用例名称或功能点时，缺少至少 4 个字的豁免原因返回 `VALIDATION`，`fields.missing_p0` 列出缺口。原因写入 `CaseSetOut.p0_waiver_reason` 与确认审计。没有来源的手工用例集不启用该门禁。
 >
 > V2.69（2026-11-19）：新增 `DELETE /api/case-sets/{set_id}`（204）。用例集此前只能建不能删——「废弃」只改状态、条目仍在列表里。本接口为**软删除**：写 `deleted_at`，列表与详情不再返回，`case_items`、版本快照、评审记录与 AI 作业全部保留供审计回溯；重复删除返回 404。审计动作 `case_set_delete`（含 name/status/confirmed_count）。前端入口在用例集右键菜单「删除用例集」，草稿提示不可恢复、已入库提示仅归档。
@@ -278,7 +280,7 @@ WS `error` 事件 payload 与上表同一套 `code` + `message`（可带 `fields
 | **调度中心 (dispatch.html)** | 调度大盘 / Worker 节点池 / 策略治理 / 分配日志流 | `/api/dispatch/overview`, `/api/dispatch/workers`, `/api/dispatch/workers/{id}`, `/api/dispatch/events`, `/api/dispatch/config`, `/api/tasks?status=queued` | GET/POST/PUT | 成员 · 全员同权 |
 | **任务中心 (tasks.html)** | 24h 状态趋势 / 六态过滤表格 / 抽屉详情 / 取消与重跑 | `/api/tasks`, `/api/tasks/summary`, `/api/tasks/{id}`, `/api/tasks/{id}/cancel`, `/api/tasks/{id}/rerun` | GET/POST | 成员 · 全员同权 |
 | **报告中心 (report.html)** | 历史评测与压测报告只读查询、Markdown 导出；既有分享链接继续可读 | `/api/reports`, `/api/reports/{id}`, `/api/reports/{id}/samples` | GET | 成员 · 全员同权 |
-| **数据集工作台 (datasets.html)** | 数据集目录树 / 行内即点即改网格 / 自定义列扩展 / AI 数据集生成 | `/api/dataset-folders`, `/api/datasets`, `/api/datasets/{id}`, `/api/datasets/{id}/rows`, `/api/datasets/ai-generate`, `/api/kb` | GET/POST/PUT/DELETE | 成员 · 全员同权 |
+| **数据集工作台 (datasets.html)** | 数据集目录树 / 行内即点即改网格 / 自定义列扩展 / AI 数据集生成 / 已发布版本对比 | `/api/dataset-folders`, `/api/datasets`, `/api/datasets/{id}`, `/api/datasets/{id}/rows`, `/api/datasets/{id}/versions`, `/api/datasets/{id}/versions/diff`, `/api/datasets/ai-generate`, `/api/kb` | GET/POST/PUT/DELETE | 成员 · 全员同权 |
 | **用例工作台 (cases.html)** | 6 大策略分布、自检、草稿编辑与审核、72h 倒计时、Excel 导入导出及 AI PRD 用例抽取；旧评测映射入口停用 | `/api/case-folders`, `/api/case-sets`, `/api/case-sets/from-candidates`, `/api/case-sets/{id}`, `/api/case-sets/{id}/cases`, `/api/case-sets/{id}/confirm`, `/api/case-sets/{id}/cancel`, `/api/case-sets/ai-generate`, `/api/case-sets/ai-compare`, `/api/case-sets/import-template`, `/api/case-sets/{id}/import`, `/api/case-sets/{id}/export` | GET/POST/PUT/DELETE | 成员 · 全员同权 |
 | **知识库 (kb.html)** | 3栏工作台 / 文档与切块预览 / 4模式检索 Playground / 黄金 QA | `/api/kb`, `/api/kb/{id}`, `/api/kb/{id}/documents`, `/api/kb/{id}/documents/{doc_id}/chunks`, `/api/kb/{id}/query`, `/api/kb/{id}/gold-qa` | GET/POST/DELETE | 成员 · 全员同权 |
 | **模型管理 (admin-profiles.html)** | 5 Tab 架构（平台/个人协议档、RAG 全局模型、MCP 工具只读、技能、运行时治理）/ 归属徽标 / 连通性探活 Ping | `/api/profiles`, `/api/profiles/{id}/check`, `/api/mcp/tools`, `/api/admin/*` | GET/POST/PUT/DELETE | 管理端（admin） |
@@ -1049,6 +1051,38 @@ H1 阶段该目录仅用于诊断与联调观测；`discover` 收窄工具视野
 #### `DELETE /api/datasets/{id}`
 
 删除仅限没有 `active_version_id` 的草稿数据集；已发布数据集返回 `VALIDATION`，以保留版本、导入和历史任务的可追溯关系。
+
+#### `GET /api/datasets/{id}/versions`
+
+只读列出该数据集已发布的不可变版本，按 `version_no` 降序。不读取行正文。没有发布过的草稿返回空列表。
+
+```json
+{
+  "items": [
+    {"id": "uuid", "version_no": 2, "published_at": "...", "content_sha256": "hex", "current": true}
+  ],
+  "total": 1,
+  "active_version_id": "uuid?"
+}
+```
+
+#### `GET /api/datasets/{id}/versions/diff?left={version_id}&right={version_id}`
+
+只读对比同一数据集的两个已发布版本。`left` 与 `right` 必须不同，且都属于该数据集；否则分别返回 `VALIDATION`、`NOT_FOUND`。
+
+匹配顺序：内容指纹相同计为未改（空指纹不视为相同）；其余按归一化问句配对，参考答案与上下文都相同仍计未改，否则计修改；对不上的左侧为删除、右侧为新增。`counts` 是全量，`added` / `removed` / `changed` 最多各 50 条，超出时 `truncated=true`。本接口不修改 `active_version_id`，不提供回滚。
+
+```json
+{
+  "left": {"id": "uuid", "version_no": 1, "current": false},
+  "right": {"id": "uuid", "version_no": 2, "current": true},
+  "counts": {"added": 1, "removed": 0, "changed": 1, "unchanged": 18},
+  "added": [{"question": "新问题", "reference": "新答案"}],
+  "removed": [],
+  "changed": [{"question": "退款", "left_reference": "三日内", "right_reference": "五个工作日", "left_context": "", "right_context": ""}],
+  "truncated": false
+}
+```
 
 #### `POST /api/datasets/{id}/upload`  multipart `file`
 
@@ -5273,4 +5307,15 @@ diff 响应：
 口径：会话不计软删除（`deleted_at IS NULL`），团队共享单列；任务只统计近 7 天；
 资源按 `kind` 分组、使用量为 `usage_count` 求和；审计取近 24 小时计数与 Top5 动作，
 明细仍走 `GET /api/admin/audit-logs`。
+
+## V2.71 已发布数据集版本对比（2026-11-29）
+
+新增只读 `GET /api/datasets/{id}/versions` 与 `GET /api/datasets/{id}/versions/diff`。契约见 §3.7。不切换当前版本，不提供回滚，不改导入发布流程。
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/dataset_version_diff.py`：按内容指纹和问句对比两版正式行。
+- `backend/api/app/routers/datasets.py`：版本列表与对比端点。
+- `backend/api/tests/test_dataset_version_diff.py`：新增、删除、修改、空指纹与截断。
+- `frontend/src/api/http.ts`、`frontend/src/api/types.ts`、`frontend/src/views/Datasets.vue`：数据集工具栏「版本对比」。
 
