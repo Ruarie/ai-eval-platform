@@ -429,7 +429,8 @@ def execute_generate_cases(
         return call_agent_model(db, system, user_prompt, **kwargs)
 
     try:
-        result = generate_candidates(source_text, max_count, weights, call_model)
+        # call_agent_model 会用请求会话查协议档：串行执行，避免多线程共用一个会话。
+        result = generate_candidates(source_text, max_count, weights, call_model, parallelism=1)
     except PreviewError as exc:
         raise _preview_error(exc) from exc
     result["source_truncated"] = source_truncated

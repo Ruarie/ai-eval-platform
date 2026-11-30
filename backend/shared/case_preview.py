@@ -1,14 +1,18 @@
-"""页面候选用例的生成与对比。API 与 Worker 共用这一份整理逻辑。
+"""页面候选用例的生成与对比，以及 API / Worker 共用的分批执行器。
 
 模型调用由调用方注入：API 单测可以直接传入假模型，Worker 用自己的协议客户端。
+分批执行器在线程池里只做「调模型 + 解析」这类纯计算，不碰数据库会话；
+取消检查、进度推送和落库都由调用方在主线程完成。
 """
 
 from __future__ import annotations
 
 import logging
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from concurrent.futures import TimeoutError as FutureTimeout
+from dataclasses import dataclass, field
 from typing import Any
 
 from shared.case_compare import compare_case_runs
@@ -18,13 +22,31 @@ from shared.casegen import (
     generation_token_budget,
     mark_pending_complete,
     parse_cases_with_stats,
+    plan_generation_batches,
     rebalance_with_stats,
+    salvage_cases,
     selfcheck,
 )
 
 logger = logging.getLogger("case_preview")
 
-GENERATION_TIMEOUT_S = 280.0
+# 单批模型调用上限。15 条一批的输出约 8K token，180s 足够常见模型完成；
+# 超时只损失这一批，其余批次照常保留。
+BATCH_TIMEOUT_S = 180.0
+# 同时在途的批次数。串行 4 批 60 条会超过 5 分钟，3 路并发约两轮完成；
+# 再高容易触发上游限流（429 只算该批失败，不影响其余批次）。
+BATCH_PARALLELISM = 3
+# 页面生成的墙钟总预算：前端最多等 290s（CASE_AI_WAIT_MS），留出轮询与落库余量。
+GENERATION_TIMEOUT_S = 270.0
+# 截断后抬预算重试至少要剩这么多时间，否则重试注定超时、白烧 token。
+MIN_RETRY_S = 30.0
+# 输出被截断时重试预算的上限，与 Worker / api llm_client 同口径。
+TRUNCATION_RETRY_CEILING = 32768
+# 墙钟截止后再等在途批次的宽限：socket 超时按「空闲」计时，慢速吐字的上游
+# 可以拖过单批超时，这里保证整单一定在截止附近收束。
+DEADLINE_GRACE_S = 5.0
+# 主线程等待在途批次时的检查间隔：期间执行取消 / 租约检查。
+POLL_INTERVAL_S = 3.0
 
 
 class PreviewError(Exception):
@@ -36,17 +58,288 @@ class PreviewError(Exception):
         super().__init__(message)
 
 
-def materialize_cases(
-    text: str, max_count: int, weights: dict[str, int]
-) -> tuple[list[dict], dict[str, int]]:
-    """解析、去重再按策略裁剪。"""
+@dataclass
+class BatchResult:
+    """单批执行结果：成功时 ``cases`` 非空，失败时 ``code`` 给出平台错误码。"""
+
+    title: str
+    cases: list[dict] = field(default_factory=list)
+    stats: dict[str, int] = field(default_factory=dict)
+    code: str | None = None
+    message: str = ""
+    truncated: bool = False
+    salvaged: bool = False
+    budget: int = 0
+    usage: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass
+class GenerationOutcome:
+    """整单分批生成的汇总。调用方据此落库、给出部分成功提示或失败原因。"""
+
+    total: int
+    cases: list[dict] = field(default_factory=list)
+    results: list[BatchResult] = field(default_factory=list)
+    deadline_hit: bool = False
+    stopped: bool = False
+    last_budget: int = 0
+
+    @property
+    def failures(self) -> list[BatchResult]:
+        return [item for item in self.results if item.code]
+
+    @property
+    def succeeded(self) -> int:
+        return sum(1 for item in self.results if not item.code)
+
+    @property
+    def skipped(self) -> int:
+        """因总预算耗尽或被叫停而没有执行的批次数。"""
+        return self.total - len(self.results)
+
+    def parse_stats(self) -> dict[str, int]:
+        merged = {"dropped_missing_name": 0, "dropped_non_object": 0}
+        for item in self.results:
+            for key in merged:
+                merged[key] += int(item.stats.get(key) or 0)
+        return merged
+
+    def usage(self) -> dict[str, int]:
+        merged = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        for item in self.results:
+            for key in merged:
+                merged[key] += int(item.usage.get(key) or 0)
+        return merged
+
+
+def _provider_code(exc: Exception) -> tuple[str, str] | None:
+    """取出平台错误码与安全文案；不是平台错误时返回 None 交给调用方按程序错误处理。"""
+    code = getattr(exc, "code", None)
+    if hasattr(code, "value"):
+        code = code.value
+    if not isinstance(code, str) or not code:
+        return None
+    message = getattr(exc, "message", None)
+    return code, message if isinstance(message, str) else ""
+
+
+def _usage_of(result: Any) -> dict[str, int]:
+    usage = getattr(result, "usage", None) or {}
+    if not isinstance(usage, dict):
+        return {}
+    return {
+        key: int(usage.get(key) or 0)
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+    }
+
+
+def _run_one_batch(
+    batch: dict,
+    weights: dict[str, int],
+    invoke: Callable[..., Any],
+    deadline_at: float,
+    batch_timeout_s: float,
+) -> BatchResult:
+    """在线程里执行一批：调模型、截断时抬预算重试一次、解析。不访问数据库。"""
+    outcome = BatchResult(title=batch["title"])
+    system, user_prompt = build_prompts(
+        batch["text"], batch["target"], weights=weights,
+        module_name=batch.get("module") or "", focus=batch.get("focus"),
+    )
+    budget = generation_token_budget(batch["target"])
+    outcome.budget = budget
+    timeout = max(1.0, min(batch_timeout_s, deadline_at - time.monotonic()))
+    first_text = ""
     try:
-        cases, parse_stats = parse_cases_with_stats(text)
-    except (ValueError, TypeError) as exc:
-        raise PreviewError("UPSTREAM", "模型输出无法解析为用例") from exc
-    cases, dropped_duplicate = dedupe_cases(cases)
+        result = invoke(system, user_prompt, temperature=0.3, max_tokens=budget, timeout_s=timeout)
+        outcome.usage = _usage_of(result)
+        if getattr(result, "finish_reason", None) == "length" and budget < TRUNCATION_RETRY_CEILING:
+            leftover = deadline_at - time.monotonic()
+            if leftover >= MIN_RETRY_S:
+                first_text = getattr(result, "text", "") or ""
+                budget = min(TRUNCATION_RETRY_CEILING, budget * 2)
+                outcome.budget = budget
+                result = invoke(
+                    system, user_prompt, temperature=0.3, max_tokens=budget,
+                    timeout_s=max(1.0, min(batch_timeout_s, leftover)),
+                )
+                retry_usage = _usage_of(result)
+                outcome.usage = {
+                    key: outcome.usage.get(key, 0) + retry_usage.get(key, 0) for key in retry_usage
+                } or outcome.usage
+    except Exception as exc:
+        parts = _provider_code(exc)
+        if parts is None:
+            raise
+        # 重试失败时，首次截断输出里已经完整的用例仍然可用。
+        salvaged = salvage_cases(first_text) if first_text else []
+        if salvaged:
+            outcome.cases, outcome.truncated, outcome.salvaged = salvaged, True, True
+            return outcome
+        outcome.code, outcome.message = parts
+        return outcome
+
+    text = (getattr(result, "text", "") or "").strip()
+    if getattr(result, "finish_reason", None) == "length":
+        outcome.truncated = True
+        salvaged = salvage_cases(text) or (salvage_cases(first_text) if first_text else [])
+        if salvaged:
+            outcome.cases, outcome.salvaged = salvaged, True
+            return outcome
+        outcome.code = "BUDGET_EXCEEDED"
+        outcome.message = f"输出被长度上限截断（max_tokens={budget}）"
+        return outcome
+    if not text:
+        outcome.code, outcome.message = "UPSTREAM", "模型返回空内容"
+        return outcome
+    try:
+        outcome.cases, outcome.stats = parse_cases_with_stats(text)
+    except (ValueError, TypeError):
+        outcome.code, outcome.message = "UPSTREAM", "输出无法解析为用例"
+    return outcome
+
+
+def run_generation_batches(
+    source_text: str,
+    max_count: int,
+    weights: dict[str, int],
+    invoke: Callable[..., Any],
+    *,
+    deadline_at: float,
+    batch_timeout_s: float = BATCH_TIMEOUT_S,
+    parallelism: int = BATCH_PARALLELISM,
+    should_stop: Callable[[], bool] | None = None,
+    on_batch: Callable[[GenerationOutcome, BatchResult], None] | None = None,
+    batches: list[dict] | None = None,
+) -> GenerationOutcome:
+    """按 ``plan_generation_batches`` 的计划分批生成，部分批次失败时保留成功批次。
+
+    - 每批独立超时，任一批超时 / 截断 / 解析失败只记为该批失败；
+    - 同时在途不超过 ``parallelism`` 批，新批次提交前检查 ``should_stop`` 与总截止；
+    - 到达 ``deadline_at`` 后不再提交新批次，在途批次最多再等 ``DEADLINE_GRACE_S``；
+    - ``invoke`` 与解析在线程中执行；``should_stop`` / ``on_batch`` 只在调用线程执行，
+      可以安全访问数据库会话。
+    """
+    plan = batches if batches is not None else plan_generation_batches(source_text, max_count)
+    outcome = GenerationOutcome(total=len(plan))
+    queue = list(plan)
+    pending: dict[Any, dict] = {}
+    pool = ThreadPoolExecutor(max_workers=max(1, parallelism), thread_name_prefix="casegen")
+    try:
+        while queue or pending:
+            if should_stop is not None and should_stop():
+                outcome.stopped = True
+                break
+            while queue and len(pending) < max(1, parallelism):
+                if deadline_at - time.monotonic() <= 0:
+                    outcome.deadline_hit = True
+                    queue.clear()
+                    break
+                batch = queue.pop(0)
+                future = pool.submit(
+                    _run_one_batch, batch, weights, invoke, deadline_at, batch_timeout_s,
+                )
+                pending[future] = batch
+            if not pending:
+                break
+            done, _ = wait(list(pending), timeout=POLL_INTERVAL_S, return_when=FIRST_COMPLETED)
+            for future in done:
+                batch = pending.pop(future)
+                result = future.result()
+                outcome.results.append(result)
+                outcome.last_budget = max(outcome.last_budget, result.budget)
+                if result.cases:
+                    outcome.cases.extend(result.cases)
+                if on_batch is not None:
+                    on_batch(outcome, result)
+                if result.code == "VALIDATION":
+                    # 配置类错误对每一批都一样，继续只会重复失败。
+                    queue.clear()
+            if pending and time.monotonic() > deadline_at + DEADLINE_GRACE_S:
+                outcome.deadline_hit = True
+                for batch in pending.values():
+                    outcome.results.append(BatchResult(
+                        title=batch["title"], code="TIMEOUT", message="超过整单生成时限",
+                    ))
+                pending.clear()
+                queue.clear()
+    finally:
+        # 在途线程无法强行中断，只放弃等待；它们会在各自的单批超时内结束。
+        pool.shutdown(wait=False, cancel_futures=True)
+    return outcome
+
+
+def describe_failure(outcome: GenerationOutcome, budget_s: float) -> tuple[str, str]:
+    """整单没有产出任何用例时，给出准确的错误码与可操作的文案。
+
+    旧实现把「唯一一批超时」也报成 UPSTREAM「批失败」，用户和监控都看不出是超时。
+    """
+    failures = outcome.failures
+    total = outcome.total
+    if not failures and outcome.deadline_hit:
+        return "TIMEOUT", f"生成超过总时限 {int(budget_s)}s 仍未产出可用用例，请减少条数或拆分需求后重试"
+    codes = {item.code for item in failures}
+    if codes == {"VALIDATION"}:
+        return "VALIDATION", failures[0].message or "模型配置不完整，无法生成用例"
+    if codes == {"TIMEOUT"}:
+        return (
+            "TIMEOUT",
+            f"模型在时限内没有返回（{len(failures)}/{total} 批超时），"
+            "请稍后重试，或减少条数、换用响应更快的模型",
+        )
+    if codes == {"BUDGET_EXCEEDED"}:
+        return (
+            "BUDGET_EXCEEDED",
+            f"模型输出被长度上限截断（max_tokens={outcome.last_budget}），"
+            "请减少生成条数或拆分需求后重试",
+        )
+    reasons = "、".join(sorted(code for code in codes if code)) or "无有效输出"
+    return (
+        "UPSTREAM",
+        f"模型未产出可用用例（{len(failures)}/{total} 批失败：{reasons}），可减少条数或拆分需求后重试",
+    )
+
+
+def partial_notice(outcome: GenerationOutcome) -> str:
+    """部分批次失败或未执行时的提示文案；全部成功时返回空串。"""
+    failed = outcome.failures
+    skipped = outcome.skipped
+    if not failed and not skipped:
+        return ""
+    parts = [f"分批生成 {outcome.succeeded}/{outcome.total} 批成功"]
+    if failed:
+        shown = "、".join(f"{item.title}({item.code})" for item in failed[:5])
+        parts.append(f"失败批次：{shown}")
+    if skipped:
+        parts.append(f"{skipped} 批因时限未执行")
+    return "；".join(parts)
+
+
+def _finalize(
+    outcome: GenerationOutcome,
+    source_text: str,
+    max_count: int,
+    weights: dict[str, int],
+) -> dict[str, Any]:
+    """把分批结果整理成候选：去重、按配比裁剪、自检；没有任何用例时抛 PreviewError。"""
+    if not outcome.cases:
+        code, message = describe_failure(outcome, GENERATION_TIMEOUT_S)
+        raise PreviewError(code, message)
+    cases, dropped_duplicate = dedupe_cases(outcome.cases)
     cases, dropped = rebalance_with_stats(cases, max_count, weights=weights)
-    return cases, {**dropped, "dropped_duplicate": dropped_duplicate, **parse_stats}
+    if not cases:
+        raise PreviewError("UPSTREAM", "模型未返回符合所选策略的有效用例")
+    checks = selfcheck(cases, weights=weights, source_text=source_text)
+    notice = partial_notice(outcome)
+    if notice:
+        # 部分批次失败时候选不完整，必须在采纳前提示，而不是静默少几条。
+        checks = [*checks, {"level": "warning", "code": "partial_generation", "message": notice}]
+    return {
+        "items": [mark_pending_complete(case) for case in cases],
+        "checks": checks,
+        "dropped": {**dropped, "dropped_duplicate": dropped_duplicate, **outcome.parse_stats()},
+        "usage": outcome.usage(),
+    }
 
 
 def generate_candidates(
@@ -54,36 +347,24 @@ def generate_candidates(
     max_count: int,
     weights: dict[str, int],
     call_model: Any,
+    *,
+    budget_s: float = GENERATION_TIMEOUT_S,
+    parallelism: int = BATCH_PARALLELISM,
 ) -> dict[str, Any]:
-    """调用注入的模型并返回与原同步接口相同的候选结构（不含 source_truncated）。"""
-    system, user_prompt = build_prompts(source_text, max_count, weights=weights)
-    result = call_model(
-        system,
-        user_prompt,
-        temperature=0.3,
-        max_tokens=generation_token_budget(max_count),
-        timeout_s=GENERATION_TIMEOUT_S,
+    """分批调用注入的模型并返回候选结构（不含 source_truncated）。
+
+    与 Worker 任务共用 ``plan_generation_batches``：60 条不再一次性请求，部分批次
+    失败时保留成功批次并在 ``checks`` 里给出 ``partial_generation`` 提示。
+    ``call_model`` 依赖非线程安全资源（如请求级数据库会话）时传 ``parallelism=1``。
+    """
+    outcome = run_generation_batches(
+        source_text, max_count, weights, call_model,
+        deadline_at=time.monotonic() + budget_s, parallelism=parallelism,
     )
-    cases, dropped = materialize_cases(getattr(result, "text", "") or "", max_count, weights)
-    if not cases:
-        raise PreviewError("UPSTREAM", "模型未返回符合所选策略的有效用例")
-    return {
-        "items": [mark_pending_complete(case) for case in cases],
-        "checks": selfcheck(cases, weights=weights, source_text=source_text),
-        "dropped": dropped,
-    }
-
-
-def _error_parts(exc: Exception) -> tuple[str, str]:
-    """从平台错误里取出码和文案；未知异常不把原文交给调用方。"""
-    code = getattr(exc, "code", None)
-    if hasattr(code, "value"):
-        code = code.value
-    message = getattr(exc, "message", None)
-    if isinstance(code, str) and isinstance(message, str) and message:
-        return code, message
-    logger.warning("模型对比单侧失败 type=%s", type(exc).__name__)
-    return "INTERNAL", "AI 生成调用失败，请稍后重试"
+    result = _finalize(outcome, source_text, max_count, weights)
+    # 单模型生成的响应契约不含 usage（只有对比的 runs[] 带用量）。
+    result.pop("usage", None)
+    return result
 
 
 def _failed_run(profile: Any, code: str, message: str, elapsed_ms: int) -> dict[str, Any]:
@@ -103,52 +384,32 @@ def _failed_run(profile: Any, code: str, message: str, elapsed_ms: int) -> dict[
 
 def _one_side(
     profile: Any,
-    system: str,
-    user_prompt: str,
+    source_text: str,
     max_count: int,
     weights: dict[str, int],
     call_profile: Any,
-    source_text: str = "",
+    deadline_at: float,
+    parallelism: int,
 ) -> dict[str, Any]:
     """跑一侧模型。失败留在该侧，不让另一侧被整单错误盖掉。"""
     started = time.perf_counter()
-    payload = _failed_run(profile, "INTERNAL", "", 0)
-    payload["error"] = None
-    payload["dropped"] = {
-        "dropped_unknown_strategy": 0,
-        "dropped_over_quota": 0,
-        "dropped_duplicate": 0,
-        "dropped_missing_name": 0,
-        "dropped_non_object": 0,
-    }
+
+    def invoke(system: str, user_prompt: str, **kwargs: Any) -> Any:
+        return call_profile(profile, system, user_prompt, **kwargs)
+
     try:
-        result = call_profile(
-            profile,
-            system,
-            user_prompt,
-            temperature=0.3,
-            max_tokens=generation_token_budget(max_count),
-            timeout_s=GENERATION_TIMEOUT_S,
+        outcome = run_generation_batches(
+            source_text, max_count, weights, invoke,
+            deadline_at=deadline_at, parallelism=parallelism,
         )
-        cases, dropped = materialize_cases(getattr(result, "text", "") or "", max_count, weights)
-        if not cases:
-            raise PreviewError("UPSTREAM", "模型未返回符合所选策略的有效用例")
-        usage = getattr(result, "usage", None) or {}
-        payload.update({
-            "ok": True,
-            "model": getattr(profile, "model", "") or "",
-            "items": [mark_pending_complete(case) for case in cases],
-            "checks": selfcheck(cases, weights=weights, source_text=source_text),
-            "dropped": dropped,
-            "usage": {
-                "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-                "completion_tokens": int(usage.get("completion_tokens") or 0),
-                "total_tokens": int(usage.get("total_tokens") or 0),
-            },
-        })
+        payload = _failed_run(profile, "INTERNAL", "", 0)
+        payload.update({"ok": True, "error": None, **_finalize(outcome, source_text, max_count, weights)})
+    except PreviewError as exc:
+        payload = _failed_run(profile, exc.code, exc.message, 0)
     except Exception as exc:
-        code, message = _error_parts(exc)
-        payload["error"] = {"code": code, "message": message}
+        # 未知异常只记类型，不把原文交给浏览器。
+        logger.warning("模型对比单侧失败 type=%s", type(exc).__name__)
+        payload = _failed_run(profile, "INTERNAL", "AI 生成调用失败，请稍后重试", 0)
     payload["elapsed_ms"] = int((time.perf_counter() - started) * 1000)
     return payload
 
@@ -159,27 +420,33 @@ def run_compare(
     max_count: int,
     weights: dict[str, int],
     call_profile: Any,
+    *,
+    budget_s: float = GENERATION_TIMEOUT_S,
 ) -> dict[str, Any]:
-    """两侧并行生成。墙钟接近较慢的一侧。"""
-    system, user_prompt = build_prompts(source_text, max_count, weights=weights)
+    """两侧并行生成，各自分批；墙钟接近较慢的一侧。
+
+    两侧共享同一个截止时间，每侧并发减半，避免对比时同时打出 6 路请求触发限流。
+    """
+    deadline_at = time.monotonic() + budget_s
+    per_side = max(1, BATCH_PARALLELISM // 2)
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="case-compare")
     try:
         futures = [
             pool.submit(
-                _one_side, profile, system, user_prompt, max_count, weights, call_profile, source_text,
+                _one_side, profile, source_text, max_count, weights, call_profile, deadline_at, per_side,
             )
             for profile in profiles
         ]
         runs: list[dict[str, Any]] = []
         for profile, future in zip(profiles, futures, strict=True):
             try:
-                runs.append(future.result(timeout=GENERATION_TIMEOUT_S + 5))
+                runs.append(future.result(timeout=max(1.0, deadline_at - time.monotonic()) + 15))
             except FutureTimeout:
                 runs.append(_failed_run(
                     profile,
                     "TIMEOUT",
                     "模型对比超时，请减少生成条数后重试",
-                    int(GENERATION_TIMEOUT_S * 1000),
+                    int(budget_s * 1000),
                 ))
     finally:
         pool.shutdown(wait=False, cancel_futures=True)

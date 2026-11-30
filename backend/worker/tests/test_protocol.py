@@ -120,3 +120,37 @@ def test_call_protocol_normalizes_finish_reason(monkeypatch):
             api_key="k", messages=[{"role": "user", "content": "q"}],
         )
         assert result.finish_reason == "length"
+
+
+def test_post_json_enforces_wall_clock_deadline(monkeypatch):
+    """上游慢速吐字时 socket 超时永不触发；墙钟时限必须让调用按超时结束。"""
+    clock = iter([0.0, 0.0, 5.0, 11.0, 11.0])
+
+    class SlowResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def read(self, _size):
+            return b"{"
+
+    monkeypatch.setattr(protocol, "urlopen", lambda *_a, **_k: SlowResponse())
+    monkeypatch.setattr(protocol.time, "monotonic", lambda: next(clock))
+    with pytest.raises(TimeoutError):
+        protocol._post_json("https://unit.invalid", {}, {}, timeout_s=10.0)
+
+
+def test_connection_reset_mid_body_is_upstream(monkeypatch):
+    """响应体读到一半断开属于上游问题，不能变成 INTERNAL。"""
+    from http.client import IncompleteRead
+
+    def broken(*_args, **_kwargs):
+        raise IncompleteRead(b"")
+
+    monkeypatch.setattr(protocol, "_post_json", broken)
+    with pytest.raises(protocol.ProtocolCallError) as error:
+        protocol.call_protocol(protocol="openai_chat", base_url="https://unit.invalid",
+                               model="unit", api_key="unit", messages=[])
+    assert error.value.code == "UPSTREAM"

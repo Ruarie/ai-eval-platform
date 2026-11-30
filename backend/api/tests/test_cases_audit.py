@@ -174,12 +174,11 @@ def test_generate_applies_requested_weights_and_drops_model_identity(cases_db, m
     assert all("id" not in item and item["strategy"] == "正向" for item in result["items"])
 
 
-@pytest.mark.parametrize("max_count,budget", [(10, 8192), (45, 16384), (80, 16384)])
-def test_generate_uses_shared_output_budget(cases_db, monkeypatch, max_count, budget):
-    """页面候选生成按目标条数传递共享输出 token 预算。
+@pytest.mark.parametrize("max_count,batches", [(10, 1), (45, 3), (80, 6)])
+def test_generate_uses_shared_output_budget(cases_db, monkeypatch, max_count, batches):
+    """页面候选生成与 Worker 共用分批计划：每批 ≤15 条，预算按批计算不触顶。
 
-    45 条原先给 8192，实测正文被截断（模型输出半截 JSON 导致 502），
-    预算已改为随条数线性增长并封顶 16384。
+    旧口径 45/80 条单批 16384，只够约 34 条，正文必然被截断或超时。
     """
     calls = []
 
@@ -189,7 +188,41 @@ def test_generate_uses_shared_output_budget(cases_db, monkeypatch, max_count, bu
 
     monkeypatch.setattr(routes, "call_agent_model", fake_model)
     routes.execute_generate_cases(CaseAiGenerateIn(source_text="登录需求", max_count=max_count), cases_db, _actor())
-    assert calls[0]["max_tokens"] == budget
+    assert len(calls) == batches
+    assert all(call["max_tokens"] < 16384 for call in calls)
+
+
+def test_generate_keeps_successful_batches_and_flags_partial(cases_db, monkeypatch):
+    """一批超时只损失该批：候选照常返回，并带 partial_generation 提示。"""
+    calls = []
+
+    def fake_model(*_args, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            raise AppError(ErrorCode.TIMEOUT, "上游调用超时")
+        return SimpleNamespace(text=json.dumps(
+            [{"name": f"用例{len(calls)}", "strategy": "正向", "priority": "HX"}]
+        ))
+
+    monkeypatch.setattr(routes, "call_agent_model", fake_model)
+    result = routes.execute_generate_cases(
+        CaseAiGenerateIn(source_text="登录需求", max_count=30, strategy_weights={"positive": 100}),
+        cases_db, _actor(),
+    )
+    assert [item["name"] for item in result["items"]] == ["用例2"]
+    partial = [check for check in result["checks"] if check["code"] == "partial_generation"]
+    assert partial and partial[0]["level"] == "warning" and "TIMEOUT" in partial[0]["message"]
+
+
+def test_generate_reports_timeout_when_every_batch_times_out(cases_db, monkeypatch):
+    """全部批次超时报 TIMEOUT，而不是笼统的 UPSTREAM。"""
+    def timeout(*_args, **_kwargs):
+        raise AppError(ErrorCode.TIMEOUT, "上游调用超时")
+
+    monkeypatch.setattr(routes, "call_agent_model", timeout)
+    with pytest.raises(AppError) as error:
+        routes.execute_generate_cases(CaseAiGenerateIn(source_text="登录需求", max_count=20), cases_db, _actor())
+    assert error.value.code == ErrorCode.TIMEOUT
 
 
 def test_generate_rejects_when_selected_strategy_has_no_cases(cases_db, monkeypatch):
@@ -781,7 +814,8 @@ def test_generate_flags_pending_items_and_reports_missing_name(cases_db, monkeyp
     ]
     monkeypatch.setattr(routes, "call_agent_model", lambda *a, **k: SimpleNamespace(text=json.dumps(output)))
     result = routes.execute_generate_cases(
-        CaseAiGenerateIn(source_text="登录需求", strategy_weights={"positive": 100}),
+        # 15 条只发一批：丢弃统计按批累计，单批才能精确对应这份模型输出。
+        CaseAiGenerateIn(source_text="登录需求", max_count=15, strategy_weights={"positive": 100}),
         cases_db, _actor(),
     )
     assert [item["pending_complete"] for item in result["items"]] == [False, True]

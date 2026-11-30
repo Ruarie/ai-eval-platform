@@ -3,40 +3,44 @@
 执行流程：
 1. 读任务快照 ``case_source``（file_id 或 text）：文本类（PRD/OpenAPI/Markdown）
    经 Agent 协议档 LLM 按六策略配比生成；Excel 由 openpyxl 抽取文本行后同路生成；
-2. 规模口径：目标中等 45 条，硬上限 80（PRD：简单/中/复杂 20/45/80），
-   超上限 → failed 提示拆分，禁止灌水；
+2. 规模口径：目标中等 45 条，硬上限 80（PRD：简单/中/复杂 20/45/80）；
+   分批计划总数受 80 约束，合并后按配比裁剪到目标条数；
 3. 自检红字（P0）：无核心正向、缺约束反向 → 写入 ``case_sets.checks``；
 4. 落库用例集（generated）与用例行，任务转 ``awaiting_case_confirm``，
    ``expires_at = now + 72h``；确认/废弃由 api 侧 confirm/cancel 联动任务终态，
    72h 未确认由主循环扫描器取消；
-5. 5 分钟总预算：LLM 调用超时 280s，超时 → failed(TIMEOUT)。
+5. 分批与时限：按 ``shared.casegen.plan_generation_batches`` 拆成每批 ≤15 条，
+   最多 3 批并发、单批 180s，整单 5 分钟。任一批失败只损失该批，全部失败才按
+   真实原因（TIMEOUT / BUDGET_EXCEEDED / UPSTREAM）失败。
 
-prompt 与解析口径镜像 ``api/app/routers/cases.py`` 的 ai-generate（中文策略名、
-JSON 数组输出、配比校正），修改任一侧必须同步另一侧。
+分批计划、提示词、解析与失败归因由 ``shared.case_preview`` / ``shared.casegen``
+提供，与页面生成（Worker ``case_ai``）共用同一份实现。
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 from datetime import timedelta
 from pathlib import Path
 
+from shared.case_preview import (
+    BATCH_PARALLELISM,
+    BATCH_TIMEOUT_S,
+    describe_failure,
+    partial_notice,
+    run_generation_batches,
+)
 from shared.casegen import (
     MAX_COUNT,
     MODEL_RESERVED_KEYS,
     SOURCE_MAX_CHARS,
     TARGET_COUNT,
-    build_prompts,
     clip_source,
     dedupe_cases,
-    generation_token_budget,
-    module_label,
-    parse_cases_with_stats,
+    plan_generation_batches,
     rebalance_with_stats,
     selfcheck,
-    split_sections,
     validate_strategy_weights,
 )
 from sqlalchemy.orm import Session
@@ -55,19 +59,16 @@ from .models import (
     utcnow,
 )
 from .profile_env import profile_connection, read_profile_env
-from .protocol import ProtocolCallError, call_protocol
+from .protocol import call_protocol
 from .task_state import claim_running_task_for_terminal_write, is_cancelled, is_lease_lost
 
 logger = logging.getLogger("worker.testcase")
 
 # ─── 超时与确认窗口口径（PRD 5.4.1） ───
-LLM_TIMEOUT_S = 280.0  # 单次 LLM 调用超时；总预算 5 分钟留 20s 落库余量
-# 整单生成总预算：分段最多 12 批，串行叠加会把单任务拖到半小时以上。
-# 到预算即停止后续批次，已生成部分照常落库（有结果就能人工审核）。
+# 整单生成总时限（PRD：5 分钟）。到时限后不再派发新批次，已完成的批次照常落库。
+# 3 路并发下 60 条（4 批）约两轮，单批 180s 上限内可以完成。
 TOTAL_GENERATION_BUDGET_S = 300.0
 CONFIRM_WINDOW_H = 72  # 确认窗口：72h 未确认由扫描器取消
-# 输出被 max_tokens 截断时的重试上限，与 api 侧 llm_client 同口径。
-TRUNCATION_RETRY_CEILING = 32768
 
 
 def _fail(db: Session, task: Task, code: str, message: str) -> None:
@@ -300,176 +301,112 @@ def run_testcase(task_id: str) -> None:
             logger.info("testcase task %s cancelled before LLM call, skip", task_id)
             return
 
-        # ─── 分批生成：按需求分节，每次只产 6–10 条 ───
-        # 单次直出 40+ 条时，推理模型会把 max_tokens 全花在思考上、正文为空
-        # （实测 hy4 单模块 16K 预算输出 0 字符）。分批后每批输出小、思考可控，
-        # 也避免撞上单次输出上限。
-        sections = split_sections(source_text)
+        # ─── 分批生成：按需求分节，再按条数拆成每批 ≤15 条 ───
+        # 单次直出 40+ 条时，推理模型会把 max_tokens 全花在思考上、正文为空，
+        # 且 16384 输出上限只够约 34 条。线上曾出现无标题需求 60 条被当成一批、
+        # 280s 未返回、整单 0 条；按条数拆批后单批小、可并发，失败只损失该批。
+        plan = plan_generation_batches(source_text, max_count)
         logger.info(
-            "testcase task %s split: sections=%d chars=%d titles=%s",
-            task_id, len(sections), len(source_text),
-            [item["title"][:16] for item in sections][:6],
+            "testcase task %s plan: batches=%d chars=%d targets=%s",
+            task_id, len(plan), len(source_text), [item["target"] for item in plan][:12],
         )
-        if len(sections) <= 1:
-            batches: list[tuple[str, str, int]] = [("全文", source_text, max_count)]
-        else:
-            per_section = min(10, max(6, -(-max_count // len(sections))))
-            batches = [(item["title"], item["text"], per_section) for item in sections]
+        # 批次在线程池里调用模型：先把 ORM 属性读成普通值，线程内不得触碰会话。
+        protocol_name = profile.protocol
+        anthropic_version = profile.anthropic_version
+        full_url = read_profile_env(profile.id).full_url
+        session_id = task.session_id
 
-        def invoke(system_prompt: str, user_prompt: str, budget: int, timeout_s: float = LLM_TIMEOUT_S):
+        def invoke(system_prompt: str, user_prompt: str, **kwargs):
             return call_protocol(
-                protocol=profile.protocol,
+                protocol=protocol_name,
                 base_url=base_url,
-                full_url=read_profile_env(profile.id).full_url,
+                full_url=full_url,
                 model=model,
                 api_key=api_key,
                 messages=[{"role": "user", "content": user_prompt}],
                 system=system_prompt,
-                temperature=0.3,
-                max_tokens=budget,
-                anthropic_version=profile.anthropic_version,
-                timeout_s=timeout_s,
+                anthropic_version=anthropic_version,
+                **kwargs,
             )
 
-        collected: list[dict] = []
-        failed_batches: list[str] = []
-        truncated_batches = 0
-        total_batches = len(batches)
-        deadline_at = time.monotonic() + TOTAL_GENERATION_BUDGET_S
-        deadline_hit = False
-        for index, (title, body, per_batch) in enumerate(batches, start=1):
-            if is_cancelled(db, task.id):
-                logger.info("testcase task %s cancelled during batched generation", task_id)
+        budget_s = TOTAL_GENERATION_BUDGET_S
+        lease_lost = False
+
+        def should_stop() -> bool:
+            """批次间检查取消与租约；只在主线程调用，可以安全使用本任务的会话。"""
+            nonlocal lease_lost
+            if is_lease_lost(task_id):
+                # 租约丢失说明任务已被其它节点接管：继续调用只会白烧 token，
+                # 且结果无法落库（终止写入会拿不到任务行）。
+                lease_lost = True
+                return True
+            return is_cancelled(db, task_id)
+
+        def on_batch(outcome, result) -> None:
+            if result.code:
+                logger.warning("testcase batch %s failed: %s", result.title, result.code)
                 return
-            # 租约丢失说明任务已被其它节点接管：继续调用只会白烧 token，
-            # 且结果无法落库（终止写入会拿不到任务行）。
-            if is_lease_lost(task.id):
-                logger.warning(
-                    "testcase task %s lease lost, stop at batch %d/%d (collected=%d)",
-                    task_id, index, total_batches, len(collected),
-                )
-                return
-            remaining = deadline_at - time.monotonic()
-            if remaining <= 0:
-                deadline_hit = True
-                logger.warning(
-                    "testcase task %s total budget exhausted at batch %d/%d (collected=%d)",
-                    task_id, index, total_batches, len(collected),
-                )
-                break
-            # 传小节名约束 module：模型自创模块名会让同一功能域被拆成多块。
-            system, user = build_prompts(
-                body, per_batch, weights=weights, module_name=module_label(title)
+            logger.info(
+                "testcase batch %s -> %d cases%s",
+                result.title, len(result.cases), " (salvaged)" if result.salvaged else "",
             )
-            budget = generation_token_budget(per_batch)
-            batch_timeout = max(1.0, min(LLM_TIMEOUT_S, remaining))
-            try:
-                result = invoke(system, user, budget, timeout_s=batch_timeout)
-                # 单批被截断时抬预算重试一次，仍截断则记为该批失败。
-                if (
-                    getattr(result, "finish_reason", None) == "length"
-                    and budget < TRUNCATION_RETRY_CEILING
-                ):
-                    budget = min(TRUNCATION_RETRY_CEILING, budget * 2)
-                    leftover = max(1.0, min(LLM_TIMEOUT_S, deadline_at - time.monotonic()))
-                    result = invoke(system, user, budget, timeout_s=leftover)
-            except ProtocolCallError as exc:
-                failed_batches.append(f"{title}({exc.code})")
-                logger.warning("testcase batch %s failed: %s", title, exc.code)
-                continue
-            batch_text = (result.text or "").strip()
-            if getattr(result, "finish_reason", None) == "length" or not batch_text:
-                if getattr(result, "finish_reason", None) == "length":
-                    truncated_batches += 1
-                failed_batches.append(title)
-                logger.warning(
-                    "testcase batch %s empty_or_truncated finish=%s",
-                    title, getattr(result, "finish_reason", None),
-                )
-                continue
-            try:
-                part, part_stats = parse_cases_with_stats(batch_text)
-            except (ValueError, json.JSONDecodeError):
-                failed_batches.append(title)
-                logger.warning("testcase batch %s unparsable", title)
-                continue
-            if not part:
-                # 模型返回了合法 JSON 但内容全被丢弃：按失败计，避免"成功 9 批却只出 8 条"。
-                failed_batches.append(f"{title}(解析后为空 {part_stats})")
-                logger.warning("testcase batch %s parsed empty stats=%s", title, part_stats)
-                continue
-            collected.extend(part)
-            logger.info("testcase batch %s -> %d cases", title, len(part))
+            done = len(outcome.results)
             push_ws(
-                task.session_id,
+                session_id,
                 "progress",
                 {
-                    "percent": 20 + int(60 * index / total_batches),
-                    "done": len(collected),
+                    "percent": 20 + int(60 * done / max(1, outcome.total)),
+                    "done": len(outcome.cases),
                     "total": max_count,
-                    "message": f"已生成 {len(collected)} 条（{index}/{total_batches} 批）",
+                    "message": f"已生成 {len(outcome.cases)} 条（{done}/{outcome.total} 批）",
                 },
-                task_id=task.id,
+                task_id=task_id,
             )
 
-        if not collected:
-            if deadline_hit:
-                _fail(
-                    db, task, "TIMEOUT",
-                    f"生成超过总预算 {int(TOTAL_GENERATION_BUDGET_S)}s 仍未产出可用用例，"
-                    "请减少条数或拆分需求后重试",
-                )
-            # 全部批次都因长度上限失败时，给可操作的预算错误而不是笼统的上游失败。
-            elif truncated_batches == total_batches:
-                _fail(
-                    db, task, "BUDGET_EXCEEDED",
-                    f"模型输出被长度上限截断（max_tokens={budget}），"
-                    "请减少生成条数或拆分需求后重试",
-                )
-            else:
-                _fail(
-                    db, task, "UPSTREAM",
-                    f"模型未产出可用用例（{len(failed_batches)}/{total_batches} 批失败），"
-                    "可减少条数或拆分需求后重试",
-                )
-            return
-        if deadline_hit:
-            db.add(TaskEvent(
-                task_id=task.id, event="progress",
-                message=(
-                    f"生成达到总预算 {int(TOTAL_GENERATION_BUDGET_S)}s，"
-                    f"仅保留已完成的 {len(collected)} 条，剩余批次未执行"
-                ),
-            ))
-            db.commit()
-        if failed_batches:
-            db.add(TaskEvent(
-                task_id=task.id, event="progress",
-                message=(
-                    f"分批生成：{total_batches - len(failed_batches)}/{total_batches} 批成功；"
-                    f"失败批次：{'、'.join(failed_batches[:5])}"
-                ),
-            ))
-            db.commit()
-        cases = collected
-        logger.info(
-            "testcase task %s batched total=%d failed=%d truncated=%d",
-            task_id, len(collected), len(failed_batches), truncated_batches,
+        outcome = run_generation_batches(
+            source_text, max_count, weights, invoke,
+            deadline_at=time.monotonic() + budget_s,
+            batch_timeout_s=BATCH_TIMEOUT_S,
+            parallelism=BATCH_PARALLELISM,
+            should_stop=should_stop,
+            on_batch=on_batch,
+            batches=plan,
         )
-        parse_stats = {"dropped_missing_name": 0, "dropped_non_object": 0}
-
-        # ─── 去重与规模闸门 ───
-        # 注意：分批生成时每批已经解析并累计到 collected，这里**不能**再解析
-        # 最后一次模型响应，否则会把累计结果覆盖成最后一批的 8 条。
-        # 先去重再判上限与裁剪：重复项属于灌水，不应让整单失败，也不该按配额
-        # 挤掉真正不同的用例。
-        cases, dropped_duplicate = dedupe_cases(cases)
-        if len(cases) > MAX_COUNT:
-            _fail(
-                db, task, "VALIDATION",
-                f"生成 {len(cases)} 条超过上限 {MAX_COUNT} 条，请拆分需求文档后重新发起",
+        if outcome.stopped:
+            logger.info(
+                "testcase task %s stopped (%s) after %d/%d batches (collected=%d)",
+                task_id, "lease lost" if lease_lost else "cancelled",
+                len(outcome.results), outcome.total, len(outcome.cases),
             )
             return
+
+        if not outcome.cases:
+            code, message = describe_failure(outcome, budget_s)
+            _fail(db, task, code, message)
+            return
+        notice = partial_notice(outcome)
+        if notice:
+            db.add(TaskEvent(task_id=task.id, event="progress", message=notice))
+            db.commit()
+        salvaged = sum(1 for item in outcome.results if item.salvaged)
+        if salvaged:
+            db.add(TaskEvent(
+                task_id=task.id, event="progress",
+                message=f"{salvaged} 批输出被长度上限截断，已保留其中完整的用例",
+            ))
+            db.commit()
+        cases = outcome.cases
+        logger.info(
+            "testcase task %s batched total=%d failed=%d skipped=%d",
+            task_id, len(cases), len(outcome.failures), outcome.skipped,
+        )
+        parse_stats = outcome.parse_stats()
+
+        # ─── 去重与配比裁剪 ───
+        # 先去重再裁剪：重复项属于灌水，不应按配额挤掉真正不同的用例。
+        # 计划总数已受 MAX_COUNT 约束，配比裁剪再收敛到 max_count，不会再因
+        # 「多批合计略超 80」把已经生成的用例整单判失败。
+        cases, dropped_duplicate = dedupe_cases(cases)
         cases, dropped = rebalance_with_stats(cases, max_count, weights=weights)
         if not cases:
             _fail(db, task, "UPSTREAM", "模型输出经配比校正后无有效用例")

@@ -11,7 +11,13 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
-from shared.case_preview import PreviewError, generate_candidates, run_compare
+from shared.case_preview import (
+    DEADLINE_GRACE_S,
+    GENERATION_TIMEOUT_S,
+    PreviewError,
+    generate_candidates,
+    run_compare,
+)
 from shared.casegen import MAX_COUNT, build_review_prompt, parse_review
 from sqlalchemy.orm import Session
 
@@ -22,10 +28,15 @@ from .protocol import ProtocolCallError, call_protocol
 
 logger = logging.getLogger("worker.case_ai")
 
-CASE_AI_LEASE_SECONDS = 420
 REVIEW_TIMEOUT_S = 150.0
 REVIEW_MAX_TOKENS = 4096
 TRUNCATION_RETRY_CEILING = 32768
+# 租约必须覆盖最坏执行时长，否则多副本时健康任务会被别的节点判失联、结果被丢弃。
+# 生成/对比由共享截止时间收束在 GENERATION_TIMEOUT_S 加宽限内（旧实现单次 280s
+# 再叠加截断重试可达 560s，超过旧租约 420s）；评审最多两次调用。再留 60s 落库余量。
+CASE_AI_LEASE_SECONDS = int(
+    max(GENERATION_TIMEOUT_S + DEADLINE_GRACE_S, REVIEW_TIMEOUT_S * 2) + 60
+)
 
 
 def claim_next_case_ai_job(db: Session) -> str | None:
@@ -129,27 +140,41 @@ def _snapshot(profile: ProtocolProfile) -> SimpleNamespace:
     )
 
 
-def _invoke(profile: Any, system: str, user: str, *, temperature: float, max_tokens: int, timeout_s: float) -> Any:
-    """按协议档调用模型。输出被截断时抬一次预算，仍截断则报预算不足。"""
+def _caller(profile: Any) -> Any:
+    """返回只做一次协议调用的函数，供分批生成使用。
+
+    截断重试、部分结果抢救与失败归因由 ``shared.case_preview`` 的批次执行器
+    统一处理；这里再重试会让同一批调用叠加两层重试、突破整单截止时间。
+    """
     base_url, model, api_key = profile_connection(profile, allow_global_alias=True)
     if not base_url or not model or not api_key:
         raise PreviewError("VALIDATION", f"Agent 协议档「{profile.name}」未配置完整")
     full_url = read_profile_env(profile.id).full_url
+    protocol_name = profile.protocol
+    anthropic_version = getattr(profile, "anthropic_version", None)
 
-    def once(budget: int) -> Any:
+    def call(system: str, user: str, **kwargs: Any) -> Any:
         return call_protocol(
-            protocol=profile.protocol,
+            protocol=protocol_name,
             base_url=base_url,
             full_url=full_url,
             model=model,
             api_key=api_key,
             messages=[{"role": "user", "content": user}],
             system=system,
-            temperature=temperature,
-            max_tokens=budget,
-            anthropic_version=getattr(profile, "anthropic_version", None),
-            timeout_s=timeout_s,
+            anthropic_version=anthropic_version,
+            **kwargs,
         )
+
+    return call
+
+
+def _invoke(profile: Any, system: str, user: str, *, temperature: float, max_tokens: int, timeout_s: float) -> Any:
+    """评审用的单次调用：输出被截断时抬一次预算，仍截断则报预算不足。"""
+    call = _caller(profile)
+
+    def once(budget: int) -> Any:
+        return call(system, user, temperature=temperature, max_tokens=budget, timeout_s=timeout_s)
 
     result = once(max_tokens)
     if getattr(result, "finish_reason", None) == "length":
@@ -172,7 +197,7 @@ def _run_generate(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
         str(payload.get("source_text") or ""),
         int(payload.get("max_count") or 45),
         dict(payload.get("strategy_weights") or {}),
-        lambda system, user, **kwargs: _invoke(profile, system, user, **kwargs),
+        _caller(profile),
     )
     result["source_truncated"] = bool(payload.get("source_truncated"))
     return result
@@ -184,12 +209,20 @@ def _run_compare(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
         raise PreviewError("VALIDATION", "对比需要两个协议档")
     snapshots = [_snapshot(_agent_profile(db, profile_id)) for profile_id in profile_ids]
     db.commit()
+    callers: dict[str, Any] = {}
+
+    def call_profile(profile: Any, system: str, user: str, **kwargs: Any) -> Any:
+        # 连接参数按侧缓存：每批都重新解密密钥和读 env 文件没有意义。
+        if profile.id not in callers:
+            callers[profile.id] = _caller(profile)
+        return callers[profile.id](system, user, **kwargs)
+
     result = run_compare(
         snapshots,
         str(payload.get("source_text") or ""),
         int(payload.get("max_count") or 45),
         dict(payload.get("strategy_weights") or {}),
-        lambda profile, system, user, **kwargs: _invoke(profile, system, user, **kwargs),
+        call_profile,
     )
     result["source_truncated"] = bool(payload.get("source_truncated"))
     return result

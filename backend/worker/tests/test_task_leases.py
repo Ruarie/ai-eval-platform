@@ -226,6 +226,8 @@ def test_generation_stops_after_batch_when_lease_lost(worker_db_factory, monkeyp
         "https://example.test", "local", "local-test-placeholder",
     ))
     monkeypatch.setattr(testcase, "read_profile_env", lambda _id: SimpleNamespace(full_url=False))
+    # 并发时在途批次已经发出，只能在下一轮派发前停止；串行执行才能精确断言调用次数。
+    monkeypatch.setattr(testcase, "BATCH_PARALLELISM", 1)
     calls: list[dict] = []
 
     def model(**kwargs):

@@ -178,11 +178,14 @@ def test_generation_honors_snapshot_count_and_weights(worker_db_factory, monkeyp
         assert [row.name for row in db.query(CaseItem).order_by(CaseItem.sort_order)] == ["正向1", "正向2"]
 
 
-@pytest.mark.parametrize("max_count,budget", [(10, 8192), (45, 16384), (80, 16384)])
+@pytest.mark.parametrize("max_count,batches", [(10, 1), (45, 3), (80, 6)])
 def test_generation_keeps_short_model_output_with_target_quota(
-    worker_db_factory, monkeypatch, max_count, budget,
+    worker_db_factory, monkeypatch, max_count, batches,
 ):
-    """模型少于目标条数时按目标配比裁剪，不对实际返回数再次缩额。"""
+    """按每批 ≤15 条拆分、每批预算不触顶；重复的短输出去重后按目标配比保留。
+
+    旧口径把 45/80 条当一批、预算顶到 16384，只够约 34 条，必然截断或超时。
+    """
     with worker_db_factory() as db:
         db.add(ProtocolProfile(
             id="profile", name="local", protocol="openai_chat",
@@ -212,12 +215,125 @@ def test_generation_keeps_short_model_output_with_target_quota(
     monkeypatch.setattr(testcase, "call_protocol", fake_model)
 
     testcase.run_testcase("task")
-    assert calls[0]["max_tokens"] == budget
+    assert len(calls) == batches
+    assert all(call["max_tokens"] < 16384 for call in calls)
     with worker_db_factory() as db:
         assert db.get(Task, "task").status == "awaiting_case_confirm"
-        assert [row.name for row in db.query(CaseItem).order_by(CaseItem.sort_order)] == [
-            "正向1", "正向2", "正向3",
-        ]
+        assert sorted(row.name for row in db.query(CaseItem)) == ["正向1", "正向2", "正向3"]
+
+
+def _plain_task(db, text: str, max_count: int):
+    """登记协议档与一条无标题需求的用例任务（线上故障同形态）。"""
+    db.add(ProtocolProfile(
+        id="profile", name="local", protocol="openai_chat",
+        base_url="https://example.test", model="local",
+    ))
+    db.add(Setting(key="agent_profile_id", value="profile"))
+    db.add(Task(
+        id="task", kind="testcase", status="running", created_by="owner",
+        claimed_by_worker_id="worker", claim_expires_at=utcnow() + timedelta(minutes=1),
+        config={"case_source": {"text": text}, "max_count": max_count},
+    ))
+    db.commit()
+
+
+def _stub_connection(monkeypatch):
+    monkeypatch.setattr(testcase, "profile_connection", lambda *_a, **_k: (
+        "https://example.test", "local", "local-test-placeholder",
+    ))
+    monkeypatch.setattr(testcase, "read_profile_env", lambda _id: SimpleNamespace(full_url=False))
+
+
+def _batch_output(serial, count: int) -> str:
+    """每批返回带新需求编号的用例，避免被名称或近似去重吞掉。"""
+    import json
+
+    rows = []
+    for _ in range(count):
+        number = next(serial)
+        rows.append({
+            "name": f"规则 {number} 的校验", "strategy": "正向", "priority": "HX",
+            "feature_point": f"FR-{number:03d}", "expected": "提示保存成功",
+        })
+    return json.dumps(rows, ensure_ascii=False)
+
+
+def test_unheaded_60_case_request_is_split_and_keeps_partial_success(worker_db_factory, monkeypatch):
+    """线上故障复现：无标题需求 60 条不再单批；一批超时只损失该批，其余照常落库。"""
+    import itertools
+    import threading
+
+    from app.protocol import ProtocolCallError
+
+    lines = "\n".join(f"{index}. 登录规则 {index}：密码错误 5 次锁定" for index in range(1, 25))
+    with worker_db_factory() as db:
+        _plain_task(db, lines, 60)
+    _stub_connection(monkeypatch)
+    calls = []
+    lock = threading.Lock()
+    serial = itertools.count(1)
+
+    def model(**kwargs):
+        content = kwargs["messages"][0]["content"]
+        with lock:
+            calls.append(kwargs)
+            # 批次并发执行，按本批负责的条目决定失败批次，不依赖调用先后。
+            if "- 1. 登录规则 1：" in content:
+                raise ProtocolCallError("TIMEOUT", "上游调用超时")
+            return SimpleNamespace(text=_batch_output(serial, 5), finish_reason="stop")
+
+    monkeypatch.setattr(testcase, "call_protocol", model)
+    testcase.run_testcase("task")
+
+    assert len(calls) == 4
+    assert all("不超过 15 条" in call["messages"][0]["content"] for call in calls)
+    # 每个子批次只负责一部分条目，减少跨批重复。
+    assert all("本批只负责以下条目" in call["messages"][0]["content"] for call in calls)
+    # 无标题需求不能把「第 1 段」当模块名强加给模型。
+    assert all("module 字段必须原样填" not in call["system"] for call in calls)
+    with worker_db_factory() as db:
+        task = db.get(Task, "task")
+        assert task.status == "awaiting_case_confirm"
+        assert db.query(CaseItem).count() == 15
+        messages = [row.message for row in db.query(TaskEvent)]
+        assert any("3/4 批成功" in message and "TIMEOUT" in message for message in messages)
+
+
+def test_all_batches_timing_out_reports_timeout_not_upstream(worker_db_factory, monkeypatch):
+    """所有批次都超时时报 TIMEOUT；旧实现把它误报成 UPSTREAM「批失败」。"""
+    from app.protocol import ProtocolCallError
+
+    with worker_db_factory() as db:
+        _plain_task(db, "登录需求：密码错误 5 次锁定账号", 30)
+    _stub_connection(monkeypatch)
+
+    def model(**_kwargs):
+        raise ProtocolCallError("TIMEOUT", "上游调用超时")
+
+    monkeypatch.setattr(testcase, "call_protocol", model)
+    testcase.run_testcase("task")
+    with worker_db_factory() as db:
+        task = db.get(Task, "task")
+        assert task.status == "failed"
+        assert task.result["error_code"] == "TIMEOUT"
+        assert "2/2 批超时" in task.result["error_message"]
+
+
+def test_truncated_batch_keeps_complete_objects_when_retry_also_truncates(worker_db_factory, monkeypatch):
+    """两次都被截断时保留已完整的用例，而不是把已付费输出整批丢弃。"""
+    with worker_db_factory() as db:
+        _truncation_task(db)
+    _stub_connection(monkeypatch)
+    partial = '[{"name":"正向1","strategy":"正向","priority":"HX","expected":"成功"},{"name":"半'
+
+    monkeypatch.setattr(testcase, "call_protocol", lambda **_k: SimpleNamespace(
+        text=partial, finish_reason="length",
+    ))
+    testcase.run_testcase("task")
+    with worker_db_factory() as db:
+        assert db.get(Task, "task").status == "awaiting_case_confirm"
+        assert [row.name for row in db.query(CaseItem)] == ["正向1"]
+        assert any("长度上限截断" in row.message for row in db.query(TaskEvent))
 
 
 def test_confirmation_expiry_only_cancels_eligible_locked_rows(worker_db_factory, monkeypatch):

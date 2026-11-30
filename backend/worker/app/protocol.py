@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -27,6 +28,8 @@ SUPPORTED_PROTOCOLS = ("openai_chat", "openai_responses", "anthropic_messages")
 
 # 非流式调用被测模型的默认超时秒数
 DEFAULT_TIMEOUT_S = 30.0
+# 分块读取响应体的块大小：块间检查墙钟时限。
+_READ_CHUNK_BYTES = 64 * 1024
 
 
 class ProtocolCallError(Exception):
@@ -77,10 +80,24 @@ def _finish_reason(protocol: str, data: dict) -> str | None:
 
 
 def _post_json(url: str, body: dict, headers: dict, timeout_s: float) -> dict:
-    """同步 POST JSON 并解析上游响应对象。"""
+    """同步 POST JSON 并解析上游响应对象，``timeout_s`` 同时作为墙钟总时限。
+
+    ``urlopen`` 的 timeout 只约束单次 socket 读：上游每隔几十秒吐一点数据时，
+    整次调用可以无限拖长，任务心跳又在续租，结果就是任务永远停在 running。
+    这里分块读取并在每块之后检查墙钟，超过 ``timeout_s`` 即按超时处理。
+    """
+    deadline = time.monotonic() + timeout_s
     request = Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
     with urlopen(request, timeout=timeout_s) as response:
-        return json.loads(response.read().decode())
+        chunks: list[bytes] = []
+        while True:
+            if time.monotonic() > deadline:
+                raise TimeoutError("上游响应超过总时限")
+            chunk = response.read(_READ_CHUNK_BYTES)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return json.loads(b"".join(chunks).decode())
 
 
 def _norm_usage(data: dict, *, anthropic: bool) -> dict:
@@ -184,6 +201,10 @@ def call_protocol(
         if "timed out" in reason:
             raise ProtocolCallError("TIMEOUT", "上游调用超时") from exc
         raise ProtocolCallError("UPSTREAM", "上游连接失败") from exc
+    except (OSError, HTTPException) as exc:
+        # 连接被重置、响应体读到一半断开（IncompleteRead / RemoteDisconnected）
+        # 都是上游问题，不能落成 INTERNAL 让人以为是平台缺陷。
+        raise ProtocolCallError("UPSTREAM", "上游连接中断") from exc
 
     latency_ms = round((time.perf_counter() - started) * 1000)
     try:

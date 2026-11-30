@@ -475,3 +475,49 @@ def test_selfcheck_flags_missing_p0_requirement_id():
         "name": "撤回", "strategy": "状态迁移", "priority": "HX", "feature_point": "FR-204 撤回",
     }]
     assert all(item["code"] != "missing_p0" for item in casegen.selfcheck(covered, source_text=source))
+
+
+def test_plan_splits_unheaded_source_by_case_count():
+    """线上故障形态：1522 字、无 ## 标题、60 条。旧实现整单一批，现按 ≤15 条拆成 4 批。"""
+    source = "\n".join(f"{index}. 登录规则 {index}：密码错误 5 次锁定" for index in range(1, 40))
+    plan = casegen.plan_generation_batches(source, 60)
+    assert [item["target"] for item in plan] == [15, 15, 15, 15]
+    assert all(item["module"] == "" for item in plan)
+    # 子批次各负责一段条目，且合起来覆盖全部条目、互不重叠。
+    focus = [rule for item in plan for rule in item["focus"]]
+    assert len(focus) == len(set(focus)) == len(casegen.requirement_rules(source))
+
+
+def test_plan_keeps_heading_modules_and_respects_hard_cap():
+    """有标题的节保留模块约束；12 节 × 每节至少 6 条也不能超过 80 条上限。"""
+    source = "\n".join(f"## 4.{index} 模块{index}\nFR-{index:03d} 规则{index}" for index in range(1, 13))
+    plan = casegen.plan_generation_batches(source, 80)
+    assert sum(item["target"] for item in plan) <= casegen.MAX_COUNT
+    assert all(item["target"] <= casegen.MAX_CASES_PER_BATCH for item in plan)
+    assert plan[0]["module"] == "模块1"
+    two = casegen.plan_generation_batches("## 4.1 登录\nFR-1\n## 4.2 支付\nFR-2", 60)
+    # 旧口径 2 节时每节封顶 10 条，60 条最多只能生成 20 条。
+    assert sum(item["target"] for item in two) == 60
+
+
+def test_plan_small_request_is_single_batch():
+    assert [item["target"] for item in casegen.plan_generation_batches("登录需求", 2)] == [2]
+    assert casegen.plan_generation_batches("   ", 10) == []
+    assert casegen.split_count(80, 15) == [14, 14, 13, 13, 13, 13]
+
+
+def test_salvage_cases_keeps_complete_objects_from_truncated_output():
+    """被截断的数组只保留完整对象；缺 name 的对象与半截对象都不进入结果。"""
+    text = '```json\n[{"name":"A","strategy":"positive"},{"strategy":"正向"},{"name":"B"},{"name":"半'
+    salvaged = casegen.salvage_cases(text)
+    assert [item["name"] for item in salvaged] == ["A", "B"]
+    assert salvaged[0]["strategy"] == "正向"
+    assert casegen.salvage_cases("没有数组") == []
+
+
+def test_build_prompts_focus_limits_batch_scope():
+    """子批次只列本批条目，不再把整份规则清单重复塞给每一批。"""
+    source = "FR-001 登录\nFR-002 注册\nFR-003 找回密码"
+    _, user = casegen.build_prompts(source, 5, focus=["FR-002 注册"])
+    assert "本批只负责以下条目" in user and "FR-002 注册" in user
+    assert "- FR-001" not in user

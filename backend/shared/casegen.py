@@ -24,6 +24,13 @@ TOKENS_PER_CASE = 420
 OUTPUT_TOKEN_FLOOR = 8192
 OUTPUT_TOKEN_CEILING = 16384
 
+# 单批最多请求的条数。16384 的输出上限按 420 token/条只够约 34 条，45/60/80 条
+# 一次性生成必然截断或超时（线上 60 条单批 280s 未返回，整单 0 条）。
+# 15 条一批的输出约 8K token，单批耗时可控，失败也只损失这一批。
+MAX_CASES_PER_BATCH = 15
+# 多节文档每节至少请求的条数：节太碎时仍保证每个功能域都有用例。
+MIN_CASES_PER_SECTION = 6
+
 
 def generation_token_budget(target_count: int) -> int:
     """按条数估算输出预算，供 API 与 Worker 共用。
@@ -252,6 +259,8 @@ def _merge_sections(sections: list[dict], max_chars: int, max_sections: int) -> 
                         # 合并后标题保留两段，避免"4.1"段里混着 4.2 的内容。
                         "title": f"{current['title']} + {sections[index + 1]['title']}"[:60],
                         "text": current["text"] + "\n" + sections[index + 1]["text"],
+                        # 合并节跨两个模块，不能再用标题约束 module。
+                        "heading": False,
                     }
                 )
                 index += 2
@@ -288,8 +297,9 @@ def split_sections(
     if len(picked) < 2:
         picked = list(all_heads)
     if len(picked) < 2:
+        # 按长度硬切的块没有业务含义，heading=False 表示不能拿标题当 module。
         return [
-            {"title": f"第 {index + 1} 段", "text": block}
+            {"title": f"第 {index + 1} 段", "text": block, "heading": False}
             for index, block in enumerate(_split_long(text, max_chars))
         ]
 
@@ -309,8 +319,98 @@ def split_sections(
         parts = _split_long(chunk, max_chars)
         for part_index, part in enumerate(parts):
             suffix = f"（{part_index + 1}）" if part_index else ""
-            sections.append({"title": f"{title}{suffix}", "text": part})
+            sections.append({"title": f"{title}{suffix}", "text": part, "heading": True})
     return _merge_sections(sections, max_chars, max_sections)
+
+
+def split_count(total: int, size: int) -> list[int]:
+    """把 ``total`` 条拆成若干份、每份不超过 ``size``，各份条数尽量均匀。
+
+    80 条按 15 拆成 ``[14, 14, 13, 13, 13, 13]`` 而不是 ``[15×5, 5]``，
+    避免最后一批过小、各批耗时差距过大。
+    """
+    if total <= 0:
+        return []
+    size = max(1, size)
+    parts = -(-total // size)
+    base, extra = divmod(total, parts)
+    return [base + 1 if index < extra else base for index in range(parts)]
+
+
+def _partition(items: list[str], parts: int) -> list[list[str]]:
+    """把条目按原顺序切成 ``parts`` 组连续片段（相邻规则多属同一功能域）。"""
+    sizes = split_count(len(items), -(-len(items) // parts))
+    groups: list[list[str]] = []
+    start = 0
+    for size in sizes:
+        groups.append(items[start:start + size])
+        start += size
+    return groups
+
+
+def _focus_groups(text: str, parts: int) -> list[list[str]] | None:
+    """为同一节的多个子批次分配不同的关注条目，减少跨批重复。
+
+    优先用需求编号与硬约束条目；条目不够分时退回非空原文行。仍然不够
+    （例如两三行的短需求要 60 条）时返回 None，由去重兜底。
+    """
+    if parts <= 1:
+        return None
+    rules = requirement_rules(text)
+    if len(rules) >= parts:
+        return _partition(rules, parts)
+    lines = [line.strip() for line in text.splitlines() if len(line.strip()) >= 4]
+    if len(lines) >= parts:
+        return _partition([line[:120] for line in lines], parts)
+    return None
+
+
+def plan_generation_batches(
+    source_text: str,
+    max_count: int,
+    max_per_batch: int = MAX_CASES_PER_BATCH,
+    max_chars: int = 4000,
+    max_sections: int = 12,
+) -> list[dict]:
+    """把一次用例生成拆成若干批，API 页面生成与 Worker 任务共用同一份计划。
+
+    规则：
+    1. 先按 ``split_sections`` 分节；多节时每节至少 ``MIN_CASES_PER_SECTION`` 条，
+       计划总数不超过 ``MAX_COUNT``，保证每个功能域都有用例且不会超上限；
+    2. 单节（或某节）条数超过 ``max_per_batch`` 时按条数再拆子批次，并把该节的
+       需求条目分给不同子批次（``focus``），减少同一规则被重复生成；
+    3. 只有来自真实标题的节才把标题当 module 约束，按长度切出的「第 N 段」不约束。
+
+    返回的每一项：``title``、``text``（本批参与的需求原文）、``target``（本批条数）、
+    ``module``（为空表示不约束）、``focus``（本批负责的条目，None 表示全部）、
+    ``part`` / ``parts``（同一节内的子批次序号）。
+    """
+    sections = split_sections(source_text, max_chars=max_chars, max_sections=max_sections)
+    if not sections or max_count <= 0:
+        return []
+    count = len(sections)
+    if count == 1:
+        per_section = max_count
+    else:
+        per_section = max(min(MIN_CASES_PER_SECTION, max_count), -(-max_count // count))
+        per_section = min(per_section, max(1, MAX_COUNT // count))
+    batches: list[dict] = []
+    for section in sections:
+        sizes = split_count(per_section, max_per_batch)
+        groups = _focus_groups(section["text"], len(sizes))
+        module = module_label(section["title"]) if section.get("heading") else ""
+        for index, size in enumerate(sizes):
+            suffix = f"（{index + 1}/{len(sizes)}）" if len(sizes) > 1 else ""
+            batches.append({
+                "title": f"{section['title']}{suffix}",
+                "text": section["text"],
+                "target": size,
+                "module": module,
+                "focus": groups[index] if groups else None,
+                "part": index + 1,
+                "parts": len(sizes),
+            })
+    return batches
 
 
 def module_label(section_title: str) -> str:
@@ -331,8 +431,13 @@ def build_prompts(
     target_count: int,
     weights: dict[str, int] | None = None,
     module_name: str = "",
+    focus: list[str] | None = None,
 ) -> tuple[str, str]:
-    """组装六策略用例生成的中文 system / user prompt（口径对齐 api ai-generate）。"""
+    """组装六策略用例生成的中文 system / user prompt（口径对齐 api ai-generate）。
+
+    ``focus`` 非空表示同一节被拆成多个子批次，本批只负责其中这些条目；
+    其余条目由其它批次生成，提示词里明确划界以减少跨批重复。
+    """
     weights = validate_strategy_weights(weights)
     ratio_desc = "、".join(f"{STRATEGY_NAMES[key]} {value}%" for key, value in weights.items())
     priority_desc = "、".join(f"{value}（{PRIORITY_LABELS[value]}）" for value in PRIORITY_VALUES)
@@ -378,7 +483,14 @@ def build_prompts(
         )
     rules = requirement_rules(source_text)
     rule_block = ""
-    if rules:
+    if focus:
+        listed = "\n".join(f"- {rule}" for rule in focus)
+        rule_block = (
+            "\n\n本批只负责以下条目（同一份需求的其它条目由其它批次生成，不要重复覆盖）。"
+            "P0 条目一条用例对一条；feature_point 保留编号与规则原词：\n"
+            f"{listed}"
+        )
+    elif rules:
         listed = "\n".join(f"- {rule}" for rule in rules)
         rule_block = (
             "\n\n以下是需求编号条目与硬约束，必须按优先级覆盖：P0 条目一条用例对一条，"
@@ -450,6 +562,37 @@ def parse_cases_with_stats(text: str) -> tuple[list[dict], dict[str, int]]:
 def parse_cases(text: str) -> list[dict]:
     """从容错模型输出提取用例 JSON 数组（允许代码围栏与首尾解释文字）。"""
     return parse_cases_with_stats(text)[0]
+
+
+def salvage_cases(text: str) -> list[dict]:
+    """从被 max_tokens 截断的数组里取出已经完整的用例对象。
+
+    截断输出形如 ``[{...},{...},{"name":"半``：前两条是完整可用的。旧实现整批
+    丢弃，重试仍截断就直接判预算不足，已付费生成的内容全部浪费。这里逐个解码
+    顶层对象，遇到第一个不完整对象即停止；没有完整对象时返回空列表。
+    """
+    cleaned = _strip_code_fence(text)
+    start = cleaned.find("[")
+    if start < 0:
+        return []
+    decoder = json.JSONDecoder()
+    index = start + 1
+    items: list[dict] = []
+    length = len(cleaned)
+    while index < length:
+        while index < length and cleaned[index] in " \t\r\n,":
+            index += 1
+        if index >= length or cleaned[index] != "{":
+            break
+        try:
+            value, index = decoder.raw_decode(cleaned, index)
+        except json.JSONDecodeError:
+            break
+        if isinstance(value, dict) and str(value.get("name") or "").strip():
+            items.append(
+                normalize_case({key: v for key, v in value.items() if key not in MODEL_RESERVED_KEYS})
+            )
+    return items
 
 
 PENDING_FIELDS = ("expected", "steps")
