@@ -55,6 +55,7 @@
 import { ref, watch } from 'vue'
 import { useMessage } from 'naive-ui'
 import { api } from '../../api/http'
+import { getErrorFields, getErrorMessage } from '../../utils/error'
 
 const props = defineProps<{
   show: boolean
@@ -102,13 +103,13 @@ async function handleSave() {
     message.success('成员账号已开通')
     emit('update:show', false)
     emit('success')
-  } catch (err: any) {
-    const fields = err?.fields
-    if (fields && typeof fields === 'object') {
+  } catch (err: unknown) {
+    const fields = getErrorFields(err)
+    if (fields) {
       fieldErrors.value = fields
       message.error('请按提示修正标红项')
     } else {
-      message.error(err?.message || '开通账号失败')
+      message.error(getErrorMessage(err, '开通账号失败'))
     }
   } finally {
     saving.value = false

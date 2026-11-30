@@ -121,8 +121,8 @@ async function saveDocument() {
     editing.value = false
     emit('saved', result)
     message.success('SKILL.md 已保存并写入审计记录')
-  } catch (error: any) {
-    message.error(error?.message || '技能文件保存失败，请刷新预览后重试')
+  } catch (error: unknown) {
+    message.error(getErrorMessage(error, '技能文件保存失败，请刷新预览后重试'))
   } finally {
     saving.value = false
   }

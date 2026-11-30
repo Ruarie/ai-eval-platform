@@ -792,9 +792,9 @@ async function persistCustomCols(datasetId: string, nextCols: CustomColumn[], pr
     })
     const ds = datasets.value.find(item => item.id === datasetId)
     if (ds) ds.column_schema = nextCols.map((col, idx) => ({ key: col.key, name: col.name, type: col.type, sort_order: idx + 1 }))
-  } catch (err: any) {
+  } catch (err: unknown) {
     customColsMap.value[datasetId] = prevCols
-    message.error(err.message || '扩展列保存失败')
+    message.error(getErrorMessage(err, '扩展列保存失败'))
     throw err
   }
 }
@@ -1121,10 +1121,10 @@ async function persistRows(): Promise<boolean> {
     setTimeout(() => { justSaved.value = false }, 1800)
     message.success(unchanged ? '已保存数据集修改' : '已保存提交版本，后续修改仍待保存')
     return unchanged
-  } catch (err: any) {
+  } catch (err: unknown) {
     message.error(err instanceof ApiError && err.code === ErrorCode.CONCURRENCY
       ? '数据集已由其他操作更新，草稿仍保留；请备份草稿后刷新页面对照新版本'
-      : err.message || '保存数据集失败')
+      : getErrorMessage(err, '保存数据集失败'))
     return false
   } finally {
     savingRows.value = false

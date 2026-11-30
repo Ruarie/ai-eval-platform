@@ -106,7 +106,7 @@ async function cancelAll() {
   if (!current.value || stopping.value) return
   stopping.value = current.value.id
   try { await api.collaborations.cancel(current.value.id); await load() }
-  catch (error: any) { loadError.value = error?.message || '停止专家协作失败' }
+  catch (error: unknown) { loadError.value = getErrorMessage(error, '停止专家协作失败') }
   finally { stopping.value = '' }
 }
 
@@ -115,7 +115,7 @@ async function cancelRun(runId: string) {
   if (stopping.value) return
   stopping.value = runId
   try { await api.collaborations.cancelRun(runId); await load() }
-  catch (error: any) { loadError.value = error?.message || '停止专家失败' }
+  catch (error: unknown) { loadError.value = getErrorMessage(error, '停止专家失败') }
   finally { stopping.value = '' }
 }
 

@@ -919,7 +919,7 @@ import CaseReviewDrawer from '../components/drawers/CaseReviewDrawer.vue'
 import CaseReviewFlowDrawer from '../components/drawers/CaseReviewFlowDrawer.vue'
 import RequirementCoverageDrawer from '../components/drawers/RequirementCoverageDrawer.vue'
 import ImportCasesExcelModal from '../components/modals/ImportCasesExcelModal.vue'
-import { getErrorMessage } from '../utils/error'
+import { getErrorMessage, getErrorStatus, getErrorFields } from '../utils/error'
 
 type CaseStrategy = '正向' | '反向' | '边界' | '状态迁移' | '场景' | '等价类'
 type CasePriority = 'HX' | 'FHX' | 'BJ' | 'YC' | 'ZD' | 'BL'
@@ -1635,14 +1635,14 @@ async function persistCases(): Promise<boolean> {
       setTimeout(() => { justSaved.value = false }, 1800)
       message.success(unchanged ? '已保存用例集修改' : '已保存提交版本，后续修改仍待保存')
       return unchanged
-    } catch (err: any) {
-      if (err.status === 409) {
+    } catch (err: unknown) {
+      if (getErrorStatus(err) === 409) {
         if (version === loadVersion && activeSetId.value === set.id) {
           saveConflict.value = true
           hasUnsavedChanges.value = true
         }
         message.warning('用例已在其他窗口更新；本地修改已保留，请备份后刷新核对')
-      } else message.error(err.message || '保存用例集失败')
+      } else message.error(getErrorMessage(err, '保存用例集失败'))
       return false
     } finally {
       savingCases.value = false
@@ -1675,13 +1675,14 @@ async function confirmCaseSet(reason = '') {
     p0Waiver.show = false
     message.success(reason.trim() ? '已按豁免原因确认入库，当前版本已锁定' : '用例集已确认入库，当前版本已锁定')
     await loadCases(set.id)
-  } catch (err: any) {
-    if (err.status === 409) message.warning('用例已在其他窗口更新，请刷新核对后再确认入库')
-    else if (err.fields?.p0_waiver_reason) {
-      p0Waiver.missing = err.fields.missing_p0 || ''
+  } catch (err: unknown) {
+    const fields = getErrorFields(err)
+    if (getErrorStatus(err) === 409) message.warning('用例已在其他窗口更新，请刷新核对后再确认入库')
+    else if (fields?.p0_waiver_reason) {
+      p0Waiver.missing = fields.missing_p0 || ''
       p0Waiver.reason = reason
       p0Waiver.show = true
-    } else message.error(err.message || '确认入库失败')
+    } else message.error(getErrorMessage(err, '确认入库失败'))
   } finally {
     confirmingSet.value = false
   }
@@ -1798,8 +1799,8 @@ async function loadCaseSets() {
         try {
           const task = await api.tasks.get(taskId)
           if (request === caseSetListRequest && route.query.task_id === taskId) missingTaskStatus.value = task.status || 'missing'
-        } catch (err: any) {
-          if (request === caseSetListRequest && route.query.task_id === taskId) missingTaskStatus.value = err.status === 404 ? 'missing' : 'unavailable'
+        } catch (err: unknown) {
+          if (request === caseSetListRequest && route.query.task_id === taskId) missingTaskStatus.value = getErrorStatus(err) === 404 ? 'missing' : 'unavailable'
         }
       }
       return
@@ -1952,9 +1953,9 @@ function confirmDeleteCaseSet(s: CaseSet) {
         if (s.id === activeSetId.value) hasUnsavedChanges.value = false
         await loadCaseSets()
         message.success(`已废弃「${s.name}」`)
-      } catch (err: any) {
-        if (err.status === 409) message.warning('用例已在其他窗口更新，请刷新核对后再废弃')
-        else message.error(err.message || '废弃失败')
+      } catch (err: unknown) {
+        if (getErrorStatus(err) === 409) message.warning('用例已在其他窗口更新，请刷新核对后再废弃')
+        else message.error(getErrorMessage(err, '废弃失败'))
       }
     },
   })

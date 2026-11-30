@@ -106,8 +106,8 @@ async function saveOverlay() {
     overlay.value = result.overlay
     emit('saved', result)
     message.success('Agent 专属补充提示词已保存')
-  } catch (error: any) {
-    message.error(error?.message || '提示词保存失败')
+  } catch (error: unknown) {
+    message.error(getErrorMessage(error, '提示词保存失败'))
   } finally {
     saving.value = false
   }

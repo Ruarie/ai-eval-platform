@@ -13,3 +13,15 @@ export function getErrorMessage(error: unknown, fallback = '请求失败，请�
   }
   return fallback
 }
+
+/** 取 HTTP 状态码（ApiError.status）；不是接口错误时返回 undefined。 */
+export function getErrorStatus(error: unknown): number | undefined {
+  const status = (error as { status?: unknown } | null)?.status
+  return typeof status === 'number' ? status : undefined
+}
+
+/** 取字段级校验错误（ApiError.fields）；没有或形状不对时返回 undefined。 */
+export function getErrorFields(error: unknown): Record<string, string> | undefined {
+  const fields = (error as { fields?: unknown } | null)?.fields
+  return fields && typeof fields === 'object' ? (fields as Record<string, string>) : undefined
+}

@@ -71,6 +71,7 @@ import { NAlert, NInput, NModal, useDialog, useMessage } from 'naive-ui'
 import { api } from '../../api/http'
 import type { AgentExpertPromptDocument } from '../../api/types'
 import { useExpertPromptEditor } from '../../composables/useExpertPromptEditor'
+import { getErrorMessage } from '../../utils/error'
 
 const props = defineProps<{
   show: boolean
@@ -122,8 +123,8 @@ async function saveDocument() {
     if (!result) return
     emit('saved', result)
     message.success('专家提示词已保存，下一个回合生效')
-  } catch (error: any) {
-    message.error(error?.message || '专家提示词保存失败，请刷新后重试')
+  } catch (error: unknown) {
+    message.error(getErrorMessage(error, '专家提示词保存失败，请刷新后重试'))
   }
 }
 

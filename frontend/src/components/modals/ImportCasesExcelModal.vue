@@ -79,7 +79,7 @@ import { computed, ref, watch } from 'vue'
 import { useMessage, type UploadFileInfo, type UploadInst } from 'naive-ui'
 import { api } from '../../api/http'
 import type { CaseSet } from '../../api/types'
-import { getErrorMessage } from '../../utils/error'
+import { getErrorMessage, getErrorStatus } from '../../utils/error'
 
 const props = defineProps<{
   show: boolean
@@ -169,9 +169,9 @@ async function handleImport() {
     message.success(`已导入 ${result.imported_count} 条用例${result.skipped_count ? `，跳过 ${result.skipped_count} 行` : ''}`)
     emit('imported', setId, result.revision)
     emit('update:show', false)
-  } catch (err: any) {
-    if (err.status === 409) message.warning('用例已在其他窗口更新；文件选择已保留，请刷新用例集后再导入')
-    else message.error(err.message || '导入 Excel 失败')
+  } catch (err: unknown) {
+    if (getErrorStatus(err) === 409) message.warning('用例已在其他窗口更新；文件选择已保留，请刷新用例集后再导入')
+    else message.error(getErrorMessage(err, '导入 Excel 失败'))
   } finally {
     importing.value = false
   }
