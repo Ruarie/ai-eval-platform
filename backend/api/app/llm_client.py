@@ -6,10 +6,14 @@
 
 import json
 import logging
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from sqlalchemy.orm import Session
 
 from .adapters import AdapterResult, call_protocol
+from .config import settings
 from .errors import AppError, ErrorCode
 from .models import ProtocolProfile, Setting
 from .routers.profiles import _profile_connection
@@ -21,6 +25,32 @@ DEFAULT_TIMEOUT_S = 120.0
 DEFAULT_MAX_TOKENS = 8192
 # 截断重试：抬到两倍预算，但不能无限加码（多数供应商单次输出上限 16k–32k）。
 TRUNCATION_RETRY_CEILING = 32768
+
+# 同步模型调用并发闸门。
+#
+# 覆盖检查、AI 补全、数据集合成、黄金 QA 生成都是同步路由，在 Starlette 的共享
+# 线程池（默认 40 个线程）里等待模型 120–240 秒。登录、列表、鉴权依赖等所有同步
+# 接口也用这同一个池：并发的模型请求一多，整站请求都会排队到超时。这里限制同时
+# 等待模型的线程数，超出时立即返回 RATE_LIMITED，让用户稍后重试，而不是让整站卡住。
+_SYNC_MODEL_SLOTS = threading.BoundedSemaphore(max(1, settings.sync_model_concurrency))
+# 拿不到名额时最多等这么久：短暂的并发峰值可以排上，持续占满则快速失败。
+_SYNC_MODEL_WAIT_S = 2.0
+
+
+@contextmanager
+def sync_model_slot() -> Iterator[None]:
+    """同步路由占用一个模型调用名额；名额耗尽时抛 RATE_LIMITED（HTTP 429）。
+
+    只给在请求线程里等待模型的同步路由使用。后台任务（会话标题）与 Worker 不占用：
+    它们不在请求线程池里，也不该因为页面请求多而被拒。
+    """
+    if not _SYNC_MODEL_SLOTS.acquire(timeout=_SYNC_MODEL_WAIT_S):
+        logger.warning("同步模型调用名额耗尽 limit=%s", settings.sync_model_concurrency)
+        raise AppError(ErrorCode.RATE_LIMITED, "当前 AI 请求较多，请稍后再试")
+    try:
+        yield
+    finally:
+        _SYNC_MODEL_SLOTS.release()
 
 
 def resolve_agent_profile(db: Session) -> ProtocolProfile:

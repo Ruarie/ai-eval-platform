@@ -34,7 +34,7 @@ from ..db import get_db
 from ..deps import get_current_user
 from ..errors import AppError, ErrorCode
 from ..external_chat import ask_external_chat
-from ..llm_client import call_agent_model
+from ..llm_client import call_agent_model, sync_model_slot
 from ..models import (
     AuditLog,
     GoldQa,
@@ -815,7 +815,8 @@ def generate_gold_qa(
     user_prompt = (
         f"请生成 {body.max_count} 条黄金 QA。reference 必须能在摘录中找到依据。\n\n{source}"
     )
-    result = call_agent_model(db, system, user_prompt, temperature=0.2, max_tokens=4096)
+    with sync_model_slot():
+        result = call_agent_model(db, system, user_prompt, temperature=0.2, max_tokens=4096)
     items = _parse_qa_items(result.text, doc_ids, body.max_count)
     return GoldQaGenerateOut(
         items=[GoldQaDraftOut(**item) for item in items],

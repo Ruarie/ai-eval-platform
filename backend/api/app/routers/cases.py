@@ -49,6 +49,7 @@ from ..llm_client import (
     call_agent_model,
     call_profile_model,
     extract_json_array,
+    sync_model_slot,
 )
 from ..models import (
     AuditLog,
@@ -566,9 +567,10 @@ def check_case_coverage(
     source_text, source_truncated = clip_source(source_text)
     cases = [case.model_dump() for case in body.cases]
     system, user_prompt = build_coverage_prompt(source_text, cases)
-    result = call_agent_model(db, system, user_prompt, temperature=0.1,
-                              max_tokens=COVERAGE_MAX_TOKENS,
-                              timeout_s=COVERAGE_TIMEOUT_S)
+    with sync_model_slot():
+        result = call_agent_model(db, system, user_prompt, temperature=0.1,
+                                  max_tokens=COVERAGE_MAX_TOKENS,
+                                  timeout_s=COVERAGE_TIMEOUT_S)
     try:
         coverage = parse_coverage(result.text)
     except (ValueError, json.JSONDecodeError) as exc:
@@ -1024,7 +1026,8 @@ def ai_fill_cases(
         f"{instruction}。请补全以下用例中缺失的 {fields_hint} 字段，"
         f"已有内容保持不变，只输出 JSON 数组（每条含 id）。\n\n用例：\n{payload}"
     )
-    result = call_agent_model(db, system, user_prompt, temperature=0.2, max_tokens=8192)
+    with sync_model_slot():
+        result = call_agent_model(db, system, user_prompt, temperature=0.2, max_tokens=8192)
     items = extract_json_array(result.text)
     # 模型仅能补全请求范围内的正文/扩展列，不能替换身份、流程状态或已有内容。
     by_id = {case.id: _case_to_item(case) for case in cases}

@@ -55,6 +55,11 @@ from ._common import client_ip, write_audit
 
 logger = logging.getLogger("ai-eval.workspaces")
 
+# 远程命令后台执行的并发上限。每条命令占一个线程、一条 SSH 连接和一个数据库会话，
+# 最长可跑到命令超时；此前每次确认都新开线程且不设上限，批量确认可耗尽连接池。
+REMOTE_EXEC_MAX_CONCURRENT = 8
+_remote_exec_slots = threading.BoundedSemaphore(REMOTE_EXEC_MAX_CONCURRENT)
+
 router = APIRouter(prefix="/api/workspaces", tags=["user-workspaces"])
 
 
@@ -877,6 +882,28 @@ def confirm_remote_exec(
     user: User = Depends(get_current_user),
 ):
     """确认并执行待审批命令；一条命令只能被执行一次。"""
+    # 先占执行名额再消费审批单：名额已满时审批单保留，用户稍后可以再次确认。
+    if not _remote_exec_slots.acquire(blocking=False):
+        raise AppError(ErrorCode.RATE_LIMITED, "正在执行的远程命令过多，请稍后再确认")
+    started = False
+    try:
+        result = _confirm_remote_exec(workspace_id, approval_id, request, db, ssh_password, user)
+        started = True
+        return result
+    finally:
+        if not started:
+            _remote_exec_slots.release()
+
+
+def _confirm_remote_exec(
+    workspace_id: str,
+    approval_id: str,
+    request: Request,
+    db: Session,
+    ssh_password: str | None,
+    user: User,
+):
+    """已持有执行名额：消费审批单并启动后台执行；后台线程结束时归还名额。"""
     pending = workspace_exec_approval.pop(
         approval_id, workspace_id=workspace_id, user_id=user.id
     )
@@ -956,6 +983,7 @@ def confirm_remote_exec(
             )
         finally:
             session.close()
+            _remote_exec_slots.release()
 
     threading.Thread(target=_run, name=f"ws-exec-{approval_id[:8]}", daemon=True).start()
     return {

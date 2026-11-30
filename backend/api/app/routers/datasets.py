@@ -23,7 +23,7 @@ from ..dataset_version_diff import diff_dataset_rows
 from ..db import get_db
 from ..deps import get_current_user
 from ..errors import AppError, ErrorCode
-from ..llm_client import call_agent_model, extract_json_array
+from ..llm_client import call_agent_model, extract_json_array, sync_model_slot
 from ..models import (
     AuditLog,
     Dataset,
@@ -754,7 +754,8 @@ def ai_generate_rows(
             f"参考材料：\n{material[:_SOURCE_MAX_CHARS]}"
         )
 
-    result = call_agent_model(db, _AI_GENERATE_SYSTEM, user_prompt, temperature=temperature)
+    with sync_model_slot():
+        result = call_agent_model(db, _AI_GENERATE_SYSTEM, user_prompt, temperature=temperature)
     data = extract_json_array(result.text)
     fallback_row_nos = [row.get("row_no") for row in body.rows] if mode == "fill_missing" else None
     rows: list[dict[str, Any]] = []

@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     # Agent 回合写者专用池：每个进行中的回合整轮占一条连接，与请求池隔离。
     # 两池合计须小于 PostgreSQL max_connections（默认 100），并给 Worker 留余量。
     db_writer_pool_size: int = 20
+    # 同步路由同时等待模型的上限（覆盖检查、AI 补全、数据集合成、黄金 QA 生成）。
+    # Starlette 同步路由共用 40 线程的池，留出大部分给登录、列表等普通请求。
+    sync_model_concurrency: int = 8
     secret_key: str = "dev-secret-change-me"
     bootstrap_admin_username: str = "admin"
     bootstrap_admin_password: str = "admin123"

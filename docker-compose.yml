@@ -61,6 +61,8 @@ services:
       DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
       DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-20}
       DB_WRITER_POOL_SIZE: ${DB_WRITER_POOL_SIZE:-20}
+      # 同步路由同时等待模型的上限（覆盖检查、AI 补全等），超出返回 429，避免占满请求线程池。
+      SYNC_MODEL_CONCURRENCY: ${SYNC_MODEL_CONCURRENCY:-8}
       # uvicorn 只信任这些来源的 X-Forwarded-For/Proto（取最右侧不可信地址为客户端 IP）。
       # 默认信任本机与私有网段（web/https 反代容器所在的 Compose 网络），使登录限流与审计
       # 记录真实客户端 IP；API 直连端口对公网开放时不受影响（公网地址不在信任列表内）。
