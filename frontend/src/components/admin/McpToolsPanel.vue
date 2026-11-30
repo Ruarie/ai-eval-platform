@@ -366,6 +366,7 @@
 </template>
 
 <script setup lang="ts">
+import { copyText } from '../../utils/clipboard'
 import { computed, onMounted, ref } from 'vue'
 import { useDialog, useMessage } from 'naive-ui'
 
@@ -657,15 +658,12 @@ function handleOpenMcpModal(tool: McpTool) {
   showMcpModal.value = true
 }
 
-function handleExportMcpJson() {
+async function handleExportMcpJson() {
   safeBlur()
-  try {
-    const payload = JSON.stringify(mcpTools.value, null, 2)
-    navigator.clipboard.writeText(payload)
-    message.success('已复制 MCP 工具契约 JSON')
-  } catch {
-    message.info('请在安全上下文中复制契约')
-  }
+  // 写剪贴板是异步的：必须等结果再提示，否则权限被拒时也会显示「已复制」。
+  const payload = JSON.stringify(mcpTools.value, null, 2)
+  if (await copyText(payload)) message.success('已复制 MCP 工具契约 JSON')
+  else message.error('复制失败，请手动选择文本')
 }
 
 function handleOpenAddExternalServer() {

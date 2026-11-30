@@ -109,7 +109,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 
 interface TreeItem {
   id: string
@@ -151,8 +151,10 @@ function onSearchInput(event: Event) {
 }
 
 /** 拖拽调宽：只算位移，宽度由父视图统一持有并下发（受最小/最大值约束）。 */
+let stopResize: (() => void) | null = null
 function onResizeStart(event: MouseEvent) {
   event.preventDefault()
+  stopResize?.()
   resizing.value = true
   const startX = event.clientX
   const startWidth = props.width
@@ -161,11 +163,16 @@ function onResizeStart(event: MouseEvent) {
     resizing.value = false
     window.removeEventListener('mousemove', move)
     window.removeEventListener('mouseup', stop)
+    stopResize = null
     emit('resize-end')
   }
+  stopResize = stop
   window.addEventListener('mousemove', move)
   window.addEventListener('mouseup', stop)
 }
+
+// 拖拽中切走页面时 mouseup 不会到达本组件：卸载时主动解绑，避免 window 监听泄漏。
+onBeforeUnmount(() => stopResize?.())
 </script>
 
 <style scoped>

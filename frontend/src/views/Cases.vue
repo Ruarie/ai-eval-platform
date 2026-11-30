@@ -908,6 +908,7 @@
 </template>
 
 <script setup lang="ts">
+import { copyText } from '../utils/clipboard'
 import { ref, computed, reactive, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { useMessage, useDialog, type DropdownOption } from 'naive-ui'
@@ -1019,8 +1020,10 @@ function applyTreeWidth(w: number) {
   treeWidth.value = Math.min(500, Math.max(200, Math.round(w)))
 }
 
+let stopTreeResize: (() => void) | null = null
 function startTreeResize(e: MouseEvent) {
   e.preventDefault()
+  stopTreeResize?.()
   treeResizing.value = true
   const startX = e.clientX
   const startW = treeWidth.value
@@ -1030,7 +1033,9 @@ function startTreeResize(e: MouseEvent) {
     localStorage.setItem(TREE_W_KEY, String(treeWidth.value))
     window.removeEventListener('mousemove', move)
     window.removeEventListener('mouseup', up)
+    stopTreeResize = null
   }
+  stopTreeResize = up
   window.addEventListener('mousemove', move)
   window.addEventListener('mouseup', up)
 }
@@ -1919,8 +1924,8 @@ async function handleFileCtxAction(key: string, targetId: string) {
       })
       break
     case 'copy-id':
-      await navigator.clipboard.writeText(targetId)
-      message.success('已复制用例集 ID')
+      if (await copyText(targetId)) message.success('已复制用例集 ID')
+      else message.error('复制失败，请手动选择文本')
       break
     case 'delete-set':
       confirmDeleteCaseSet(s)
@@ -1994,8 +1999,8 @@ async function handleRowCtxAction(key: string, rowIdx: number) {
       openCaseEditModal(rowIdx)
       break
     case 'copy-json':
-      await navigator.clipboard.writeText(JSON.stringify(c, null, 2))
-      message.success('已复制用例 JSON')
+      if (await copyText(JSON.stringify(c, null, 2))) message.success('已复制用例 JSON')
+      else message.error('复制失败，请手动选择文本')
       break
     case 'toggle-check':
       toggleCaseChecked(c)
@@ -2710,6 +2715,8 @@ onMounted(() => {
 onUnmounted(() => {
   loadVersion++
   window.removeEventListener('keydown', onGlobalKeydown)
+  // 拖拽中离开页面时 mouseup 不会到达：主动解绑，避免 window 监听泄漏。
+  stopTreeResize?.()
 })
 </script>
 

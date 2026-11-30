@@ -235,6 +235,7 @@
 </template>
 
 <script setup lang="ts">
+import { copyText } from '../utils/clipboard'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useMessage } from 'naive-ui'
@@ -457,8 +458,10 @@ async function useItem(item: ResourceItem): Promise<void> {
     item.usage_count = result.usage_count
     const text = contentToText(item.kind, result.content)
     if (text) {
-      await navigator.clipboard.writeText(text).catch(() => undefined)
-      message.success(`已记录使用并复制内容（共 ${result.usage_count} 次）`)
+      // 使用已计数成功；复制失败只影响提示，不能让整次操作显示「操作失败」。
+      const copied = await copyText(text)
+      if (copied) message.success(`已记录使用并复制内容（共 ${result.usage_count} 次）`)
+      else message.warning(`已记录使用（共 ${result.usage_count} 次），复制失败请手动选择内容`)
     } else {
       message.success(`已记录使用（共 ${result.usage_count} 次）`)
     }

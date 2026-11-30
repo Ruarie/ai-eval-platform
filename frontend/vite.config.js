@@ -24,8 +24,12 @@ const buildTime = process.env.BUILD_TIME || new Date().toISOString()
 const gitCommit = getGitCommit()
 
 // 本地联调可指向已有 API；REST 与 WS 必须使用同一后端，避免静态预览服务误接消息。
-export default defineConfig(({ mode }) => {
-  const apiTarget = loadEnv(mode, process.cwd(), '').API_PROXY_TARGET || 'http://localhost:8000'
+export default defineConfig(({ mode, command }) => {
+  const env = loadEnv(mode, process.cwd(), '')
+  const apiTarget = env.API_PROXY_TARGET || 'http://localhost:8000'
+  // Mock 只在 dev server 或显式开启的演示构建中可用；以字面量注入，生产构建可把
+  // 全部 mock 分支和 mockData 静态剔除（见 src/api/http.ts）。
+  const mockEnabled = command === 'serve' || env.VITE_ENABLE_MOCK === '1'
   return {
   plugins: [
     vue(),
@@ -75,6 +79,7 @@ export default defineConfig(({ mode }) => {
   define: {
     __BUILD_VERSION__: JSON.stringify(gitCommit),
     __BUILD_TIME__: JSON.stringify(buildTime),
+    __MOCK_ENABLED__: JSON.stringify(mockEnabled),
   },
   server: {
     port: 5173,

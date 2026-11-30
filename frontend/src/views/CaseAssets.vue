@@ -183,11 +183,13 @@
 </template>
 
 <script setup lang="ts">
+import { copyText } from '../utils/clipboard'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useDialog, useMessage } from 'naive-ui'
 
 import { api } from '../api/http'
 import type { CaseAsset, CaseAssetSimilarItem, CaseAssetStats } from '../api/types'
+import { getErrorMessage } from '../utils/error'
 
 const message = useMessage()
 const dialog = useDialog()
@@ -233,7 +235,10 @@ const moduleOptions = computed(() =>
   (stats.value?.modules || []).map((item) => ({ label: `${item.module} (${item.count})`, value: item.module })),
 )
 
+// 筛选回车与翻页可能并发触发加载：只采纳最后一次请求，避免旧筛选结果覆盖新筛选。
+let loadRequestId = 0
 async function load(): Promise<void> {
+  const requestId = ++loadRequestId
   loading.value = true
   error.value = ''
   try {
@@ -246,15 +251,26 @@ async function load(): Promise<void> {
       offset: offset.value,
       limit,
     })
+    if (requestId !== loadRequestId) return
     assets.value = result.items
     total.value = result.total
-    stats.value = await api.caseAssets.stats()
-  } catch (err: any) {
+  } catch (err: unknown) {
+    if (requestId !== loadRequestId) return
     assets.value = []
     total.value = 0
-    error.value = err?.message || '加载用例资产失败'
+    error.value = getErrorMessage(err, '加载用例资产失败')
   } finally {
-    loading.value = false
+    if (requestId === loadRequestId) loading.value = false
+  }
+  // 统计只用于筛选下拉的计数：失败不能清空已加载成功的列表。
+  if (requestId === loadRequestId) void refreshStats()
+}
+
+async function refreshStats(): Promise<void> {
+  try {
+    stats.value = await api.caseAssets.stats()
+  } catch {
+    // 保留上一次统计；列表与标签操作不受影响。
   }
 }
 
@@ -293,9 +309,10 @@ async function saveTags(): Promise<void> {
     const index = assets.value.findIndex((item) => item.id === updated.id)
     if (index >= 0) assets.value[index] = updated
     message.success('标签已保存')
-    stats.value = await api.caseAssets.stats()
-  } catch (err: any) {
-    message.error(err?.message || '保存标签失败')
+    // 标签已保存成功；统计刷新失败不能再报「保存标签失败」。
+    void refreshStats()
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '保存标签失败'))
   } finally {
     tagSaving.value = false
   }
@@ -320,8 +337,8 @@ async function runSimilar(): Promise<void> {
       steps: similarForm.steps,
       limit: 8,
     })
-  } catch (err: any) {
-    message.error(err?.message || '查重失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '查重失败'))
   } finally {
     similarLoading.value = false
   }
@@ -339,8 +356,8 @@ function backfill(): void {
         const result = await api.caseAssets.backfill()
         message.success(`扫描 ${result.scanned_sets} 个用例集，新增 ${result.created_assets} 条资产`)
         await load()
-      } catch (err: any) {
-        message.error(err?.message || '回填失败')
+      } catch (err: unknown) {
+        message.error(getErrorMessage(err, '回填失败'))
       } finally {
         backfilling.value = false
       }
@@ -357,10 +374,10 @@ function copyAsset(): void {
     `步骤：\n${selected.value.steps || '—'}`,
     `预期：${selected.value.expected || '—'}`,
   ].join('\n')
-  navigator.clipboard?.writeText(text).then(
-    () => message.success('已复制用例文本'),
-    () => message.error('复制失败，请手动选择文本'),
-  )
+  void copyText(text).then((ok) => {
+    if (ok) message.success('已复制用例文本')
+    else message.error('复制失败，请手动选择文本')
+  })
 }
 
 function formatTime(value?: string | null): string {

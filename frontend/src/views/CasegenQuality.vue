@@ -198,6 +198,7 @@ import { computed, onMounted, ref } from 'vue'
 
 import { api } from '../api/http'
 import type { CasegenMetrics } from '../api/types'
+import { getErrorMessage } from '../utils/error'
 
 const rangeOptions = [
   { value: 7, label: '7 天' },
@@ -223,15 +224,21 @@ const maxGenerated = computed(() =>
   Math.max(1, ...visibleSeries.value.map((point) => point.generated || 0)),
 )
 
+// 7/30/90 天可以连续切换：只采纳最后一次请求，避免旧区间数据覆盖新区间。
+let loadRequestId = 0
 async function load(): Promise<void> {
+  const requestId = ++loadRequestId
   loading.value = true
   error.value = ''
   try {
-    data.value = await api.metrics.casegen(days.value)
-  } catch (err: any) {
-    error.value = err?.message || '加载质量数据失败'
+    const result = await api.metrics.casegen(days.value)
+    if (requestId !== loadRequestId) return
+    data.value = result
+  } catch (err: unknown) {
+    if (requestId !== loadRequestId) return
+    error.value = getErrorMessage(err, '加载质量数据失败')
   } finally {
-    loading.value = false
+    if (requestId === loadRequestId) loading.value = false
   }
 }
 

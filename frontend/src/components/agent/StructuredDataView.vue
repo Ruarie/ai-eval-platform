@@ -72,6 +72,7 @@
 </template>
 
 <script setup lang="ts">
+import { copyText } from '../../utils/clipboard'
 import { computed, ref } from 'vue'
 
 defineOptions({ name: 'StructuredDataView' })
@@ -147,14 +148,10 @@ async function copyValue(): Promise<void> {
   const text = typeof props.value === 'string'
     ? props.value
     : JSON.stringify(props.value, null, 2)
-  if (!text || !navigator.clipboard) return
-  try {
-    await navigator.clipboard.writeText(text)
-    copied.value = true
-    window.setTimeout(() => { copied.value = false }, 1600)
-  } catch {
-    copied.value = false
-  }
+  if (!text) return
+  // HTTP 入口没有 Clipboard API，copyText 会回退到 execCommand，按钮不再无响应。
+  copied.value = await copyText(text)
+  if (copied.value) window.setTimeout(() => { copied.value = false }, 1600)
 }
 </script>
 

@@ -62,6 +62,7 @@ import { useMessage } from 'naive-ui'
 
 import { api } from '../api/http'
 import type { NotificationItem } from '../api/types'
+import { getErrorMessage } from '../utils/error'
 
 const router = useRouter()
 const message = useMessage()
@@ -76,7 +77,10 @@ const loading = ref(false)
 const error = ref('')
 const markingAll = ref(false)
 
+// 「全部 / 未读」可以连续切换：只采纳最后一次请求，避免旧响应让列表与按钮不一致。
+let loadRequestId = 0
 async function load(): Promise<void> {
+  const requestId = ++loadRequestId
   loading.value = true
   error.value = ''
   try {
@@ -85,15 +89,17 @@ async function load(): Promise<void> {
       offset: offset.value,
       limit,
     })
+    if (requestId !== loadRequestId) return
     items.value = result.items
     total.value = result.total
     unread.value = result.unread
-  } catch (err: any) {
+  } catch (err: unknown) {
+    if (requestId !== loadRequestId) return
     items.value = []
     total.value = 0
-    error.value = err?.message || '加载通知失败'
+    error.value = getErrorMessage(err, '加载通知失败')
   } finally {
-    loading.value = false
+    if (requestId === loadRequestId) loading.value = false
   }
 }
 
@@ -127,8 +133,8 @@ async function markAll(): Promise<void> {
     unread.value = await api.notifications.markAllRead()
     items.value = items.value.map((item) => ({ ...item, read_at: item.read_at || new Date().toISOString() }))
     message.success('已全部标为已读')
-  } catch (err: any) {
-    message.error(err?.message || '操作失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '操作失败'))
   } finally {
     markingAll.value = false
   }

@@ -118,16 +118,28 @@ import {
 
 // Mock 数据只允许在开发构建或显式开启的演示构建中使用：
 // 生产构建若保留运行时开关，任意成员加一个 ?data=mock 就会看到伪造的用例与报告。
-const MOCK_ALLOWED = import.meta.env.DEV || import.meta.env.VITE_ENABLE_MOCK === '1'
+// __MOCK_ENABLED__ 由 vite.config.js 在构建期注入为字面量：生产构建为 false 时，
+// 下面 155 处 `if (getDataMode() === 'mock')` 分支与 mockData 都会被 Rollup 静态剔除，
+// 不再把演示数据打进首屏入口。
+const MOCK_ALLOWED = __MOCK_ENABLED__
 
-// 数据模式判定：默认 live，可通过 URL ?data=mock 或 localStorage ae_data_mode 切换
+// 数据模式判定：默认 live，可通过 URL ?data=mock 或 localStorage ae_data_mode 切换。
+// 沙箱 iframe 或禁用存储的 WebView 访问 localStorage 会抛 SecurityError：
+// 这里每个 API 方法都会调用，异常必须收敛为 live，否则请求还没发出就失败。
+function readDataMode(): 'live' | 'mock' {
+  if (typeof window === 'undefined') return 'live'
+  try {
+    const params = new URLSearchParams(window.location.search)
+    const qMode = params.get('data')
+    if (qMode === 'mock' || qMode === 'live') return qMode
+    return localStorage.getItem('ae_data_mode') === 'mock' ? 'mock' : 'live'
+  } catch {
+    return 'live'
+  }
+}
+
 function getDataMode(): 'live' | 'mock' {
-  if (!MOCK_ALLOWED || typeof window === 'undefined') return 'live'
-  const params = new URLSearchParams(window.location.search)
-  const qMode = params.get('data')
-  if (qMode === 'mock' || qMode === 'live') return qMode
-  const stored = localStorage.getItem('ae_data_mode')
-  return stored === 'mock' ? 'mock' : 'live'
+  return MOCK_ALLOWED ? readDataMode() : 'live'
 }
 
 export class ApiError extends Error {

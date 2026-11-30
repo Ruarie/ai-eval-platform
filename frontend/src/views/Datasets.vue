@@ -390,6 +390,7 @@
 </template>
 
 <script setup lang="ts">
+import { copyText } from '../utils/clipboard'
 import { ref, computed, reactive, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useMessage, useDialog, type DropdownOption } from 'naive-ui'
 import { api, ApiError } from '../api/http'
@@ -1315,8 +1316,8 @@ async function handleFileCtxAction(key: string, targetId: string) {
   const goldQa = goldQas.value.find(g => g.id === targetId)
   if (goldQa) {
     if (key === 'copy-id') {
-      await navigator.clipboard.writeText(targetId)
-      message.success('已复制 gold_qa_id')
+      if (await copyText(targetId)) message.success('已复制 gold_qa_id')
+      else message.error('复制失败，请手动选择文本')
     }
     return
   }
@@ -1338,8 +1339,8 @@ async function handleFileCtxAction(key: string, targetId: string) {
       })
       break
     case 'copy-id':
-      await navigator.clipboard.writeText(targetId)
-      message.success('已复制数据集 ID')
+      if (await copyText(targetId)) message.success('已复制数据集 ID')
+      else message.error('复制失败，请手动选择文本')
       break
     case 'export':
       requestSelectDataset(targetId, () => exportJsonl())
@@ -1450,8 +1451,8 @@ async function handleRowCtxAction(key: string, rowIdx: number) {
         difficulty: row.difficulty,
         ...row.extras,
       }
-      await navigator.clipboard.writeText(JSON.stringify(payload, null, 2))
-      message.success('已复制样本行 JSON')
+      if (await copyText(JSON.stringify(payload, null, 2))) message.success('已复制样本行 JSON')
+      else message.error('复制失败，请手动选择文本')
       break
     }
     case 'toggle-check':

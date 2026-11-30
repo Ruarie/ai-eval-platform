@@ -1075,11 +1075,15 @@ function detectLanguage(name: string): string {
   return map[ext] || 'Text'
 }
 
-// 加载工作区列表
+// 加载工作区列表。多个入口（新建、重命名、删除、切换已删除、刷新）会并发触发；
+// 只采纳最后一次请求的响应，避免旧响应覆盖新列表或误关当前文件。
+let workspacesRequestId = 0
 async function loadWorkspaces(preferredId?: string): Promise<void> {
+  const requestId = ++workspacesRequestId
   loading.value = true
   try {
     const data = await api.workspaces.list({ include_deleted: showDeleted.value })
+    if (requestId !== workspacesRequestId) return
     items.value = data.items
     if (items.value.length > 0) {
       // 自动刷新或新建工作区不能绕过未保存保护，保留草稿所在工作区。
@@ -1097,9 +1101,10 @@ async function loadWorkspaces(preferredId?: string): Promise<void> {
       closeActiveFile(true)
     }
   } catch (e) {
+    if (requestId !== workspacesRequestId) return
     message.error(e instanceof Error ? e.message : '工作区加载失败')
   } finally {
-    loading.value = false
+    if (requestId === workspacesRequestId) loading.value = false
   }
 }
 
@@ -2560,7 +2565,8 @@ onBeforeUnmount(() => {
   color: var(--text-tertiary, #9ca3af);
 }
 
-/* 模态弹窗 */
+/* 模态弹窗：背板可滚动，卡片限高并内部滚动。
+   SSH 新建表单在 1280×720 下高于视口，此前底部「立即创建」被挤出屏幕且无法滚动。 */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -2570,10 +2576,15 @@ onBeforeUnmount(() => {
   justify-content: center;
   z-index: 999;
   backdrop-filter: blur(4px);
+  padding: 24px 16px;
+  overflow-y: auto;
 }
 
 .modal-card {
-  width: 440px;
+  width: min(440px, 100%);
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--bg-main, #ffffff);
   border: 1px solid var(--border-subtle, #e5e7eb);
   border-radius: 12px;
@@ -2582,6 +2593,11 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+/* 子元素不能被 flex 压缩：否则内容在卡片内被挤扁而不是出现滚动条。 */
+.modal-card > * {
+  flex-shrink: 0;
 }
 
 .modal-title {

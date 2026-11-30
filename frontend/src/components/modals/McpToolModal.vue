@@ -375,6 +375,7 @@
 </template>
 
 <script setup lang="ts">
+import { copyText } from '../../utils/clipboard'
 import { ref, computed, watch } from 'vue'
 import { NModal, useMessage } from 'naive-ui'
 import { api } from '../../api/http'
@@ -580,10 +581,10 @@ const testResultJson = computed(() => {
   return JSON.stringify(testResult.value.data, null, 2)
 })
 
-function handleCopyTestResult() {
+async function handleCopyTestResult() {
   if (!testResult.value) return
-  navigator.clipboard.writeText(testResultJson.value)
-  message.success('已复制返回载荷 JSON')
+  if (await copyText(testResultJson.value)) message.success('已复制返回载荷 JSON')
+  else message.error('复制失败，请手动选择文本')
 }
 
 /** 在线真实自检：改查 /api/mcp/all-tools 中该工具的契约投影（原 /tools/{name}/code 端点已移除） */
