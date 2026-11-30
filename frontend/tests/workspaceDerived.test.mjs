@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   assistantKeysByTurn,
+  contextMeterFrom,
   conversationMetricsFrom,
   effortPreferenceKey,
   firstAssistantInTurn,
@@ -155,6 +156,65 @@ test('latestRequestSummary：取 first_cursor 最大的 attempt，无 attempt �
   assert.deepEqual(latestRequestSummary(attempts), { profile: 'p-new' })
   assert.equal(latestRequestSummary(undefined), undefined)
   assert.equal(latestRequestSummary({}), undefined)
+})
+
+test('contextMeterFrom：上游真实 prompt_tokens 覆盖估算，缺失时保留估算', () => {
+  const meter = { estimated: true, input_tokens: 1000, capacity: 200000, reserved_output_tokens: 8192 }
+
+  assert.equal(contextMeterFrom(undefined), undefined)
+  assert.equal(contextMeterFrom({}), undefined)
+  assert.equal(contextMeterFrom({ a1: { first_cursor: 1 } }), undefined)
+
+  // 尚无真实 usage：继续展示发送前估算。
+  const estimated = contextMeterFrom({
+    a1: { first_cursor: 2, request_summary: { context_meter: meter } },
+  })
+  assert.deepEqual(estimated, meter)
+
+  // 上游返回真实输入：替换总量并保留估算原值供明细折算。
+  const real = contextMeterFrom({
+    a1: { first_cursor: 2, request_summary: { context_meter: meter }, usage: { prompt_tokens: 1234 } },
+  })
+  assert.equal(real.input_tokens, 1234)
+  assert.equal(real.estimated, false)
+  assert.equal(real.estimated_input_tokens, 1000)
+  assert.equal(real.capacity, 200000)
+
+  // 只取最近一次 attempt 的真实值，非法或零值回退估算。
+  const latest = contextMeterFrom({
+    a1: { first_cursor: 2, request_summary: { context_meter: { ...meter, input_tokens: 1000 } }, usage: { prompt_tokens: 500 } },
+    a2: { first_cursor: 9, request_summary: { context_meter: { ...meter, input_tokens: 2000 } }, usage: { prompt_tokens: 2100 } },
+  })
+  assert.equal(latest.input_tokens, 2100)
+  assert.equal(latest.estimated_input_tokens, 2000)
+
+  const zero = contextMeterFrom({
+    a1: { first_cursor: 2, request_summary: { context_meter: meter }, usage: { prompt_tokens: 0 } },
+  })
+  assert.equal(zero.estimated, true)
+  assert.equal(zero.input_tokens, 1000)
+})
+
+test('contextMeterFrom：Anthropic 的缓存命中与写入计入实际输入，OpenAI 不重复相加', () => {
+  const meter = { estimated: true, input_tokens: 50000, capacity: 200000, reserved_output_tokens: 8192 }
+  const usage = { prompt_tokens: 120, cache_read_input_tokens: 48000, cache_creation_input_tokens: 2000 }
+
+  // Anthropic input_tokens 不含缓存部分：只看 prompt_tokens 会把 25% 显示成不到 1%。
+  const anthropic = contextMeterFrom({
+    a1: { first_cursor: 1, request_summary: { protocol: 'anthropic_messages', context_meter: meter }, usage },
+  })
+  assert.equal(anthropic.input_tokens, 50120)
+  assert.equal(anthropic.estimated, false)
+
+  // OpenAI prompt_tokens 已包含 cached_tokens，不能再加一遍。
+  const openai = contextMeterFrom({
+    a1: {
+      first_cursor: 1,
+      request_summary: { protocol: 'openai_chat', context_meter: meter },
+      usage: { prompt_tokens: 50100, cache_read_input_tokens: 48000 },
+    },
+  })
+  assert.equal(openai.input_tokens, 50100)
 })
 
 test('taskForToolRow：task_id 解析优先级 事实 > 结果 > 参数，未关联为 null', () => {

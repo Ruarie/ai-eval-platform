@@ -18,6 +18,8 @@ export interface LoopMeter {
   history_upto_seq: number; capacity: number; input_tokens: number; reserved_output_tokens: number
   /** 本次实际请求是否注入持久会话摘要；旧事实缺失时不推断压缩状态。 */
   compacted?: boolean
+  /** 上游 usage.prompt_tokens 缺失时回退的发送前序列化估算值，仅用于折算明细构成。 */
+  estimated_input_tokens?: number
   /** 本次真实请求的输入估算明细；旧历史缺失时由前端按总输入兼容展示。 */
   breakdown?: {
     system_prompt: number; conversation_messages: number; tools: number

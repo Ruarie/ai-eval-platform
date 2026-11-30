@@ -24,13 +24,13 @@
     <section class="meter-detail" aria-label="实际请求上下文用量">
       <template v-if="meter">
         <header class="meter-header">
-          <strong>上下文预计占用 {{ Math.round(percent) }}%</strong>
+          <strong>{{ meter.estimated ? '上下文预计占用' : '上下文实际占用' }} {{ Math.round(percent) }}%</strong>
           <strong>{{ formatTokens(usedTokens) }} / {{ formatTokens(meter.capacity) }}</strong>
         </header>
         <div
           class="meter-progress"
           role="progressbar"
-          aria-label="上下文预计占用"
+          :aria-label="meter.estimated ? '上下文预计占用' : '上下文实际占用'"
           :aria-valuenow="Math.round(percent)"
           aria-valuemin="0"
           aria-valuemax="100"
@@ -53,7 +53,10 @@
         </p>
         <small>
           <template v-if="meter.compacted">已使用会话摘要 · 原始记录保留<br></template>
-          {{ meter.basis === 'serialized_request.v2' ? '同源序列化估算 · 最近一次实际请求' : '历史请求未记录来源细分，输入已合并到对话消息' }}<br>
+          <template v-if="!meter.estimated">上游 usage.prompt_tokens · 最近一次实际请求<br></template>
+          <template v-else-if="meter.basis === 'serialized_request.v2'">同源序列化估算 · 最近一次实际请求<br></template>
+          <template v-else>历史请求未记录来源细分，输入已合并到对话消息<br></template>
+          <template v-if="!meter.estimated && meter.breakdown">构成明细按发送前序列化比例折算<br></template>
           不包含尚未发送的草稿
         </small>
       </template>
@@ -91,7 +94,9 @@ const labels = {
 const ringLength = 75.4
 const usedTokens = computed(() => props.meter ? props.meter.input_tokens + props.meter.reserved_output_tokens : 0)
 const percent = computed(() => props.meter?.capacity ? Math.min(100, usedTokens.value / props.meter.capacity * 100) : 0)
-const label = computed(() => props.meter ? `上下文预计占用 ${Math.round(percent.value)}%（含输出预留）` : '上下文用量未知')
+const label = computed(() => props.meter
+  ? `${props.meter.estimated ? '上下文预计占用' : '上下文实际占用'} ${Math.round(percent.value)}%（含输出预留）`
+  : '上下文用量未知')
 const breakdown = computed(() => props.meter?.breakdown ?? {
   system_prompt: 0,
   conversation_messages: props.meter?.input_tokens ?? 0,
@@ -100,12 +105,31 @@ const breakdown = computed(() => props.meter?.breakdown ?? {
   skill: 0,
   memory_files: 0,
 })
-const breakdownItems = computed(() => Object.entries(labels).map(([key, label]) => ({
-  key: key as keyof typeof labels,
-  label,
-  color: palette[key as keyof typeof labels],
-  tokens: breakdown.value[key as keyof typeof labels],
-})))
+/** 真实输入替换估算后，明细只能按发送前估算的构成比例折算。 */
+const breakdownScale = computed(() => {
+  const meter = props.meter
+  const estimate = meter?.estimated_input_tokens || 0
+  if (!meter || meter.estimated || estimate <= 0) return 1
+  return meter.input_tokens / estimate
+})
+const breakdownItems = computed(() => {
+  const items = Object.entries(labels).map(([key, label]) => ({
+    key: key as keyof typeof labels,
+    label,
+    color: palette[key as keyof typeof labels],
+    tokens: breakdown.value[key as keyof typeof labels],
+  }))
+  const scale = breakdownScale.value
+  if (scale === 1) return items
+  const scaled = items.map(item => ({ ...item, tokens: Math.round(item.tokens * scale) }))
+  // 折算后差额补到占比最大的一项，保证明细合计等于上游真实输入。
+  const diff = props.meter!.input_tokens - scaled.reduce((sum, item) => sum + item.tokens, 0)
+  if (diff !== 0) {
+    const holder = scaled.reduce((max, item) => item.tokens > max.tokens ? item : max, scaled[0])
+    holder.tokens = Math.max(0, holder.tokens + diff)
+  }
+  return scaled
+})
 const progressSegments = computed(() => {
   if (!props.meter?.capacity) return []
   return [

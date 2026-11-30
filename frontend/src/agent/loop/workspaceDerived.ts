@@ -11,6 +11,7 @@ import type {
   ContextUsage,
   Data,
   LoopAgent,
+  LoopMeter,
   LoopProfile,
   LoopRecord,
   LoopUi,
@@ -99,6 +100,33 @@ export function pickAgent(ui: LoopUi | null | undefined, agentId: string): LoopA
 /** 最近一轮（first_cursor 最大）attempt 的持久 request_summary；无 attempt 时为 undefined。 */
 export function latestRequestSummary(attempts: Record<string, Attempt> | undefined): Data | undefined {
   return Object.values(attempts || {}).sort((a, b) => b.first_cursor - a.first_cursor)[0]?.request_summary
+}
+
+/**
+ * 上游真实输入 token 总数。
+ *
+ * Anthropic 的 input_tokens（归一后为 prompt_tokens）**不含**缓存命中与缓存写入部分，
+ * 平台对 Anthropic 开启了提示缓存，第二轮起大部分上下文都在 cache_read 里；
+ * 只取 prompt_tokens 会把 60% 的实际占用显示成 1%。OpenAI Chat / Responses 的
+ * 输入总数已包含缓存部分（cached_tokens 只是其中的子集），不能重复相加。
+ */
+function realInputTokens(usage: Attempt['usage'], protocol: unknown): number {
+  const prompt = tokenValue(usage?.prompt_tokens)
+  if (prompt <= 0 || protocol !== 'anthropic_messages') return prompt
+  return prompt + tokenValue(usage?.cache_read_input_tokens) + tokenValue(usage?.cache_creation_input_tokens)
+}
+
+/**
+ * 最近一次实际请求的上下文占用：上游返回真实输入 token 时用它替换发送前估算，
+ * 估算原值保留在 estimated_input_tokens 供明细折算；上游未返回时才继续展示估算。
+ */
+export function contextMeterFrom(attempts: Record<string, Attempt> | undefined): LoopMeter | undefined {
+  const row = Object.values(attempts || {}).sort((a, b) => b.first_cursor - a.first_cursor)[0]
+  const meter = row?.request_summary?.context_meter as LoopMeter | undefined
+  if (!meter) return undefined
+  const realInput = realInputTokens(row?.usage, row?.request_summary?.protocol)
+  if (realInput <= 0) return meter
+  return { ...meter, estimated_input_tokens: meter.input_tokens, input_tokens: realInput, estimated: false }
 }
 
 /** 从脱敏参数/结果解析 task_id，再关联实时 Worker 事实，不能靠工具名称猜测任务。 */
