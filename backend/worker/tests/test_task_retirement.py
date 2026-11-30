@@ -85,3 +85,40 @@ def test_worker_only_claims_testcase_even_before_legacy_cleanup(worker_db_factor
     with worker_db_factory() as db:
         assert db.get(Task, "legacy-first").status == "queued"
         assert db.get(Task, "testcase-second").status == "running"
+
+
+def test_idle_poll_backs_off_and_resets_on_work():
+    """空闲时轮询间隔逐步拉长到上限，领到工作立即回到下限，避免空转查询。"""
+    interval = main.IDLE_POLL_MIN_S
+    seen = []
+    for _ in range(8):
+        interval = main.next_idle_interval(interval, worked=False)
+        seen.append(interval)
+    assert seen == sorted(seen)
+    assert seen[-1] == main.IDLE_POLL_MAX_S
+    assert main.next_idle_interval(interval, worked=True) == main.IDLE_POLL_MIN_S
+
+
+def test_idle_loop_sleeps_longer_between_empty_rounds(worker_db_factory, monkeypatch):
+    """真实主循环：没有任务时第二轮起的等待变长，而不是固定 1 秒。"""
+    monkeypatch.setattr(main, "cancel_non_testcase_tasks", lambda _db: 0)
+    monkeypatch.setattr(main, "recover_expired_task_leases", lambda _db: 0)
+    monkeypatch.setattr(main, "recover_expired_case_ai_jobs", lambda _db: 0)
+    monkeypatch.setattr(main, "recover_expired_dataset_import_leases", lambda _db: 0)
+    monkeypatch.setattr(main, "claim_next_dataset_import", lambda _db: None)
+    monkeypatch.setattr(main, "_expire_stale_case_confirmations", lambda _db: 0)
+    monkeypatch.setattr(main.Presence, "start", lambda self: None)
+    monkeypatch.setattr(main.Presence, "allows_claim", lambda self: True)
+    monkeypatch.setattr(main.Presence, "take_idle_restart", lambda self: False)
+    sleeps: list[float] = []
+
+    def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) >= 4:
+            raise StopIteration
+
+    monkeypatch.setattr(main.time, "sleep", fake_sleep)
+    with pytest.raises(StopIteration):
+        main.loop()
+    assert sleeps[0] > main.IDLE_POLL_MIN_S
+    assert sleeps == sorted(sleeps) and sleeps[-1] <= main.IDLE_POLL_MAX_S

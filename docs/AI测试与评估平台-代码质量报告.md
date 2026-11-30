@@ -6,6 +6,7 @@
 > V1.3：P2 优化（用例生成分批与线上超时根因、前端弹窗回归与竞态、事件循环阻塞、内存增长、索引、生产包剔除 mock）已在分支 `refactor/p2-optimization` 处理，见第 10 节。
 > V1.4：P3 优化（WS v2 数据库负载、回合写者连接池隔离、上传与附件解析移出事件循环、空闲运行时回收、报告明细大字段、前端类型债）已在分支 `refactor/p3-optimization` 处理，见第 11 节。
 > V1.5：P4 优化（同步模型接口并发闸门、删除草稿释放任务、黄金 QA 摘录只读前缀、远程命令并发上限、前端 catch any 清零）已在分支 `refactor/p4-optimization` 处理，见第 12 节。
+> V1.6：P5 优化（移除 Worker 停用执行器约 2800 行、Worker 空闲轮询退避、智能体组件不再改写 props）已在分支 `refactor/p5-optimization` 处理，见第 13 节。
 > 审查方式：静态阅读 + 本地可执行门禁。范围包括 `backend/`、`frontend/`、`deploy/`、`.github/workflows/`、`docker-compose.yml` 和文档。
 
 ---
@@ -426,3 +427,38 @@
 - worker 103；runner 44 / 1 skipped；lightrag 46；media_mcp 5；部署单测 39。
 - 前端：lint 0 error（72 条 warning）；typecheck、build 通过；单测 185/185；e2e 179/179。
 - 回归守卫自检：分别临时还原并发闸门、删除取消任务、远程命令名额三处修复，对应新增用例均失败。
+
+---
+
+## 13. 优化记录（V1.6，分支 `refactor/p5-optimization`，基线 `origin/main@5df3627`）
+
+### 13.1 处理状态
+
+| 编号 | 状态 | 处理方式 |
+| --- | --- | --- |
+| M4 停用功能残留 | 已修复（Worker 部分） | 基准评测、RAG 评测、压测自 2026-09-28 停用，主循环只领取 `testcase`，但执行器仍随镜像发布。删除 `benchmark`、`rag`、`stress`、`stress_spawn`、`eval_graph`、`judge`、`scoring`、`sampling` 8 个模块（约 2100 行）及对应 6 个测试文件与 API 侧按路径加载 Worker 评分器的 `test_scoring.py`；Worker 依赖去掉 `langgraph`。在不含 `langgraph` 的全新 Python 3.12 环境中安装 `requirements.txt` 后 Worker 全部测试通过 |
+| M4-b 无效的压测停止重试 | 已修复 | 压测引擎容器已于 V2.44 从 Compose 下线，但 Worker 每 30 秒仍对其地址发停止请求（每次最多阻塞 5 秒），API 取消运行中压测时还会登记 `stress_stop_pending` 供 Worker 重试。两端一并删除，遗留任务按普通取消收尾 |
+| M4-c API 死分支 | 已修复 | `create_task` 在 `assert_task_creation_allowed`（只放行 testcase）之后仍保留压测父任务校验与评测数据集版本快照分支，永远不可达，删除 |
+| W9 Worker 空闲轮询 | 已修复 | 主循环固定每秒一轮，空闲时每轮约 7 次查询（节点状态、调度设置、三条队列领取、运行数统计）。改为空闲指数退避（1s → 5s，倍率 1.5），领到任何工作立即回到 1s；新任务最多晚 5 秒被领取 |
+| F12 组件改写 props | 已修复 | `vue/no-mutating-props` 6 处：`AgentWorkspace` 直接改写父组件传入的会话标题与 store 内部映射，改为 `session-title` 事件交给 `Agent.vue` 更新，store 新增 `adoptDraft`、`markControlled` 方法；`AgentComposer` 编辑 store 持有的草稿对象改为经 `computed` 引用显式写入。lint 告警 72 → 66 |
+
+### 13.2 行为变化提示
+
+- **Worker 镜像变小**：不再安装 `langgraph` 及其依赖。
+- **新任务领取延迟**：Worker 空闲超过几秒后，新提交的用例生成任务最多等 5 秒被领取（此前 1 秒）。
+- **遗留压测任务**：被取消时不再尝试联系已下线的压测引擎，日志里不再出现每 30 秒一次的停止失败告警。
+
+### 13.3 仍未处理
+
+- API 侧仍保留停用功能的只读路由（报告、数据集、知识库历史）与 `TaskCreate` 中旧 kind 的字段校验；DB 的 `ck_tasks_kind` 仍允许 4 种类型以兼容历史行，需要数据迁移方案后再收窄；
+- v1 旧 WS 栈与 `tools/harness-ws-probe`；
+- 前端剩余 66 处 `any`，集中在 `api/types.ts`、`http.ts`、`McpToolModal`、`Report`、调度星图组件。
+
+### 13.4 门禁结果
+
+- 迁移链：唯一 head `e6b2f4a8c1d3`（本轮无迁移）；`docker compose config` 通过。
+- worker：ruff 通过；pytest 60 passed（删除停用执行器测试 45 项，新增空闲退避 2 项）；在不含 `langgraph` 的全新环境中同样通过。
+- api：ruff 通过；pytest 2710 passed / 16 skipped（删除 `test_scoring.py` 8 项，改写 1 项压测取消断言）。
+- runner 44 / 1 skipped；lightrag 46；media_mcp 5；部署单测 39。
+- 前端：lint 0 error（66 条 warning）；typecheck、build 通过；单测 187/187（新增 2 项）；e2e 179/179。
+- 回归守卫自检：临时把主循环改回固定 1 秒等待，新增的空闲退避用例失败。

@@ -52,6 +52,22 @@ RECLAIM_SCAN_INTERVAL_S = 5.0
 RETIRE_SCAN_INTERVAL_S = 30.0
 # 数据库连续失败时指数退避上限（秒），避免故障期间日志与连接风暴。
 MAX_BACKOFF_S = 30.0
+# 空闲退避：连续没有领到工作时，轮询间隔从 1s 逐步拉长到上限，领到任何工作立即回到 1s。
+# 空闲的每一轮都要做节点状态、调度设置、三条队列领取与运行数统计共约 7 次查询，
+# 固定 1s 轮询一天就是几十万次无用查询。上限 5s 意味着新任务最多晚 5s 被领取，
+# 相对用例生成分钟级的耗时可以忽略。
+IDLE_POLL_MIN_S = 1.0
+IDLE_POLL_MAX_S = 5.0
+IDLE_POLL_GROWTH = 1.5
+
+
+def next_idle_interval(current: float, worked: bool) -> float:
+    """计算下一轮空闲等待：有工作回到下限，否则按倍率增长并封顶。"""
+    if worked:
+        return IDLE_POLL_MIN_S
+    return min(IDLE_POLL_MAX_S, max(IDLE_POLL_MIN_S, current) * IDLE_POLL_GROWTH)
+
+
 def _dispatch_settings(db) -> tuple[bool, int]:
     """一次读回调度暂停标记与并发闸门；两条 Setting 合并为单次查询。"""
     rows = (
@@ -252,6 +268,7 @@ def loop() -> None:
     worker_id = uuid4().hex
     presence = Presence()
     presence.start()
+    idle_interval = IDLE_POLL_MIN_S
     while True:
         db = SessionLocal()
         task_id: str | None = None
@@ -354,8 +371,11 @@ def loop() -> None:
                 logger.exception("case confirmation expire scan error")
             finally:
                 scan_db.close()
-        # 数据库连续失败时退避，避免故障期间每秒重连与刷日志。
-        time.sleep(backoff_s or 1)
+        # 数据库连续失败时退避，避免故障期间每秒重连与刷日志；空闲时逐步拉长轮询间隔。
+        idle_interval = next_idle_interval(
+            idle_interval, worked=bool(import_claim or case_ai_job_id or task_id),
+        )
+        time.sleep(backoff_s or idle_interval)
 
 
 if __name__ == "__main__":
