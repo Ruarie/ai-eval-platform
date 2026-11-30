@@ -90,6 +90,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../../api/http'
 import type { GlobalSearchGroup, GlobalSearchItem } from '../../api/types'
+import { getErrorMessage } from '../../utils/error'
 
 const router = useRouter()
 const visible = ref(false)
@@ -179,10 +180,10 @@ async function runSearch(): Promise<void> {
     if (seq !== searchSeq) return
     groups.value = result.groups || []
     activeKey.value = groups.value[0]?.items[0] ? itemKey(groups.value[0].items[0]) : ''
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (seq !== searchSeq) return
     groups.value = []
-    error.value = err?.message || '搜索失败，请稍后重试'
+    error.value = getErrorMessage(err, '搜索失败，请稍后重试')
   } finally {
     if (seq === searchSeq) loading.value = false
   }

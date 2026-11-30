@@ -159,6 +159,7 @@ import { useThemeStore } from '../stores/theme'
 import { api } from '../api/http'
 import GlobalSearch from '../components/search/GlobalSearch.vue'
 import NotificationBell from '../components/notifications/NotificationBell.vue'
+import { getErrorMessage } from '../utils/error'
 
 const route = useRoute()
 const router = useRouter()
@@ -524,8 +525,8 @@ async function submitChangePassword() {
     message.success('密码修改成功')
     showChangePwd.value = false
     pwdForm.value = { oldPassword: '', newPassword: '', confirmPassword: '' }
-  } catch (err: any) {
-    message.error(err.message || '密码修改失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '密码修改失败'))
   } finally {
     pwdLoading.value = false
   }

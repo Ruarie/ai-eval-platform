@@ -3,34 +3,6 @@
  */
 
 /**
- * 统一耗时格式化函数（开发说明书 §16.7 冻结规则）
- * - < 1000ms 显示为整数毫秒，如 "45ms", "320ms"
- * - >= 1000ms 显示为秒（保留一位小数），如 "1.0s", "1.2s"
- * - 0ms 正常显示 "0ms"
- * - 无效或负数返回空字符串 ""
- *
- * @param ms 耗时毫秒数
- */
-export function formatLatency(ms?: number | null): string {
-  if (ms === undefined || ms === null || isNaN(ms) || ms < 0) {
-    return ''
-  }
-  if (ms < 1000) {
-    return `${Math.round(ms)}ms`
-  }
-  return `${(ms / 1000).toFixed(1)}s`
-}
-
-/**
- * 格式化文件大小
- */
-export function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return bytes + ' B'
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
-  return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
-}
-
-/**
  * 完整日期时间（本地时区，zh-CN，24 小时制）。
  * 空值或无效日期返回 fallback（默认空字符串）。
  *
@@ -42,6 +14,21 @@ export function formatDateTime(value?: string | null, fallback = ''): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return fallback
   return date.toLocaleString('zh-CN', { hour12: false })
+}
+
+/**
+ * 列表与详情里的时间戳展示（本地时区，zh-CN，24 小时制）。
+ *
+ * 与 ``formatDateTime`` 的区别：无法解析的值原样展示，而不是吞掉。页面上的时间
+ * 来自接口字段，原样展示能让异常数据被看见。空值返回 ``empty``（默认「—」）。
+ *
+ * @param value ISO 时间字符串
+ * @param empty 空值时的占位文案
+ */
+export function formatTimestamp(value?: string | null, empty = '—'): string {
+  if (!value) return empty
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
 }
 
 /**

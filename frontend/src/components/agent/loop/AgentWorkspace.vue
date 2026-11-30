@@ -447,6 +447,7 @@ import { isTaskTool } from '../../../agent/loop/taskPresentation'
 import { calculateTurnSummaries, formatDuration, formatTokens, getTurnIdentifier, type TurnSummary } from '../../../agent/loop/turnSummary'
 import { mediaPreviewsFor, type MediaPreview } from '../../../agent/loop/mediaPresentation'
 import { assistantKeysByTurn, contextMeterFrom, conversationMetricsFrom, effortPreferenceKey, finishLabels, firstAssistantInTurn, latestRequestSummary, phaseStatusText, pickAgent, pickProfile, preferenceKey, taskForToolRow } from '../../../agent/loop/workspaceDerived'
+import { getErrorMessage } from '../../../utils/error'
 
 const props = withDefaults(
   defineProps<{
@@ -482,8 +483,8 @@ async function handleTierChange(value: string) {
   try {
     await api.sessions.updatePermissionTier(props.sessionId, tier)
     message.success('本会话权限档位已更新')
-  } catch (err: any) {
-    message.error(err?.message || '权限档位更新失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '权限档位更新失败'))
   }
 }
 
@@ -592,8 +593,8 @@ async function handleCreateWorkspace() {
     newWorkspaceName.value = ''
     workspacePopoverOpen.value = false
     message.success('工作区已创建并选中')
-  } catch (err: any) {
-    message.error(err?.message || '创建工作区失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '创建工作区失败'))
   } finally {
     creatingWorkspace.value = false
   }

@@ -164,6 +164,7 @@ import { computed, ref, watch } from 'vue'
 import { useMessage } from 'naive-ui'
 
 import { api } from '../../api/http'
+import { getErrorMessage } from '../../utils/error'
 
 type AiGenMode = 'scene' | 'seed' | 'doc'
 
@@ -293,8 +294,8 @@ async function runAiGenerate() {
     }
     form.candidates = candidates
     form.step = 2
-  } catch (err: any) {
-    message.error(err.message || '数据合成失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '数据合成失败'))
   } finally {
     form.generating = false
   }

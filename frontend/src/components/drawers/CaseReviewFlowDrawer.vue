@@ -206,6 +206,8 @@ import { useDialog, useMessage } from 'naive-ui'
 
 import { api } from '../../api/http'
 import type { CaseReviewWorkspace, CaseVersionDiff } from '../../api/types'
+import { getErrorMessage } from '../../utils/error'
+import { formatTimestamp } from '../../utils/format'
 
 const props = defineProps<{
   show: boolean
@@ -283,9 +285,9 @@ async function load(): Promise<void> {
         members.value = []
       }
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
     workspace.value = null
-    error.value = err?.message || '读取评审记录失败'
+    error.value = getErrorMessage(err, '读取评审记录失败')
   } finally {
     loading.value = false
   }
@@ -303,8 +305,8 @@ async function startReview(): Promise<void> {
     requestNote.value = ''
     dueAt.value = ''
     message.success('评审已发起')
-  } catch (err: any) {
-    message.error(err?.message || '发起评审失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '发起评审失败'))
   } finally {
     starting.value = false
   }
@@ -325,8 +327,8 @@ async function decide(decision: 'approved' | 'changes_requested'): Promise<void>
     })
     decisionNote.value = ''
     message.success(decision === 'approved' ? '评审已通过' : '已要求修改')
-  } catch (err: any) {
-    message.error(err?.message || '提交评审结论失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '提交评审结论失败'))
   } finally {
     deciding.value = false
   }
@@ -343,8 +345,8 @@ async function addComment(): Promise<void> {
     commentBody.value = ''
     commentCaseId.value = null
     message.success('评论已添加')
-  } catch (err: any) {
-    message.error(err?.message || '添加评论失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '添加评论失败'))
   } finally {
     commenting.value = false
   }
@@ -362,8 +364,8 @@ async function createVersion(): Promise<void> {
     versionReason.value = ''
     await load()
     message.success('版本已创建')
-  } catch (err: any) {
-    message.error(err?.message || '创建版本失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '创建版本失败'))
   } finally {
     versioning.value = false
   }
@@ -373,8 +375,8 @@ async function showDiff(version: number): Promise<void> {
   if (!props.setId) return
   try {
     diff.value = await api.caseReviews.diff(props.setId, version)
-  } catch (err: any) {
-    message.error(err?.message || '读取版本差异失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '读取版本差异失败'))
   }
 }
 
@@ -391,18 +393,15 @@ function restore(version: number): void {
         message.success('已创建回滚草稿')
         emit('restored', result.case_set_id)
         emit('update:show', false)
-      } catch (err: any) {
-        message.error(err?.message || '回滚失败')
+      } catch (err: unknown) {
+        message.error(getErrorMessage(err, '回滚失败'))
       }
     },
   })
 }
 
-function formatTime(value?: string | null): string {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
-}
+/** 时间戳展示统一走 utils/format，空值显示「—」，无法解析时原样展示。 */
+const formatTime = (value?: string | null) => formatTimestamp(value)
 
 function verdictLabel(value: string): string {
   return VERDICT_LABELS[value] || value || '—'

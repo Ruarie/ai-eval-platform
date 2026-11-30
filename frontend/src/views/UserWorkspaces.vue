@@ -766,6 +766,7 @@ import WorkspaceImageViewer from '../components/workspace/WorkspaceImageViewer.v
 import WorkspaceVideoViewer from '../components/workspace/WorkspaceVideoViewer.vue'
 import { formatBytes, formatDateTime } from '../utils/format'
 import { clearSshPassword, hasSshPassword, setSshPassword } from '../utils/sshPasswordVault'
+import { getErrorMessage } from '../utils/error'
 
 interface FlattenedNode extends UserWorkspaceTreeNode {
   _depth: number
@@ -1425,8 +1426,8 @@ async function uploadFilesList(files: File[]): Promise<void> {
       try {
         await api.workspaces.uploadFile(workspaceId, '', file)
         successCount++
-      } catch (err: any) {
-        message.error(`文件 ${file.name} 上传失败: ${err.message || '未知错误'}`)
+      } catch (err: unknown) {
+        message.error(`文件 ${file.name} 上传失败: ${getErrorMessage(err, '未知错误')}`)
       }
     }
     if (successCount > 0) {

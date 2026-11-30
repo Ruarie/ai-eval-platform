@@ -57,6 +57,7 @@ import { ref, watch } from 'vue'
 import { NAlert, NInput, NModal, useMessage } from 'naive-ui'
 import { api } from '../../api/http'
 import type { AgentSkillDocument } from '../../api/types'
+import { getErrorMessage } from '../../utils/error'
 
 const props = defineProps<{
   show: boolean
@@ -86,9 +87,9 @@ async function loadDocument() {
     document.value = result
     draft.value = result.content
     editing.value = false
-  } catch (error: any) {
+  } catch (error: unknown) {
     document.value = null
-    loadError.value = error?.message || '技能文件读取失败'
+    loadError.value = getErrorMessage(error, '技能文件读取失败')
   } finally {
     loading.value = false
   }

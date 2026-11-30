@@ -59,6 +59,7 @@ import { ref, watch } from 'vue'
 import { NAlert, NInput, NModal, useMessage } from 'naive-ui'
 import { api } from '../../api/http'
 import type { AgentPromptConfig } from '../../api/types'
+import { getErrorMessage } from '../../utils/error'
 
 const props = defineProps<{
   show: boolean
@@ -87,9 +88,9 @@ async function loadConfig() {
     const result = await api.admin.getAgentPrompt(props.profileId)
     config.value = result
     overlay.value = result.overlay
-  } catch (error: any) {
+  } catch (error: unknown) {
     config.value = null
-    loadError.value = error?.message || '提示词配置读取失败'
+    loadError.value = getErrorMessage(error, '提示词配置读取失败')
   } finally {
     loading.value = false
   }

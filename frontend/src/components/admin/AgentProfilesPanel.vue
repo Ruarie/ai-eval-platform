@@ -339,6 +339,7 @@ import { getModelLogoKey } from '../../utils/providerLogo'
 import ProviderLogo, { type ProviderLogoKey } from '../ProviderLogo.vue'
 import CheckResultModal from '../modals/CheckResultModal.vue'
 import ProfileModal from '../modals/ProfileModal.vue'
+import { getErrorMessage } from '../../utils/error'
 
 const emit = defineEmits<{
   (event: 'agent-profile-change', profile: Profile | null): void
@@ -507,8 +508,8 @@ async function loadProfiles() {
       selectedAgentProfileId.value = settings?.agent_profile_id || null
       lastSavedAgentProfileId.value = selectedAgentProfileId.value
     }
-  } catch (err: any) {
-    message.error(err.message || '加载配置失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '加载配置失败'))
   } finally {
     loading.value = false
   }
@@ -521,9 +522,9 @@ async function handleUpdateAgentProfile(profileId: string) {
     await api.admin.updateSettings({ agent_profile_id: profileId })
     lastSavedAgentProfileId.value = profileId
     message.success('Agent 默认模型已指定')
-  } catch (err: any) {
+  } catch (err: unknown) {
     selectedAgentProfileId.value = lastSavedAgentProfileId.value
-    message.error(err.message || '设置失败')
+    message.error(getErrorMessage(err, '设置失败'))
   } finally {
     agentProfileSaving.value = false
   }
@@ -540,9 +541,9 @@ async function handlePing(p: Profile) {
     } else {
       message.error(`[${p.name}] ${res.message || res.error || '本次连通测试未通过'}`)
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
     pingStates.value[p.id] = { ok: false, latencyMs: null }
-    message.error(`[${p.name}] ${err.message || '连通测试失败'}`)
+    message.error(`[${p.name}] ${getErrorMessage(err, '连通测试失败')}`)
   } finally {
     delete pinging.value[p.id]
   }
@@ -555,8 +556,8 @@ async function handleCheck(p: Profile) {
     const res = await api.profiles.check(p.id)
     checkResult.value = res
     showCheckModal.value = true
-  } catch (err: any) {
-    checkResult.value = { ok: false, error: err.message || '连接失败' }
+  } catch (err: unknown) {
+    checkResult.value = { ok: false, error: getErrorMessage(err, '连接失败') }
     showCheckModal.value = true
   } finally {
     checkingId.value = null
@@ -574,8 +575,8 @@ function handleDelete(p: Profile) {
         await api.profiles.delete(p.id)
         message.success('协议档已删除')
         loadProfiles()
-      } catch (err: any) {
-        message.error(err.message || '删除失败')
+      } catch (err: unknown) {
+        message.error(getErrorMessage(err, '删除失败'))
       }
     },
   })

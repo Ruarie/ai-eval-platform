@@ -199,6 +199,7 @@ import { computed, onMounted, ref } from 'vue'
 import { api } from '../api/http'
 import type { CasegenMetrics } from '../api/types'
 import { getErrorMessage } from '../utils/error'
+import { formatTimestamp } from '../utils/format'
 
 const rangeOptions = [
   { value: 7, label: '7 天' },
@@ -267,11 +268,8 @@ function formatPercent(value: number): string {
   return `${((value || 0) * 100).toFixed(1)}%`
 }
 
-function formatTime(value?: string | null): string {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
-}
+/** 时间戳展示统一走 utils/format，空值显示「—」，无法解析时原样展示。 */
+const formatTime = (value?: string | null) => formatTimestamp(value)
 
 function shortDay(value: string): string {
   return value.slice(5)

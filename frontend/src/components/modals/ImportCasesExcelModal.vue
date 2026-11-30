@@ -79,6 +79,7 @@ import { computed, ref, watch } from 'vue'
 import { useMessage, type UploadFileInfo, type UploadInst } from 'naive-ui'
 import { api } from '../../api/http'
 import type { CaseSet } from '../../api/types'
+import { getErrorMessage } from '../../utils/error'
 
 const props = defineProps<{
   show: boolean
@@ -142,8 +143,8 @@ async function downloadTemplate() {
     const blob = await api.cases.downloadImportTemplate()
     triggerDownload(blob, '用例导入模板.xlsx')
     message.success('已下载 Excel 模板')
-  } catch (err: any) {
-    message.error(err.message || '下载模板失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '下载模板失败'))
   }
 }
 

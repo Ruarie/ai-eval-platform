@@ -191,6 +191,7 @@ import AgentWorkspace from '../components/agent/loop/AgentWorkspace.vue'
 import TraceHistoryDrawer from '../components/drawers/TraceHistoryDrawer.vue'
 import { createLoopStore } from '../agent/loop/store'
 import { filterSessionsByStatus, loopSessionDot, loopSessionTooltip, sessionStatusFilterLabel } from '../agent/sessionList'
+import { getErrorMessage } from '../utils/error'
 
 const message = useMessage()
 const dialog = useDialog()
@@ -383,8 +384,8 @@ async function toggleSessionSharing() {
     const target = sessions.value.find((item) => item.id === session.id)
     if (target) Object.assign(target, updated)
     message.success(visibility === 'team' ? '已向团队共享此会话' : '已收回团队共享')
-  } catch (err: any) {
-    message.error(err?.message || '更新会话共享设置失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '更新会话共享设置失败'))
   }
 }
 
@@ -406,8 +407,8 @@ function handleDeleteSession(sid: string) {
         await api.sessions.remove(sid)
         removeInaccessibleSession(sid)
         message.success('会话已删除，对话与任务记录仍保留审计')
-      } catch (err: any) {
-        message.error(err?.message || '删除会话失败')
+      } catch (err: unknown) {
+        message.error(getErrorMessage(err, '删除会话失败'))
       }
     },
   })

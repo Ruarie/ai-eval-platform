@@ -58,6 +58,7 @@ import { useRouter } from 'vue-router'
 
 import { api } from '../../api/http'
 import type { NotificationItem } from '../../api/types'
+import { getErrorMessage } from '../../utils/error'
 
 const router = useRouter()
 const rootRef = ref<HTMLElement | null>(null)
@@ -86,9 +87,9 @@ async function load(): Promise<void> {
     const result = await api.notifications.list({ limit: 8 })
     items.value = result.items
     unread.value = result.unread
-  } catch (err: any) {
+  } catch (err: unknown) {
     items.value = []
-    error.value = err?.message || '加载通知失败'
+    error.value = getErrorMessage(err, '加载通知失败')
   } finally {
     loading.value = false
   }

@@ -409,6 +409,7 @@ import DatasetMetricsStrip from '../components/datasets/DatasetMetricsStrip.vue'
 import DatasetAiGenDrawer from '../components/datasets/DatasetAiGenDrawer.vue'
 import DatasetRowView from '../components/datasets/DatasetRow.vue'
 import { highlightText, renderIcon } from '../utils/render'
+import { getErrorMessage } from '../utils/error'
 
 interface EditableDatasetRow {
   row_no: number
@@ -1149,8 +1150,8 @@ async function saveMetric() {
     applyDatasetMetadata(updated)
     syncDatasetTree(datasets.value)
     message.success('主评分指标已更新')
-  } catch (err: any) {
-    message.error(err.message || '更新指标失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '更新指标失败'))
   }
 }
 
@@ -1174,10 +1175,10 @@ async function loadRows(datasetId: string) {
     sampleRows.value = rows.items.map(toEditableRow)
     loadedRowsVersion.value = rows.version
     hasUnsavedChanges.value = false
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (requestId !== rowsRequestId || activeDatasetId.value !== datasetId || hasUnsavedChanges.value) return
     sampleRows.value = []
-    message.error(err.message || '加载行数据失败')
+    message.error(getErrorMessage(err, '加载行数据失败'))
   }
 }
 
@@ -1217,7 +1218,7 @@ async function loadDatasets() {
       sampleRows.value = []
       loadedRowsVersion.value = null
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (requestId !== datasetsRequestId) return
     if (!hasUnsavedChanges.value) {
       datasets.value = []
@@ -1225,7 +1226,7 @@ async function loadDatasets() {
       sampleRows.value = []
       loadedRowsVersion.value = null
     }
-    message.error(err.message || '加载数据集列表失败')
+    message.error(getErrorMessage(err, '加载数据集列表失败'))
   }
 }
 
@@ -1363,8 +1364,8 @@ function confirmDeleteDataset(dataset: Dataset) {
         if (activeDatasetId.value === dataset.id) activeDatasetId.value = ''
         await loadDatasets()
         message.success(`已删除「${dataset.name}」`)
-      } catch (err: any) {
-        message.error(err.message || '删除失败')
+      } catch (err: unknown) {
+        message.error(getErrorMessage(err, '删除失败'))
       }
     },
   })
@@ -1383,8 +1384,8 @@ async function handleFolderCtxAction(key: string, folderId: string) {
           await api.datasets.createFolder({ name: val })
           await loadFolders()
           message.success(`已创建目录「${val}」`)
-        } catch (err: any) {
-          message.error(err.message || '创建目录失败')
+        } catch (err: unknown) {
+          message.error(getErrorMessage(err, '创建目录失败'))
         }
       })
       break
@@ -1398,8 +1399,8 @@ async function handleFolderCtxAction(key: string, folderId: string) {
           await api.datasets.updateFolder(folderId, { name: val })
           await loadFolders()
           message.success('目录重命名成功')
-        } catch (err: any) {
-          message.error(err.message || '重命名失败')
+        } catch (err: unknown) {
+          message.error(getErrorMessage(err, '重命名失败'))
         }
       })
       break
@@ -1422,8 +1423,8 @@ async function handleFolderCtxAction(key: string, folderId: string) {
             await api.datasets.deleteFolder(folderId)
             await loadFolders()
             message.success('目录已删除')
-          } catch (err: any) {
-            message.error(err.message || '删除目录失败')
+          } catch (err: unknown) {
+            message.error(getErrorMessage(err, '删除目录失败'))
           }
         },
       })
@@ -1514,8 +1515,8 @@ async function confirmNameDialog() {
   try {
     await nameDialog.value.action(val)
     nameDialog.value.show = false
-  } catch (err: any) {
-    message.error(err.message || '操作失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '操作失败'))
   } finally {
     nameDialogBusy.value = false
   }
@@ -1755,8 +1756,8 @@ async function confirmAiFill() {
     hasUnsavedChanges.value = true
     aiFill.value.show = false
     message.success('已补全缺失字段，点击“保存修改”落库')
-  } catch (err: any) {
-    message.error(err.message || '补全失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '补全失败'))
   } finally {
     aiFill.value.filling = false
   }
@@ -1784,8 +1785,8 @@ async function aiFillRow(idx: number) {
     }
     hasUnsavedChanges.value = true
     message.success(`已补全第 ${row.row_no} 行，保存后生效`)
-  } catch (err: any) {
-    message.error(err.message || '补全失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '补全失败'))
   }
 }
 

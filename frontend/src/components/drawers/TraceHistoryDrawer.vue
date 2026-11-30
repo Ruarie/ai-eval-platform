@@ -76,6 +76,7 @@ import { ref, watch } from 'vue'
 
 import { api } from '../../api/http'
 import type { TraceTurn, TraceTurnDetail } from '../../api/types'
+import { getErrorMessage } from '../../utils/error'
 
 const props = defineProps<{
   show: boolean
@@ -107,9 +108,9 @@ async function load(): Promise<void> {
       activeTurn.value = 0
       detail.value = null
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
     turns.value = []
-    error.value = err?.message || '加载历史轨迹失败'
+    error.value = getErrorMessage(err, '加载历史轨迹失败')
   } finally {
     loading.value = false
   }
@@ -122,9 +123,9 @@ async function selectTurn(turn: number): Promise<void> {
   detailError.value = ''
   try {
     detail.value = await api.traces.turn(props.sessionId, turn)
-  } catch (err: any) {
+  } catch (err: unknown) {
     detail.value = null
-    detailError.value = err?.message || '加载回合轨迹失败'
+    detailError.value = getErrorMessage(err, '加载回合轨迹失败')
   } finally {
     detailLoading.value = false
   }

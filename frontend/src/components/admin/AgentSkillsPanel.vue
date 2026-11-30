@@ -229,6 +229,7 @@ import EmptyState from '../common/EmptyState.vue'
 import AgentExpertPromptModal from '../modals/AgentExpertPromptModal.vue'
 import AgentSkillFileModal from '../modals/AgentSkillFileModal.vue'
 import SkillDetailModal from '../modals/SkillDetailModal.vue'
+import { getErrorMessage } from '../../utils/error'
 
 defineProps<{ agentProfile: Profile | null }>()
 const emit = defineEmits<{ (event: 'open-agent-prompt'): void }>()
@@ -275,10 +276,10 @@ async function loadAgentSkills() {
   try {
     const items = await api.admin.listAgentSkills()
     if (request === skillCatalogRequest) skillItems.value = items
-  } catch (error: any) {
+  } catch (error: unknown) {
     if (request !== skillCatalogRequest) return
     skillItems.value = []
-    skillsError.value = error?.message || '技能目录读取失败'
+    skillsError.value = getErrorMessage(error, '技能目录读取失败')
   } finally {
     if (request === skillCatalogRequest) skillsLoading.value = false
   }
@@ -311,10 +312,10 @@ async function loadExpertPromptMetadata() {
   try {
     const items = await api.admin.listAgentExpertPrompts()
     if (request === expertPromptRequest) expertPromptItems.value = items
-  } catch (error: any) {
+  } catch (error: unknown) {
     if (request !== expertPromptRequest) return
     expertPromptItems.value = []
-    expertPromptsError.value = error?.message || '专家目录读取失败'
+    expertPromptsError.value = getErrorMessage(error, '专家目录读取失败')
   } finally {
     if (request === expertPromptRequest) expertPromptsLoading.value = false
   }

@@ -42,6 +42,7 @@ import { useMessage } from 'naive-ui'
 import { api } from '../../api/http'
 import type { AuthUser } from '../../api/types'
 import { useAuthStore } from '../../stores/auth'
+import { getErrorMessage } from '../../utils/error'
 
 const props = defineProps<{
   show: boolean
@@ -93,8 +94,8 @@ async function handleReset() {
     message.success('密码已重置')
     emit('update:show', false)
     emit('success')
-  } catch (err: any) {
-    message.error(err.message || '密码重置失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '密码重置失败'))
   } finally {
     saving.value = false
   }

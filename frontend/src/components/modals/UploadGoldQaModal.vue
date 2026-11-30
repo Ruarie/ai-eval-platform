@@ -56,6 +56,7 @@ import { ref, watch } from 'vue'
 import { useMessage, type UploadFileInfo } from 'naive-ui'
 import { api } from '../../api/http'
 import type { KnowledgeBase } from '../../api/types'
+import { getErrorMessage } from '../../utils/error'
 
 const props = defineProps<{
   show: boolean
@@ -107,8 +108,8 @@ async function handleUpload() {
     message.success('黄金问答集上传成功')
     emit('update:show', false)
     emit('success')
-  } catch (err: any) {
-    message.error(err.message || '上传失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '上传失败'))
   } finally {
     uploading.value = false
   }

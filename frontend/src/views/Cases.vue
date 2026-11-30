@@ -919,6 +919,7 @@ import CaseReviewDrawer from '../components/drawers/CaseReviewDrawer.vue'
 import CaseReviewFlowDrawer from '../components/drawers/CaseReviewFlowDrawer.vue'
 import RequirementCoverageDrawer from '../components/drawers/RequirementCoverageDrawer.vue'
 import ImportCasesExcelModal from '../components/modals/ImportCasesExcelModal.vue'
+import { getErrorMessage } from '../utils/error'
 
 type CaseStrategy = '正向' | '反向' | '边界' | '状态迁移' | '场景' | '等价类'
 type CasePriority = 'HX' | 'FHX' | 'BJ' | 'YC' | 'ZD' | 'BL'
@@ -1704,8 +1705,8 @@ async function exportCaseSet(fmt: 'xlsx' | 'xmind', set = currentSet.value) {
     anchor.click()
     setTimeout(() => URL.revokeObjectURL(url), 0)
     message.success(`已导出「${set.name}」`)
-  } catch (err: any) {
-    message.error(err.message || '导出用例集失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '导出用例集失败'))
   }
 }
 function exportExcel() {
@@ -1763,8 +1764,8 @@ async function loadCases(setId: string) {
     loadedRevision.value = setObj.revision
     saveConflict.value = false
     hasUnsavedChanges.value = false
-  } catch (err: any) {
-    if (version === loadVersion) message.error(err.message || '加载用例列表失败')
+  } catch (err: unknown) {
+    if (version === loadVersion) message.error(getErrorMessage(err, '加载用例列表失败'))
   } finally {
     if (version === loadVersion) loadingCases.value = false
   }
@@ -1808,11 +1809,11 @@ async function loadCaseSets() {
       if (selected.id !== activeSetId.value) requestSelectCaseSet(selected.id)
       else if (!hasUnsavedChanges.value) await selectCaseSet(selected.id)
     } else requestSelectCaseSet('')
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (request !== caseSetListRequest) return
     if (!hasUnsavedChanges.value) caseSets.value = []
     missingTaskStatus.value = 'unavailable'
-    message.error(err.message || '加载用例集失败')
+    message.error(getErrorMessage(err, '加载用例集失败'))
   }
 }
 
@@ -1979,8 +1980,8 @@ function confirmRemoveCaseSet(s: CaseSet) {
         }
         await loadCaseSets()
         message.success(`已删除「${s.name}」`)
-      } catch (err: any) {
-        message.error(err.message || '删除失败')
+      } catch (err: unknown) {
+        message.error(getErrorMessage(err, '删除失败'))
       }
     },
   })
@@ -2057,8 +2058,8 @@ async function confirmNameDialog() {
   try {
     await nameDialog.value.action(val)
     nameDialog.value.show = false
-  } catch (err: any) {
-    message.error(err.message || '操作失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '操作失败'))
   } finally {
     nameDialogBusy.value = false
   }
@@ -2297,9 +2298,9 @@ async function uploadSourceFile(e: Event) {
     const uploaded = await api.files.upload(file, percent => { aiGen.value.sourceUploadPercent = percent }, 180_000)
     aiGen.value.sourceDocId = uploaded.id
     aiGen.value.sourceFileName = uploaded.filename
-  } catch (err: any) {
+  } catch (err: unknown) {
     aiGen.value.sourceUploadPercent = 0
-    message.error(err.message || '需求文件上传失败')
+    message.error(getErrorMessage(err, '需求文件上传失败'))
   } finally {
     aiGen.value.sourceUploading = false
     input.value = ''
@@ -2436,8 +2437,8 @@ async function runAiCompare() {
     aiGen.value.comparison = compared
     aiGen.value.sourceTruncated = compared.sourceTruncated
     if (!compared.runs.some(run => run.ok)) message.warning(compared.comparison.summary || '两个模型都没有生成出候选')
-  } catch (err: any) {
-    message.error(err.message || '模型对比失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '模型对比失败'))
   } finally {
     aiGen.value.comparing = false
   }
@@ -2501,8 +2502,8 @@ async function runAiGenerateCases(replaceExisting = false) {
     aiGen.value.appliedToSetId = ''
     aiGen.value.target = 'new'
     aiGen.value.step = 2
-  } catch (err: any) {
-    message.error(err.message || '推导用例失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '推导用例失败'))
   } finally {
     aiGen.value.generating = false
   }
@@ -2547,8 +2548,8 @@ async function runCoverageCheck() {
         feature_point: candidate.feature_point,
       })),
     })
-  } catch (err: any) {
-    message.error(err.message || '需求覆盖检查失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '需求覆盖检查失败'))
   } finally {
     state.coverageLoading = false
   }
@@ -2690,8 +2691,8 @@ async function commitAiCandidates() {
       aiGen.value.show = false
     }
     message.success(`已保存 ${selected.length} 条候选到当前草稿，审核后再确认入库`)
-  } catch (err: any) {
-    message.error(err.message || '采纳候选失败，候选仍保留在审核列表')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '采纳候选失败，候选仍保留在审核列表'))
   } finally {
     aiGen.value.applying = false
   }

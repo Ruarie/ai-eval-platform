@@ -209,6 +209,7 @@ import type { AuditLogEntry, AuthUser, UserActivitySummary } from '../api/types'
 import UserModal from '../components/modals/UserModal.vue'
 import ResetPasswordModal from '../components/modals/ResetPasswordModal.vue'
 import { formatDate } from '../utils/format'
+import { getErrorMessage } from '../utils/error'
 
 const message = useMessage()
 const dialog = useDialog()
@@ -343,9 +344,9 @@ async function loadActivity() {
   activityError.value = ''
   try {
     activity.value = await api.users.activitySummary()
-  } catch (err: any) {
+  } catch (err: unknown) {
     activity.value = null
-    activityError.value = err.message || '加载登录活跃失败'
+    activityError.value = getErrorMessage(err, '加载登录活跃失败')
   } finally {
     activityLoading.value = false
   }
@@ -357,9 +358,9 @@ async function loadAudits() {
   try {
     const page = await api.admin.listAuditLogs({ limit: 30 })
     auditLogs.value = page.items || []
-  } catch (err: any) {
+  } catch (err: unknown) {
     auditLogs.value = []
-    auditError.value = err.message || '加载审计记录失败'
+    auditError.value = getErrorMessage(err, '加载审计记录失败')
   } finally {
     auditLoading.value = false
   }
@@ -369,8 +370,8 @@ async function loadUsers() {
   loading.value = true
   try {
     users.value = await api.users.list()
-  } catch (err: any) {
-    message.error(err.message || '加载用户列表失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '加载用户列表失败'))
   } finally {
     loading.value = false
   }
@@ -412,8 +413,8 @@ function handleToggleStatus(user: AuthUser) {
         message.success(`已${actionText}该账号`)
         void loadActivity()
         void loadAudits()
-      } catch (err: any) {
-        message.error(err.message || `${actionText}失败`)
+      } catch (err: unknown) {
+        message.error(getErrorMessage(err) || `${actionText}失败`)
       }
     },
   })

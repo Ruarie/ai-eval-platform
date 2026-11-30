@@ -379,6 +379,7 @@ import StatusBadge from '../components/common/StatusBadge.vue'
 import KindTag from '../components/common/KindTag.vue'
 import EmptyState from '../components/common/EmptyState.vue'
 import TaskDetailDrawer from '../components/drawers/TaskDetailDrawer.vue'
+import { getErrorMessage } from '../utils/error'
 
 const message = useMessage()
 const dialog = useDialog()
@@ -498,8 +499,8 @@ async function handleCancel(t: Task) {
         await api.tasks.cancel(t.id)
         message.success('任务已成功取消')
         loadTasks()
-      } catch (err: any) {
-        message.error(err.message || '取消失败')
+      } catch (err: unknown) {
+        message.error(getErrorMessage(err, '取消失败'))
       }
     },
   })
@@ -537,8 +538,8 @@ async function handleRerun(t: Task) {
         await api.tasks.rerun(t.id)
         message.success('已成功复制任务并重新入队（queued）')
         loadTasks()
-      } catch (err: any) {
-        message.error(err.message || '重跑失败')
+      } catch (err: unknown) {
+        message.error(getErrorMessage(err, '重跑失败'))
       }
     },
   })
@@ -568,11 +569,11 @@ async function loadTasks(): Promise<boolean> {
     totalTasks.value = res.total
     void checkRouteTaskId()
     return true
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (requestId !== taskRequestId) return false
     tasks.value = []
     totalTasks.value = 0
-    message.error(err.message || '加载任务列表失败')
+    message.error(getErrorMessage(err, '加载任务列表失败'))
     return false
   } finally {
     if (requestId === taskRequestId) loading.value = false
@@ -601,9 +602,9 @@ async function checkRouteTaskId() {
       handleOpenDetail(task)
       openedRouteTaskId = targetId
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (requestId === routeTaskRequestId && route.query.id === targetId) {
-      message.error(err.message || '任务不存在或无法访问')
+      message.error(getErrorMessage(err, '任务不存在或无法访问'))
     }
   }
 }

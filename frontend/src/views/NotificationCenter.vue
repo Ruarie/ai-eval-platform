@@ -63,6 +63,7 @@ import { useMessage } from 'naive-ui'
 import { api } from '../api/http'
 import type { NotificationItem } from '../api/types'
 import { getErrorMessage } from '../utils/error'
+import { formatTimestamp } from '../utils/format'
 
 const router = useRouter()
 const message = useMessage()
@@ -151,11 +152,8 @@ function typeLabel(type: string): string {
   return labels[type] || '通知'
 }
 
-function formatTime(value?: string | null): string {
-  if (!value) return ''
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
-}
+/** 时间戳展示统一走 utils/format；通知列表空值不显示占位。 */
+const formatTime = (value?: string | null) => formatTimestamp(value, '')
 
 onMounted(load)
 </script>

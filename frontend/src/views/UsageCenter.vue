@@ -124,6 +124,8 @@ import { computed, onMounted, ref } from 'vue'
 
 import { api } from '../api/http'
 import type { UsageSummary } from '../api/types'
+import { getErrorMessage } from '../utils/error'
+import { formatTimestamp } from '../utils/format'
 
 const ranges = [
   { value: 7, label: '7 天' },
@@ -143,8 +145,8 @@ async function load(): Promise<void> {
   error.value = ''
   try {
     data.value = await api.usage.summary(days.value)
-  } catch (err: any) {
-    error.value = err?.message || '加载用量数据失败'
+  } catch (err: unknown) {
+    error.value = getErrorMessage(err, '加载用量数据失败')
   } finally {
     loading.value = false
   }
@@ -177,11 +179,8 @@ function formatTokens(value: number): string {
   return String(value || 0)
 }
 
-function formatTime(value?: string | null): string {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
-}
+/** 时间戳展示统一走 utils/format，空值显示「—」，无法解析时原样展示。 */
+const formatTime = (value?: string | null) => formatTimestamp(value)
 
 onMounted(load)
 </script>

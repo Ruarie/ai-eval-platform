@@ -46,6 +46,7 @@ import { ref, watch } from 'vue'
 import { useMessage, type UploadFileInfo } from 'naive-ui'
 import { api } from '../../api/http'
 import type { KnowledgeBase } from '../../api/types'
+import { getErrorMessage } from '../../utils/error'
 
 const props = defineProps<{
   show: boolean
@@ -89,8 +90,8 @@ async function handleUpload() {
     message.success('文档已上传并开始建索引')
     emit('update:show', false)
     emit('success')
-  } catch (err: any) {
-    message.error(err.message || '上传文档失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '上传文档失败'))
   } finally {
     uploading.value = false
   }

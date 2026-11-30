@@ -249,6 +249,7 @@ import type {
   ToolCallMode,
 } from '../../api/types'
 import FetchModelsModal from './FetchModelsModal.vue'
+import { getErrorMessage } from '../../utils/error'
 
 const props = defineProps<{
   show: boolean
@@ -404,11 +405,11 @@ async function loadReasoningTemplates() {
     if (!templateSelectionManual.value || !templates.some(template => template.id === form.value.reasoning_template_id)) {
       form.value.reasoning_template_id = templates[0]?.id || ''
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (revision !== templateLoadRevision) return
     reasoningTemplates.value = []
     form.value.reasoning_template_id = ''
-    message.error(err.message || '获取思考模板失败')
+    message.error(getErrorMessage(err, '获取思考模板失败'))
   } finally {
     if (revision === templateLoadRevision) loadingTemplates.value = false
   }
@@ -485,8 +486,8 @@ async function handleFetchRemoteModels() {
     }
     fetchedModelList.value = list
     showFetchModal.value = true
-  } catch (err: any) {
-    message.error(err.message || '获取远程模型列表失败，请检查 Base URL 与 API Key')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '获取远程模型列表失败，请检查 Base URL 与 API Key'))
   } finally {
     fetchingModels.value = false
   }
@@ -587,8 +588,8 @@ async function onBatchCreate(modelIds: string[]) {
     else message.success(`已批量创建 ${count} 个模型协议档！`)
     emit('update:show', false)
     emit('success')
-  } catch (err: any) {
-    message.error(err.message || '批量创建失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '批量创建失败'))
   } finally {
     saving.value = false
   }
@@ -734,8 +735,8 @@ async function handleSave() {
     }
     emit('update:show', false)
     emit('success')
-  } catch (err: any) {
-    message.error(err.message || '保存失败，请检查配置')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '保存失败，请检查配置'))
   } finally {
     saving.value = false
   }

@@ -154,6 +154,7 @@ import { onMounted, ref } from 'vue'
 import { useMessage } from 'naive-ui'
 
 import { api } from '../../api/http'
+import { getErrorMessage } from '../../utils/error'
 
 const message = useMessage()
 
@@ -252,9 +253,9 @@ async function handleCheckEmbedding() {
     } else {
       message.error(res.message || 'Embedding 连通检测未通过')
     }
-  } catch (err: any) {
-    embeddingCheckResult.value = { ok: false, message: err.message || '请求异常' }
-    message.error(err.message || '探活异常')
+  } catch (err: unknown) {
+    embeddingCheckResult.value = { ok: false, message: getErrorMessage(err, '请求异常') }
+    message.error(getErrorMessage(err, '探活异常'))
   } finally {
     checkingEmbedding.value = false
   }
@@ -283,9 +284,9 @@ async function handleCheckReranker() {
     } else {
       message.error(res.message || 'Reranker 连通检测未通过')
     }
-  } catch (err: any) {
-    rerankerCheckResult.value = { ok: false, message: err.message || '请求异常' }
-    message.error(err.message || '探活异常')
+  } catch (err: unknown) {
+    rerankerCheckResult.value = { ok: false, message: getErrorMessage(err, '请求异常') }
+    message.error(getErrorMessage(err, '探活异常'))
   } finally {
     checkingReranker.value = false
   }
@@ -305,8 +306,8 @@ async function loadRagModels() {
       reranker_api_key: '',
       has_reranker_api_key: data.has_reranker_api_key,
     }
-  } catch (err: any) {
-    message.error(err.message || '加载全局 RAG 模型配置失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '加载全局 RAG 模型配置失败'))
   } finally {
     ragModelsLoading.value = false
   }
@@ -348,8 +349,8 @@ async function saveRagModels() {
       has_reranker_api_key: res.has_reranker_api_key,
     }
     message.success('全局 RAG 模型配置已成功保存并生效！')
-  } catch (err: any) {
-    message.error(err.message || '保存全局 RAG 模型配置失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '保存全局 RAG 模型配置失败'))
   } finally {
     ragModelsSaving.value = false
   }

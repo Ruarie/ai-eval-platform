@@ -137,6 +137,8 @@ import { safeBlur } from '../utils/dom'
 import ProviderLogo from '../components/ProviderLogo.vue'
 import EmptyState from '../components/common/EmptyState.vue'
 import ProfileModal from '../components/modals/ProfileModal.vue'
+import { getErrorMessage } from '../utils/error'
+import { formatTimestamp } from '../utils/format'
 
 const message = useMessage()
 const dialog = useDialog()
@@ -156,8 +158,8 @@ async function loadProfiles() {
   loading.value = true
   try {
     profiles.value = await api.profiles.list()
-  } catch (err: any) {
-    message.error(err.message || '加载模型失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '加载模型失败'))
   } finally {
     loading.value = false
   }
@@ -186,20 +188,16 @@ function handleDelete(profile: Profile) {
         await api.profiles.delete(profile.id)
         message.success('模型已删除')
         await loadProfiles()
-      } catch (err: any) {
-        message.error(err.message || '删除失败')
+      } catch (err: unknown) {
+        message.error(getErrorMessage(err, '删除失败'))
       }
     },
   })
 }
 
 /** 与账号页一致：只展示到分钟，避免把毫秒噪声带进表格。 */
-function formatTime(value?: string): string {
-  if (!value) return '—'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString('zh-CN', { hour12: false })
-}
+/** 时间戳展示统一走 utils/format，空值显示「—」，无法解析时原样展示。 */
+const formatTime = (value?: string | null) => formatTimestamp(value)
 
 onMounted(loadProfiles)
 </script>

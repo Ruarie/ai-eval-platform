@@ -249,6 +249,7 @@ import DispatchControlDock from '../components/dispatch/DispatchControlDock.vue'
 import DispatchAuditDock from '../components/dispatch/DispatchAuditDock.vue'
 import DispatchStarMap from '../components/dispatch/DispatchStarMap.vue'
 import type { DispatchOverview, DispatchWorker, Task, TaskKind, TaskStatus } from '../api/types'
+import { getErrorMessage } from '../utils/error'
 
 const message = useMessage()
 const router = useRouter()
@@ -841,8 +842,8 @@ async function handleRebootWorker() {
       message.success('已请求重启。当前任务会先跑完，然后进程退出并由容器重新拉起。')
       showWorkerModal.value = false
       await loadLiveAll()
-    } catch (err: any) {
-      message.error(err.message || '重启请求失败')
+    } catch (err: unknown) {
+      message.error(getErrorMessage(err, '重启请求失败'))
     }
     return
   }
@@ -870,8 +871,8 @@ async function handleSaveWorker() {
       message.success(`已保存 ${selectedWorker.value.id} 节点配置`)
       showWorkerModal.value = false
       await loadLiveAll()
-    } catch (err: any) {
-      message.error(err.message || '节点配置保存失败')
+    } catch (err: unknown) {
+      message.error(getErrorMessage(err, '节点配置保存失败'))
     }
     return
   }
@@ -1028,8 +1029,8 @@ async function toggleScheduler() {
       await api.dispatch.updateConfig({ paused })
       isRunning.value = !paused
       message.success(paused ? '已暂停领取新任务，正在执行的任务会继续跑完' : '已恢复领取新任务')
-    } catch (err: any) {
-      message.error(err.message || '调度状态更新失败')
+    } catch (err: unknown) {
+      message.error(getErrorMessage(err, '调度状态更新失败'))
     } finally {
       schedulerBusy.value = false
     }
@@ -1047,8 +1048,8 @@ async function handleStrategyChange(s: string) {
   try {
     await api.dispatch.updateConfig({ strategy: s as '负载均衡' | '优先级抢占' | '亲和性' })
     message.success(`分发策略已切换为「${s}」`)
-  } catch (err: any) {
-    message.error(err.message || '策略更新失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '策略更新失败'))
   }
 }
 
@@ -1064,8 +1065,8 @@ async function handleCapacityChange() {
   try {
     await api.dispatch.updateConfig({ max_running_tasks: capacity.value })
     message.success(`并发容量已调整为 ${capacity.value}`)
-  } catch (err: any) {
-    message.error(err.message || '并发容量更新失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '并发容量更新失败'))
   }
 }
 
@@ -1092,8 +1093,8 @@ async function handleRegisterWorker() {
       registerForm.value = { id: '', name: '', caps: '' }
       showRegisterModal.value = false
       await loadLiveAll()
-    } catch (err: any) {
-      message.error(err.message || '节点注册失败')
+    } catch (err: unknown) {
+      message.error(getErrorMessage(err, '节点注册失败'))
     }
     return
   }
@@ -1153,9 +1154,9 @@ async function loadLiveAll() {
     pushHist(histRunning.value, runningCount.value)
     pushHist(histCost.value, avgDispatchCost.value)
     pushHist(histAssigned.value, assignedTodayNum.value)
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (requestId !== liveLoadRequestId) return
-    message.error(err.message || '调度数据加载失败')
+    message.error(getErrorMessage(err, '调度数据加载失败'))
   }
 }
 

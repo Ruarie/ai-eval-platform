@@ -68,6 +68,7 @@ import { onMounted, ref } from 'vue'
 import { useMessage } from 'naive-ui'
 
 import { api } from '../../api/http'
+import { getErrorMessage } from '../../utils/error'
 
 const message = useMessage()
 
@@ -93,8 +94,8 @@ async function loadRuntimeSettings() {
     if ((settings as any)?.permission_tier_default) {
       runtimeForm.value.permission_tier_default = (settings as any).permission_tier_default
     }
-  } catch (err: any) {
-    message.error(err.message || '运行时参数加载失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '运行时参数加载失败'))
   }
 }
 
@@ -110,8 +111,8 @@ async function saveRuntime() {
       permission_tier_default: runtimeForm.value.permission_tier_default,
     } as any)
     message.success('运行时治理参数已更新')
-  } catch (err: any) {
-    message.error(err.message || '运行时参数保存失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '运行时参数保存失败'))
   } finally {
     runtimeSaving.value = false
   }

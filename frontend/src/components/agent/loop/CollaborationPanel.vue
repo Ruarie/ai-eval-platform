@@ -52,6 +52,7 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../../../api/http'
 import type { AgentCollaborationDetail, AgentCollaborationStatus, AgentRunStatus, ExpertDeliverable } from '../../../api/types'
+import { getErrorMessage } from '../../../utils/error'
 
 const props = defineProps<{ sessionId: string; canControl: boolean }>()
 const current = ref<AgentCollaborationDetail | null>(null)
@@ -93,8 +94,8 @@ async function load() {
     if (token !== generation) return
     current.value = detail
     loadError.value = ''
-  } catch (error: any) {
-    if (token === generation) loadError.value = error?.message || '专家协作状态读取失败'
+  } catch (error: unknown) {
+    if (token === generation) loadError.value = getErrorMessage(error, '专家协作状态读取失败')
   } finally {
     if (token === generation) schedule(current.value?.status === 'running')
   }

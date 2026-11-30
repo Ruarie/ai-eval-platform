@@ -376,6 +376,7 @@ import { safeBlur } from '../../utils/dom'
 import EmptyState from '../common/EmptyState.vue'
 import McpToolModal from '../modals/McpToolModal.vue'
 import ToolIcon from '../agent/loop/ToolIcon.vue'
+import { getErrorMessage } from '../../utils/error'
 
 const message = useMessage()
 const dialog = useDialog()
@@ -592,8 +593,8 @@ async function saveMediaMcpConfig() {
     applyMediaMcpConfig(saved)
     await handleRefreshMcpTools()
     message.success('媒体 MCP 配置已保存')
-  } catch (err: any) {
-    message.error(err.message || '媒体 MCP 配置保存失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '媒体 MCP 配置保存失败'))
   } finally {
     mediaMcpSaving.value = false
   }
@@ -605,8 +606,8 @@ async function handleRunHealthCheck() {
     const res = await api.mcp.healthCheck()
     mcpHealthResult.value = res
     message.success(`自检完成 · 耗时 ${res.total_latency_ms}ms · 原生(${res.summary.native_tools_count}) · 内部 MCP(${res.summary.internal_mcp_tools_count}) · 媒体(${res.summary.external_mcp_servers_count})`)
-  } catch (err: any) {
-    message.error(`健康自检失败: ${err.message || '网络连接异常'}`)
+  } catch (err: unknown) {
+    message.error(`健康自检失败: ${getErrorMessage(err, '网络连接异常')}`)
   } finally {
     mcpHealthChecking.value = false
   }
@@ -640,9 +641,9 @@ async function handleRefreshMcpTools() {
     if (mcpTools.value.length > 0) {
       message.success(`已加载 ${mcpTools.value.length} 个工具 · ${mcpServerPingState.value.latencyMs}ms`)
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
     mcpRequestState.value = 'error'
-    mcpRequestError.value = err.message || '调用 /api/mcp/all-tools 接口失败'
+    mcpRequestError.value = getErrorMessage(err, '调用 /api/mcp/all-tools 接口失败')
     mcpTools.value = []
     mcpServerPingState.value = { ok: false, latencyMs: null }
     message.error(mcpRequestError.value)

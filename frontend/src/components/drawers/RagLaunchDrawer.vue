@@ -97,6 +97,7 @@ import { useMessage } from 'naive-ui'
 import { api } from '../../api/http'
 import type { TaskSpec, KnowledgeBase, GoldQA } from '../../api/types'
 import { validateTaskSpec, createDefaultTaskSpec } from '../../schemas/confirmCard'
+import { getErrorMessage } from '../../utils/error'
 
 const props = defineProps<{
   show: boolean
@@ -169,8 +170,8 @@ async function handleSubmit() {
     message.success('RAG 评测任务已入队')
     emit('update:show', false)
     emit('success', res.id)
-  } catch (err: any) {
-    message.error(err.message || '任务创建失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '任务创建失败'))
   } finally {
     submitting.value = false
   }

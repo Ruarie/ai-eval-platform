@@ -242,6 +242,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { api } from '../api/http'
 import type { Task, Report, BenchmarkScore, CompareSampleRow, TaskStatus, TaskEvent } from '../api/types'
+import { getErrorMessage } from '../utils/error'
 
 const message = useMessage()
 const router = useRouter()
@@ -416,8 +417,8 @@ async function openHistoricalTask() {
     mergeEvents(existing.events)
     if (existing.report_id) await loadResult()
     else if (existing.status === 'queued' || existing.status === 'running') startPolling()
-  } catch (e: any) {
-    message.error(e.message || '加载历史任务失败')
+  } catch (e: unknown) {
+    message.error(getErrorMessage(e, '加载历史任务失败'))
   }
 }
 
@@ -452,8 +453,8 @@ async function loadResult() {
   try {
     report.value = await api.reports.get(task.value.report_id)
     await loadSamples('all')
-  } catch (e: any) {
-    message.error(e.message || '加载报告失败')
+  } catch (e: unknown) {
+    message.error(getErrorMessage(e, '加载报告失败'))
   }
 }
 

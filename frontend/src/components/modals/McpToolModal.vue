@@ -381,6 +381,7 @@ import { NModal, useMessage } from 'naive-ui'
 import { api } from '../../api/http'
 import type { McpTool } from '../../api/types'
 import ToolIcon from '../agent/loop/ToolIcon.vue'
+import { getErrorMessage } from '../../utils/error'
 
 const message = useMessage()
 
@@ -611,15 +612,15 @@ async function handleRunLiveToolCall() {
     } else {
       message.warning(`自检未在清单中找到 [${props.tool.name}]`)
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
     const latency = Math.round(performance.now() - start)
     testResult.value = {
       ok: false,
       latencyMs: Math.max(1, latency),
       payloadSize: 0,
-      data: { error: err.message || '自检异常', code: 'CHECK_FAILED' },
+      data: { error: getErrorMessage(err, '自检异常'), code: 'CHECK_FAILED' },
     }
-    message.error(`在线自检失败: ${err.message || '网络异常'}`)
+    message.error(`在线自检失败: ${getErrorMessage(err, '网络异常')}`)
   } finally {
     testing.value = false
   }

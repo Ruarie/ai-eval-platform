@@ -488,6 +488,7 @@ import type { KnowledgeBase, KbChunk, KbDoc, GoldQA, Profile } from '../api/type
 import KbGraphDrawer from '../components/drawers/KbGraphDrawer.vue'
 import UploadKbDocModal from '../components/modals/UploadKbDocModal.vue'
 import UploadGoldQaModal from '../components/modals/UploadGoldQaModal.vue'
+import { getErrorMessage } from '../utils/error'
 
 const route = useRoute()
 const message = useMessage()
@@ -550,9 +551,9 @@ async function loadRagProfiles() {
   try {
     const list = await api.profiles.list()
     ragProfiles.value = list.filter(p => !p.usages?.length || p.usages.some(u => u === 'agent' || u === 'target'))
-  } catch (err: any) {
+  } catch (err: unknown) {
     ragProfiles.value = []
-    message.error(err.message || '加载协议档失败')
+    message.error(getErrorMessage(err, '加载协议档失败'))
   }
 }
 
@@ -720,8 +721,8 @@ async function handleQuery() {
     rerankedIds.value = Array.isArray(result.reranked_ids) ? result.reranked_ids.map(String) : []
     queried.value = true
     message.success(`已返回 ${recallResults.value.length} 个检索切块 · 模式=${queryMode.value}`)
-  } catch (err: any) {
-    message.error(err.message || '检索请求失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '检索请求失败'))
   } finally {
     isQuerying.value = false
   }
@@ -735,8 +736,8 @@ async function markAsCore() {
     const index = kbs.value.findIndex(kb => kb.id === updated.id)
     if (index !== -1) kbs.value[index] = updated
     message.success('已标为核心知识库')
-  } catch (err: any) {
-    message.error(err.message || '设置核心知识库失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '设置核心知识库失败'))
   }
 }
 
@@ -763,8 +764,8 @@ async function generateGoldQa() {
     goldQaDrafts.value = result.items || []
     goldQaTruncated.value = result.source_truncated === true
     if (!goldQaDrafts.value.length) message.warning('没有生成出有效问答')
-  } catch (err: any) {
-    message.error(err.message || '生成黄金 QA 失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '生成黄金 QA 失败'))
   } finally {
     generatingGoldQa.value = false
   }
@@ -789,8 +790,8 @@ async function saveGoldQaDrafts() {
     goldQaDrafts.value = []
     await loadGoldQas()
     message.success('黄金 QA 已入库')
-  } catch (err: any) {
-    message.error(err.message || '入库失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '入库失败'))
   } finally {
     savingGoldQa.value = false
   }
@@ -821,8 +822,8 @@ async function handleCreateKb() {
     showCreateKbModal.value = false
     await selectKb(created)
     message.success('知识库已创建')
-  } catch (err: any) {
-    message.error(err.message || '创建知识库失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '创建知识库失败'))
   } finally {
     creatingKb.value = false
   }
@@ -843,8 +844,8 @@ function handleDeleteDoc(doc: KbDoc) {
         if (activeDocId.value === doc.doc_id) activeDocId.value = docs.value[0]?.doc_id || ''
         await loadChunkPreview()
         message.success('文档及其索引已删除')
-      } catch (err: any) {
-        message.error(err.message || '删除文档失败')
+      } catch (err: unknown) {
+        message.error(getErrorMessage(err, '删除文档失败'))
       }
     },
   })
@@ -870,10 +871,10 @@ async function loadChunkPreview() {
     // 过期响应直接丢弃，避免旧文档切块覆盖当前文档。
     if (requestId !== chunkPreviewRequestId) return
     chunkPreview.value = next
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (requestId !== chunkPreviewRequestId) return
     chunkPreview.value = []
-    message.error(err.message || '加载文档切块失败')
+    message.error(getErrorMessage(err, '加载文档切块失败'))
   }
 }
 
@@ -887,10 +888,10 @@ async function loadDocs() {
       activeDocId.value = docs.value[0]?.doc_id || ''
     }
     await loadChunkPreview()
-  } catch (err: any) {
+  } catch (err: unknown) {
     docs.value = []
     chunkPreview.value = []
-    message.error(err.message || '加载知识库文档失败')
+    message.error(getErrorMessage(err, '加载知识库文档失败'))
   }
 }
 
@@ -899,9 +900,9 @@ async function loadGoldQas() {
   if (!activeKbId.value) return
   try {
     goldQas.value = await api.kb.getGoldQA(activeKbId.value)
-  } catch (err: any) {
+  } catch (err: unknown) {
     goldQas.value = []
-    message.error(err.message || '加载黄金 QA 失败')
+    message.error(getErrorMessage(err, '加载黄金 QA 失败'))
   }
 }
 
@@ -961,8 +962,8 @@ async function loadKnowledgeBases() {
     const targetId = String(route.query.kb_id || '')
     const target = list.find((item) => item.id === targetId) || list[0]
     if (target) await selectKb(target)
-  } catch (err: any) {
-    message.error(err.message || '加载知识库失败')
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '加载知识库失败'))
   }
 }
 

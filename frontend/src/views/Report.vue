@@ -449,6 +449,7 @@ import EmptyState from '../components/common/EmptyState.vue'
 import RadarMetricsChart from '../components/charts/RadarMetricsChart.vue'
 import StressSeriesChart from '../components/charts/StressSeriesChart.vue'
 import { formatDateTime } from '../utils/format'
+import { getErrorMessage } from '../utils/error'
 
 const route = useRoute()
 const router = useRouter()
@@ -630,11 +631,11 @@ async function loadReport() {
         }
       }
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (requestId !== reportRequestId) return
     report.value = null
     loadError.value = true
-    message.error(err.message || '加载报告失败')
+    message.error(getErrorMessage(err, '加载报告失败'))
   } finally {
     if (requestId === reportRequestId) loading.value = false
   }
@@ -662,9 +663,9 @@ async function handleExportMd() {
     a.click()
     URL.revokeObjectURL(url)
     message.success('Markdown 报告已导出')
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (id !== reportId.value || requestId !== reportRequestId) return
-    message.error(err.message || '导出失败')
+    message.error(getErrorMessage(err, '导出失败'))
   }
 }
 
