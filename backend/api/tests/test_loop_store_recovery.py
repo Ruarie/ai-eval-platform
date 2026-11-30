@@ -611,3 +611,29 @@ def test_writer_connection_uses_dedicated_pool_for_default_factory(monkeypatch):
     injected = sessionmaker(create_engine("sqlite://"))
     other = SessionLog("s-injected", injected)
     assert other._writer_engine() is not db_module.writer_engine
+
+
+def test_session_title_backfill_reads_only_first_user_message_per_session(pg):
+    """标题回填用 DISTINCT ON 只取每个会话首条用户消息，真实 PostgreSQL 上结果正确。"""
+    from app.routers.sessions import _auto_fill_session_titles
+
+    create, factory, _ = pg
+    first, second = create(0), create(1)
+    for log, texts in ((first, ["首条：登录用例", "第二条"]), (second, ["另一会话的首问", "x"])):
+        for turn, text_value in enumerate(texts, start=1):
+            log.append("user/message", {"content": text_value, "turn": turn})
+    statements: list[str] = []
+    with factory() as db:
+        from sqlalchemy import event
+
+        event.listen(db.get_bind(), "before_cursor_execute",
+                     lambda _c, _cur, statement, *_a: statements.append(statement))
+        rows = [db.get(Session, first.session_id), db.get(Session, second.session_id)]
+        for row in rows:
+            row.title = "新会话"
+        db.commit()
+        _auto_fill_session_titles(db, rows)
+        titles = {row.id: row.title for row in rows}
+    assert titles[first.session_id] == "首条：登录用例"
+    assert titles[second.session_id] == "另一会话的首问"
+    assert any("DISTINCT ON" in statement.upper() for statement in statements)

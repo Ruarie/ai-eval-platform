@@ -17,9 +17,9 @@ from sqlalchemy.pool import StaticPool
 from app.db import get_db
 from app.deps import get_current_user
 from app.main import app
-from app.models import Dataset, Report, Task
+from app.models import Dataset, EvalItem, ProtocolProfile, Report, Task
 
-_NEEDED_MODELS = (Dataset, Task, Report)
+_NEEDED_MODELS = (Dataset, Task, Report, EvalItem, ProtocolProfile)
 
 
 @pytest.fixture
@@ -73,6 +73,15 @@ def reports_case():
                 Report(id="report-2", task_id="task-2", kind="stress", metrics={}),
             ]
         )
+        db.add(ProtocolProfile(id="p-a", name="模型 A", protocol="openai_chat",
+                               base_url="https://unit.invalid", model="m-a"))
+        for row_no in range(1, 31):
+            db.add(EvalItem(
+                id=row_no, task_id="task-1", profile_id="p-a", row_no=row_no,
+                question=f"问题{row_no}", reference="答案", output="答案",
+                score=0.0 if row_no % 10 == 0 else 1.0,
+                raw={"payload": f"raw-{row_no}"},
+            ))
 
     def database():
         with factory() as db:
@@ -123,3 +132,27 @@ def test_report_list_batches_relations(reports_case):
     assert "share_token" not in joined
     assert "tasks.result" not in joined and ".result" not in joined
     assert "progress" not in joined
+
+
+def test_report_samples_loads_raw_only_for_current_page(reports_case):
+    """分页结果与过滤不变；raw 大字段只为当前页补读，不再为整份报告全量加载。"""
+    statements: list[str] = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(reports_case.engine, "before_cursor_execute", capture)
+    try:
+        page = reports_case.client.get("/api/reports/report-1/samples?offset=5&limit=3").json()
+        failed = reports_case.client.get("/api/reports/report-1/samples?filter=fail").json()
+    finally:
+        event.remove(reports_case.engine, "before_cursor_execute", capture)
+    assert page["total"] == 30
+    assert [row["row_no"] for row in page["items"]] == [6, 7, 8]
+    assert [row["predictions"][0]["raw"] for row in page["items"]] == [
+        {"payload": "raw-6"}, {"payload": "raw-7"}, {"payload": "raw-8"},
+    ]
+    assert "_id" not in page["items"][0]["predictions"][0]
+    assert failed["total"] == 3 and [row["row_no"] for row in failed["items"]] == [10, 20, 30]
+    full_scans = [sql for sql in statements if "FROM eval_items" in sql and "IN (" not in sql]
+    assert full_scans and all("eval_items.raw" not in sql for sql in full_scans)

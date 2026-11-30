@@ -11,6 +11,7 @@ AI 候选生成（ai-generate）与行级补全（ai-fill）只返回未落库�
 awaiting_case_confirm 时写入（+72h），本域不主动维护。
 """
 
+import asyncio
 import io
 import json
 import logging
@@ -692,25 +693,30 @@ async def create_case_set_from_excel(
     if not name or len(name) > 100:
         raise AppError(ErrorCode.VALIDATION, "用例集名称长度须为 1 至 100 字")
     parsed, fmt, skipped = await _read_import_file(file)
-    try:
-        if folder_id:
-            assert_folder_exists(db, CaseFolder, folder_id)
-        case_set = CaseSet(name=name, folder_id=folder_id, created_by=user.id)
-        db.add(case_set)
-        db.flush()
-        imported = _write_imported_cases(
-            db, case_set, parsed, fmt, skipped, "replace", file.filename, request, user,
-        )
-        db.add(AuditLog(
-            user_id=user.id, action="case_set_create", target_type="case_set",
-            target_id=case_set.id, detail={"name": case_set.name}, ip=client_ip(request),
-        ))
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
-    db.refresh(case_set)
-    return {"case_set_id": case_set.id, **_import_result(case_set, fmt, "replace", imported, skipped)}
+
+    def write() -> dict[str, Any]:
+        """逐行写入与提交是阻塞 DB IO（最多 80 行 upsert），在线程池执行。"""
+        try:
+            if folder_id:
+                assert_folder_exists(db, CaseFolder, folder_id)
+            case_set = CaseSet(name=name, folder_id=folder_id, created_by=user.id)
+            db.add(case_set)
+            db.flush()
+            imported = _write_imported_cases(
+                db, case_set, parsed, fmt, skipped, "replace", file.filename, request, user,
+            )
+            db.add(AuditLog(
+                user_id=user.id, action="case_set_create", target_type="case_set",
+                target_id=case_set.id, detail={"name": case_set.name}, ip=client_ip(request),
+            ))
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        db.refresh(case_set)
+        return {"case_set_id": case_set.id, **_import_result(case_set, fmt, "replace", imported, skipped)}
+
+    return await asyncio.to_thread(write)
 
 
 @router.delete("/{set_id}", status_code=204, response_class=Response)
@@ -1055,7 +1061,10 @@ def ai_fill_cases(
 
 
 async def _read_import_file(file: UploadFile) -> tuple[list[dict[str, Any]], str, int]:
-    """读取并解析 Excel，写库前完成格式与规模校验。"""
+    """读取并解析 Excel，写库前完成格式与规模校验。
+
+    openpyxl 解析 10MB 工作簿是秒级 CPU 工作：放线程池执行，不卡住事件循环。
+    """
     filename = (file.filename or "").lower()
     if not filename.endswith((".xlsx", ".xlsm")):
         raise AppError(ErrorCode.VALIDATION, "仅支持 .xlsx，请将 .xls 另存为 .xlsx 后再导入")
@@ -1065,7 +1074,7 @@ async def _read_import_file(file: UploadFile) -> tuple[list[dict[str, Any]], str
     if len(content) > IMPORT_MAX_BYTES:
         raise AppError(ErrorCode.VALIDATION, "文件大小超过 10MB 上限")
 
-    return parse_cases_xlsx(content)
+    return await asyncio.to_thread(parse_cases_xlsx, content)
 
 
 def _write_imported_cases(
@@ -1168,16 +1177,21 @@ async def import_case_set(
     if mode not in {"append", "replace"}:
         raise AppError(ErrorCode.VALIDATION, "mode 仅支持 append 或 replace")
     parsed, fmt, skipped = await _read_import_file(file)
-    # 上传和解析期间不占业务行锁；写入前再获取最新状态并校验确认期限。
-    case_set, _task = _lock_editable_case_set(db, set_id)
-    if case_set.revision != expected_revision:
-        raise AppError(ErrorCode.CONCURRENCY, "用例已由其他操作更新，请刷新后再导入")
-    imported = _write_imported_cases(
-        db, case_set, parsed, fmt, skipped, mode, file.filename, request, user,
-    )
-    db.commit()
-    db.refresh(case_set)
-    return _import_result(case_set, fmt, mode, imported, skipped)
+
+    def write() -> dict[str, Any]:
+        """行锁等待、逐行写入与提交都是阻塞 DB IO，在线程池执行，等锁时不卡事件循环。"""
+        # 上传和解析期间不占业务行锁；写入前再获取最新状态并校验确认期限。
+        case_set, _task = _lock_editable_case_set(db, set_id)
+        if case_set.revision != expected_revision:
+            raise AppError(ErrorCode.CONCURRENCY, "用例已由其他操作更新，请刷新后再导入")
+        imported = _write_imported_cases(
+            db, case_set, parsed, fmt, skipped, mode, file.filename, request, user,
+        )
+        db.commit()
+        db.refresh(case_set)
+        return _import_result(case_set, fmt, mode, imported, skipped)
+
+    return await asyncio.to_thread(write)
 
 
 @router.get("/{set_id}/export")

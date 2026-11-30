@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from ..db import get_db
 from ..deps import get_current_user, get_current_user_optional
@@ -332,8 +332,11 @@ def report_samples(
     if report.kind != "benchmark":
         return {"items": [], "total": 0, "note": "该类型报告暂未提供样本明细"}
 
+    # raw（上游原始报文，单条可达 32KB）只在返回页里需要：聚合与过滤只用轻字段，
+    # 旧实现为 20 条的一页把 2 万行 × 32KB 的 raw 全部读进内存。
     items = (
         db.query(EvalItem)
+        .options(defer(EvalItem.raw))
         .filter(EvalItem.task_id == report.task_id)
         .order_by(EvalItem.row_no.asc(), EvalItem.profile_id.asc())
         .all()
@@ -382,7 +385,7 @@ def report_samples(
                         "judge_score": p.judge_score,
                         "judge_reason": p.judge_reason,
                         "error": p.error,
-                        "raw": p.raw,
+                        "_id": p.id,
                     }
                     for p in predictions
                 ],
@@ -391,7 +394,16 @@ def report_samples(
 
     rows.sort(key=lambda entry: entry["row_no"])
     total = len(rows)
-    return {"items": rows[offset : offset + limit], "total": total}
+    page = rows[offset : offset + limit]
+    # 只为当前页补读 raw，一次 IN 查询。
+    page_ids = [prediction["_id"] for row in page for prediction in row["predictions"]]
+    raw_by_id = dict(
+        db.query(EvalItem.id, EvalItem.raw).filter(EvalItem.id.in_(page_ids)).all()
+    ) if page_ids else {}
+    for row in page:
+        for prediction in row["predictions"]:
+            prediction["raw"] = raw_by_id.get(prediction.pop("_id"))
+    return {"items": page, "total": total}
 
 
 @router.post("/{report_id}/share")

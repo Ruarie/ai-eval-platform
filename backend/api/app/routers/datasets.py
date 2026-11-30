@@ -8,6 +8,7 @@
 前端人工删改后必须再经 PUT /api/datasets/{id}/rows 保存。
 """
 
+import asyncio
 import csv
 import hashlib
 import io
@@ -428,53 +429,59 @@ async def upload_dataset_file(
     content = await file.read()
     if len(content) > _UPLOAD_MAX_BYTES:
         raise AppError(ErrorCode.VALIDATION, "文件大小超过 50MB 上限")
-    raw_rows = _parse_upload_rows(file.filename or "", content)
+    filename = file.filename or ""
 
-    # 与手工保存共用数据集行锁，避免两种全量写入交错。
-    dataset = (
-        db.query(Dataset)
-        .filter(Dataset.id == dataset_id)
-        .populate_existing()
-        .with_for_update()
-        .first()
-    )
-    if not dataset:
-        raise AppError(ErrorCode.NOT_FOUND, "数据集不存在")
-    if dataset.active_version_id:
-        raise AppError(ErrorCode.VALIDATION, "已发布数据集只能通过受控导入产生新版本")
-    # 全量覆盖：清空旧行后按新文件顺序重建 row_no
-    db.query(DatasetRow).filter(DatasetRow.dataset_id == dataset.id).delete(synchronize_session=False)
-    for idx, raw in enumerate(raw_rows, start=1):
-        question = str(raw.get("question") or raw.get("q") or "")
-        reference = str(raw.get("reference") or raw.get("r") or "")
-        context = raw.get("context") or raw.get("c")
-        extras = {k: v for k, v in raw.items() if k not in _RESERVED_EXTRA_KEYS}
+    def write() -> dict[str, int]:
+        """解析（最多 50MB、2 万行）、行锁等待与逐行写入都是阻塞工作，在线程池执行。"""
+        raw_rows = _parse_upload_rows(filename, content)
+
+        # 与手工保存共用数据集行锁，避免两种全量写入交错。
+        dataset = (
+            db.query(Dataset)
+            .filter(Dataset.id == dataset_id)
+            .populate_existing()
+            .with_for_update()
+            .first()
+        )
+        if not dataset:
+            raise AppError(ErrorCode.NOT_FOUND, "数据集不存在")
+        if dataset.active_version_id:
+            raise AppError(ErrorCode.VALIDATION, "已发布数据集只能通过受控导入产生新版本")
+        # 全量覆盖：清空旧行后按新文件顺序重建 row_no
+        db.query(DatasetRow).filter(DatasetRow.dataset_id == dataset.id).delete(synchronize_session=False)
+        for idx, raw in enumerate(raw_rows, start=1):
+            question = str(raw.get("question") or raw.get("q") or "")
+            reference = str(raw.get("reference") or raw.get("r") or "")
+            context = raw.get("context") or raw.get("c")
+            extras = {k: v for k, v in raw.items() if k not in _RESERVED_EXTRA_KEYS}
+            db.add(
+                DatasetRow(
+                    dataset_id=dataset.id,
+                    row_no=idx,
+                    question=question,
+                    reference=reference,
+                    context=str(context) if context is not None else None,
+                    extras=extras,
+                    pending_complete=not question.strip() or not reference.strip(),
+                )
+            )
+        dataset.version += 1
+        db.flush()
+        _refresh_dataset_counters(db, dataset)
         db.add(
-            DatasetRow(
-                dataset_id=dataset.id,
-                row_no=idx,
-                question=question,
-                reference=reference,
-                context=str(context) if context is not None else None,
-                extras=extras,
-                pending_complete=not question.strip() or not reference.strip(),
+            AuditLog(
+                user_id=user.id,
+                action="dataset_upload",
+                target_type="dataset",
+                target_id=dataset.id,
+                detail={"filename": filename, "row_count": dataset.row_count, "version": dataset.version},
+                ip=client_ip(request),
             )
         )
-    dataset.version += 1
-    db.flush()
-    _refresh_dataset_counters(db, dataset)
-    db.add(
-        AuditLog(
-            user_id=user.id,
-            action="dataset_upload",
-            target_type="dataset",
-            target_id=dataset.id,
-            detail={"filename": file.filename, "row_count": dataset.row_count, "version": dataset.version},
-            ip=client_ip(request),
-        )
-    )
-    db.commit()
-    return {"version": dataset.version, "row_count": dataset.row_count}
+        db.commit()
+        return {"version": dataset.version, "row_count": dataset.row_count}
+
+    return await asyncio.to_thread(write)
 
 
 @router.get("/{dataset_id}/rows")

@@ -38,7 +38,9 @@ def test_auto_fill_session_titles_from_agent_events():
         },
     )
     query_mock = MagicMock()
-    query_mock.filter.return_value.order_by.return_value.all.return_value = [agent_event_row]
+    query_mock.filter.return_value.distinct.return_value.order_by.return_value.all.return_value = [
+        agent_event_row,
+    ]
     db.query.return_value = query_mock
 
     _auto_fill_session_titles(db, [session])

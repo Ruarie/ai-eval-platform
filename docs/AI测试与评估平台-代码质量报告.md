@@ -4,6 +4,7 @@
 > V1.1：P0 安全项与 README 已在分支 `fix/security-p0-hardening` 修复，见第 8 节。
 > V1.2：P1 质量治理（XSS 消毒、死代码、同步 DB 阻塞、工程化）已在分支 `refactor/p1-quality` 修复，见第 9 节。
 > V1.3：P2 优化（用例生成分批与线上超时根因、前端弹窗回归与竞态、事件循环阻塞、内存增长、索引、生产包剔除 mock）已在分支 `refactor/p2-optimization` 处理，见第 10 节。
+> V1.4：P3 优化（WS v2 数据库负载、回合写者连接池隔离、上传与附件解析移出事件循环、空闲运行时回收、报告明细大字段、前端类型债）已在分支 `refactor/p3-optimization` 处理，见第 11 节。
 > 审查方式：静态阅读 + 本地可执行门禁。范围包括 `backend/`、`frontend/`、`deploy/`、`.github/workflows/`、`docker-compose.yml` 和文档。
 
 ---
@@ -349,3 +350,45 @@
 - 部署：单测 39 项；`bash -n` 全部通过。
 - 前端：lint 0 error（187 条既有 warning，比修复前少 7 条）；typecheck、build 通过；单测 179/179；e2e 179/179（基线主干 176 passed / 1 failed，失败项即 F1 弹窗回归，本批修复并新增 2 项）。
 - 回归守卫自检：把弹窗 CSS、审批扫描、v2 标题三处修复分别临时还原后，对应新增用例均失败，证明用例有区分能力。
+
+---
+
+## 11. 优化记录（V1.4，分支 `refactor/p3-optimization`，基线 `origin/main@b440ac4`）
+
+本轮处理第 10.4 节列出的未处理项，改动不涉及 REST/WS 字段。
+
+### 11.1 处理状态
+
+| 编号 | 状态 | 处理方式 |
+| --- | --- | --- |
+| W1 WS v2 逐帧授权 | 已修复 | `WsV2Connection` 发送侧与轮询侧复用 1 秒内的授权结果（`access_ttl`），流式增量帧不再逐帧查库；命令路径每次实时授权并刷新缓存，撤权最迟 1 秒对下一帧生效。trace 诊断帧与已订阅 trace 的轮询保持逐次实时授权，契约「撤权立即停止 trace」不变 |
+| W2 只读轮询加行锁 | 已修复 | `SessionLog.bridge_worker` 先做不加锁的只读预检（outbox 是否有新事件、终态任务是否缺结束/报告帧），无事可做直接返回；有待补帧才进入 `FOR UPDATE` 事务，锁内复核逻辑不变。此前每个订阅连接流式期间约每 100ms 取一次 `sessions` 行锁，与 Runtime 写事实争锁 |
+| W3 回合独占请求池 | 已修复 | 新增 Agent 回合写者专用连接池 `writer_engine`（默认 20，`DB_WRITER_POOL_SIZE`），与 REST/WS 请求池（10+20）隔离。此前约 30 个并发回合即占满请求池，全站请求 30 秒后超时 |
+| W4 上传阻塞事件循环 | 已修复 | 数据集 JSONL/CSV 上传（最多 50MB、2 万行）与用例 Excel 导入的解析、行锁等待和逐行写入移入线程池 |
+| W5 附件解析阻塞 | 已修复 | v2 提交时附件校验、拷贝与 PDF/DOCX/XLSX 解析移入线程池 |
+| W6 运行时无界增长 | 已修复 | `LoopService` 在最后一个订阅者离开且回合结束、写者已归还、无待回答交互时回收进程内 Runtime（并关闭其审批 broker 会话）；回合在所有连接离开后才结束时由清理任务回收。下次订阅按原路径重建，持久状态在数据库中 |
+| W7 标题回填全量读 | 已修复 | 会话列表的标题回填改用 `DISTINCT ON` 每个会话只取首条用户消息，此前读回这些会话的全部用户消息 |
+| W8 报告明细大字段 | 已修复 | `/api/reports/{id}/samples` 聚合与过滤时延迟加载 `raw`（单条可达 32KB），只为当前页一次性补读 |
+| F9 前端类型债 | 已改善 | 102 处只读取 `message` 的 `catch (err: any)` 机械替换为 `catch (err: unknown)` + `getErrorMessage`，语义不变；剩余 14 处读取 `status/fields/code` 的保留原样。`no-explicit-any` 告警 187 → 85 |
+| F10 重复格式化 | 部分修复 | 6 份逐字相同的 `formatTime` 收敛到 `utils/format.formatTimestamp`；删除全仓零调用的 `formatLatency`、`formatFileSize`。语义不同的本地实现（相对时间、视频秒数、epoch 秒）保留 |
+
+### 11.2 行为变化提示
+
+- **撤权生效时间**：成员被禁用或会话改为私有后，普通语义帧最迟 1 秒内停止下发（此前为下一帧）；命令、订阅与 trace 仍即时生效。
+- **新增配置**：`DB_POOL_SIZE`、`DB_MAX_OVERFLOW`、`DB_WRITER_POOL_SIZE` 接入 Compose 与 `.env.example`，默认合计 50 条连接，低于 PostgreSQL 默认 `max_connections=100`。
+- **空闲运行时回收**：对用户不可见；同一会话下次订阅会重新构建运行时（编译图约毫秒级）。
+
+### 11.3 仍未处理
+
+- v1 旧 WS 栈（`routers/ws.py`）每条持久事件的同步提交仍在事件循环内。前端与线上会话已全部使用 v2（生产 `engine_version` 统计全为 `agent_loop_v2`），建议直接排期下线 v1 栈，而不是继续优化；
+- 覆盖检查、ai-fill 等同步 LLM 接口仍占用线程池，建议改为与 `ai-generate` 一致的 202 入队；
+- 会话消息接口（`GET /api/sessions/{id}/messages`）仍全量返回；需要前端配合分页，属契约变更。
+
+### 11.4 门禁结果
+
+- 迁移链：唯一 head `e6b2f4a8c1d3`（本轮无迁移）。
+- api：ruff 通过；pytest 2710 passed / 16 skipped（基线 2703，新增 7 项：ACL 短时复用、空闲桥接不加锁、写者池路由、标题回填 DISTINCT ON、报告分页补读 raw、空闲运行时回收两项）。
+- worker 103 passed；runner 44 passed / 1 skipped；lightrag 46；media_mcp 5。五个 Python 服务 ruff 全部通过。
+- 部署：单测 39 项；`bash -n` 全部通过；`docker compose config` 通过。
+- 前端：lint 0 error（85 条 warning，修复前 187）；typecheck、build 通过；单测 184/184（新增 3 项）；e2e 179/179。
+- 回归守卫自检：分别临时还原 ACL 缓存、桥接预检、运行时回收三处修复，对应新增用例均失败。

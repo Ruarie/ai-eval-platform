@@ -286,14 +286,17 @@ def _auto_fill_session_titles(db: Session, rows: list[AgentSession]) -> None:
         return
     unnamed_ids = [s.id for s in unnamed]
 
-    # 1. 优先查 AgentLoop v2 的 agent_events 事实表 (user/message)
+    # 1. 优先查 AgentLoop v2 的 agent_events 事实表 (user/message)。
+    # 只需每个会话的第一条用户消息：DISTINCT ON 让库只返回首条，旧实现把这些会话的
+    # 全部用户消息（含附件正文）读回内存再丢弃，会话越长越慢，且每次打开列表都会跑。
     agent_events = (
         db.query(AgentEvent.session_id, AgentEvent.envelope)
         .filter(
             AgentEvent.session_id.in_(unnamed_ids),
             AgentEvent.type == "user/message",
         )
-        .order_by(AgentEvent.seq.asc())
+        .distinct(AgentEvent.session_id)
+        .order_by(AgentEvent.session_id, AgentEvent.seq.asc())
         .all()
     )
     first_content_by_session: dict[str, str] = {}
@@ -321,7 +324,8 @@ def _auto_fill_session_titles(db: Session, rows: list[AgentSession]) -> None:
                 Message.session_id.in_(remaining_ids),
                 Message.role == "user",
             )
-            .order_by(Message.created_at.asc(), Message.id.asc())
+            .distinct(Message.session_id)
+            .order_by(Message.session_id, Message.created_at.asc(), Message.id.asc())
             .all()
         )
         for sid, content in messages:
