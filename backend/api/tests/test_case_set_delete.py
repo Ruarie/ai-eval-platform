@@ -26,9 +26,9 @@ from sqlalchemy.pool import StaticPool
 from app.db import get_db
 from app.deps import get_current_user
 from app.main import app
-from app.models import AuditLog, CaseItem, CaseSet, User
+from app.models import AuditLog, CaseItem, CaseSet, Task, User
 
-_NEEDED_MODELS = (User, CaseSet, CaseItem, AuditLog)
+_NEEDED_MODELS = (User, CaseSet, CaseItem, AuditLog, Task)
 
 
 @pytest.fixture
@@ -144,3 +144,31 @@ def test_delete_is_idempotent_for_confirmed_set(case_set_case):
     assert case_set_case.client.delete("/api/case-sets/set-2").status_code == 404
     with case_set_case.factory() as db:
         assert db.get(CaseSet, "set-2").deleted_at is not None
+
+
+def test_deleting_pending_draft_cancels_its_waiting_task(case_set_case):
+    """删除待确认草稿时同步取消关联任务，会话不必等 72h 超时就能再次发起生成。"""
+    with case_set_case.factory.begin() as db:
+        db.add(Task(id="task-1", kind="testcase", status="awaiting_case_confirm",
+                    created_by="u-1", session_id="s-1", config={}, progress={}, result={}))
+        db.add(CaseSet(id="set-3", name="任务草稿", status="generated", task_id="task-1",
+                       created_by="u-1", created_at=datetime.now(UTC)))
+    assert case_set_case.client.delete("/api/case-sets/set-3").status_code == 204
+    with case_set_case.factory() as db:
+        task = db.get(Task, "task-1")
+        assert task.status == "cancelled" and task.finished_at is not None
+        assert db.get(CaseSet, "set-3").status == "cancelled"
+        audit = db.query(AuditLog).filter(AuditLog.target_id == "set-3").one()
+        assert audit.detail["cancelled_task_id"] == "task-1"
+
+
+def test_deleting_confirmed_set_leaves_task_untouched(case_set_case):
+    """已入库用例集的任务已是终态，删除只打标记，不改任务。"""
+    with case_set_case.factory.begin() as db:
+        db.add(Task(id="task-2", kind="testcase", status="succeeded",
+                    created_by="u-1", config={}, progress={}, result={}))
+        db.get(CaseSet, "set-2").task_id = "task-2"
+    assert case_set_case.client.delete("/api/case-sets/set-2").status_code == 204
+    with case_set_case.factory() as db:
+        assert db.get(Task, "task-2").status == "succeeded"
+        assert db.get(CaseSet, "set-2").status == "confirmed"

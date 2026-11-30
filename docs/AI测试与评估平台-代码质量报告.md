@@ -5,6 +5,7 @@
 > V1.2：P1 质量治理（XSS 消毒、死代码、同步 DB 阻塞、工程化）已在分支 `refactor/p1-quality` 修复，见第 9 节。
 > V1.3：P2 优化（用例生成分批与线上超时根因、前端弹窗回归与竞态、事件循环阻塞、内存增长、索引、生产包剔除 mock）已在分支 `refactor/p2-optimization` 处理，见第 10 节。
 > V1.4：P3 优化（WS v2 数据库负载、回合写者连接池隔离、上传与附件解析移出事件循环、空闲运行时回收、报告明细大字段、前端类型债）已在分支 `refactor/p3-optimization` 处理，见第 11 节。
+> V1.5：P4 优化（同步模型接口并发闸门、删除草稿释放任务、黄金 QA 摘录只读前缀、远程命令并发上限、前端 catch any 清零）已在分支 `refactor/p4-optimization` 处理，见第 12 节。
 > 审查方式：静态阅读 + 本地可执行门禁。范围包括 `backend/`、`frontend/`、`deploy/`、`.github/workflows/`、`docker-compose.yml` 和文档。
 
 ---
@@ -392,3 +393,36 @@
 - 部署：单测 39 项；`bash -n` 全部通过；`docker compose config` 通过。
 - 前端：lint 0 error（85 条 warning，修复前 187）；typecheck、build 通过；单测 184/184（新增 3 项）；e2e 179/179。
 - 回归守卫自检：分别临时还原 ACL 缓存、桥接预检、运行时回收三处修复，对应新增用例均失败。
+
+---
+
+## 12. 优化记录（V1.5，分支 `refactor/p4-optimization`，基线 `origin/main@91bd5fa`）
+
+### 12.1 处理状态
+
+| 编号 | 状态 | 处理方式 |
+| --- | --- | --- |
+| C1 同步模型接口占满线程池 | 已修复 | 覆盖检查、AI 补全、数据集合成、黄金 QA 生成四个同步路由在请求线程里等待模型 120–240 秒，与登录、列表、鉴权共用 Starlette 的 40 线程池。新增进程内并发闸门 `llm_client.sync_model_slot`（默认 8，`SYNC_MODEL_CONCURRENCY`），只包住模型调用本身；名额占满且 2 秒内无空出时返回 429 `RATE_LIMITED`，不再拖垮整站。会话标题等后台调用不占名额 |
+| C2 删除草稿不释放任务 | 已修复 | `DELETE /api/case-sets/{id}` 此前只打软删标记，待确认任务仍停在 `awaiting_case_confirm`；一个会话同时只能有一个未完成任务，用户删掉草稿后 72 小时内无法在该会话再次生成。现在删除 `generated` 草稿时按 CaseSet→Task 锁序同步取消任务，并写入审计 |
+| C3 黄金 QA 摘录读全文 | 已修复 | 生成黄金 QA 时每篇正文（上限 20MB）全文读入内存，实际只用前 2000 字。改为在数据库里截取前缀与长度、排除空正文并按预算限制读取篇数；开头空白超过 200 字的罕见情况回读该篇全文。真实 PostgreSQL 上与旧实现逐字节一致（含前导空白、预算截断、截断标记） |
+| C4 远程命令线程无上限 | 已修复 | 每次确认远程命令都新开线程（各占一条 SSH 连接与数据库会话），无并发上限。增加 8 个执行名额，先占名额再消费审批单：已满时返回 429 且审批单保留，可稍后再确认；任何失败路径都归还名额 |
+| F11 前端 catch any 清零 | 已修复 | 剩余 13 处读取 `status/fields/code` 的 `catch (err: any)` 改为 `unknown`，新增 `getErrorStatus`、`getErrorFields` 类型安全取值；全仓 `catch (x: any)` 为 0。lint 告警 85 → 72 |
+
+### 12.2 行为变化提示
+
+- **新的 429 场景**：并发 AI 请求超过 8 个、或同时执行的远程命令超过 8 条时，用户会看到「当前 AI 请求较多 / 正在执行的远程命令过多，请稍后再试」。前端已有 `RATE_LIMITED` 文案映射，无需改动。
+- **删除待确认草稿会取消任务**：任务中心里该任务变为「已取消」，会话可以立刻重新发起生成。已入库用例集的删除行为不变。
+
+### 12.3 仍未处理
+
+- v1 旧 WS 栈下线（需单独评估并更新 `tools/harness-ws-probe`，它仍按 `/ws/agent` 收发）；
+- 会话消息接口全量返回（前端当前未调用 `getMessages`，v2 走 WS 快照；建议确认无外部调用后直接下线或加上限）；
+- 前端剩余 66 处 `any` 集中在 `api/types.ts`、`http.ts` 与图表/调度组件；`AgentWorkspace`、`AgentComposer` 有 6 处直接修改 props（`vue/no-mutating-props`），属组件数据流设计问题，需单独重构。
+
+### 12.4 门禁结果
+
+- 迁移链：唯一 head `e6b2f4a8c1d3`（本轮无迁移）；`docker compose config` 通过。
+- api：ruff 通过；pytest 2718 passed / 16 skipped（基线 2710，新增 8 项：并发闸门 3 项、删除草稿取消任务 2 项、黄金 QA 摘录等价 1 项、远程命令名额 2 项）。
+- worker 103；runner 44 / 1 skipped；lightrag 46；media_mcp 5；部署单测 39。
+- 前端：lint 0 error（72 条 warning）；typecheck、build 通过；单测 185/185；e2e 179/179。
+- 回归守卫自检：分别临时还原并发闸门、删除取消任务、远程命令名额三处修复，对应新增用例均失败。

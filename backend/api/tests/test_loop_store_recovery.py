@@ -637,3 +637,56 @@ def test_session_title_backfill_reads_only_first_user_message_per_session(pg):
     assert titles[first.session_id] == "首条：登录用例"
     assert titles[second.session_id] == "另一会话的首问"
     assert any("DISTINCT ON" in statement.upper() for statement in statements)
+
+
+def test_gold_qa_excerpt_reads_only_prefixes_and_matches_full_text_result(pg):
+    """黄金 QA 摘录在库里截取前缀，结果与读全文后截取完全一致（含前导空白与预算截断）。"""
+    from sqlalchemy import event
+
+    from app.models import KbDocument, KnowledgeBase
+    from app.routers import kb as routes
+
+    _create, factory, _ = pg
+    with factory.begin() as db:
+        KnowledgeBase.__table__.create(db.connection(), checkfirst=True)
+        KbDocument.__table__.create(db.connection(), checkfirst=True)
+        db.add(KnowledgeBase(id="kb", name="kb", kind="lightrag", created_by="actor"))
+        db.flush()
+        texts = ["登录需求", "  ", "甲" * 50_000, "\n" * 500 + "乙" * 3000, "丙" * 2100]
+        for index, value in enumerate(texts):
+            db.add(KbDocument(id=f"d{index}", kb_id="kb", filename=f"f{index}.md", text=value))
+            db.flush()
+
+    def from_full_text(db):
+        parts, used, truncated, ids = [], 0, False, set()
+        for doc_id, filename, value in db.query(
+            KbDocument.id, KbDocument.filename, KbDocument.text,
+        ).filter(KbDocument.kb_id == "kb").order_by(KbDocument.created_at.asc()).all():
+            body = (value or "").strip()
+            if not body:
+                continue
+            ids.add(doc_id)
+            clip = body[:routes._GOLD_QA_DOC_CLIP]
+            truncated = truncated or len(body) > routes._GOLD_QA_DOC_CLIP
+            piece = f"【文档 {filename} doc_id={doc_id}】\n{clip}"
+            if used + len(piece) > routes._GOLD_QA_SOURCE_BUDGET:
+                truncated = True
+                remain = routes._GOLD_QA_SOURCE_BUDGET - used
+                if remain > 200:
+                    parts.append(piece[:remain])
+                break
+            parts.append(piece)
+            used += len(piece)
+        return "\n\n".join(parts), truncated, ids
+
+    statements: list[str] = []
+    with factory() as db:
+        expected = from_full_text(db)
+        event.listen(db.get_bind(), "before_cursor_execute",
+                     lambda _c, _cur, statement, *_a: statements.append(statement))
+        assert routes._gold_qa_source(db, "kb") == expected
+    first = statements[0].lower()
+    select_list = first.split(" from ", 1)[0]
+    # 首条查询只选前缀与长度，不把整列正文选出来。
+    assert "substr(kb_documents.text" in select_list
+    assert "kb_documents.text as" not in select_list and not select_list.rstrip().endswith("kb_documents.text")

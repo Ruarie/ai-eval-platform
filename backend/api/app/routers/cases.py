@@ -734,6 +734,23 @@ def delete_case_set(
     """
     case_set = _get_case_set_or_404(db, set_id, lock=True)
     case_set.deleted_at = datetime.now(UTC)
+    # 删除待确认草稿时同步取消关联任务（与废弃、超时扫描同一 CaseSet→Task 锁序）。
+    # 旧实现只打删除标记：任务仍停在 awaiting_case_confirm，而一个会话同时只能有
+    # 一个未完成任务，该会话要等 72 小时超时扫描后才能再发起生成。
+    cancelled_task_id = None
+    if case_set.task_id and case_set.status == "generated":
+        task = (
+            db.query(Task)
+            .filter(Task.id == case_set.task_id)
+            .populate_existing()
+            .with_for_update()
+            .first()
+        )
+        if task is not None and task.status == "awaiting_case_confirm":
+            task.status = "cancelled"
+            task.finished_at = utcnow()
+            cancelled_task_id = task.id
+        case_set.status = "cancelled"
     db.add(
         AuditLog(
             user_id=user.id,
@@ -744,6 +761,7 @@ def delete_case_set(
                 "name": case_set.name,
                 "status": case_set.status,
                 "confirmed_count": case_set.confirmed_count,
+                **({"cancelled_task_id": cancelled_task_id} if cancelled_task_id else {}),
             },
             ip=client_ip(request),
         )

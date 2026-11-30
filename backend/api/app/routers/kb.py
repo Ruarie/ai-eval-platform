@@ -718,24 +718,41 @@ _GOLD_QA_DOC_CLIP = 2_000
 
 
 def _gold_qa_source(db: Session, kb_id: str) -> tuple[str, bool, set[str]]:
-    """拼一段文档摘录给模型。超长正文只取开头，并记下是否被截断。"""
+    """拼一段文档摘录给模型。超长正文只取开头，并记下是否被截断。
+
+    单篇正文上限 20MB，而摘录每篇只用前 2000 字：在数据库里截取前缀与长度，
+    不把整篇正文读进内存（50 篇 × 5MB 的知识库，一次生成曾要搬 250MB）。
+    文档按顺序累计到 12000 字预算即停，读取数量也随之封顶。
+    """
     rows = (
-        db.query(KbDocument.id, KbDocument.filename, KbDocument.text)
-        .filter(KbDocument.kb_id == kb_id)
+        db.query(
+            KbDocument.id,
+            KbDocument.filename,
+            func.substr(KbDocument.text, 1, _GOLD_QA_DOC_CLIP + 200),
+            func.length(KbDocument.text),
+        )
+        # 空正文不占预算，先在库里排除，避免 LIMIT 名额被空文档用掉。
+        .filter(KbDocument.kb_id == kb_id, func.length(KbDocument.text) > 0)
         .order_by(KbDocument.created_at.asc())
+        .limit(_GOLD_QA_SOURCE_BUDGET // 20 + 1)
         .all()
     )
     parts: list[str] = []
     used = 0
     truncated = False
     doc_ids: set[str] = set()
-    for doc_id, filename, text in rows:
-        body = (text or "").strip()
+    for doc_id, filename, head, full_length in rows:
+        # 多取 200 字只用于去掉首尾空白后仍能拿满 2000 字。
+        body = (head or "").strip()
+        if len(body) < _GOLD_QA_DOC_CLIP and (full_length or 0) > len(head or ""):
+            # 罕见情况：正文开头空白超过 200 字，前缀去空白后不够 2000 字，回读该篇全文。
+            full = db.query(KbDocument.text).filter(KbDocument.id == doc_id).scalar()
+            body = (full or "").strip()
         if not body:
             continue
         doc_ids.add(doc_id)
         clip = body[:_GOLD_QA_DOC_CLIP]
-        if len(body) > _GOLD_QA_DOC_CLIP:
+        if len(body) > _GOLD_QA_DOC_CLIP or (full_length or 0) > _GOLD_QA_DOC_CLIP + 200:
             truncated = True
         piece = f"【文档 {filename} doc_id={doc_id}】\n{clip}"
         if used + len(piece) > _GOLD_QA_SOURCE_BUDGET:
