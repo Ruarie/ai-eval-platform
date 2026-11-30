@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..deps import get_current_user
 from ..errors import AppError, ErrorCode
-from ..models import AuditLog, Dataset, DatasetVersion, Report, Task, TaskEvent, User
+from ..models import AuditLog, Report, Task, TaskEvent, User
 from ..models import Session as AgentSession
 from ..schemas import TaskCreate, TaskDetailOut, TaskEventOut, TaskOut
 from ..session_access import require_visible_session
@@ -137,37 +137,9 @@ def create_task(
     if body.case_source and body.case_source.file_id:
         require_owned_source_file(db, body.case_source.file_id, user.id)
 
-    if body.kind == "stress":
-        parent = db.query(Task).filter(Task.id == body.parent_task_id).first()
-        if not parent or parent.status != "succeeded":
-            raise AppError(ErrorCode.VALIDATION, "压测父任务必须已成功")
-        if parent.kind not in {"benchmark", "rag"}:
-            raise AppError(ErrorCode.VALIDATION, "仅质量任务可派生压测")
-
+    # assert_task_creation_allowed 已保证这里只有 testcase；压测父任务与评测数据集版本
+    # 快照等停用类型的分支随执行器一起移除。
     snapshot = prepare_new_task_config(body.kind, body.snapshot())
-    if body.kind == "benchmark" and body.dataset_id:
-        # 与发布流程争用同一数据集行锁，确保任务快照到的是单一、不可变版本。
-        dataset = (
-            db.query(Dataset)
-            .filter(Dataset.id == body.dataset_id)
-            .with_for_update()
-            .first()
-        )
-        if not dataset:
-            raise AppError(ErrorCode.NOT_FOUND, "关联数据集不存在")
-        if dataset.active_version_id:
-            snapshot["dataset_version_id"] = dataset.active_version_id
-            version = (
-                db.query(DatasetVersion)
-                .filter(
-                    DatasetVersion.id == dataset.active_version_id,
-                    DatasetVersion.dataset_id == dataset.id,
-                )
-                .first()
-            )
-            if not version:
-                raise AppError(ErrorCode.INTERNAL, "数据集当前版本异常，无法创建评测任务")
-            snapshot["dataset_version_no"] = version.version_no
     task = Task(
         kind=body.kind,
         session_id=body.session_id,

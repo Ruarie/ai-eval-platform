@@ -1,8 +1,11 @@
-"""Worker 主循环：轮询 PG 任务队列并按 kind 分发执行器。
+"""Worker 主循环：轮询 PG 任务队列并执行用例生成相关任务。
 
-- ``benchmark`` / ``testcase``：真实执行器（见 benchmark.py / testcase.py）；
-- ``rag``：真实执行器（见 rag.py：LightRAG 检索优先，本地关键词兜底）；
-- ``stress``：下发 stress 容器发压，轮询取消并写 time_series 报告。
+- ``testcase`` 任务：见 testcase.py；
+- 页面用例 AI 任务（生成 / 对比 / 评审）：见 case_ai.py；
+- 数据集受控导入：见 dataset_import.py。
+
+基准评测、RAG 评测与压测自 2026-09-28 停用，执行器已移除；遗留的未结束任务
+由退役扫描统一取消，历史报告与数据只读保留在 API 侧。
 
 主循环同时承担 72h 用例确认超时扫描（PRD 3.3 / 5.4.1）：generated 状态的
 用例集过期后联动 awaiting_case_confirm 任务与用例集双双置 cancelled。
@@ -13,7 +16,6 @@ import time
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from .benchmark import run_benchmark
 from .case_ai import claim_next_case_ai_job, recover_expired_case_ai_jobs, run_case_ai_job
 from .dataset_import import (
     claim_next_dataset_import,
@@ -24,8 +26,6 @@ from .db import SessionLocal
 from .dispatch_presence import Presence
 from .events import push_ws
 from .models import CaseAiJob, CaseSet, Setting, Task, TaskEvent
-from .rag import run_rag
-from .stress import run_stress
 from .task_state import (
     TASK_LEASE_SECONDS,
     cancel_non_testcase_tasks,
@@ -52,8 +52,6 @@ RECLAIM_SCAN_INTERVAL_S = 5.0
 RETIRE_SCAN_INTERVAL_S = 30.0
 # 数据库连续失败时指数退避上限（秒），避免故障期间日志与连接风暴。
 MAX_BACKOFF_S = 30.0
-
-
 def _dispatch_settings(db) -> tuple[bool, int]:
     """一次读回调度暂停标记与并发闸门；两条 Setting 合并为单次查询。"""
     rows = (
@@ -107,36 +105,15 @@ def _run_task(task_id: str) -> None:
         logger.info("开始执行 task=%s kind=%s", task.id, task.kind)
         print(f"[worker] start task={task.id} kind={task.kind}", flush=True)
 
-        if task.kind == "rag":
-            # M3 真实执行：LightRAG 检索优先，本地关键词检索兜底；
-            # 执行器自管数据库会话与任务终态，这里提前释放本层会话
-            db.close()
-            logger.info("task %s (rag) dispatch to real executor", task_id)
-            run_rag(task_id)
-            return
-
-        if task.kind == "benchmark":
-            # M2 真实执行：两类协议调用 + 规则评分 + 预算熔断 + 断点续跑；
-            # 执行器自管数据库会话与任务终态，这里提前释放本层会话
-            db.close()
-            logger.info("task %s (benchmark) dispatch to real executor", task_id)
-            run_benchmark(task_id)
-            return
-
         if task.kind == "testcase":
-            # M2 W8 真实执行：六策略 LLM 生成 + 自检红字 + awaiting_case_confirm；
+            # 六策略 LLM 生成 + 自检红字 + awaiting_case_confirm；
             # 执行器自管数据库会话与任务状态流转
             db.close()
             logger.info("task %s (testcase) dispatch to real executor", task_id)
             run_testcase(task_id)
             return
 
-        if task.kind == "stress":
-            db.close()
-            logger.info("task %s (stress) dispatch to stress engine", task_id)
-            run_stress(task_id)
-            return
-
+        # 主循环只领取 testcase；走到这里说明是停用类型的遗留数据，按未知类型失败收尾。
         logger.error("task %s unknown kind=%s", task_id, task.kind)
         task = claim_running_task_for_terminal_write(db, task_id)
         if not task:
@@ -264,7 +241,7 @@ def _expire_stale_case_confirmations(db) -> int:
 
 
 def loop() -> None:
-    """轮询评测与导入两条独立队列，二者各自受并发闸门和租约约束。"""
+    """轮询用例任务、页面 AI 任务与数据集导入三条队列，各自受并发闸门和租约约束。"""
     last_expire_scan = 0.0
     last_reclaim_scan = 0.0
     last_retire_scan = 0.0

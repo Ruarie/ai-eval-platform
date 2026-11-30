@@ -186,7 +186,7 @@
 
 | 模块 | 状态 | 位置 |
 | :--- | :--- | :--- |
-| benchmark 基准评测 | 已停用；旧执行器仅保留历史代码，活动任务取消、报告只读 | `backend/worker/app/benchmark.py` |
+| benchmark 基准评测 | 已停用；执行器已从 Worker 移除（2026-12），遗留未结束任务由退役扫描取消，报告只读 | API 只读路由 `backend/api/app/routers/reports.py` |
 | testcase 用例生成 | 真实执行器（六策略 LLM 生成、72h 确认超时扫描） | `backend/worker/app/testcase.py` |
 | 需求基线与覆盖 | MVP 已交付：编号抽取、基线确认、用例绑定、覆盖率与自动关联候选；不改用例正文与 revision | `backend/shared/requirements.py`、`backend/api/app/routers/requirements.py` |
 | 用例评审与版本 | MVP 已交付：人工评审请求/结论/评论、AI 历史、版本快照/diff/回滚新草稿；评审状态独立于 status | `backend/api/app/routers/case_reviews.py`、`backend/shared/case_review.py` |
@@ -197,8 +197,8 @@
 | 历史轨迹 | MVP 已交付：按回合聚合 AgentEvent，展示计时/工具/模型/token 与脱敏事件；无正文与工具结果 | `backend/api/app/routers/traces.py`、`frontend/src/components/drawers/TraceHistoryDrawer.vue` |
 | 用量中心 | MVP 已交付：按天/模型/成员聚合 token 与调用；只读、无费用估算 | `backend/api/app/routers/usage.py`、`frontend/src/views/UsageCenter.vue` |
 | 全局搜索 | MVP 已交付：八类实体只读检索，私有会话/工作区/记忆按属主过滤 | `backend/api/app/routers/search.py`、`frontend/src/components/search/GlobalSearch.vue` |
-| rag 知识库评测 | 已停用；保留历史报告只读 | `backend/worker/app/rag.py`、`backend/shared/kb.py` |
-| stress 压测 | 已停用；不再派生，运行中的旧任务取消并请求引擎停止 | `backend/worker/app/stress.py` |
+| rag 知识库评测 | 已停用；执行器已从 Worker 移除，保留历史报告只读 | `backend/shared/kb.py` |
+| stress 压测 | 已停用；执行器与停止重试已从 Worker 移除，遗留任务直接取消（引擎容器已下线，不再发停止请求） | — |
 | Agent 图 | **混合引擎灰度中**：默认关闭时为骨架化纯对话（`START → chat_stream → END`）；开启后 `START → router → direct/chat/workflow/agent`。H0–H5 批次 1（见版本行）均已交付；V1.8（dsh 借鉴五项）追加：#4 事件词汇表版本化（`shared/event_vocab.py` 单一事实源、`vocab_version` 公共头、落库 `event_version` 保留字段、`event_vocab_strict` 转发护栏，当前 `event.v4`）；#1 clarify 恢复（API.md V1.72：`ask_user_question` 澄清卡 B 路线——三类卡共用 `pending_confirm` 单行互斥、`meta.schema_version=2` 且对旧卡零影响、回执 `clarify_ack`；前端 ClarifyCard 与 Confirm/Approval 同构）；#3 审批终态（API.md V1.73：`approval_terminal` expired/cancelled、TTL 幂等判龄 + api 后台扫描、`/stop` 清悬挂审批卡，ApprovalCard 失效态）；#2 压缩事件化首期（API.md V1.74：超长工具结果 store 先裁剪带标注、窗口裁剪留痕 `context_trim` 仅元信息）；#5 执行选择显式化（`harness/security/exec_policy.py` 决策收敛，默认行为不变）。H5 批次 2 **未完成**：`AGENT_CHECKPOINTER=postgres` 生产切换、网关粘性路由落地、重启恢复演练、`worker.sandbox` 安全评审（#1/#3 跨重启寻址依赖此前置，未切换前按单副本语义交付）；`thought`/`tool_progress`/`tool_output_delta`/`plan` 无生产者，主开关默认关闭 | `backend/shared/event_vocab.py`（新）、`backend/api/app/agent/{graph,routing,router_node,workflow_nodes,taor_nodes}.py`、`backend/api/app/routers/{ws.py,main.py}`、`backend/api/app/harness/{security/exec_policy.py(新),execution/{toolnode,ask_user,native_results}.py,orchestration/agents.py,context/window.py,contracts/events.py}`、`backend/worker/app/events.py` |
 
 ---
@@ -212,7 +212,7 @@ ai-eval-platform/
 │   │   ├── app/                 # 核心代码（routers/, models.py, schemas.py, errors.py, security.py, agent/）
 │   │   ├── migrations/          # Alembic 数据库迁移版本脚本
 │   │   └── tests/               # Pytest 自动化测试
-│   ├── worker/                  # 异步任务 Worker（轮询任务队列、三协议适配、评测执行）
+│   ├── worker/                  # 异步任务 Worker（用例生成任务、页面用例 AI 任务、数据集导入）
 │   ├── lightrag/                # LightRAG 服务组件
 │   └── stress/                  # go-stress-testing 压测组件
 ├── frontend/                    # Vue 3 前端工程（Naive UI, Pinia, Vue Router, Vite）

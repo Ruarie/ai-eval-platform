@@ -29,9 +29,6 @@ def lock_owned_task_for_cancel(db: Session, task_id: str, user_id: str) -> Task:
             continue
         if task.status == "awaiting_case_confirm" and case_set and case_set.status == "generated":
             case_set.status = "cancelled"
-        if task.kind == "stress" and task.status == "running":
-            # 外部压测引擎停发由 Worker 按此持久标记重试，API 只做快速取消。
-            task.result = {**(task.result or {}), "stress_stop_pending": True}
         return task
     raise AppError(ErrorCode.CONCURRENCY, "用例集正在生成，请重试取消")
 

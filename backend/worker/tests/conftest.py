@@ -6,7 +6,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import sessionmaker
 
-from app import case_ai, main, stress, task_state, testcase
+from app import case_ai, main, task_state, testcase
 from app.models import (
     CaseAiJob,
     CaseItem,
@@ -41,9 +41,9 @@ def worker_db_factory(tmp_path, monkeypatch):
     ):
         model.__table__.create(engine)
     factory = sessionmaker(engine, autoflush=False)
-    for module in (main, stress, task_state, testcase, case_ai):
+    for module in (main, task_state, testcase, case_ai):
         monkeypatch.setattr(module, "SessionLocal", factory)
-    for module in (main, stress, task_state, testcase):
+    for module in (main, task_state, testcase):
         monkeypatch.setattr(module, "push_ws", lambda *_args, **_kwargs: None)
     try:
         yield factory

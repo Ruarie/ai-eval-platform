@@ -5,7 +5,7 @@ from threading import Event, current_thread
 
 import pytest
 
-from app import benchmark, stress, task_state, testcase
+from app import task_state, testcase
 from app.models import Task, TaskEvent, utcnow
 
 
@@ -42,35 +42,18 @@ def test_restart_recovery_fails_orphans_and_releases_running_slots(worker_db_fac
         assert db.query(TaskEvent).count() == 2
 
 
-@pytest.mark.parametrize("stop_fails", [False, True])
-def test_expired_stress_stops_after_recovery_commit_without_blocking_other_tasks(
-    worker_db_factory, monkeypatch, stop_fails,
-):
-    """外部压测停止放在提交后；停止失败也不撤销回收或影响其他任务释放槽位。"""
+def test_expired_legacy_task_is_recovered_without_external_calls(worker_db_factory):
+    """压测引擎已下线：过期的遗留 stress 任务与普通任务一样直接失败收尾，不发起停止请求。"""
     with worker_db_factory() as db:
         stress_task = _task("stress", expires_at=utcnow() - timedelta(seconds=1))
         stress_task.kind = "stress"
         db.add_all([stress_task, _task("testcase")])
         db.commit()
-    stopped = []
-
-    def stop_engine(task_id):
-        """独立会话能看到失败终态，证明网络停止操作未持有回收事务的行锁。"""
-        with worker_db_factory() as observer:
-            assert observer.get(Task, task_id).status == "failed"
-            assert observer.get(Task, "testcase").status == "failed"
-        stopped.append(task_id)
-        if stop_fails:
-            raise ConnectionError("local stop failure")
-
-    monkeypatch.setattr(stress, "_stop_engine", stop_engine)
     with worker_db_factory() as db:
         assert task_state.recover_expired_task_leases(db) == 2
         assert db.query(Task).filter(Task.status == "running").count() == 0
         assert task_state.recover_expired_task_leases(db) == 0
         assert db.query(TaskEvent).count() == 2
-        assert "已停止" not in db.get(Task, "stress").result["error_message"]
-    assert stopped == ["stress"]
 
 
 @pytest.mark.parametrize("changed", ["owner", "expired", "cancelled"])
@@ -127,12 +110,12 @@ def test_initial_heartbeat_database_error_prevents_execution(monkeypatch):
         assert active is False
 
 
-def test_expired_lease_stops_next_benchmark_batch_before_recovery(worker_db_factory):
-    """心跳失效但扫描尚未运行时，旧执行器也不得继续消耗模型额度。"""
+def test_expired_lease_is_treated_as_cancelled_before_recovery(worker_db_factory):
+    """心跳失效但扫描尚未运行时，执行器的取消检查也必须让它停手，不再消耗模型额度。"""
     with worker_db_factory() as db:
         db.add(_task("task", expires_at=utcnow() - timedelta(seconds=1)))
         db.commit()
-        assert benchmark._is_cancelled(db, "task") is True
+        assert task_state.is_cancelled(db, "task") is True
         assert db.get(Task, "task").status == "running"
 
 

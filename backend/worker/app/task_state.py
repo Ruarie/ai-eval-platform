@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from threading import Event, Lock, Thread
 
-from sqlalchemy import or_, true
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
@@ -40,14 +40,17 @@ def clear_lease_lost(task_id: str) -> None:
 # 独立心跳覆盖阻塞模型调用；租约失效只失败收尾，绝不自动重复供应商调用。
 TASK_LEASE_SECONDS = 120
 TASK_HEARTBEAT_SECONDS = 30
-STRESS_STOP_RETRY_BATCH = 3
 
 # 取消传播（P4-2）：worker 执行中轮询的终态集合
 _TERMINATED = {"cancelled", "failed"}
 
 
 def cancel_non_testcase_tasks(db: Session) -> int:
-    """停用评测后取消尚未结束的旧任务，并持久记录外部压测停止请求。"""
+    """停用评测后取消尚未结束的旧任务（benchmark / rag / stress）。
+
+    执行器已从 Worker 移除，这类任务永远不会再被领取；压测引擎容器也已下线，
+    不再尝试向它发送停止请求（旧实现每 30 秒对已下线的地址重试，每次阻塞 5 秒）。
+    """
     now = datetime.now(UTC)
     rows = (
         db.query(Task)
@@ -56,55 +59,24 @@ def cancel_non_testcase_tasks(db: Session) -> int:
         .populate_existing()
         .all()
     )
-    cancelled: list[tuple[str, str | None, str, bool]] = []
+    cancelled: list[tuple[str, str | None, str]] = []
     message = "评测与压测已停用，任务已取消"
     for task in rows:
         if task.status not in {"queued", "running"}:
             continue
-        was_running = task.status == "running"
         task.status = "cancelled"
         task.cancel_requested_at = now
         task.finished_at = now
         task.claimed_by_worker_id = None
         task.claim_expires_at = None
         task.progress = {**(task.progress or {}), "message": message}
-        if task.kind == "stress" and was_running:
-            task.result = {**(task.result or {}), "stress_stop_pending": True}
         db.add(TaskEvent(task_id=task.id, event="cancelled", message=message,
                          payload={"status": "cancelled"}))
-        cancelled.append((task.id, task.session_id, task.kind, was_running))
+        cancelled.append((task.id, task.session_id, task.kind))
     db.commit()
-    for task_id, session_id, kind, _was_running in cancelled:
+    for task_id, session_id, kind in cancelled:
         push_ws(session_id, "task_cancelled", {"status": "cancelled", "kind": kind}, task_id=task_id)
-    retry_pending_stress_stops(db)
     return len(cancelled)
-
-
-def retry_pending_stress_stops(db: Session) -> int:
-    """限批重试已取消压测的停止请求；接口成功受理后清除持久标记。"""
-    from .stress import _stop_engine
-
-    task_ids = [row[0] for row in db.query(Task.id).filter(
-        Task.kind == "stress",
-        Task.status == "cancelled",
-        Task.result["stress_stop_pending"].as_boolean() == true(),
-    ).order_by(Task.updated_at.asc(), Task.id.asc()).limit(STRESS_STOP_RETRY_BATCH).all()]
-    stopped = 0
-    for task_id in task_ids:
-        accepted = _stop_engine(task_id)
-        task = db.query(Task).filter(Task.id == task_id).with_for_update().populate_existing().first()
-        if task and (task.result or {}).get("stress_stop_pending"):
-            result = dict(task.result)
-            if accepted:
-                result.pop("stress_stop_pending")
-                result.pop("stress_stop_attempts", None)
-                stopped += 1
-            else:
-                # 失败行更新排序时间，让同批次之外的待停止任务也能获得重试机会。
-                result["stress_stop_attempts"] = int(result.get("stress_stop_attempts") or 0) + 1
-            task.result = result
-            db.commit()
-    return stopped
 
 
 def lease_expired(expires_at: datetime | None, now: datetime | None = None) -> bool:
@@ -200,15 +172,7 @@ def recover_expired_task_leases(db: Session) -> int:
         db.add(TaskEvent(task_id=task.id, event="error", level="error", message=message, payload={"code": "TIMEOUT"}))
         expired.append((task.id, task.session_id, task.kind))
     db.commit()
-    for task_id, session_id, kind in expired:
-        if kind == "stress":
-            # 外部引擎可能仍在发压，提交回收后尽力停止，网络故障不能阻塞槽位释放。
-            from .stress import _stop_engine
-
-            try:
-                _stop_engine(task_id)
-            except Exception:
-                logger.warning("expired stress stop failed task=%s", task_id)
+    for task_id, session_id, _kind in expired:
         push_ws(session_id, "error", {"code": "TIMEOUT", "message": message}, task_id=task_id)
     return len(expired)
 

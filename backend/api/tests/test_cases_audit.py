@@ -548,13 +548,13 @@ def test_task_cancel_transitions_draft_with_case_set_first_lock(cases_db):
     assert locked[:2] == [CaseSet, Task]
 
 
-def test_running_stress_cancel_records_external_stop(cases_db):
-    """旧运行中压测取消后保留待停发标记，供 Worker 重试外部引擎。"""
+def test_running_legacy_stress_cancel_is_plain_cancellation(cases_db):
+    """压测引擎已下线：遗留的运行中压测任务按普通取消处理，不再登记外部停发标记。"""
     cases_db.add(Task(id="stress", kind="stress", created_by="owner", status="running", result={}))
     cases_db.commit()
     result = task_routes.cancel_task("stress", _request(), cases_db, _actor())
     assert result["status"] == "cancelled"
-    assert cases_db.get(Task, "stress").result["stress_stop_pending"] is True
+    assert "stress_stop_pending" not in (cases_db.get(Task, "stress").result or {})
 
 
 def test_agent_task_cancel_also_discards_generated_draft(cases_db, monkeypatch):
