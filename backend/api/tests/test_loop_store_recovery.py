@@ -553,3 +553,61 @@ async def test_pg_history_selection_replays_exact_trimmed_input_after_restart(pg
         ).hexdigest()
         assert data["fingerprint_algorithm"] == "dsh-json-v1"
     assert starts[-1]["data"]["history_selection"]["indices"] == [2]
+
+
+def test_idle_bridge_skips_row_lock_but_still_bridges_new_work(pg):
+    """无待桥接内容时不开 FOR UPDATE 事务；有新 outbox 或终态缺帧时照常补齐且幂等。"""
+    from sqlalchemy import event
+
+    create, factory, _ = pg
+    log = create()
+    with factory.begin() as db:
+        db.add(Task(id="t", session_id=log.session_id, kind="testcase", status="running",
+                    created_by="actor"))
+        db.add(WsEvent(session_id=log.session_id, task_id="t", event_id=1,
+                       event="progress", payload={"percent": 50}))
+    log.bridge_worker()
+    frames = log.stream()
+    assert [f["type"] for f in frames] == ["task.progress"]
+
+    locks: list[str] = []
+    engine = factory.kw["bind"]
+
+    def record(_conn, _cursor, statement, *_args):
+        if "FOR UPDATE" in statement.upper():
+            locks.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        for _ in range(5):
+            log.bridge_worker()
+        assert locks == [], "空闲桥接不应再取会话行锁"
+        assert log.stream() == frames
+
+        # 任务进入终态但 Worker 的结束消息丢失：预检必须识别缺帧并进入锁事务补齐。
+        with factory.begin() as db:
+            db.get(Task, "t").status = "succeeded"
+        log.bridge_worker()
+        assert locks, "有待补帧时必须进入锁事务"
+        assert [f["type"] for f in log.stream()] == ["task.progress", "task.end"]
+
+        locks.clear()
+        log.bridge_worker()
+        assert locks == []
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+
+
+def test_writer_connection_uses_dedicated_pool_for_default_factory(monkeypatch):
+    """生产默认工厂的回合写者走独立连接池，不再挤占 REST/WS 请求池；注入工厂沿用自身引擎。"""
+    from app import db as db_module
+
+    log = SessionLog("s-default")
+    assert log.session_factory is db_module.SessionLocal
+    assert log._writer_engine() is db_module.writer_engine
+    assert db_module.writer_engine is not db_module.engine
+    assert db_module.writer_engine.pool.size() == settings.db_writer_pool_size
+
+    injected = sessionmaker(create_engine("sqlite://"))
+    other = SessionLog("s-injected", injected)
+    assert other._writer_engine() is not db_module.writer_engine

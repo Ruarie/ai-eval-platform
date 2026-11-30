@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import time
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -268,7 +269,7 @@ class WsV2Connection:
     def __init__(
         self, websocket: WebSocket, service: LoopServiceProtocol, actor_id: str, *,
         queue_size: int = 128, page_size: int = 64, poll_interval: float = 0.1,
-        send_timeout: float = 10,
+        send_timeout: float = 10, access_ttl: float = 1.0,
     ):
         """注入可测试的传输限额，生产使用固定保守默认值。"""
         self.ws, self.service, self.actor_id = websocket, service, actor_id
@@ -276,6 +277,11 @@ class WsV2Connection:
         self.queue: asyncio.Queue[dict] = asyncio.Queue(maxsize=queue_size)
         self.page_size, self.poll_interval = page_size, poll_interval
         self.send_timeout = send_timeout
+        # 发送侧 ACL 结果的复用时长。流式输出时每个增量帧都会经过 sender，
+        # 逐帧查库等于「按 token 计的数据库负载」；1s 内复用同一次授权结果，
+        # 撤权仍在 1s 内对下一帧生效，命令与订阅路径仍每次实时校验。
+        self.access_ttl = access_ttl
+        self._access_cache: tuple[str, float, WsAccess] | None = None
         self.slow = asyncio.Event()
         self.session_id: str | None = None
         self.client_id: str | None = None
@@ -360,8 +366,26 @@ class WsV2Connection:
             "message": message,
         }, command.request_id if command else None)
 
+    async def access_for_send(self, session_id: str) -> WsAccess:
+        """发送与轮询共用的短时 ACL：超过 ``access_ttl`` 或换会话时重新授权。
+
+        授权失败（会话不可见、成员被禁用）照常抛出，由调用方关闭连接；
+        失败结果不缓存，下一次一定重新查询。
+        """
+        now = time.monotonic()
+        cached = self._access_cache
+        if cached is not None and cached[0] == session_id and now - cached[1] < self.access_ttl:
+            return cached[2]
+        access = await self.service.authorize(self.actor_id, session_id)
+        self._access_cache = (session_id, now, access)
+        return access
+
+    def forget_access(self) -> None:
+        """订阅变化或命令路径拿到最新授权后，丢弃旧缓存。"""
+        self._access_cache = None
+
     async def sender(self) -> None:
-        """发送前重新授权，不把原始广播帧共享给不同权限接收者。"""
+        """发送前复验 ACL（短时复用），不把原始广播帧共享给不同权限接收者。"""
         while True:
             envelope = await self.queue.get()
             sid = envelope.get("session_id")
@@ -369,7 +393,13 @@ class WsV2Connection:
             if sid is not None:
                 if sid != self.session_id:
                     continue
-                access = await self.service.authorize(self.actor_id, sid)
+                # trace 是诊断副本，契约要求「撤权立即停止」：每帧实时授权、不复用缓存。
+                # 普通语义帧（含流式增量）走短时缓存，避免按 token 查库。
+                if envelope["type"].startswith("trace."):
+                    access = await self.service.authorize(self.actor_id, sid)
+                    self._access_cache = (sid, time.monotonic(), access)
+                else:
+                    access = await self.access_for_send(sid)
             if envelope["type"].startswith("trace."):
                 if not self.trace_enabled or not access.trace:
                     continue
@@ -381,6 +411,7 @@ class WsV2Connection:
 
     async def stop_subscription(self) -> None:
         """先停读流，再注销控制权；旁观者 detach 不影响运行。"""
+        self.forget_access()
         sid, self.session_id = self.session_id, None
         self.ready = self.trace_enabled = False
         if self.pump:
@@ -440,7 +471,13 @@ class WsV2Connection:
             # 每连接固定 100ms 轮询在几十条并发会话下就是几百 QPS 的无谓读。
             interval = self.poll_interval
             while True:
-                access = await self.service.authorize(self.actor_id, sid)
+                # 订阅了 trace 的连接（诊断场景，管理员/属主少量使用）保持逐轮实时授权，
+                # 撤权立即停止；普通订阅复用短时 ACL，空闲时轮询本身已退避到 3s。
+                if self.trace_enabled:
+                    access = await self.service.authorize(self.actor_id, sid)
+                    self._access_cache = (sid, time.monotonic(), access)
+                else:
+                    access = await self.access_for_send(sid)
                 rows = await self.service.read_stream(sid, cursor, self.page_size)
                 activity = bool(rows)
                 for row in rows:
@@ -513,6 +550,8 @@ class WsV2Connection:
                 if command.session_id != self.session_id:
                     raise AppError(ErrorCode.NOT_FOUND, "未订阅会话")
                 access = await self.service.authorize(self.actor_id, command.session_id)
+                # 命令路径每次实时授权；顺带刷新发送侧缓存，撤权在下一帧立即生效。
+                self._access_cache = (command.session_id, time.monotonic(), access)
                 if command.type == "ping":
                     self.control("pong", command.data)
                 elif command.type == "unsubscribe":

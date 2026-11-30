@@ -1026,3 +1026,42 @@ async def test_trace_limit_is_pushed_into_store(wired, monkeypatch):
     assert await wired.service.read_trace("session", 20, 800) == []
     assert await wired.service.read_trace("session", 40, 10) == []
     assert calls == [(20, 500), (40, 10)]
+
+
+@pytest.mark.asyncio
+async def test_idle_entries_are_reaped_after_last_observer_leaves(wired, plain_turn):
+    """订阅者全部离开且回合结束后回收进程内运行时；再次提交按原路径重建，历史不丢。"""
+    service = wired.service
+    for index in range(5):
+        sid = f"reap-{index}"
+        entry = await service._entry(sid, "actor")
+        service._observers.setdefault(sid, {})[f"conn-{index}"] = ("actor", lambda *_a: None)
+        await service._submit(entry, "actor", f"conn-{index}", _command(sid, "first"))
+        await entry.cleanup
+        assert sid in service.entries, "仍有订阅者时不能回收"
+        await service.detach("actor", sid, f"conn-{index}")
+        assert sid not in service.entries, "最后一个订阅者离开后应回收"
+    assert not any(key.startswith("reap-") for key in service.entries)
+
+    # 重新进入：新建运行时，持久历史仍在，第二轮 turn 编号接续。
+    entry = await service._entry("reap-0", "actor")
+    await service._submit(entry, "actor", "again", _command("reap-0", "second"))
+    await entry.cleanup
+    assert [e["data"]["turn"] for e in entry.log.read() if e["type"] == "turn/start"] == [1, 2]
+    await service.close()
+
+
+@pytest.mark.asyncio
+async def test_turn_finishing_after_all_observers_left_is_reaped(wired, plain_turn):
+    """回合在订阅者离开后才结束（后台跑完）时，由清理任务回收。"""
+    service = wired.service
+    entry = await service._entry("late", "actor")
+    service._observers["late"] = {}
+    await service._submit(entry, "actor", "gone", _command("late", "first"))
+    await entry.cleanup
+    for _ in range(50):
+        if "late" not in service.entries:
+            break
+        await asyncio.sleep(0.01)
+    assert "late" not in service.entries
+    await service.close()

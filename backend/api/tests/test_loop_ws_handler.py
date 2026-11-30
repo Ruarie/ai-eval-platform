@@ -452,3 +452,45 @@ def test_send_timeout_cancels_controller_and_releases_subscription():
         assert socket.closed == 4408 and service.cancelled == 1
         assert not service.attachments
     asyncio.run(scenario())
+
+
+def test_stream_frames_reuse_short_lived_acl_and_revocation_applies_after_ttl():
+    """流式增量帧不再逐帧查库授权；撤权在 access_ttl 内对后续帧生效。"""
+    async def scenario():
+        """短 TTL 内多帧只授权一次；TTL 过后看到撤权结果。"""
+        service = FakeService()
+        service.access = WsAccess(write=True, reasoning=True)
+        calls = []
+        original = service.authorize
+
+        async def counting(actor_id, session_id):
+            calls.append(session_id)
+            return await original(actor_id, session_id)
+
+        service.authorize = counting
+        socket, connection, task = await connect(service, access_ttl=60)
+        calls.clear()
+        for index in range(20):
+            connection.enqueue(frame(
+                "assistant.reasoning.delta", {"text": f"r{index}", "chunk_index": index},
+                session_id="s",
+            ))
+        await until(lambda: sum(f["type"] == "assistant.reasoning.delta" for f in socket.sent) == 20)
+        # 20 帧推理增量 + 后台轮询共用缓存：TTL 内不会再逐帧查库。
+        assert len(calls) <= 1
+
+        # 撤掉 reasoning 权限：TTL 过期后的下一帧必须按新权限裁剪。
+        service.access = WsAccess(write=True)
+        connection.access_ttl = 0
+        connection.enqueue(frame(
+            "assistant.reasoning.delta", {"text": "hidden", "chunk_index": 99},
+            session_id="s",
+        ))
+        connection.enqueue(frame(
+            "assistant.text.delta", {"text": "visible", "chunk_index": 100}, session_id="s",
+        ))
+        await until(lambda: any(f["type"] == "assistant.text.delta" for f in socket.sent))
+        assert not any(f["type"] == "assistant.reasoning.delta" and f["data"].get("text") == "hidden"
+                       for f in socket.sent)
+        await disconnect(socket, task)
+    asyncio.run(scenario())

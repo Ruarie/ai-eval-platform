@@ -88,6 +88,18 @@ class SessionLog:
         self._lock = threading.RLock()
         self._closed = False
 
+    def _writer_engine(self):
+        """回合写者连接来源：生产默认会话工厂使用独立写者池，测试注入的工厂沿用自身引擎。
+
+        写者连接要整轮持有 advisory lock，从请求池借会让并发回合挤占全部 REST/WS 连接。
+        """
+        from app import db as db_module
+
+        if self.session_factory is db_module.SessionLocal:
+            return db_module.writer_engine
+        with self.session_factory() as db:
+            return db.get_bind()
+
     def claim(self, writer_id: str | None = None) -> None:
         """持有专用 PG 连接的会话锁；进程退出后数据库自动释放，不能按超时抢占。"""
         with self._lock:
@@ -99,9 +111,7 @@ class SessionLog:
                 if writer_id is not None and writer_id != self.writer_id:
                     raise AppError(ErrorCode.CONCURRENCY, "不能更换已持有的 writer 身份")
                 return
-            with self.session_factory() as db:
-                engine = db.get_bind()
-            connection = engine.connect()
+            connection = self._writer_engine().connect()
             try:
                 acquired = connection.execute(text(
                     "SELECT pg_try_advisory_lock(hashtextextended(:sid, 721903))"
@@ -628,12 +638,58 @@ class SessionLog:
             query = query.where(SessionStream.envelope["data"]["report_id"].astext == report_id)
         return db.execute(query.limit(1)).first() is not None
 
+    def _bridge_pending(self) -> bool:
+        """只读预检：outbox 有未桥接事件，或有终态任务尚缺结束/报告帧。
+
+        WS v2 每个订阅连接在流式期间约每 100ms 调一次 ``bridge_worker``，而桥接事务
+        会对 sessions 行加 ``FOR UPDATE``，与 Runtime 写事实争同一把锁。绝大多数
+        调用无事可做，先用不加锁的查询判断，只有确实需要补帧时才进入锁事务；
+        锁事务内仍按原逻辑复核，预检只决定是否跳过，不影响幂等与顺序。
+        """
+        with self.session_factory() as db:
+            state = db.get(AgentRuntimeState, self.session_id)
+            if state is None:
+                return True
+            if db.execute(select(WsEvent.id).where(
+                WsEvent.session_id == self.session_id, WsEvent.event_id > state.worker_event_id,
+            ).limit(1)).first():
+                return True
+            # 与 _has_task_frame 同一判定口径：按 correlation.task_id 识别，不区分来源。
+            # 任务结束帧既可能由 Worker outbox 桥接产生，也可能由终态补齐产生。
+            ended = select(SessionStream.id).where(
+                SessionStream.session_id == self.session_id,
+                SessionStream.projection_kind == "task.end",
+                SessionStream.envelope["correlation"]["task_id"].astext == Task.id,
+            ).exists()
+            missing_end = select(Task.id).where(
+                Task.session_id == self.session_id,
+                Task.status.in_(("succeeded", "failed", "cancelled")),
+                ~ended,
+            ).limit(1)
+            if db.execute(missing_end).first():
+                return True
+            reported = select(SessionStream.id).where(
+                SessionStream.session_id == self.session_id,
+                SessionStream.projection_kind == "task.report",
+                SessionStream.envelope["correlation"]["task_id"].astext == Task.id,
+                SessionStream.envelope["data"]["report_id"].astext == Task.report_id,
+            ).exists()
+            missing_report = select(Task.id).where(
+                Task.session_id == self.session_id,
+                Task.status.in_(("succeeded", "failed", "cancelled")),
+                Task.report_id.is_not(None),
+                ~reported,
+            ).limit(1)
+            return db.execute(missing_report).first() is not None
+
     def bridge_worker(self, limit: int = 200) -> None:
         """事务桥接 outbox，并用持久任务终态补齐 Worker 未发布或丢失的结束事件。"""
         from app.agent.events import frame
 
         if type(limit) is not int or limit < 1:
             raise ValueError("limit 必须为正整数")
+        if not self._bridge_pending():
+            return
         with self._transaction(check_writer=False) as (db, _session, state):
             rows = list(db.scalars(select(WsEvent).where(
                 WsEvent.session_id == self.session_id, WsEvent.event_id > state.worker_event_id,

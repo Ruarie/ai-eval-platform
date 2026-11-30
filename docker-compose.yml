@@ -57,6 +57,10 @@ services:
       KEY_ENCRYPTION_KEY: ${KEY_ENCRYPTION_KEY:-}
       # 登录 Cookie 的 Secure 标志：仅全站 HTTPS 时置 true（同时保留 HTTP 入口时置 true 会无法登录）。
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # 连接池：请求池（10+20）与 Agent 回合写者池（20）隔离，合计 50 < PG 默认 max_connections=100。
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-20}
+      DB_WRITER_POOL_SIZE: ${DB_WRITER_POOL_SIZE:-20}
       # uvicorn 只信任这些来源的 X-Forwarded-For/Proto（取最右侧不可信地址为客户端 IP）。
       # 默认信任本机与私有网段（web/https 反代容器所在的 Compose 网络），使登录限流与审计
       # 记录真实客户端 IP；API 直连端口对公网开放时不受影响（公网地址不在信任列表内）。

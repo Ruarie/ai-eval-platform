@@ -6,6 +6,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -32,6 +33,8 @@ _TITLE_GENERATING: set[str] = set()
 # 必须持有后台任务引用：asyncio 只保留弱引用，任务可能在执行中被 GC 回收，
 # 导致 finally 的 discard 不执行（该会话永久不再生成标题）且集合无界增长。
 _TITLE_TASKS: set[asyncio.Task] = set()
+# 空闲运行时回收任务，同样需要强引用。
+_REAP_TASKS: set[asyncio.Task] = set()
 
 
 @dataclass
@@ -350,7 +353,9 @@ class LoopService:
         if entry.runtime.running:
             raise AppError(ErrorCode.CONCURRENCY, "会话已有活动回合")
         entry.log.actor_id = actor_id
-        content = self._input_content(actor_id, command.session_id, data)
+        # 附件校验、拷贝与 PDF/DOCX/XLSX 解析都是阻塞 IO 与 CPU 工作（4MB PDF 可达秒级），
+        # 放线程池执行，避免一次带附件的提交卡住整个副本的 WS 心跳与 REST。
+        content = await asyncio.to_thread(self._input_content, actor_id, command.session_id, data)
         dependencies, resources = await self._dependencies(entry, actor_id, {**data, "_model_content": content})
         context = {"request_id": command.request_id, "fingerprint": command.fingerprint,
                    "display_content": data["content"], "attachment_refs": data.get("attachment_refs", []),
@@ -548,6 +553,35 @@ class LoopService:
                 entry.approval_owner = None
             if entry.controller == owner:
                 await entry.runtime.cancel()
+            await self._reap_if_idle(session_id, entry)
+
+    async def _reap_if_idle(self, session_id: str, entry: _Entry) -> None:
+        """会话完全空闲时回收进程内运行时；调用方须持有该会话锁。
+
+        旧实现只在服务关闭时清理 ``entries``，每个用过的会话都永久留下一个 Runtime
+        （含已编译的图、审批 broker 会话状态与订阅者），单副本长期运行按会话数线性增长。
+        回收条件全部满足才释放：无观察连接、无进行中回合、写者已归还、无待回答交互与
+        后台清理。下次订阅或提交按原路径重新创建，持久状态都在数据库里，不受影响。
+        """
+        if self.entries.get(session_id) is not entry:
+            return
+        # 只回收「曾被订阅、现在订阅者全部离开」的会话（_observers 有键但为空）。
+        observers = self._observers.get(session_id)
+        if observers is None or observers:
+            return
+        if entry.runtime.running or not entry.writer_released or entry.controller is not None:
+            return
+        if entry.interactions or entry.disconnect_cleanup is not None:
+            return
+        if entry.cleanup is not None and not entry.cleanup.done():
+            return
+        self.entries.pop(session_id, None)
+        self._observers.pop(session_id, None)
+        try:
+            # 空闲 Runtime 没有活动任务，close 只清理审批 broker 会话与订阅者。
+            await entry.runtime.close(reason="idle")
+        except Exception as exc:
+            logger.warning("空闲运行时回收失败 type=%s", type(exc).__name__)
 
     async def _cancel_after_disconnect_grace(
         self,
@@ -602,6 +636,29 @@ class LoopService:
                 entry.controller_client_id = None
                 if not entry.runtime.running:
                     self._release_writer(entry)
+                    # 所有连接离开后回合才结束（宽限期取消、后台跑完）时，由这里回收。
+                    # 只回收曾被订阅、且订阅者已全部离开的会话：生产中提交必然来自已订阅连接，
+                    # 直接驱动 _submit 的调用方（测试、内部装配）没有订阅，不能被提前回收。
+                    session_id = entry.log.session_id
+                    if session_id in self._observers and not self._observers[session_id]:
+                        self._schedule_reap(session_id, entry)
+
+    def _schedule_reap(self, session_id: str, entry: _Entry) -> None:
+        """在当前清理任务结束后，持会话锁复核并回收空闲运行时。"""
+        if self._closed:
+            return
+
+        async def reap() -> None:
+            current = entry.cleanup
+            if current is not None and current is not asyncio.current_task():
+                with suppress(Exception, asyncio.CancelledError):
+                    await asyncio.shield(current)
+            async with self._locks.setdefault(session_id, asyncio.Lock()):
+                await self._reap_if_idle(session_id, entry)
+
+        task = asyncio.create_task(reap(), name=f"agent-v2-reap-{session_id}")
+        _REAP_TASKS.add(task)
+        task.add_done_callback(_REAP_TASKS.discard)
 
     @staticmethod
     def _release_writer(entry: _Entry) -> None:

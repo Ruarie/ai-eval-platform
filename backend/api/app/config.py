@@ -11,6 +11,12 @@ class Settings(BaseSettings):
     # Compose 默认注入 production。
     app_env: str = "development"
     database_url: str = "postgresql://aieval:aieval_pass@localhost:5432/aieval"
+    # 请求连接池：REST/WS 短事务共用。合计 30 与旧硬编码一致。
+    db_pool_size: int = 10
+    db_max_overflow: int = 20
+    # Agent 回合写者专用池：每个进行中的回合整轮占一条连接，与请求池隔离。
+    # 两池合计须小于 PostgreSQL max_connections（默认 100），并给 Worker 留余量。
+    db_writer_pool_size: int = 20
     secret_key: str = "dev-secret-change-me"
     bootstrap_admin_username: str = "admin"
     bootstrap_admin_password: str = "admin123"
