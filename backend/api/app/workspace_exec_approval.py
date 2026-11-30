@@ -21,6 +21,10 @@ logger = logging.getLogger("ai-eval.workspace_exec")
 
 APPROVAL_TTL_S = 300
 MAX_PENDING = 200
+# 执行结果的保留时长与 Redis 路径一致（完成后 900s）；内存回退此前没有任何过期，
+# 每条远程命令的输出永久留在进程里。
+RUN_RESULT_TTL_S = 900
+MAX_RUNS = 500
 
 
 @dataclass(slots=True)
@@ -44,7 +48,8 @@ class PendingExec:
 
 _lock = threading.Lock()
 _pending: dict[str, PendingExec] = {}
-_runs: dict[str, dict] = {}
+# 值为 (过期时刻 monotonic, 记录)。
+_runs: dict[str, tuple[float, dict]] = {}
 _redis = None
 _redis_checked_at = 0.0
 _memory_only = False
@@ -65,6 +70,17 @@ def _purge_expired() -> None:
     now = time.monotonic()
     for approval_id in [key for key, item in _pending.items() if now - item.created_at > APPROVAL_TTL_S]:
         _pending.pop(approval_id, None)
+    for approval_id in [key for key, (expires_at, _record) in _runs.items() if expires_at <= now]:
+        _runs.pop(approval_id, None)
+
+
+def _store_run(approval_id: str, record: dict, ttl_s: float) -> None:
+    """内存回退写入执行记录：带过期时刻并限制条数，调用方需持有 ``_lock``。"""
+    _purge_expired()
+    if approval_id not in _runs and len(_runs) >= MAX_RUNS:
+        oldest = min(_runs, key=lambda key: _runs[key][0])
+        _runs.pop(oldest, None)
+    _runs[approval_id] = (time.monotonic() + ttl_s, record)
 
 
 def testing_use_memory(enabled: bool) -> bool:
@@ -233,7 +249,7 @@ def begin_run(approval_id: str, *, workspace_id: str, user_id: str, timeout_s: i
         )
         return
     with _lock:
-        _runs[approval_id] = record
+        _store_run(approval_id, record, max(60, int(timeout_s) + 120))
 
 
 def finish_run(approval_id: str, *, workspace_id: str, user_id: str, payload: dict) -> None:
@@ -246,10 +262,12 @@ def finish_run(approval_id: str, *, workspace_id: str, user_id: str, payload: di
     }
     client = _client()
     if client is not None:
-        client.set(f"{_RUN_PREFIX}{approval_id}", json.dumps(record, ensure_ascii=False), ex=900)
+        client.set(
+            f"{_RUN_PREFIX}{approval_id}", json.dumps(record, ensure_ascii=False), ex=RUN_RESULT_TTL_S,
+        )
         return
     with _lock:
-        _runs[approval_id] = record
+        _store_run(approval_id, record, RUN_RESULT_TTL_S)
 
 
 def read_run(approval_id: str, *, workspace_id: str, user_id: str) -> dict | None:
@@ -265,9 +283,11 @@ def read_run(approval_id: str, *, workspace_id: str, user_id: str) -> dict | Non
             return None
     else:
         with _lock:
-            record = _runs.get(approval_id)
-        if record is None:
+            _purge_expired()
+            entry = _runs.get(approval_id)
+        if entry is None:
             return None
+        record = entry[1]
     if record.get("workspace_id") != workspace_id or record.get("user_id") != user_id:
         return None
     return record

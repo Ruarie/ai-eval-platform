@@ -276,6 +276,36 @@ async def test_expiry_scan_clears_only_overdue_and_is_idempotent(monkeypatch) ->
 
 
 @pytest.mark.asyncio
+async def test_approval_ttl_sweep_takes_row_locks_off_event_loop(monkeypatch) -> None:
+    """30s 自动扫描的行锁与提交必须在线程池执行；等锁时不能卡住整个事件循环。"""
+    import threading
+
+    row = _Row("s-overdue")
+    row.pending_confirm = _card(created_at=_now() - timedelta(seconds=7200))
+    row.pending_confirm_author_id = "u-1"
+    threads: dict[str, int] = {}
+
+    class _TracingDb(_FakeDb):
+        def with_for_update(self):
+            threads["lock"] = threading.get_ident()
+            return self
+
+        def commit(self) -> None:
+            threads["commit"] = threading.get_ident()
+            super().commit()
+
+    async def fake_emit(*_a, **_k):
+        return True
+
+    monkeypatch.setattr(ws, _EMIT, fake_emit)
+    monkeypatch.setattr(pending_approvals, "SessionLocal", lambda: _TracingDb([row]))
+    loop_thread = threading.get_ident()
+    assert await pending_approvals.expire_overdue_approvals_once() == 1
+    assert threads.get("lock") not in (None, loop_thread)
+    assert threads.get("commit") not in (None, loop_thread)
+
+
+@pytest.mark.asyncio
 async def test_approval_ack_voided_when_checkpoint_missing(monkeypatch) -> None:
     """F5/G6（M-R3-7）：恢复预检失败（检查点缺失）→ 行锁内清卡 + voided 终态 +
     error；绝不 resume（防静默丢卡/悬挂续跑）。"""

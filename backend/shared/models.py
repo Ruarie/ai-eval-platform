@@ -210,6 +210,8 @@ class Message(Base):
         UniqueConstraint(
             "session_id", "client_message_id", name="uq_messages_session_client_message"
         ),
+        # 用量中心按时间窗口倒序取消息：单列 session_id 索引用不上。
+        Index("ix_messages_created_at", "created_at"),
     )
 
     id = Column(String, primary_key=True, default=uuid_str)
@@ -307,6 +309,8 @@ class AgentEvent(Base):
     __table_args__ = (
         UniqueConstraint("session_id", "seq", name="uq_agent_events_session_seq"),
         UniqueConstraint("session_id", "logical_key", name="uq_agent_events_logical_key"),
+        # 用量中心按时间窗口统计助手消息：没有该索引时扫描全部事实。
+        Index("ix_agent_events_type_created_at", "type", "created_at"),
     )
     id = Column(String, primary_key=True, default=uuid_str)
     session_id = Column(String, ForeignKey("sessions.id"), nullable=False, index=True)
@@ -862,6 +866,8 @@ class AuditLog(Base):
     """安全与配置变更审计；明文凭据禁止写入 detail。"""
 
     __tablename__ = "audit_logs"
+    # 审计页按时间倒序分页、概览按 24h 计数：没有 ts 索引时每次都全表排序。
+    __table_args__ = (Index("ix_audit_logs_ts", "ts"),)
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
     user_id = Column(String, ForeignKey("users.id"), nullable=True, index=True)
@@ -1015,6 +1021,8 @@ class CaseItem(Base):
     """用例行：固定策略字段 + extras 扩展列值，按用例 id 在用例集内 upsert。"""
 
     __tablename__ = "case_items"
+    # 用例集详情、保存、导出都按 sort_order 读整集：复合索引让排序走索引顺序。
+    __table_args__ = (Index("ix_case_items_set_sort", "case_set_id", "sort_order"),)
 
     id = Column(String, primary_key=True, default=uuid_str)
     case_set_id = Column(String, ForeignKey("case_sets.id"), nullable=False, index=True)

@@ -172,3 +172,31 @@ class TestLoginRateLimit:
         for _ in range(4):
             resp, _ = _login_with(None)
             assert resp.status_code == 401
+
+
+def test_login_failure_tracker_stays_bounded(monkeypatch):
+    """5 分钟内构造大量「账号|IP」组合也不能让限流字典无界增长。"""
+    from app.routers import auth as auth_module
+
+    _reset_login_rate_limits()
+    monkeypatch.setattr(auth_module, "_MAX_TRACKED_IDENTITIES", 50)
+    for index in range(200):
+        auth_module._record_login_failure(f"user{index}|10.0.0.1")
+    assert len(auth_module._login_failures) <= 50
+    # 最近失败的身份仍在限流中，不会因为淘汰而误删。
+    assert auth_module._recent_login_failures("user199|10.0.0.1")
+    _reset_login_rate_limits()
+
+
+def test_token_without_subject_is_401_not_500():
+    """签名合法但缺 sub 的令牌按未登录处理；旧实现直接取 payload['sub'] 抛 KeyError → 500。"""
+    import jwt
+
+    from app.config import settings
+    from app.security import TOKEN_TYPE_ACCESS
+
+    token = jwt.encode({"type": TOKEN_TYPE_ACCESS}, settings.secret_key, algorithm="HS256")
+    client = TestClient(app)
+    client.cookies.set(COOKIE_NAME, token)
+    response = client.get("/api/auth/me")
+    assert response.status_code == 401

@@ -406,24 +406,31 @@ class LoopService:
 
         _TITLE_GENERATING.add(session_id)
 
+        def _write_title(title: str) -> bool:
+            """行锁复查默认标题后写入；阻塞 DB IO，必须在线程池里执行。"""
+            with self.session_factory() as db:
+                if not hasattr(db, "query"):
+                    return False
+                row = (
+                    db.query(Session)
+                    .filter(Session.id == session_id)
+                    .with_for_update()
+                    .first()
+                )
+                if row is None or (row.title and row.title != "新会话"):
+                    return False
+                row.title = title
+                db.commit()
+                return True
+
         async def _apply() -> None:
             try:
                 title = await generate_title_text(stripped)
                 if not title:
                     return
-                with self.session_factory() as db:
-                    if not hasattr(db, "query"):
-                        return
-                    row = (
-                        db.query(Session)
-                        .filter(Session.id == session_id)
-                        .with_for_update()
-                        .first()
-                    )
-                    if row is None or (row.title and row.title != "新会话"):
-                        return
-                    row.title = title
-                    db.commit()
+                # 与 v1（routers/ws.py `_apply_ai_title`）同一修法：等行锁时不能卡住
+                # 事件循环，否则与用户改名并发时整个副本的 WS 与 REST 一起停摆。
+                await asyncio.to_thread(_write_title, title)
             except Exception as exc:
                 agent_trace(f"v2 session title apply failed type={type(exc).__name__}")
             finally:

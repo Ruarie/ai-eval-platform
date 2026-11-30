@@ -86,3 +86,17 @@ def test_queue_evicts_oldest_when_full(monkeypatch):
     assert approval.get(first.approval_id, workspace_id="ws-1", user_id="u-1") is None
     assert approval.get(second.approval_id, workspace_id="ws-1", user_id="u-1") is not None
     assert approval.get(third.approval_id, workspace_id="ws-1", user_id="u-1") is not None
+
+
+def test_memory_run_results_expire_and_are_bounded(monkeypatch):
+    """内存回退的执行结果与 Redis 路径一样会过期，且条数有上限，不随命令次数无界增长。"""
+    approval.finish_run("ap-old", workspace_id="ws-1", user_id="u-1", payload={"status": "succeeded"})
+    real_now = time.monotonic()
+    monkeypatch.setattr(approval.time, "monotonic", lambda: real_now + approval.RUN_RESULT_TTL_S + 1)
+    assert approval.read_run("ap-old", workspace_id="ws-1", user_id="u-1") is None
+
+    monkeypatch.setattr(approval, "MAX_RUNS", 3)
+    for index in range(5):
+        approval.finish_run(f"ap-{index}", workspace_id="ws-1", user_id="u-1", payload={"status": "succeeded"})
+    assert len(approval._runs) == 3
+    assert approval.read_run("ap-4", workspace_id="ws-1", user_id="u-1") is not None

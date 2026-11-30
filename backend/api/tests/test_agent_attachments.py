@@ -126,3 +126,31 @@ def test_image_parts_are_adapted_for_anthropic_and_openai_chat() -> None:
         "type": "image_url",
         "image_url": {"url": "data:image/png;base64,ZmFrZQ=="},
     }
+
+
+def test_docx_with_entity_declaration_is_rejected(tmp_path: Path) -> None:
+    """构造 DOCX 的实体膨胀（billion laughs）在解析前被拒绝；正常 DOCX 仍可提取。"""
+    import zipfile
+
+    import pytest
+
+    from app.agent.attachments import _extract_docx
+
+    ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    normal = tmp_path / "ok.docx"
+    with zipfile.ZipFile(normal, "w") as archive:
+        archive.writestr(
+            "word/document.xml",
+            f'<?xml version="1.0"?><w:document xmlns:w="{ns}"><w:body><w:p><w:r><w:t>登录需求</w:t></w:r></w:p></w:body></w:document>',
+        )
+    assert _extract_docx(normal) == "登录需求"
+
+    bomb = tmp_path / "bomb.docx"
+    with zipfile.ZipFile(bomb, "w") as archive:
+        archive.writestr(
+            "word/document.xml",
+            '<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;">]>'
+            f'<w:document xmlns:w="{ns}"><w:body><w:p><w:r><w:t>&lol2;</w:t></w:r></w:p></w:body></w:document>',
+        )
+    with pytest.raises(ValueError):
+        _extract_docx(bomb)

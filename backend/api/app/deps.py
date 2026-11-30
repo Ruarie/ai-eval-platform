@@ -15,10 +15,14 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     try:
         payload = decode_token(token)
     except Exception:
-        raise AppError(ErrorCode.UNAUTHORIZED, "登录已过期", status_code=401)
+        raise AppError(ErrorCode.UNAUTHORIZED, "登录已过期", status_code=401) from None
     if payload.get("type") != TOKEN_TYPE_ACCESS:
         raise AppError(ErrorCode.UNAUTHORIZED, "无效令牌", status_code=401)
-    user = db.query(User).filter(User.id == payload["sub"]).first()
+    # 签名合法但缺 sub 的令牌按无效处理：直接取 payload["sub"] 会抛 KeyError 变成 500。
+    subject = payload.get("sub")
+    if not isinstance(subject, str) or not subject:
+        raise AppError(ErrorCode.UNAUTHORIZED, "无效令牌", status_code=401)
+    user = db.query(User).filter(User.id == subject).first()
     if not user or user.disabled or payload.get("av") != user.auth_version:
         raise AppError(ErrorCode.UNAUTHORIZED, "用户不可用", status_code=401)
     return user
@@ -42,7 +46,10 @@ def get_current_user_optional(request: Request, db: Session = Depends(get_db)) -
         return None
     if payload.get("type") != TOKEN_TYPE_ACCESS:
         return None
-    user = db.query(User).filter(User.id == payload["sub"]).first()
+    subject = payload.get("sub")
+    if not isinstance(subject, str) or not subject:
+        return None
+    user = db.query(User).filter(User.id == subject).first()
     if not user or user.disabled or payload.get("av") != user.auth_version:
         return None
     return user

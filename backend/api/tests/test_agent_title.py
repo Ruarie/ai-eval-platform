@@ -2,6 +2,7 @@
 
 import asyncio
 import threading
+from types import SimpleNamespace
 
 import pytest
 
@@ -238,3 +239,53 @@ async def test_schedule_title_keeps_renamed_row(monkeypatch):
         await asyncio.sleep(0)
     assert row.title == "用户已改名"
     assert not emitted
+
+
+@pytest.mark.asyncio
+async def test_v2_title_row_lock_runs_off_event_loop(monkeypatch):
+    """v2 会话标题与 v1 同一修法：行锁与提交在线程池执行，不阻塞事件循环。"""
+    import asyncio
+
+    from app.agent import loop_service
+
+    threads: dict[str, int] = {}
+    row = SimpleNamespace(id="s-v2", title="新会话")
+
+    class _Db:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def query(self, *_a):
+            return self
+
+        def filter(self, *_a):
+            return self
+
+        def with_for_update(self):
+            threads["lock"] = threading.get_ident()
+            return self
+
+        def first(self):
+            return row
+
+        def commit(self):
+            threads["commit"] = threading.get_ident()
+
+    async def fake_title(_text):
+        return "登录用例生成"
+
+    monkeypatch.setattr(loop_service, "generate_title_text", fake_title)
+    monkeypatch.setattr(loop_service, "_TITLE_GENERATING", set())
+    service = loop_service.LoopService(session_factory=_Db)
+    loop_thread = threading.get_ident()
+    service._maybe_schedule_title("s-v2", "帮我生成登录用例")
+    for _ in range(50):
+        if "commit" in threads:
+            break
+        await asyncio.sleep(0.02)
+    assert row.title == "登录用例生成"
+    assert threads.get("lock") not in (None, loop_thread)
+    assert threads.get("commit") not in (None, loop_thread)

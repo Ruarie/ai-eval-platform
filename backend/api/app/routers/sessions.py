@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, load_only
 
-from ..agent.attachments import normalize_history_attachments
+from ..agent.attachments import normalize_history_attachments, prefetch_history_files
 from ..agent.log import agent_trace
 from ..agent.title import fallback_title
 from ..db import get_db
@@ -619,13 +619,17 @@ def get_session_messages(
         }
         for row in authors
     }
+    # 附件元数据一次批量取回：逐条消息查文件表时，200 条带图消息就是 200 次查询。
+    files_by_id = prefetch_history_files(db, [row.attachments for row in messages])
     return {
         "messages": [
             {
                 "id": row.id,
                 "role": row.role,
                 "content": row.content,
-                "attachments": normalize_history_attachments(db, row.attachments),
+                "attachments": normalize_history_attachments(
+                    db, row.attachments, files_by_id=files_by_id,
+                ),
                 "author_id": row.author_id,
                 "author": author_map.get(row.author_id),
                 "client_message_id": row.client_message_id,

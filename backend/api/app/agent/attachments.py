@@ -100,13 +100,22 @@ def normalize_attachment_refs(
     ]
 
 
-def normalize_history_attachments(db: Session, attachments: object) -> list[object]:
-    """为历史消息补齐安全元数据；旧文件已被清理时保留原始引用。"""
+def normalize_history_attachments(
+    db: Session,
+    attachments: object,
+    *,
+    files_by_id: dict[str, StoredFile] | None = None,
+) -> list[object]:
+    """为历史消息补齐安全元数据；旧文件已被清理时保留原始引用。
+
+    ``files_by_id`` 由调用方批量预取时传入，避免逐条消息查一次文件表（N+1）。
+    """
     file_ids = _attachment_ids(attachments)
     if not file_ids:
         return []
-    rows = load_message_files(db, file_ids)
-    by_id = {row.id: row for row in rows}
+    if files_by_id is None:
+        files_by_id = {row.id: row for row in load_message_files(db, file_ids)}
+    by_id = files_by_id
     result: list[object] = []
     for file_id in file_ids:
         stored = by_id.get(file_id)
@@ -123,6 +132,14 @@ def normalize_history_attachments(db: Session, attachments: object) -> list[obje
             }
         )
     return result
+
+
+def prefetch_history_files(db: Session, attachment_lists: list[object]) -> dict[str, StoredFile]:
+    """一次查询取回多条消息引用的全部附件文件，供 ``normalize_history_attachments`` 复用。"""
+    file_ids = sorted({file_id for item in attachment_lists for file_id in _attachment_ids(item)})
+    if not file_ids:
+        return {}
+    return {row.id: row for row in db.query(StoredFile).filter(StoredFile.id.in_(file_ids)).all()}
 
 
 def _workspace_attachment_path(file_id: str, filename: str) -> str:
@@ -190,12 +207,20 @@ def _truncate(text: str, limit: int = MAX_TEXT_CHARS_PER_FILE) -> str:
 
 
 def _extract_docx(path: Path) -> str:
-    """从 DOCX 的正文 XML 提取段落文本，不依赖 Office 进程。"""
+    """从 DOCX 的正文 XML 提取段落文本，不依赖 Office 进程。
+
+    Word 生成的 document.xml 从不含 DTD。带 ``<!DOCTYPE`` / ``<!ENTITY`` 的正文只可能
+    是构造文件：实体递归展开（billion laughs）能在 32MB 上限内膨胀到吃光进程内存，
+    因此在解析前直接拒绝。
+    """
     with zipfile.ZipFile(path) as archive:
         with archive.open("word/document.xml") as member:
             xml = member.read(MAX_DOCX_XML_BYTES + 1)
     if len(xml) > MAX_DOCX_XML_BYTES:
         raise ValueError("DOCX 正文解压后超过上限")
+    head = xml[:4096].lower()
+    if b"<!doctype" in head or b"<!entity" in xml.lower():
+        raise ValueError("DOCX 正文包含不受支持的 DTD 声明")
     root = ElementTree.fromstring(xml)
     lines: list[str] = []
     for paragraph in root.iter("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p"):

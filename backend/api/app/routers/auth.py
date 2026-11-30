@@ -42,10 +42,18 @@ def _login_identity(username: str, ip: str) -> str:
 
 
 def _prune_login_failures(now: float) -> None:
-    """窗口外记录在读取时清理，避免长期运行累积内存。"""
+    """清理窗口外记录；仍超上限时淘汰最早失败的身份，保证内存有界。
+
+    只删窗口外记录时，5 分钟内构造上千个「账号|IP」组合即可让字典持续增长。
+    淘汰最旧身份只会让被淘汰者提前解除限流，不会误锁正常用户。
+    """
     expired = [key for key, stamps in _login_failures.items() if not stamps or now - stamps[-1] > LOGIN_FAILURE_WINDOW_S]
     for key in expired:
         _login_failures.pop(key, None)
+    overflow = len(_login_failures) - _MAX_TRACKED_IDENTITIES
+    if overflow > 0:
+        for key in sorted(_login_failures, key=lambda item: _login_failures[item][-1])[:overflow]:
+            _login_failures.pop(key, None)
 
 
 def _recent_login_failures(key: str) -> list[float]:
@@ -67,6 +75,8 @@ def _record_login_failure(key: str) -> None:
         stamps = [stamp for stamp in _login_failures.get(key, []) if now - stamp < LOGIN_FAILURE_WINDOW_S]
         stamps.append(now)
         _login_failures[key] = stamps
+        if len(_login_failures) > _MAX_TRACKED_IDENTITIES:
+            _prune_login_failures(now)
 
 
 def _clear_login_failures(key: str) -> None:

@@ -71,6 +71,50 @@ def clear_pending_confirm(db: Session, session_id: str) -> None:
     )
 
 
+def _expire_overdue_cards(db) -> list[tuple[str, str]]:
+    """同步部分：查找并行锁清除过期审批卡，返回 ``(session_id, approval_id)``。
+
+    行锁等待与提交都是阻塞 DB IO：该扫描每 30s 自动执行，若直接跑在事件循环里，
+    一次与 ack/回合写入的锁竞争就会让整个副本的 WS 心跳与 REST 一起停摆。
+    """
+    expired: list[tuple[str, str]] = []
+    # 只加载标识与卡片，其余会话大字段延迟读取（不产生额外查询）。
+    rows = (
+        db.query(AgentSession)
+        .options(load_only(AgentSession.id, AgentSession.pending_confirm))
+        .filter(AgentSession.pending_confirm.isnot(None))
+        .all()
+    )
+    for session in rows:
+        session_id = session.id
+        card = session.pending_confirm or {}
+        meta = card.get("meta") if isinstance(card.get("meta"), dict) else {}
+        approval_id = str(card.get("id") or "")
+        if meta.get("confirm_type") != "tool_approval" or not approval_id:
+            continue
+        if not approval_overdue(card):
+            continue
+        # 锁内二次判定：与 ack 清卡并发时，卡已消费/被刷新则跳过
+        locked = (
+            db.query(AgentSession)
+            .filter(AgentSession.id == session_id)
+            .with_for_update()
+            .first()
+        )
+        if locked is None or locked.pending_confirm is None:
+            continue
+        locked_card = dict(locked.pending_confirm)
+        if (
+            not approval_overdue(locked_card)
+            or str(locked_card.get("id") or "") != approval_id
+        ):
+            continue
+        clear_pending_confirm(db, session_id)
+        db.commit()
+        expired.append((session_id, approval_id))
+    return expired
+
+
 async def expire_overdue_approvals_once() -> int:
     """单轮 TTL 扫描：行锁清过期 tool_approval 卡并广播 expired 终态。
 
@@ -84,43 +128,9 @@ async def expire_overdue_approvals_once() -> int:
     # （这些符号的归属迁移成本见 tests/test_ws_lazy_imports.py 的说明）。
     from ..routers import ws as ws_router
 
-    expired: list[tuple[str, str]] = []
     db = SessionLocal()
     try:
-        # 只加载标识与卡片，其余会话大字段延迟读取（不产生额外查询）。
-        rows = (
-            db.query(AgentSession)
-            .options(load_only(AgentSession.id, AgentSession.pending_confirm))
-            .filter(AgentSession.pending_confirm.isnot(None))
-            .all()
-        )
-        for session in rows:
-            session_id = session.id
-            card = session.pending_confirm or {}
-            meta = card.get("meta") if isinstance(card.get("meta"), dict) else {}
-            approval_id = str(card.get("id") or "")
-            if meta.get("confirm_type") != "tool_approval" or not approval_id:
-                continue
-            if not approval_overdue(card):
-                continue
-            # 锁内二次判定：与 ack 清卡并发时，卡已消费/被刷新则跳过
-            locked = (
-                db.query(AgentSession)
-                .filter(AgentSession.id == session_id)
-                .with_for_update()
-                .first()
-            )
-            if locked is None or locked.pending_confirm is None:
-                continue
-            locked_card = dict(locked.pending_confirm)
-            if (
-                not approval_overdue(locked_card)
-                or str(locked_card.get("id") or "") != approval_id
-            ):
-                continue
-            clear_pending_confirm(db, session_id)
-            db.commit()
-            expired.append((session_id, approval_id))
+        expired = await asyncio.to_thread(_expire_overdue_cards, db)
         state = ws_router._ConnectionState()
         for session_id, approval_id in expired:
             # 无在线连接时仅落库（websocket=None）；在线者经 Hub 广播收到，

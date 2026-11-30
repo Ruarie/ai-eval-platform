@@ -3,6 +3,7 @@
 > 版本：V1.2 ｜ 审查日期：2026-11-27 ｜ 审查基线：`main@0884772`（工作区无未提交改动）
 > V1.1：P0 安全项与 README 已在分支 `fix/security-p0-hardening` 修复，见第 8 节。
 > V1.2：P1 质量治理（XSS 消毒、死代码、同步 DB 阻塞、工程化）已在分支 `refactor/p1-quality` 修复，见第 9 节。
+> V1.3：P2 优化（用例生成分批与线上超时根因、前端弹窗回归与竞态、事件循环阻塞、内存增长、索引、生产包剔除 mock）已在分支 `refactor/p2-optimization` 处理，见第 10 节。
 > 审查方式：静态阅读 + 本地可执行门禁。范围包括 `backend/`、`frontend/`、`deploy/`、`.github/workflows/`、`docker-compose.yml` 和文档。
 
 ---
@@ -287,3 +288,64 @@
 - 前端：lint 0 error（194 条既有 warning，比修复前少 44 条）；typecheck、build 通过；单测 179/179；e2e 171/171。
 - 回归守卫自检：把 `asyncio.to_thread` 换成同步执行后，新增的行锁线程归属用例确实失败，证明该用例有区分能力。
 - 未执行：lightrag 镜像构建（本机 BuildKit/buildx 不可用），改为在 Python 3.12 环境下按 `requirements.txt` + `constraints.txt` 完整解析安装并跑测试，确认 3.12 下依赖可解析。
+
+---
+
+## 10. 优化记录（V1.3，分支 `refactor/p2-optimization`，基线 `origin/main@a14fb9a`）
+
+### 10.1 线上故障根因：用例生成单批超时
+
+2026-11-30 线上唯一一次用例生成任务（1522 字、60 条）失败：`split_sections` 只认 2–4 级 Markdown 标题，无标题文本退化为 1 段；`testcase.py` 对单段直接构造「全文 60 条」**一批**。该批输出预算封顶 16384（按 420 token/条只够约 34 条），单次调用 280s 未返回，且单批 TIMEOUT 被误归为 `UPSTREAM`「1/1 批失败」。页面生成路径（`case_preview.generate_candidates`）完全没有分批，问题更彻底。
+
+### 10.2 处理状态
+
+| 编号 | 状态 | 处理方式 |
+| --- | --- | --- |
+| G1 用例生成单批 | 已修复 | 新增 `casegen.plan_generation_batches`：先分节，再按条数拆成每批 ≤15 条；多节时每节至少 6 条且总数受 80 约束（旧口径 2–5 节时每节封顶 10，60 条永远达不到）。无标题需求的子批次各分配一段需求条目（`focus`），减少跨批重复；按长度切出的「第 N 段」/合并节不再当 `module` 强加给模型 |
+| G2 部分成功与归因 | 已修复 | `case_preview.run_generation_batches` 作为 API 与 Worker 共用执行器：最多 3 批并发、单批 180s、整单墙钟截止；任一批失败只损失该批；全部失败按真实原因返回 `TIMEOUT` / `BUDGET_EXCEEDED` / `VALIDATION` / `UPSTREAM`。页面候选 `checks` 追加 `partial_generation`（warning），任务时间线写明成功批次与失败原因 |
+| G3 截断输出全丢 | 已修复 | `casegen.salvage_cases` 从被截断的 JSON 数组中保留已完整的用例对象；重试剩余时间不足 30s 时不再重试 |
+| G4 无墙钟时限 | 已修复 | Worker `protocol._post_json` 分块读取并按墙钟截止；`urlopen` 的 timeout 只约束单次 socket 读，慢速吐字的上游可让任务永远 running。读到一半断开（`IncompleteRead` 等）归为 `UPSTREAM` 而非 `INTERNAL` |
+| G5 页面任务租约 | 已修复 | `CASE_AI_LEASE_SECONDS` 由 420s 改为覆盖最坏执行时长；生成/对比的截断重试统一交给批次执行器，不再叠加两层重试 |
+| G6 超 80 整单失败 | 已修复 | 计划总数受 `MAX_COUNT` 约束，合并后先去重再按配比裁剪，不再因多批合计略超 80 把已生成用例整单判失败 |
+| F1 工作区弹窗截断 | 已修复 | `UserWorkspaces.vue` 的 `.modal-card` 无 `max-height/overflow`，1280×720 下 SSH 新建表单的「立即创建」被挤出视口（`7235333` 引入，主干 e2e 稳定复现）。背板可滚动、卡片限高并内部滚动、宽度自适应；新增 `workspaceModalOverflow.spec.ts` 覆盖 1280×720 与 360 宽 |
+| F2 前端竞态 | 已修复 | `loadWorkspaces`（旧响应可误关当前文件）、`CaseAssets`、`NotificationCenter`、`CasegenQuality` 加请求序号，只采纳最后一次响应 |
+| F3 统计误伤列表 | 已修复 | `CaseAssets` 统计接口失败不再清空已加载列表，也不再把已成功的标签保存报成「保存标签失败」 |
+| F4 监听泄漏 | 已修复 | `Cases.vue`、`DatasetTreeSidebar.vue` 拖拽中卸载时解绑 `window` 的 mousemove/mouseup |
+| F5 剪贴板 | 已修复 | 11 处直接调用 `navigator.clipboard` 统一走 `utils/clipboard.copyText`：HTTP 入口不再报错或「假成功」，复制结果如实提示 |
+| F6 存储异常 | 已修复 | `getDataMode()` 访问 `localStorage` 抛 `SecurityError` 时收敛为 live，不再让所有 API 调用在发出前失败 |
+| F7 生产包含 mock | 已修复 | mock 开关改由 `vite.config.js` 注入编译期字面量 `__MOCK_ENABLED__`，生产构建静态剔除 155 处 mock 分支与 `mockData`；入口 chunk 480,845 B → 442,650 B（gzip 152,363 → 141,195），产物中不再含演示数据与示例内网地址。dev server 与 `VITE_ENABLE_MOCK=1` 演示构建行为不变 |
+| F8 错误文案 | 部分改善 | 新增 `utils/error.getErrorMessage(unknown)`；本批涉及的文件改为 `catch (err: unknown)`，前端 `any` 告警 194 → 187。其余存量 `catch (err: any)` 留待按目录治理 |
+| B1 v2 标题行锁 | 已修复 | `loop_service._maybe_schedule_title` 的行锁与提交改走 `asyncio.to_thread`（与 V1.2 修过的 v1 实现同构，此前 v2 照抄了旧写法） |
+| B2 审批 TTL 扫描 | 已修复 | 每 30s 自动执行的审批过期扫描，行锁与逐卡提交移入线程池 |
+| B3 内存无界增长 | 已修复 | 远程命令执行结果的内存回退加 900s 过期与 500 条上限（与 Redis 路径一致）；登录限流超过上限时淘汰最早失败的身份（旧逻辑只删 5 分钟外的记录，短时大量组合可持续增长） |
+| B4 缺索引 | 已修复 | 迁移 `e6b2f4a8c1d3`：`audit_logs(ts)`、`messages(created_at)`、`agent_events(type, created_at)`、`case_items(case_set_id, sort_order)`，均对应每次请求都会执行的排序/区间查询 |
+| B5 附件 N+1 | 已修复 | 会话历史一次批量取回全部附件元数据（`prefetch_history_files`），不再逐条消息查文件表 |
+| B6 令牌缺 sub | 已修复 | 签名合法但缺 `sub` 的令牌返回 401，此前 `payload["sub"]` 抛 `KeyError` → 500 |
+| B7 DOCX 实体膨胀 | 已修复 | 解析附件 DOCX 前拒绝含 `<!DOCTYPE` / `<!ENTITY` 的正文（Word 从不生成 DTD），防止 billion laughs 打满进程内存 |
+
+### 10.3 行为变化提示
+
+- **用例生成调用次数变多、单次变小**：60 条从 1 次调用变为 4 次（3 路并发），每批输出预算约 8.3K；总 token 用量与之前接近，但单批超时只损失该批。
+- **页面候选可能带 `partial_generation` 警告**：部分批次失败时候选数会少于目标，采纳前可见原因。
+- **错误码更准确**：全部超时报 `TIMEOUT`（此前多为 `UPSTREAM`），便于监控区分。
+- **生产包不再支持 `?data=mock`**：此前已由运行时开关禁用，现为编译期剔除；演示构建仍可用 `VITE_ENABLE_MOCK=1`。
+
+### 10.4 未处理（需要单独排期）
+
+以下问题有明确证据，但改动面大或需要架构决策，本批不动：
+
+- WS v2 每帧做一次 DB 授权、流式期间每 100ms 取一次会话行锁（`ws_v2.py` / `loop_service.read_stream` / `agent_events._transaction`）；
+- 每条持久事件一次 `UPDATE + INSERT + COMMIT` 且在事件循环内（`routers/ws.py:_emit_persistent`）；
+- 每个活动回合独占一条 PG 连接、池上限 30（`db.py` / `SessionLog.claim`）；
+- 数据集/用例 Excel 上传的解析、行锁与逐行写入仍在 async 路由中；覆盖检查、ai-fill 等同步 LLM 调用占用线程池 120–240s；
+- `LoopService.entries` 只在 `close()` 回收，按会话数线性增长；
+- 会话列表、会话消息、报告明细等接口无分页上限。
+
+### 10.5 门禁结果
+
+- 迁移链：唯一 head `e6b2f4a8c1d3`，共 48 个迁移；新迁移在 PostgreSQL 16 上 upgrade → downgrade → upgrade 验证通过。
+- api：ruff 通过；pytest 2703 passed / 16 skipped（基线 2690，新增 13 项）。
+- worker：ruff 通过；pytest 103 passed（基线 98）。runner 44 passed / 1 skipped；lightrag 46；media_mcp 5。
+- 部署：单测 39 项；`bash -n` 全部通过。
+- 前端：lint 0 error（187 条既有 warning，比修复前少 7 条）；typecheck、build 通过；单测 179/179；e2e 179/179（基线主干 176 passed / 1 failed，失败项即 F1 弹窗回归，本批修复并新增 2 项）。
+- 回归守卫自检：把弹窗 CSS、审批扫描、v2 标题三处修复分别临时还原后，对应新增用例均失败，证明用例有区分能力。
