@@ -460,6 +460,10 @@ const props = withDefaults(
     session: null
   }
 )
+const emit = defineEmits<{
+  /** 首条消息推导出会话标题：会话列表归父页面所有，由父页面更新。 */
+  'session-title': [sessionId: string, title: string]
+}>()
 const auth = useAuthStore(), tab = ref('chat')
 const message = useMessage()
 const workspaces = ref<Array<{ id: string; name: string }>>([])
@@ -971,12 +975,12 @@ async function submit(override?: { content: string; attachmentRefs: string[] }) 
       const initialTitle = formatSessionTitle(content)
       sid=await props.createSession(activeWorkspaceId.value || undefined, preparedTicket, sessionTier.value || undefined, initialTitle)
       if(!sid) throw new Error()
-      props.store.drafts[sid]=source
-      delete props.store.drafts.draft
+      props.store.adoptDraft('draft', sid)
     } else if (props.session && (!props.session.title || props.session.title === '新会话')) {
       const newTitle = formatSessionTitle(content)
       if (newTitle && newTitle !== '新会话') {
-        props.session.title = newTitle
+        // 会话列表归父页面所有：通知父页面更新标题，组件不直接改写传入的会话对象。
+        emit('session-title', sid, newTitle)
         void api.sessions.updateTitle(sid, newTitle).catch(() => {})
       }
     }
@@ -990,7 +994,7 @@ async function submit(override?: { content: string; attachmentRefs: string[] }) 
       const timer = setTimeout(() => { unwatch(); reject(new Error('连接超时')) }, 15000)
     })
     if (!client.send(source.pending)) throw new Error('连接中断')
-    props.store.sessions[sid].controlled = true
+    props.store.markControlled(sid)
   } catch (exc) {
     source.submitting = false
     error.value = exc instanceof ApiError ? `${exc.message}，草稿已保留`

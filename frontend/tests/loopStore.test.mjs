@@ -379,3 +379,25 @@ test('有效模型增量重置空闲时间，心跳不会无限续期', t => {
   now = 110000; store.releaseIdle()
   assert.equal(created[0].closed, true, '持续心跳不应推迟最后业务事件后的回收')
 })
+
+test('adoptDraft：新会话建好后把草稿槽位迁到真实会话，原槽位清空', () => {
+  const store = createLoopStore(() => {}, () => ({ close() {}, connect() {} }))
+  store.draft('draft').content = '帮我生成登录用例'
+  store.draft('draft').files.push({ key: 'f1' })
+  store.adoptDraft('draft', 's-1')
+  // 迁移的是同一份草稿：输入与附件随之转到真实会话下。
+  assert.equal(store.draft('s-1').content, '帮我生成登录用例')
+  assert.equal(store.draft('s-1').files.length, 1)
+  assert.equal('draft' in store.drafts, false)
+  // 源槽位不存在或源目标相同时不做任何事。
+  store.adoptDraft('missing', 's-2')
+  assert.equal('s-2' in store.drafts, false)
+  store.adoptDraft('s-1', 's-1')
+  assert.equal(store.draft('s-1').content, '帮我生成登录用例')
+})
+
+test('markControlled：只标记已存在的会话状态，未知会话不创建空状态', () => {
+  const store = createLoopStore(() => {}, () => ({ close() {}, connect() {} }))
+  store.markControlled('unknown')
+  assert.equal('unknown' in store.sessions, false)
+})

@@ -2,7 +2,7 @@
   <div class="loop-composer" :class="{ 'is-busy': busy || draft.submitting }" @dragover.prevent @drop.prevent="drop">
     <div v-if="busy || draft.submitting" class="composer-border-beam" aria-hidden="true"></div>
     <div v-if="draft.files.length" class="draft-files"><AttachmentPreview v-for="file in draft.files" :key="file.key" :attachment="{file_id:file.id,filename:file.filename,size:file.size,content_type:file.content_type,preview_url:file.source,uploading:file.uploading,uploadProgress:file.progress,error:!!file.error}" removable @remove="remove(file)"/></div>
-    <textarea ref="input" v-model="draft.content" aria-label="消息" placeholder="输入消息，或拖入附件" aria-keyshortcuts="Enter Shift+Enter" rows="1" @input="resize" @paste="() => nextTick(resize)" @keydown="keydown" />
+    <textarea ref="input" v-model="draftState.content" aria-label="消息" placeholder="输入消息，或拖入附件" aria-keyshortcuts="Enter Shift+Enter" rows="1" @input="resize" @paste="() => nextTick(resize)" @keydown="keydown" />
     <div class="composer-bottom">
       <input ref="picker" type="file" multiple hidden :accept="ui?.attachments.upload_suffixes.join(',')" @change="pick"/>
       <button class="loop-control attach-trigger" aria-label="添加附件" title="添加附件" type="button" :disabled="!ui" @click="picker?.click()"><n-icon :component="AddIcon" :size="17"/></button>
@@ -191,6 +191,11 @@ const props = withDefaults(defineProps<{
   permissionTier: '',
   metrics: () => ({ inputTokens: 0, outputTokens: 0, modelLatencyMs: 0, outputTokensPerSecond: null, cacheReadTokens: 0, cacheHitRate: null })
 })
+/**
+ * 草稿由页面 store 持有（按会话保存在 store.drafts，切换会话后仍保留），组件通过引用直接编辑。
+ * 用 computed 取出这份共享引用再写入，明确「写的是 store 的草稿对象」而不是改 props 绑定本身。
+ */
+const draftState = computed(() => props.draft)
 const emit = defineEmits<{
   submit: []
   stop: []
@@ -286,7 +291,12 @@ function chooseAgent(id: string) { agentOpen.value = false; emit('agent', id) }
 function protocolLabel(protocol: string) { return protocolLabels[protocol] || protocol }
 defineExpose({ focus })
 /** Tombstone 先标记再移除；迟到上传只结束请求，不能复活草稿引用。 */
-function remove(file: DraftFile) { file.removed = true; URL.revokeObjectURL(file.source); props.draft.files = props.draft.files.filter(f => f.key !== file.key) }
+function remove(file: DraftFile) {
+  file.removed = true
+  URL.revokeObjectURL(file.source)
+  const draft = draftState.value
+  draft.files = draft.files.filter(f => f.key !== file.key)
+}
 async function upload(files: File[]) {
   // 新建/切换会话时能力尚在读取，不能把此时拖入的文件误报为不支持的类型。
   if (!props.ui) { notice.value = '正在读取附件能力，请稍后重试'; return }

@@ -123,7 +123,7 @@
 
     <!-- 中间对话主区 -->
     <section class="chat-main" :inert="isMobileDrawerActive">
-      <AgentWorkspace :session-id="currentSessionId" :session="currentSession" :store="loopStore" :create-session="createLoopSession">
+      <AgentWorkspace :session-id="currentSessionId" :session="currentSession" :store="loopStore" :create-session="createLoopSession" @session-title="applySessionTitle">
         <template #session-heading>
           <div class="chat-head" data-od-id="chat-head">
             <button
@@ -286,6 +286,12 @@ watch(() => authStore.user?.id, (id, previous) => { if (previous && id !== previ
 watch(() => Object.values(loopStore.sessions).map(s => [s.sessionId, s.title]), () => {
   for (const value of Object.values(loopStore.sessions)) { const session = sessions.value.find(s => s.id === value.sessionId); if (session && value.title) session.title = value.title }
 })
+
+/** 子组件根据首条消息推导出标题后回写会话列表（列表由本页持有）。 */
+function applySessionTitle(sessionId: string, title: string) {
+  const session = sessions.value.find(s => s.id === sessionId)
+  if (session) session.title = title
+}
 
 function displaySessionTitle(session?: AgentSession | null): string {
   if (!session) return '新会话'

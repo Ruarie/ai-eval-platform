@@ -29,6 +29,15 @@ export function createLoopStore(
   /** 清理授权正文和诊断；恢复必须从 cursor=0 重建。 */
   function remove(id: string) { clients.get(id)?.close(); clients.delete(id); cached.delete(id); restoring.delete(id); idleSince.delete(id); taskHints.delete(id); delete sessions[id]; delete traces[id]; for (const file of drafts[id]?.files || []) { file.removed = true; URL.revokeObjectURL(file.source) }; delete drafts[id] }
   function draft(id: string) { return drafts[id] ??= { content: '', files: [], submitting: false } }
+  /** 新会话建好后把「草稿」槽位里的输入迁到真实会话下，避免页面直接改写 store 内部映射。 */
+  function adoptDraft(fromId: string, toId: string) {
+    const source = drafts[fromId]
+    if (!source || fromId === toId) return
+    drafts[toId] = source
+    delete drafts[fromId]
+  }
+  /** 首次订阅完成并已发出命令后，标记本连接为回合控制者。 */
+  function markControlled(id: string) { if (sessions[id]) sessions[id].controlled = true }
   /** 只回收后台且已同步的空闲连接，活动 Worker 与未确认提交不能误判为结束。 */
   function releaseIdle(now = Date.now()) {
     for (const [id, client] of clients) {
@@ -122,6 +131,6 @@ export function createLoopStore(
   /** 回执不明确时允许用户以原 ID 重发冻结命令，禁止替换正文。 */
   function send(id: string, command: LoopCommand) { return open(id).send(command) }
   function close() { focused = ''; for (const id of new Set([...clients.keys(), ...Object.keys(sessions), ...Object.keys(drafts)])) remove(id) }
-  return { sessions, traces, drafts, draft, clients, restoring, focus, releaseIdle, open, send, remove, close }
+  return { sessions, traces, drafts, draft, adoptDraft, markControlled, clients, restoring, focus, releaseIdle, open, send, remove, close }
 }
 export type LoopStore = ReturnType<typeof createLoopStore>
