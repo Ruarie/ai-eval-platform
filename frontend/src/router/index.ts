@@ -8,8 +8,6 @@ import { useAuthStore } from '../stores/auth'
 declare module 'vue-router' {
   interface RouteMeta {
     title?: string
-    /** 页面没有独立标题时，由顶栏提供主标题。 */
-    titleInTopbar?: boolean
     public?: boolean
     /** 管理端路由：仅 role=admin 可进入，路由守卫统一拦截。 */
     adminOnly?: boolean
@@ -52,8 +50,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'my-models', component: () => import('../views/MyModels.vue'), meta: { title: '我的模型' } },
       // 管理后台：概览聚合、审计查询与平台配置；账号与协议档沿用既有页面。
       { path: 'admin', component: () => import('../views/AdminOverview.vue'), meta: { title: '平台概览', adminOnly: true } },
-      { path: 'admin/audit', component: () => import('../views/AdminAudit.vue'), meta: { title: '审计日志', titleInTopbar: true, adminOnly: true } },
-      { path: 'admin/profiles', component: () => import('../views/AdminProfiles.vue'), meta: { title: '模型管理', adminOnly: true } },
+      { path: 'admin/audit', component: () => import('../views/AdminAudit.vue'), meta: { title: '审计日志', adminOnly: true } },
       { path: 'admin/profiles', component: () => import('../views/AdminProfiles.vue'), meta: { title: '模型管理', adminOnly: true } },
       { path: 'admin/users', component: () => import('../views/AdminUsers.vue'), meta: { title: '账号', adminOnly: true } },
       // 兜底放在布局内：未知地址不再白屏，且保留侧边导航便于回到正常页面。

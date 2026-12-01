@@ -307,7 +307,7 @@ onBeforeUnmount(() => {
 @media (max-width: 700px) {
   .notif-panel {
     position: fixed;
-    top: calc(var(--topbar-h) + 4px);
+    top: 58px;
     left: 12px;
     right: 12px;
     width: auto;
