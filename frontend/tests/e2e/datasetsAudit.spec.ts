@@ -153,8 +153,10 @@ async function setup(page: Page, options: { goldQa?: boolean } = {}) {
 }
 
 async function openCurrentDatasetUpload(page: Page) {
-  await page.locator('.file-node').filter({ hasText: '数据集A' }).click({ button: 'right' })
-  await page.getByText('上传新版本 (v2)', { exact: true }).click()
+  await page.locator('.file-node').filter({ hasText: '数据集A' }).click({ button: 'right', force: true })
+  const uploadV2 = page.getByText('上传新版本 (v2)', { exact: true })
+  await expect(uploadV2).toBeVisible()
+  await uploadV2.click()
 }
 
 async function chooseUploadFile(page: Page) {
@@ -306,7 +308,8 @@ test('取消或失败的覆盖上传仍保留 A 草稿', async ({ page }) => {
   await editQuestion(page, 'A 未保存草稿')
   await openCurrentDatasetUpload(page)
   await page.getByRole('button', { name: '取消' }).click()
-  await expect(page.getByText('当前数据集有未保存的修改')).toBeHidden()
+  // 等弹窗真正卸载，而不只是视觉隐藏；Naive UI 的离场过渡期间遮罩仍会拦截右键。
+  await expect(page.getByText('当前数据集有未保存的修改')).toHaveCount(0)
   await expect(page.locator('.data-row')).toContainText('A 未保存草稿')
   await openCurrentDatasetUpload(page)
   await page.getByRole('button', { name: '继续覆盖上传' }).click()

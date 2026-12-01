@@ -233,6 +233,9 @@ for (const reason of ['completed', 'max_steps']) test(`任务规划更新后不�
 test('重复聚焦合并能力请求，刷新期间可发送，切会话拒绝旧响应', async ({page}) => {
   await page.clock.install()
   await setup(page)
+  // 先确认首次 agent-ui 已应用，再推进假时钟；否则 CI 较慢时首次成功时间会落在
+  // 聚焦抑制窗口内，导致 20 次 focus 被合并成 0 次请求（测试竞态，不是产品行为）。
+  await expect(page.locator('.model-name').filter({ hasText: 'deepseek-chat' })).toBeVisible()
   await page.clock.runFor(1100)
   let requests = 0, release!: () => void
   const held = new Promise<void>(resolve => { release = resolve })
