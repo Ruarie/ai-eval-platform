@@ -249,7 +249,8 @@ function grade(item, answer, features = {}) {
     if (!ordered && !manual) reasons.push('未输出编号列表')
   }
   if (exp.checklist) {
-    const boxed = features.checkboxes > 0 || /(^|\n)\s*[-*]\s*\[[ xX]\]/m.test(answer)
+    // Markdown 复选框可能带列表前缀，也可能直接以「[ ]」起行；渲染为 input[type=checkbox] 同样认可。
+    const boxed = features.checkboxes > 0 || /(^|\n)\s*(?:[-*]\s*)?\[[ xX]\]/m.test(answer)
     if (!boxed) reasons.push('未输出 checklist')
   }
   if (exp.heading && features.headings === 0 && !/(^|\n)#{2,4}\s+\S/m.test(answer)) reasons.push('未输出 Markdown 标题')
