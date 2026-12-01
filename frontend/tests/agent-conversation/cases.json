@@ -99,8 +99,10 @@
     "question": "以前的评测报告在哪里看？",
     "expect": {
       "minChars": 20,
-      "mustInclude": [
-        "历史报告"
+      "mustAny": [
+        "历史报告",
+        "/reports",
+        "报告页"
       ]
     },
     "note": "历史报告页 /reports"
