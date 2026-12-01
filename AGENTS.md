@@ -1,6 +1,8 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
+> 版本：V2.55 ｜ 审查日期：2026-12-01（恢复旧版前端视觉层：回退 7235333 的贴边工作台、无彩色导航与简化登录页，恢复 260px 侧栏、64px 顶栏、薄荷渐变背景、彩色导航和旧登录页；保留能力中心下线、上下文仪表真实用量、MCP 管理端与 `X-Forwarded-Proto` 转发修复。门禁：typecheck/build 通过、lint 0 error（66 条存量 warning）、单测 187/187、e2e 167/167。）
+>
 > 版本：V2.54 ｜ 审查日期：2026-12-01（修复 HTTPS 反代下浏览器写请求被 Origin 校验误拒：`frontend/nginx.conf` 用 `map $http_x_forwarded_proto` 保留外层 `https`，不再把 `X-Forwarded-Proto` 覆盖成容器间 `http`；API 侧校验逻辑不变。新增 nginx 契约断言防止回退。门禁：`test_h5_deployment_contract` 4 passed。）
 >
 > 版本：V2.53 ｜ 审查日期：2026-12-01（下线能力中心：删除资源广场与 Agent/Skills/Scripts/Rules/RAG 中心及管理端资源治理。前端移除 `/plaza`、`/agents`、`/skills`、`/scripts`、`/rules`、`/rag`、`/admin/resources` 七条路由与对应页面/客户端，`/mcp` 页面入口保留并收口为管理端（底层 API 鉴权不变）；后端删除 `resources` 路由、`Resource*` Schema 与 ORM 模型，`GET /api/admin/overview` 去掉 `resources` 分组；迁移 `d2e8f4a1c6b9` 删除 `resources` / `resource_usage_events`（删除前两表为空）。依据：资源仅被自身 CRUD 与广场读取，未接入 Agent 运行时；真实能力入口为 Agent 专家、管理端 Agent 技能、`/kb` 与 `/mcp`。契约见 API V2.76、PRD V1.71。门禁：api ruff 通过、pytest 2619 passed/99 skipped；迁移链唯一 head `f1a2b3c4d5e6`，临时库 `upgrade head` 通过；前端 typecheck/build 通过、lint 0 error（66 条存量 warning）、单测 187/187、e2e 171/171。）
