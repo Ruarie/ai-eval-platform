@@ -1,18 +1,10 @@
-/** 管理后台：总览聚合与审计查询；资源治理复用能力中心客户端。 */
+/** 管理后台：总览聚合与审计查询。 */
 import http from './http'
 
 export interface AdminOverview {
   users: { total: number; new_7d: number; active_7d: number; disabled: number }
   sessions: { total: number; new_7d: number; shared: number }
   tasks: { total_7d: number; by_status: Record<string, number> }
-  resources: {
-    total: number
-    new_7d: number
-    team: number
-    private: number
-    usage_total: number
-    by_kind: Record<string, number>
-  }
   storage: { files: number; bytes: number; kb_count: number; kb_docs: number }
   audit_24h: number
   top_actions: Record<string, number>

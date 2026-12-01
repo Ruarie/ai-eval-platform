@@ -2,7 +2,7 @@
   <div class="mc-page">
     <header class="mc-head">
       <div>
-        <div class="eyebrow">能力中心</div>
+        <div class="eyebrow">管理后台</div>
         <h1>MCP 中心</h1>
         <p>平台已注册的工具通道与扩展目录；只读展示，连接配置在部署期完成。</p>
       </div>

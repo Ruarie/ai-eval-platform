@@ -1,6 +1,6 @@
 """后台总览聚合接口回归（SQLite 功能验证）。
 
-覆盖：成员/会话/任务/资源/存储/审计六组口径，以及软删除会话不计入、
+覆盖：成员/会话/任务/存储/审计五组口径，以及软删除会话不计入、
 任务只统计近 7 天、审计 Top 动作按次数排序。
 """
 
@@ -30,7 +30,6 @@ from app.models import (
     AuditLog,
     KbDocument,
     KnowledgeBase,
-    Resource,
     StoredFile,
     Task,
     User,
@@ -43,7 +42,6 @@ _NEEDED_MODELS = (
     User,
     ChatSession,
     Task,
-    Resource,
     StoredFile,
     KnowledgeBase,
     KbDocument,
@@ -113,18 +111,6 @@ def overview_case():
                 Task(id="t-3", kind="testcase", status="succeeded", created_by="u-1", created_at=old),
             ]
         )
-        db.add_all(
-            [
-                Resource(
-                    id="r-1", kind="agent", name="A", visibility="team",
-                    usage_count=5, created_at=now, content={},
-                ),
-                Resource(
-                    id="r-2", kind="rag", name="R", visibility="private",
-                    usage_count=2, created_at=old, content={},
-                ),
-            ]
-        )
         db.add(StoredFile(
             id="f-1", filename="a.log", size_bytes=1024, sha256="a" * 64,
             storage_path="/tmp/a.log", uploaded_by="u-1", created_at=now,
@@ -166,7 +152,7 @@ def overview_case():
 
 
 def test_overview_counts(overview_case):
-    """六组数字与样本一致，且软删除会话、30 天前任务被排除。"""
+    """五组数字与样本一致，且软删除会话、30 天前任务被排除。"""
     resp = overview_case.client.get("/api/admin/overview")
     assert resp.status_code == 200, resp.text
     data = resp.json()
@@ -176,11 +162,14 @@ def test_overview_counts(overview_case):
     assert data["sessions"] == {"total": 2, "new_7d": 1, "shared": 1}
     # 近 7 天只有 t-1/t-2；t-3 是 30 天前
     assert data["tasks"] == {"total_7d": 2, "by_status": {"succeeded": 1, "running": 1}}
-    assert data["resources"] == {
-        "total": 2, "new_7d": 1, "team": 1, "private": 1,
-        "usage_total": 7, "by_kind": {"agent": 1, "rag": 1},
-    }
     assert data["storage"] == {"files": 1, "bytes": 1024, "kb_count": 1, "kb_docs": 2}
+
+
+def test_capability_center_is_removed(overview_case):
+    """能力中心下线后，资源接口与概览资源分组都不再存在。"""
+    assert overview_case.client.get("/api/resources").status_code == 404
+    data = overview_case.client.get("/api/admin/overview").json()
+    assert "resources" not in data
 
 
 def test_overview_audit_section(overview_case):
@@ -220,12 +209,3 @@ def test_audit_action_options_come_from_real_rows(overview_case):
     assert counts["resource_create"] == 2
     assert counts["resource_delete"] == 1
     assert counts["workspace_remote_exec"] == 1
-
-
-def test_resource_list_supports_visibility_filter(overview_case):
-    """资源治理可按可见性在服务端筛选，并返回筛选后的 total。"""
-    resp = overview_case.client.get("/api/resources", params={"visibility": "private"})
-    assert resp.status_code == 200, resp.text
-    data = resp.json()
-    assert data["total"] == 1
-    assert [item["id"] for item in data["items"]] == ["r-2"]

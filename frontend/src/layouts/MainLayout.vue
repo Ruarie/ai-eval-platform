@@ -287,56 +287,12 @@ const IconCompare = () =>
     h('path', { d: 'M20 17H9M20 17l-3-3M20 17l-3 3' }),
   ])
 
-// 资源广场：四格 + 星标，表达"精选与榜单"。
-const IconPlaza = () =>
-  h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }, [
-    h('rect', { x: '3', y: '3', width: '8', height: '8', rx: '2' }),
-    h('rect', { x: '13', y: '3', width: '8', height: '8', rx: '2' }),
-    h('rect', { x: '3', y: '13', width: '8', height: '8', rx: '2' }),
-    h('path', { d: 'M17 13v6M14 16h6' }),
-  ])
-
-// 能力：拼图块，表达"可组合的 Agent / Skill / Script / Rule"。
-const IconCapability = () =>
-  h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }, [
-    h('path', { d: 'M9 3h6v3a2 2 0 0 0 2 2h4v6h-4a2 2 0 0 0-2 2v5H9v-5a2 2 0 0 0-2-2H3V9h4a2 2 0 0 0 2-2z' }),
-  ])
-
-// 脚本：终端提示符。
-const IconScript = () =>
-  h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }, [
-    h('rect', { x: '3', y: '4', width: '18', height: '16', rx: '2.5' }),
-    h('path', { d: 'm7 9 3 3-3 3M13 15h4' }),
-  ])
-
-// 规则：清单 + 勾选。
-const IconRule = () =>
-  h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }, [
-    h('path', { d: 'M9 5h11M9 12h11M9 19h11' }),
-    h('path', { d: 'm3 5 1.6 1.6L7 4M3 12l1.6 1.6L7 11M3 19l1.6 1.6L7 18' }),
-  ])
-
-// 技能：星形勋章。
-const IconSkill = () =>
-  h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }, [
-    h('circle', { cx: '12', cy: '9', r: '6' }),
-    h('path', { d: 'm9 14-1 7 4-2 4 2-1-7' }),
-  ])
-
 // MCP：插头，表达"连接外部能力"。
 const IconMcp = () =>
   h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }, [
     h('path', { d: 'M9 3v5M15 3v5' }),
     h('path', { d: 'M6 8h12v3a6 6 0 0 1-12 0z' }),
     h('path', { d: 'M12 17v4' }),
-  ])
-
-// RAG：书页 + 检索放大镜。
-const IconRag = () =>
-  h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }, [
-    h('path', { d: 'M4 5a2 2 0 0 1 2-2h6v18H6a2 2 0 0 1-2-2z' }),
-    h('circle', { cx: '15.5', cy: '13.5', r: '3.5' }),
-    h('path', { d: 'm18.2 16.2 2.3 2.3' }),
   ])
 
 // 概览：仪表盘。
@@ -352,13 +308,6 @@ const IconAudit = () =>
     h('path', { d: 'M9 12h6M9 16h4' }),
   ])
 
-// 治理：盾牌。
-const IconGovern = () =>
-  h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }, [
-    h('path', { d: 'M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z' }),
-    h('path', { d: 'm9 12 2 2 4-4' }),
-  ])
-
 const navGroups = [
   {
     title: '工作台',
@@ -369,18 +318,6 @@ const navGroups = [
       { path: '/usage', label: '用量中心', icon: IconUsage },
       { path: '/tasks', label: '任务中心', icon: IconTasks },
       { path: '/dispatch', label: '调度中心', icon: IconDispatch },
-    ],
-  },
-  {
-    title: '能力',
-    items: [
-      { path: '/plaza', label: '资源广场', icon: IconPlaza },
-      { path: '/agents', label: 'Agent 中心', icon: IconCapability },
-      { path: '/skills', label: 'Skills', icon: IconSkill },
-      { path: '/scripts', label: 'Scripts', icon: IconScript },
-      { path: '/rules', label: 'Rules', icon: IconRule },
-      { path: '/rag', label: 'RAG 中心', icon: IconRag },
-      { path: '/mcp', label: 'MCP 中心', icon: IconMcp },
     ],
   },
   {
@@ -409,7 +346,7 @@ const navGroups = [
     items: [
       { path: '/admin', label: '平台概览', icon: IconOverview, adminOnly: true },
       { path: '/admin/audit', label: '审计日志', icon: IconAudit, adminOnly: true },
-      { path: '/admin/resources', label: '资源治理', icon: IconGovern, adminOnly: true },
+      { path: '/mcp', label: 'MCP 中心', icon: IconMcp, adminOnly: true },
       { path: '/admin/profiles', label: '模型管理', icon: IconProfiles, adminOnly: true },
       { path: '/admin/users', label: '账号', icon: IconUsers, adminOnly: true },
     ],

@@ -6,11 +6,11 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V2.65 |
-| 本轮审查日期 | 2026-11-19（新增 `GET /api/admin/overview` 后台聚合与 `/admin`、`/admin/audit`、`/admin/resources` 三个后台页；口径与 §3.12 审计一致） |
-| 上一轮审查 | 2026-11-18（§3.14 能力中心补充 `rag` 类型：绑定知识库并固化检索口径，试检索复用 `/api/kb/{id}/query`；MCP 中心为只读目录，复用既有 `/api/mcp/all-tools` 与 `/api/mcp/health-check`） |
+| 文档版本 | V2.76 |
+| 本轮审查日期 | 2026-12-01（下线能力中心：移除 `/api/resources*` 与管理概览 `resources` 分组；MCP 中心页面保留为管理端只读目录，底层 API 鉴权不变） |
+| 上一轮审查 | 2026-12-01（V2.75 同步调用模型接口与远程命令并发上限） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
-| 对应 PRD | V1.68（功能唯一权威） |
+| 对应 PRD | V1.71（功能唯一权威） |
 | 对应设计规范 | V1.12（错误码文案、确认卡字段名、调度中心规范） |
 | 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.15（AgentLoop 单入口；JSON 仍以本文为准） |
 | 对应前端计划 | AgentLoop 前端计划 V0.5 |
@@ -20,6 +20,8 @@
 | 最近修订 | 2026-09-03：V1.67 混合引擎执行落地（H2 Workflow DAG / H3 Agent TAOR）：恢复持久事件 `tool_call` / `tool_result`（payload 见 §4.3，ToolCard 只渲染脱敏摘要，观察全文不进任何事件）；`response.completed` 的 `engine` 从「分流结论」升级为「真实执行引擎」——`workflow`（H2，W0–W7 硬编码 DAG）与 `agent`（H3，plan→discover→orchestrator⇄tools 单图内 TAOR）均已真实执行，`agent_id` 审计随 Worker 目录（§3.6.3）供归属核验；`thought` / `tool_progress` / `tool_output_delta` / `confirm` / `clarify` 仍不产生。历史 `ws_events` 中的旧工具事件仍不重放。 |2026-09-03：V1.66 混合引擎 H1 Router 审计契约：`response.completed` payload 新增可选 `engine` / `router_confidence` / `router_reason`（仅 `hybrid_engine_enabled=true` 时出现，旧客户端忽略未知字段即可）；新增 `GET /api/agents` Worker 只读目录（§3.6.3）。本版不新增 WS 事件名、不恢复 `thought` / `tool_*`；`workflow` / `agent` 引擎在 H1 阶段降级按 `chat` 执行，`engine` 如实记录分流结论并经 `router_reason` 标注降级。2026-09-02：V1.65 工具契约加固（T1–T3）：JSON Schema 子集新增 `minItems`/`maxItems` 并为 8 处数组参数补上限；`output_schema` 从装饰字段升级为强制契约（注册期拒绝未声明，运行期按声明比对展示投影）；`platform.tasks` 三工具补全 `output_schema`；移除 `/api/mcp/tools/{name}/code` 端点与 `code_snippet` 字段。2026-08-28：V1.53 `web_fetch` 直抓路径接入 trafilatura 正文提取：可读性算法识别文章主体，保留标题层级/链接/图片/表格，未安装或提取失败降级回内置 `_TextExtractor`；提取真实产出 Markdown 时才声明 `format=markdown`（§4.3.1）。V1.52 优化 `web_fetch` 长文完整性与卡片预览：模型正文预算 8,000→60,000 字符，卡片预览与 `read` 同源对齐 `TOOL_PREVIEW_MAX_CHARS` 并随 `web.preview_limit_chars` 下发，直接抓取字节窗口 256KB→1MB（§4.3.1）。2026-08-27：V1.51 新增持久事件 `session_title`（§4.3）与会话标题 AI 生成契约（§4.3.2）：默认标题会话首条消息后由 Agent 协议档弱结构化生成标题并落库广播，修复标题不持久化问题。V1.50 统一 Agent 文本附件 staging 与 `read` 的 20MB 边界；`read` 模型窗口为 2,000 行 / 600,000 字符。V1.49 协议档新增 `max_output_tokens`（256–131072，默认 8192），创建/更新/列表/详情均支持；Agent 模型调用从协议档读取输出上限，长文档总结/导出类任务可调大避免回答被截断。2026-08-26：V1.48 同轮多调用默认串行，灰度开启后仅 `read`/`web_search`/`web_fetch` 可并行，回填按原始 `call_id`。V1.47 新增 `GET /api/agent/metrics`，不含正文/参数，不新增 WS 事件。V1.46 明确 native 一次 ToolCall 结束当前上游响应，结果回填后再请求，不新增事件名。V1.45 思考链只下发可展示摘要，隐藏 CoT（`Here's a thinking process` / `Analyze User Input`）由服务端替换，不原样推给前端。V1.44 ToolCall 在执行前持久化，新增瞬态 `tool_progress` / `tool_output_delta`，并冻结原生工具的输出 Schema、权限边界和失败恢复字段。V1.43 思考增量允许合并下发；有思考链时 `think_final` 在 `response.completed` 之前。V1.42 Direct `/help`、未知斜杠与图内防御提示在业务事件后必须再发 `response.completed`（成功 `stop`，校验/防御 `error`），结束整轮生成态。V1.41 确认卡预填与 `confirm_ack` 入队前丢掉已删除的协议档/数据集/知识库 ID，避免 Worker 再报「协议档不存在或已删除」。V1.40 `/cancel` 与 `/stress` 按 §4.4 解禁（仍走 `user_message`）：`/cancel` 取消本会话非终态任务，`/stress` 发出质量任务确认卡且 `with_stress=true`，禁止 `kind=stress`。V1.39 原生工具卡片收起态副标题统一为 `ToolCall`，不在卡片摘要区回显文件路径、命令或写入内容；详细参数仍在展开区展示。V1.38 明确原生基础 ToolCall 卡片使用英文工具名，展开区统一显示 `ToolCall` 与 `输出`，文件、命令和代码/文档结果使用行号展示；MCP/平台短工具仍按下方中文名映射。2026-08-24：V1.24 修复 Agent 附件上下文链路：服务端校验文件归属并在模型窗口解析文本、PDF、DOCX、XLSX，图片按三协议图文内容块发送；历史消息附件补齐安全元数据，前端可在刷新后继续预览。同步调整输入框内附件按钮与用户消息附件位序。V1.23 扩展 Agent 附件契约，支持图片、Word 文档与多附件拖拽上传；保留 `POST /api/files` 后再以既有 `file_id` 引用的消息链路，补充图片缩略图、PDF/文本预览与 Office 文件打开/下载说明。V1.22 修复 V1.21 遗留：§4.4 标题「仅此三条」改「仅此四条」、§9 禁止清单「第四种」改「第五种」并补四类上行事件枚举、§4.3 `tool_result.source` 语义对齐 M7 `Observation.source`（溯源标识字符串，非 short\|long 枚举）、§4.3 共享流规则补 clarify/plan/confirm 持久化广播说明、§4.4 clarify 多副本限制注明、§9 Ask/Plan 补注非 Harness plan 事件；V1.20 及更早版本沿用历史修订记录。 |
 | 适用范围 | V1.0：浏览器 `web/` ↔ `api`；全域 REST + WS 接口规范 |
 
+> V2.76（2026-12-01）：下线能力中心。移除 `GET/POST /api/resources`、`GET/PATCH/DELETE /api/resources/{id}`、`POST /api/resources/{id}/use`、`POST /api/resources/{id}/clone` 与 `GET /api/resources/plaza`；`GET /api/admin/overview` 不再返回 `resources` 分组。能力中心资源只被自身 CRUD 与广场读取，未接入 Agent 运行时；真实能力入口仍为 Agent 专家、管理端 Agent 技能、`/kb` 与 `/mcp`。前端同步删除 `/plaza`、`/agents`、`/skills`、`/scripts`、`/rules`、`/rag`、`/admin/resources`，`/mcp` 页面入口保留并收口为管理端（底层 `GET /api/mcp/*` 仍为登录可读，鉴权不变）。数据表 `resources` / `resource_usage_events` 由迁移 `d2e8f4a1c6b9` 删除（删除前为空）。
+>
 > V2.75（2026-12-01）：同步调用模型的四个接口（`POST /api/case-sets/ai-coverage`、`POST /api/case-sets/{id}/ai-fill`、`POST /api/datasets/ai-generate`、`POST /api/kb/{id}/gold-qa/ai-generate`）增加进程内并发上限（默认 8，`SYNC_MODEL_CONCURRENCY`）：名额占满且 2 秒内无空出时返回 **429 `RATE_LIMITED`**「当前 AI 请求较多，请稍后再试」，避免模型等待占满 API 的共享请求线程。`POST /api/workspaces/{id}/exec/{approval_id}/confirm` 增加后台执行并发上限（8）：已满时返回 429 `RATE_LIMITED`，审批单不被消费，可稍后再次确认。`DELETE /api/case-sets/{set_id}` 删除仍处于 `generated` 的用例集时，同步把用例集置 `cancelled`，关联的 `awaiting_case_confirm` 任务置 `cancelled`，审计明细增加 `cancelled_task_id`；此前任务要等 72 小时超时扫描才释放，期间同一会话无法再发起生成。请求与响应字段不变。
 >
 > V2.74（2026-11-30）：前端上下文仪表的展示口径调整，服务端字段不变。最近一次 attempt 的 `usage.prompt_tokens` 大于 0 时，用它替换 `context_meter.input_tokens` 的发送前估算，文案显示「实际占用」；`anthropic_messages` 协议额外计入 `cache_read_input_tokens` 与 `cache_creation_input_tokens`（Anthropic 的 `input_tokens` 不含缓存部分），OpenAI Chat / Responses 的输入总数已含缓存，不重复相加。`breakdown` 仍是发送前估算，按真实输入与估算之比折算，合计等于真实输入。上游未返回用量时继续显示估算。
@@ -34,7 +36,7 @@
 >
 > V2.69（2026-11-19）：新增 `DELETE /api/case-sets/{set_id}`（204）。用例集此前只能建不能删——「废弃」只改状态、条目仍在列表里。本接口为**软删除**：写 `deleted_at`，列表与详情不再返回，`case_items`、版本快照、评审记录与 AI 作业全部保留供审计回溯；重复删除返回 404。审计动作 `case_set_delete`（含 name/status/confirmed_count）。前端入口在用例集右键菜单「删除用例集」，草稿提示不可恢复、已入库提示仅归档。
 >
-> V2.69（2026-11-23）：管理端审计与资源治理补齐服务端筛选。`GET /api/admin/audit-logs` 新增可选 `action`（精确匹配）与 `target_id`（包含匹配、自动转义）参数，响应条目补 `ip`；新增 `GET /api/admin/audit-actions` 返回 `{items:[{action,count}]}`，供筛选下拉使用。`GET /api/resources` 新增可选 `visibility`（`team|private`）过滤，与既有 `kind/q/scope/offset/limit` 一致，`total` 为过滤后的总数。类型/可见性/关键词与分页均在前端发起，不再只过滤首屏数据。
+> V2.69（2026-11-23）：管理端审计补齐服务端筛选。`GET /api/admin/audit-logs` 新增可选 `action`（精确匹配）与 `target_id`（包含匹配、自动转义）参数，响应条目补 `ip`；新增 `GET /api/admin/audit-actions` 返回 `{items:[{action,count}]}`，供筛选下拉使用。原 `GET /api/resources` 的 `visibility` 过滤随能力中心在 V2.76 一并移除。
 >
 > V2.68（2026-11-19）：协议档增加归属与账号隔离。`protocol_profiles` 增量 `visibility`（`platform|personal`，默认 `platform`）与 `owner_id`（个人模型必填，平台模型为空）；`GET /api/profiles` 只返回平台模型 + 本人个人模型（admin 可见全部），`ProfileOut` 增量 `visibility/owner_id/owner_username/can_manage`。创建时 `visibility` 可选：admin 可建平台/个人，普通成员只能建个人模型（请求平台模型返回 `DENIED`）；平台模型仅 admin 可改删，个人模型仅属主与 admin 可改删；归属创建后不可变。个人模型不写 `LLM_*` 全局别名、不继承平台凭据。Agent 回合（`turn.submit` 的 `profile_id`）、Agent 任务建单与用例 AI 对比均按归属复核。账号侧：`admin` 引导账号角色提升为 `admin`；`/api/admin/*`、成员开户/停用/重置密码/活跃统计/成员审计收口为 admin（普通成员返回 `DENIED`），`GET /api/users` 保持登录可读用于协作指派。前端新增 `/my-models`「我的模型」，管理端「模型管理」与「账号」仅 admin 可见。存量协议档一律回填为平台模型（迁移 `b3d8e1f6a2c4`）。
 
@@ -2527,94 +2529,6 @@ V1.64 Agent 不调短工具：原生 `task` 与 MCP `task.create/status/cancel` 
 JSON Schema 冻结点：短工具 M1 W4；音频工具输入以本节为准，结果只回安全文本/文件元数据；评测长工具 M2 W6；RAG M3 W10；stress M4 W13。禁止新增 REST 代理或浏览器直连上游音频服务。
 
 ---
-
-### 3.14 能力中心资源（V2.65，2026-11-18）
-
-五类资源（`agent` / `skill` / `script` / `rule` / `rag`）共用一套实体与端点，`kind` 决定前端渲染的
-字段，`content` 存该类定义。**不保存任何密钥**：Agent 只引用协议档 ID，脚本/技能/规则只存文本。
-
-可见性两档：`team` 全员可见、`private` 仅属主与管理员可见；写操作只允许属主或管理员。
-`content` 序列化后上限 100KB，超限返回 `VALIDATION`。
-
-#### `GET /api/resources`
-
-| 参数 | 类型 | 说明 |
-| --- | --- | --- |
-| `kind` | string? | `agent` / `skill` / `script` / `rule` / `rag`；留空返回全部 |
-| `scope` | string | `all`（默认，按可见性过滤）/ `mine`（仅本人创建） |
-| `q` | string? | 名称与描述模糊匹配 |
-| `sort` | string | `recent`（默认，按更新时间）/ `popular`（按累计使用） |
-| `offset` / `limit` | int | 默认 0 / 30，`limit ≤ 100` |
-
-```json
-{
-  "items": [{
-    "id": "3f1c…", "kind": "agent", "name": "日志分析助手", "summary": "按错误聚合分析日志",
-    "content": {"system_prompt": "你是日志分析助手", "tools": ["read"]},
-    "owner_id": "u-1", "owner_name": "Alice", "visibility": "team",
-    "usage_count": 12, "source_id": null, "editable": true,
-    "created_at": "2026-11-01T10:00:00+00:00", "updated_at": "2026-11-18T09:00:00+00:00"
-  }],
-  "total": 1
-}
-```
-
-`editable` 由服务端判定（属主或管理员），前端不再复算权限。
-
-`kind=rag` 的 `content` 必须绑定一个真实存在的知识库，服务端会固化 `kb_name` 快照：
-
-```json
-{"kb_id": "kb-1", "kb_name": "退款知识库", "mode": "hybrid", "k": 8}
-```
-
-`mode` ∈ `naive/local/global/hybrid`，`k` ∈ 1–20；缺失或非法返回 `VALIDATION`。只存检索口径，
-不复制文档正文；试检索由前端直接调用既有 `POST /api/kb/{id}/query`，复用知识库自身的权限口径。
-
-#### `POST /api/resources`
-
-```json
-{"kind": "skill", "name": "日志排查技能", "summary": "线上错误排查步骤",
- "content": {"markdown": "## 适用\n- 线上错误排查"}, "visibility": "team"}
-```
-
-返回创建后的资源投影。`kind` 非法、`name` 为空或 `content` 超限返回 `VALIDATION`。
-
-#### `PATCH /api/resources/{id}`
-
-只提交要变更的字段（`name` / `summary` / `content` / `visibility`）。非属主且非管理员返回 `DENIED`。
-
-#### `DELETE /api/resources/{id}`
-
-硬删除，同时清理该资源的使用事件；由它克隆出的副本保留，`source_id` 置空。非属主且非管理员返回 `DENIED`。
-
-#### `POST /api/resources/{id}/use`
-
-记录一次使用：`usage_count + 1` 并写 `resource_usage_events`，返回最新计数与内容（前端据此复制）。
-
-```json
-{"id": "3f1c…", "usage_count": 13, "content": {"system_prompt": "你是日志分析助手", "tools": ["read"]}}
-```
-
-#### `POST /api/resources/{id}/clone`
-
-基于此创建：副本归当前用户、默认 `private`、`source_id` 记录来源；`name` 缺省为「原名 副本」。
-
-#### `GET /api/resources/plaza`
-
-只统计 `visibility=team` 的资源。
-
-```json
-{
-  "total": 12,
-  "featured":  [{"id": "…", "kind": "agent", "name": "…", "owner_name": "Alice", "usage_count": 42, "weekly_uses": 7, "created_at": "…"}],
-  "popular":   [],
-  "rising":    [],
-  "newest":    []
-}
-```
-
-口径：`popular` 按累计 `usage_count`；`rising` 按**近 7 日使用事件数**（`weekly_uses`）降序，
-没有事件的资源不进榜、不回落成累计值；`newest` 按 `created_at`。`featured` 取有使用记录的前 6 个。
 
 ## 7. 压测进程指标（浏览器不调用）
 
@@ -5296,28 +5210,25 @@ diff 响应：
 
 #### `GET /api/admin/overview`
 
-后台首屏聚合：一次返回成员 / 会话 / 任务 / 资源 / 存储 / 审计六组计数，前端不再二次聚合。
+后台首屏聚合：一次返回成员 / 会话 / 任务 / 存储 / 审计五组计数，前端不再二次聚合。
 
 ```json
 {
   "users":     {"total": 12, "new_7d": 2, "active_7d": 7, "disabled": 1},
   "sessions":  {"total": 48, "new_7d": 9, "shared": 5},
   "tasks":     {"total_7d": 21, "by_status": {"succeeded": 15, "running": 2, "failed": 3}},
-  "resources": {"total": 9, "new_7d": 3, "team": 6, "private": 3, "usage_total": 33,
-                "by_kind": {"agent": 4, "rag": 2, "skill": 2, "rule": 1}},
   "storage":   {"files": 25, "bytes": 5242880, "kb_count": 2, "kb_docs": 13},
   "audit_24h": 18,
-  "top_actions": {"resource_create": 6, "resource_update": 5},
-  "recent_audit": [{"id": 3, "action": "resource_create", "target_type": "resource",
-                    "target_id": "r-abc12345", "user_name": "Alice", "ip": "10.0.0.1",
+  "top_actions": {"profile_create": 6, "profile_update": 5},
+  "recent_audit": [{"id": 3, "action": "profile_create", "target_type": "profile",
+                    "target_id": "p-abc12345", "user_name": "Alice", "ip": "10.0.0.1",
                     "ts": "2026-11-19T02:00:00+00:00"}],
   "generated_at": "2026-11-19T02:10:00+00:00"
 }
 ```
 
 口径：会话不计软删除（`deleted_at IS NULL`），团队共享单列；任务只统计近 7 天；
-资源按 `kind` 分组、使用量为 `usage_count` 求和；审计取近 24 小时计数与 Top5 动作，
-明细仍走 `GET /api/admin/audit-logs`。
+审计取近 24 小时计数与 Top5 动作，明细仍走 `GET /api/admin/audit-logs`。
 
 ## V2.71 已发布数据集版本对比（2026-11-29）
 

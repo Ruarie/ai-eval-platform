@@ -4,7 +4,7 @@
       <div>
         <div class="eyebrow">管理后台</div>
         <h1>平台概览</h1>
-        <p>成员、协作、任务、资源、存储与审计的一屏口径；数据由服务端聚合，刷新即最新。</p>
+        <p>成员、协作、任务、存储与审计的一屏口径；数据由服务端聚合，刷新即最新。</p>
       </div>
       <div class="ao-head-actions">
         <n-button :loading="loading" @click="load">刷新</n-button>
@@ -27,23 +27,6 @@
       </section>
 
       <div class="ao-grid">
-        <section class="ao-panel">
-          <div class="ao-panel-head">
-            <h2>资源分布</h2>
-            <span>共 {{ data?.resources.total ?? '—' }} 个 · 使用 {{ data?.resources.usage_total ?? '—' }} 次</span>
-          </div>
-          <div v-if="kindBars.length" class="ao-bars">
-            <div v-for="bar in kindBars" :key="bar.kind" class="ao-bar">
-              <span class="ao-bar-label">{{ bar.label }}</span>
-              <div class="ao-bar-track">
-                <div class="ao-bar-fill" :style="{ width: bar.width + '%', background: bar.color }"></div>
-              </div>
-              <span class="ao-bar-value">{{ bar.value }}</span>
-            </div>
-          </div>
-          <n-empty v-else description="还没有资源" size="small" />
-        </section>
-
         <section class="ao-panel">
           <div class="ao-panel-head">
             <h2>任务状态</h2>
@@ -112,14 +95,6 @@ const data = ref<AdminOverview | null>(null)
 const loading = ref(false)
 const error = ref('')
 
-const KIND_META: Record<string, { label: string; color: string }> = {
-  agent: { label: 'Agent', color: 'var(--c-agent)' },
-  skill: { label: 'Skill', color: 'var(--c-datasets)' },
-  script: { label: 'Script', color: 'var(--c-reports)' },
-  rule: { label: 'Rule', color: 'var(--c-profiles)' },
-  rag: { label: 'RAG', color: 'var(--c-kb)' },
-}
-
 const STATUS_META: Record<string, { label: string; color: string }> = {
   queued: { label: '排队中', color: 'var(--c-dispatch)' },
   running: { label: '执行中', color: 'var(--c-tasks)' },
@@ -146,25 +121,9 @@ const cards = computed<OverviewCard[]>(() => {
     { key: 'users', label: '成员', value: d?.users.total ?? '—', sub: `近 7 天活跃 ${d?.users.active_7d ?? '—'} · 停用 ${d?.users.disabled ?? '—'}`, color: 'var(--c-users)' },
     { key: 'sessions', label: '会话', value: d?.sessions.total ?? '—', sub: `近 7 天新增 ${d?.sessions.new_7d ?? '—'} · 共享 ${d?.sessions.shared ?? '—'}`, color: 'var(--c-agent)' },
     { key: 'tasks', label: '任务（7 天）', value: d?.tasks.total_7d ?? '—', sub: `成功 ${d?.tasks.by_status.succeeded ?? 0} · 失败 ${d?.tasks.by_status.failed ?? 0}`, color: 'var(--c-tasks)' },
-    { key: 'resources', label: '能力资源', value: d?.resources.total ?? '—', sub: `团队 ${d?.resources.team ?? '—'} · 私有 ${d?.resources.private ?? '—'}`, color: 'var(--c-datasets)' },
     { key: 'storage', label: '文件存储', value: size, sub: `${d?.storage.files ?? '—'} 个文件 · 知识库 ${d?.storage.kb_count ?? '—'} 个`, color: 'var(--c-kb)' },
     { key: 'audit', label: '审计（24h）', value: d?.audit_24h ?? '—', sub: '写操作全量留痕', color: 'var(--c-profiles)' },
   ]
-})
-
-const kindBars = computed(() => {
-  const byKind = data.value?.resources.by_kind || {}
-  const entries = Object.entries(byKind)
-  const max = Math.max(1, ...entries.map(([, v]) => v))
-  return entries
-    .sort((a, b) => b[1] - a[1])
-    .map(([kind, value]) => ({
-      kind,
-      label: KIND_META[kind]?.label || kind,
-      color: KIND_META[kind]?.color || 'var(--accent-ai)',
-      value,
-      width: Math.max(6, Math.round((value / max) * 100)),
-    }))
 })
 
 const taskBars = computed(() => {

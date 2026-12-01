@@ -127,3 +127,26 @@ test('手机导航接管焦点，关闭后还给入口，平板折叠态保留�
   await expect(page.getByRole('button', { name: '退出登录' })).toBeVisible()
   await expect(page.getByRole('button', { name: '收起导航' })).toBeHidden()
 })
+
+test('能力中心入口已下线，旧地址落到 404', async ({ page }) => {
+  await setupGuest(page, 'success')
+  await page.goto('/login')
+  await page.getByLabel('用户名').fill('someone')
+  const password = page.getByLabel('密码', { exact: true })
+  await password.fill('right-password')
+  await password.press('Enter')
+  await expect(page).toHaveURL(/\/agent$/)
+  await expect(page.locator('.sidebar .nav-item').first()).toBeVisible()
+
+  const sidebar = page.locator('.sidebar')
+  await expect(sidebar).not.toContainText('能力')
+  await expect(sidebar).not.toContainText('资源广场')
+  await expect(sidebar).not.toContainText('Agent 中心')
+  await expect(sidebar).not.toContainText('Skills')
+  await expect(sidebar).not.toContainText('Scripts')
+  await expect(sidebar).not.toContainText('Rules')
+  await expect(sidebar).not.toContainText('MCP 中心')
+
+  await page.goto('/plaza')
+  await expect(page.getByRole('heading', { name: '页面不存在' })).toBeVisible()
+})

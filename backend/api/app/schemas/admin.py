@@ -35,17 +35,6 @@ class OverviewTasks(ApiModel):
     by_status: dict[str, int] = Field(default_factory=dict)
 
 
-class OverviewResources(ApiModel):
-    """能力中心资源口径。"""
-
-    total: int
-    new_7d: int
-    team: int
-    private: int
-    usage_total: int
-    by_kind: dict[str, int] = Field(default_factory=dict)
-
-
 class OverviewStorage(ApiModel):
     """存储口径：文件字节数与知识库文档数。"""
 
@@ -73,7 +62,6 @@ class AdminOverviewOut(ApiModel):
     users: OverviewUsers
     sessions: OverviewSessions
     tasks: OverviewTasks
-    resources: OverviewResources
     storage: OverviewStorage
     audit_24h: int
     top_actions: dict[str, int] = Field(default_factory=dict)

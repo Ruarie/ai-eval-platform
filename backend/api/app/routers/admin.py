@@ -39,7 +39,6 @@ from ..models import (
     KbDocument,
     KnowledgeBase,
     ProtocolProfile,
-    Resource,
     Setting,
     StoredFile,
     Task,
@@ -57,7 +56,6 @@ from ..schemas import (
     AdminOverviewOut,
     ApiModel,
     OverviewAuditItem,
-    OverviewResources,
     OverviewSessions,
     OverviewStorage,
     OverviewTasks,
@@ -850,7 +848,7 @@ def admin_overview(
     口径约定：
     - 会话不计软删除；团队共享单列，避免把私有会话算成协作资产。
     - 任务只看近 7 天，历史全量对首屏没有价值且会拖慢查询。
-    - 资源按 kind 分组，使用量为 ``usage_count`` 求和。
+    - 存储按文件字节数与知识库文档数统计。
     - 审计取近 24h 计数 + Top5 动作 + 最近 8 条，明细留在审计页。
     """
     _ = user
@@ -886,14 +884,6 @@ def admin_overview(
         .all()
     )
     tasks_by_status = {status: int(total) for status, total in task_rows}
-
-    resource_rows = db.query(Resource.kind, func.count(Resource.id)).group_by(Resource.kind).all()
-    resources_by_kind = {kind: int(total) for kind, total in resource_rows}
-    resources_total = sum(resources_by_kind.values())
-    resources_team = count(db.query(func.count(Resource.id)).filter(Resource.visibility == "team"))
-    resources_private = count(db.query(func.count(Resource.id)).filter(Resource.visibility == "private"))
-    resources_new7 = count(db.query(func.count(Resource.id)).filter(Resource.created_at >= since7))
-    resources_usage = count(db.query(func.coalesce(func.sum(Resource.usage_count), 0)))
 
     files_count = count(db.query(func.count(StoredFile.id)))
     files_bytes = count(db.query(func.coalesce(func.sum(StoredFile.size_bytes), 0)))
@@ -931,14 +921,6 @@ def admin_overview(
         ),
         tasks=OverviewTasks(
             total_7d=sum(tasks_by_status.values()), by_status=tasks_by_status
-        ),
-        resources=OverviewResources(
-            total=resources_total,
-            new_7d=resources_new7,
-            team=resources_team,
-            private=resources_private,
-            usage_total=resources_usage,
-            by_kind=resources_by_kind,
         ),
         storage=OverviewStorage(
             files=files_count, bytes=files_bytes, kb_count=kb_count, kb_docs=kb_docs

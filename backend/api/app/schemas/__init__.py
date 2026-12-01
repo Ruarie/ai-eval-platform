@@ -30,7 +30,6 @@ from .accounts import (  # noqa: F401
 from .admin import (  # noqa: F401
     AdminOverviewOut,
     OverviewAuditItem,
-    OverviewResources,
     OverviewSessions,
     OverviewStorage,
     OverviewTasks,
@@ -165,16 +164,6 @@ from .kb import (  # noqa: F401
     KbQueryItemOut,
     KbQueryOut,
     KbUpdate,
-)
-from .resources import (  # noqa: F401
-    PlazaOut,
-    PlazaRankItem,
-    ResourceCloneIn,
-    ResourceCreateIn,
-    ResourceListOut,
-    ResourceOut,
-    ResourceUpdateIn,
-    ResourceUseOut,
 )
 
 __all__ = [
@@ -325,19 +314,10 @@ __all__ = [
     "SearchItemOut",
     "SearchGroupOut",
     "SearchResultOut",
-    "ResourceOut",
-    "ResourceListOut",
-    "ResourceCreateIn",
-    "ResourceUpdateIn",
-    "ResourceCloneIn",
-    "ResourceUseOut",
-    "PlazaOut",
-    "PlazaRankItem",
     "AdminOverviewOut",
     "OverviewUsers",
     "OverviewSessions",
     "OverviewTasks",
-    "OverviewResources",
     "OverviewStorage",
     "OverviewAuditItem",
 ]
