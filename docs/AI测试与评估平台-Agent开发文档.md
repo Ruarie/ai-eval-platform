@@ -2,9 +2,9 @@
 
 > ⚠️ **文档维护提示（2026-09-11）**：本文部分章节含历史实现引用（`agent/react.py`、`plan_solve.py`、`reflect.py`、`clarify.py` 等模块已删除，ReAct / Plan-Solve 图已由 AgentLoop v2 取代）；当前实现与契约以 `AGENTS.md` 状态地图及本文最新修订为准。
 
-> 版本：V1.7.15
+> 版本：V1.7.16
 > 状态：新建会话统一使用 AgentLoop v2；历史 legacy 行仅保留审计与显式回放路径。此前骨架化与混合引擎说明属于 legacy 路径及其历史阶段，不能据此认定新路径仍为纯对话。前端输入栏按每回合协议档选择模型和思考强度，完整真实供应商/Linux Runner 联调验收仍未结束。
-> 审查日期：2026-09-28
+> 审查日期：2026-12-01
 > 对应需求：`AI测试与评估平台-PRD.md` V1.55
 > 对应接口：`AI测试与评估平台-API.md` V2.37
 
@@ -680,3 +680,22 @@ benchmark、rag、stress 技能和工作流停止选择与执行；持久卷中�
 - `backend/api/app/agent/expert_prompts/testcase_agent.md`、`harness/skills/files/skill-testcase/SKILL.md`：用例专家与技能按明确参数下单。
 - `backend/api/app/schemas.py`、`backend/worker/app/testcase.py`、`backend/shared/casegen.py`：任务快照、Worker 执行和共同生成规则。
 - 对应 Agent、API 与 Worker 测试：参数边界、确认卡和执行配比回归。
+
+## V1.7.16 问答边界与澄清收口（2026-12-01）
+
+100 条真实模型评测（`frontend/tests/agent-conversation`）暴露三类行为问题：纯问答/指代追问被 `ask_user_question` 澄清卡拦截（10/32 上下文用例）、平台自身能力问题触发 `web_search` 与纯问答触发 `write` 授权（4 条）、会话级语言约束在后续轮次失效（1 条）。本版只收口提示词与工具描述，不改 REST/WS 契约、不改工具参数 schema：
+
+- 核心提示词（`agent/loop_wiring.py` 的 `LOOP_SYSTEM`，生产实际生效段）新增【问答与澄清】【工具边界】两节：先判断提问还是执行，解释/回忆/对比/建议/指代追问直接回答；澄清只用于执行任务且缺少无法从上下文获得的必需信息；用户已提供的信息不得重复询问；上下文找不到答案时说明缺口并给替代路径，不得用澄清卡代替回答。
+- 同一提示词补充事实与约束规则：用户更正以最后一次说法为准（回复不得再引用被更正的旧值）；会话级持续约束（语言、格式、长度、称呼）在后续每轮继续生效。
+- 回退提示词（`agent/loop.py` 的 `SYSTEM_PROMPT`）同步同一口径，避免非装配路径行为漂移。
+- 工具描述收紧：`ask_user_question` 明示「纯问答/回忆/指代追问不得调用」；`web_search` 明示「平台自身能力/页面/流程/状态说明不得使用」；`write` 明示「内容型交付直接回复正文，仅用户明确要求保存文件时使用」。
+- 前端附带修复：`AgentWorkspace` 在登出、身份清空后不再发起会话能力与工作区请求，消除登出瞬间的 401 噪声。
+
+修改代码文件与作用清单：
+- `backend/api/app/agent/loop_wiring.py`：`LOOP_SYSTEM` 增补问答边界、纠正与约束延续规则，澄清工具仅在执行任务时使用。
+- `backend/api/app/agent/loop.py`：`SYSTEM_PROMPT` 同步问答边界与工具范围。
+- `backend/api/app/harness/execution/tool_groups/task_tools.py`：`ask_user_question` 描述增加禁用场景。
+- `backend/api/app/harness/execution/tool_groups/web_tools.py`：`web_search` 描述增加平台问题禁用场景。
+- `backend/api/app/harness/execution/tool_groups/file_tools.py`：`write` 描述增加内容型交付不落文件约定。
+- `frontend/src/components/agent/loop/AgentWorkspace.vue`：身份清空后跳过能力与工作区请求。
+- 测试：`backend/api/tests/test_loop_wiring.py`、`backend/api/tests/test_harness_execution.py` 增加提示词与工具描述回归断言。

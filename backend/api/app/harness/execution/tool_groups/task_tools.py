@@ -232,6 +232,9 @@ def register_task_tools(registry: Any) -> None:
             description=(
                 "向用户提出一个或多个澄清问题，暂停图直到用户回复。"
                 "复用 clarify / clarify_reply，不入队评测任务。"
+                "仅用于执行任务时补齐无法从上下文获得的必需信息；"
+                "纯问答、回忆与指代追问（「刚才」「第 N 个」）不得调用，应直接回答，"
+                "也不得重复询问用户本轮已提供的信息。"
             ),
             parameters_schema={
                 "type": "object",

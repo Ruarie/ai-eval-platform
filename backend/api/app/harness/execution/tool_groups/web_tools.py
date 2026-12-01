@@ -21,7 +21,10 @@ def register_web_tools(registry: Any) -> None:
     registry.register(
         ToolDef(
             name="web_search",
-            description="内部搜索引擎检索（平台自实现适配器，不走外部 MCP）",
+            description=(
+                "内部搜索引擎检索（平台自实现适配器，不走外部 MCP）。"
+                "仅用于检索外部公开资料；平台自身的能力、页面、流程与状态说明不得使用本工具。"
+            ),
             parameters_schema={
                 "type": "object",
                 "additionalProperties": False,

@@ -113,6 +113,18 @@ def test_default_registry_includes_bash() -> None:
     }
 
 
+def test_tool_descriptions_limit_clarify_web_search_and_write() -> None:
+    """工具描述写明边界：问答不澄清、平台问题不联网、内容交付不落文件。"""
+    registry = build_default_registry()
+    ask = registry.get("ask_user_question").description
+    assert "纯问答" in ask
+    assert "不得调用" in ask
+    search = registry.get("web_search").description
+    assert "平台自身" in search
+    write = registry.get("write").description
+    assert "内容型交付" in write
+
+
 def test_tool_schema_validation_rejects_invalid_and_extra_arguments() -> None:
     """ToolNode 前的 schema 校验拒绝类型错误、缺字段和未声明参数。"""
     read_schema = build_default_registry().get("read").parameters_schema

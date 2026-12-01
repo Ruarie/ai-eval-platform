@@ -239,7 +239,10 @@ def register_file_tools(registry: Any) -> None:
     registry.register(
         ToolDef(
             name="write",
-            description="在沙箱目录内新建文本文件（相对路径）",
+            description=(
+                "在沙箱目录内新建文本文件（相对路径）。"
+                "清单、说明、对比等内容型交付直接回复正文；仅用户明确要求保存为文件时使用。"
+            ),
             parameters_schema={
                 "type": "object",
                 "additionalProperties": False,

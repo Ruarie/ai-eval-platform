@@ -662,7 +662,7 @@ const uiRefresh = createAgentUiRefresh(
   },
   () => { ui.value = null; error.value = '读取会话能力失败，请确认权限和服务状态' },
 )
-function refreshUi() { return uiRefresh.refresh(auth.user?.id || '', props.sessionId) }
+function refreshUi() { if (!auth.user) return Promise.resolve(); return uiRefresh.refresh(auth.user.id, props.sessionId) }
 function refreshUiOnFocus() { return uiRefresh.refresh(auth.user?.id || '', props.sessionId, true) }
 /** 本地偏好只保存协议档 ID 和思考档位，不保存 API 端点、凭据或服务端配置。 */
 function localPreference(key: string) { try { return localStorage.getItem(preferenceKey(key, auth.user?.id)) } catch { return null } }
@@ -698,7 +698,10 @@ function selectAgent(id: string) {
   selectedAgentId.value = agent.id
   try { localStorage.setItem(`agent-expert:${auth.user?.id}`, agent.id) } catch { /* 本地存储不可用不影响发送。 */ }
 }
-watch([() => props.sessionId, () => auth.user?.id], ([newSid]) => { ui.value = null; attachments.value = {}; shown.value = 80; tab.value='chat'; props.store.focus(props.sessionId, props.session?.active_task?.id); void refreshUi(); if (!newSid) void loadWorkspaces(true) }, { immediate: true })
+watch([() => props.sessionId, () => auth.user?.id], ([newSid]) => { ui.value = null; attachments.value = {}; shown.value = 80; tab.value='chat'; props.store.focus(props.sessionId, props.session?.active_task?.id)
+  // 退出登录时身份已清空：不再发起会话能力与工作区请求，避免登出瞬间的 401 噪声。
+  if (!auth.user) return
+  void refreshUi(); if (!newSid) void loadWorkspaces(true) }, { immediate: true })
 // 轨迹订阅属于当前可见面板；切会话/卸载仅退订诊断，不关闭执行中的控制连接。
 watch([tab, () => props.sessionId, () => ui.value?.permissions.trace], ([view, sid, permitted], _, cleanup) => {
   if (!sid || view !== 'trace' || !permitted) return

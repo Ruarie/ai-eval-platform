@@ -21,6 +21,8 @@ dist/
 npm-debug.log*
 .npm-cache/
 frontend/test-results/
+frontend/test-results-ui-full/
+frontend/agent-eval-results/
 frontend/playwright-report/
 # 本地联调隔离依赖与测试临时目录，不进入交付源码。
 backend/test-deps-agentloop/
