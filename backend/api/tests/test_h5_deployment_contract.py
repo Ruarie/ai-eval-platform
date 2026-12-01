@@ -35,6 +35,15 @@ def test_nginx_routes_websocket_by_session_id() -> None:
     )
 
 
+def test_nginx_preserves_forwarded_proto_for_origin_guard() -> None:
+    """外层 HTTPS 的 X-Forwarded-Proto 必须透传到 API，不能被容器间 http 覆盖。"""
+    nginx = (ROOT / "frontend/nginx.conf").read_text(encoding="utf-8")
+
+    assert "map $http_x_forwarded_proto $forwarded_proto" in nginx
+    assert "proxy_set_header X-Forwarded-Proto $forwarded_proto;" in nginx
+    assert "proxy_set_header X-Forwarded-Proto $scheme;" not in nginx
+
+
 def test_h5_multi_api_override_removes_host_port_collision() -> None:
     """检查多副本覆盖文件不会让 api 副本争抢宿主机端口。"""
     override = (ROOT / "deploy/docker-compose-h5-multi-api.yml").read_text(
