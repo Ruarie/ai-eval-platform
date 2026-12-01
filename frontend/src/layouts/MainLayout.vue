@@ -124,9 +124,11 @@
         </div>
       </header>
 
-      <!-- 视图呈现区 -->
+      <!-- 视图呈现区：以 route.path 为 key 重建包裹层，让页面切换有一次性入场动效。 -->
       <section class="content" :class="{ flush: isFlushView }">
-        <router-view />
+        <div :key="route.path" class="page-motion">
+          <router-view />
+        </div>
       </section>
     </main>
 
@@ -554,13 +556,19 @@ async function submitChangePassword() {
 .nav-item:active {
   transform: scale(0.985);
 }
+.nav-item:hover .nav-ico {
+  transform: translateX(2px) scale(1.05);
+}
+.nav-item:active .nav-ico {
+  transform: scale(0.94);
+}
 .nav-item .nav-ico {
   width: 20px;
   height: 20px;
   flex: 0 0 20px;
   display: grid;
   place-items: center;
-  transition: transform 0.18s ease, color 0.18s ease;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease;
 }
 .nav-item .nav-ico svg {
   width: 18px;
@@ -589,6 +597,25 @@ async function submitChangePassword() {
   height: 20px;
   background: var(--c, var(--c-tasks));
   border-radius: 0 4px 4px 0;
+  animation: nav-indicator-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes nav-indicator-in {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+  to {
+    height: 20px;
+    opacity: 1;
+  }
+}
+
+.brand-mark {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.brand:hover .brand-mark {
+  transform: rotate(-3deg) scale(1.04);
 }
 .nav-item.active .nav-ico {
   color: var(--c, var(--c-tasks));

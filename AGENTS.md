@@ -1,6 +1,8 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
+> 版本：V2.56 ｜ 审查日期：2026-12-01（新增克制的前端动效层：路由页面淡入、管理概览与 KPI 卡片错峰入场、导航图标/选中指示条/品牌微交互、按钮按压反馈、Agent 消息与回合操作栏入场；全部遵守 `prefers-reduced-motion`。页面动画只用 opacity，避免 transform 创建包含块导致 fixed 弹窗按页面高度定位。门禁：typecheck/build 通过、lint 0 error（66 条存量 warning）、单测 187/187、e2e 167/167。）
+>
 > 版本：V2.55 ｜ 审查日期：2026-12-01（恢复旧版前端视觉层：回退 7235333 的贴边工作台、无彩色导航与简化登录页，恢复 260px 侧栏、64px 顶栏、薄荷渐变背景、彩色导航和旧登录页；保留能力中心下线、上下文仪表真实用量、MCP 管理端与 `X-Forwarded-Proto` 转发修复。门禁：typecheck/build 通过、lint 0 error（66 条存量 warning）、单测 187/187、e2e 167/167。）
 >
 > 版本：V2.54 ｜ 审查日期：2026-12-01（修复 HTTPS 反代下浏览器写请求被 Origin 校验误拒：`frontend/nginx.conf` 用 `map $http_x_forwarded_proto` 保留外层 `https`，不再把 `X-Forwarded-Proto` 覆盖成容器间 `http`；API 侧校验逻辑不变。新增 nginx 契约断言防止回退。门禁：`test_h5_deployment_contract` 4 passed。）

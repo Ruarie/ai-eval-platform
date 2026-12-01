@@ -15,7 +15,7 @@
     <n-alert v-if="error" type="error" :show-icon="false">{{ error }}</n-alert>
 
     <n-spin :show="loading">
-      <section class="ao-cards">
+      <section class="ao-cards motion-stagger">
         <article v-for="card in cards" :key="card.key" class="ao-card" :style="{ '--c': card.color }">
           <div class="ao-card-top">
             <span>{{ card.label }}</span>
@@ -26,7 +26,7 @@
         </article>
       </section>
 
-      <div class="ao-grid">
+      <div class="ao-grid motion-stagger">
         <section class="ao-panel">
           <div class="ao-panel-head">
             <h2>任务状态</h2>

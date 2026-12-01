@@ -1788,4 +1788,24 @@ async function hydrateAttachments() {
   border-color: var(--border-subtle);
   color: var(--text-primary);
 }
+
+/* 新消息与回合操作栏入场：只跑一次，流式更新不会重复触发。 */
+.loop-message {
+  animation: loop-message-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.turn-process-tool,
+.turn-media-results,
+.turn-end-toolbar {
+  animation: loop-message-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes loop-message-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
 </style>
