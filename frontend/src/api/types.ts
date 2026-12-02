@@ -143,13 +143,15 @@ export interface Profile {
   owner_username?: string | null
   /** 当前账号是否可编辑/删除该模型。 */
   can_manage?: boolean
+  /** 服务器环境变量内置模型；所有账号只读。 */
+  is_builtin?: boolean
   created_at: string
   updated_at?: string
 }
 
 export interface ProfileCreateIn {
-  name: string
-  protocol: ProtocolType
+  name?: string // 省略时取 Model ID。
+  protocol?: ProtocolType // 省略时默认 OpenAI Chat 兼容协议。
   base_url: string
   full_url?: boolean // 完整请求地址，不追加协议后缀。
   model: string
@@ -188,7 +190,7 @@ export interface ProfileUpdateIn {
   context_window?: number
   max_output_tokens?: number
   tool_call_mode?: ToolCallMode
-  reasoning_template_id?: string
+  reasoning_template_id?: string | null // null 表示主动移除模板并使验证失效。
 }
 
 /** 供应商与协议共同限定的受控思考模板摘要。 */

@@ -2,11 +2,11 @@
 
 > ⚠️ **文档维护提示（2026-09-11）**：本文部分章节含历史实现引用（`agent/react.py`、`plan_solve.py`、`reflect.py`、`clarify.py` 等模块已删除，ReAct / Plan-Solve 图已由 AgentLoop v2 取代）；当前实现与契约以 `AGENTS.md` 状态地图及本文最新修订为准。
 
-> 版本：V1.7.16
+> 版本：V1.7.17
 > 状态：新建会话统一使用 AgentLoop v2；历史 legacy 行仅保留审计与显式回放路径。此前骨架化与混合引擎说明属于 legacy 路径及其历史阶段，不能据此认定新路径仍为纯对话。前端输入栏按每回合协议档选择模型和思考强度，完整真实供应商/Linux Runner 联调验收仍未结束。
-> 审查日期：2026-12-01
-> 对应需求：`AI测试与评估平台-PRD.md` V1.55
-> 对应接口：`AI测试与评估平台-API.md` V2.37
+> 审查日期：2026-12-02
+> 对应需求：`AI测试与评估平台-PRD.md` V1.72
+> 对应接口：`AI测试与评估平台-API.md` V2.77
 
 ## 1. legacy 骨架化运行链路（历史基线）
 
@@ -699,3 +699,31 @@ benchmark、rag、stress 技能和工作流停止选择与执行；持久卷中�
 - `backend/api/app/harness/execution/tool_groups/file_tools.py`：`write` 描述增加内容型交付不落文件约定。
 - `frontend/src/components/agent/loop/AgentWorkspace.vue`：身份清空后跳过能力与工作区请求。
 - 测试：`backend/api/tests/test_loop_wiring.py`、`backend/api/tests/test_harness_execution.py` 增加提示词与工具描述回归断言。
+
+## V1.7.17 服务器内置模型与个人模型运行接线（2026-12-02）
+
+API 启动时从服务器三项 `PLATFORM_MODEL_*` 环境变量登记保留 ID `platform-builtin`，只存
+URL、Model ID 等元数据，并写入既有 `agent_profile_id` 默认设置。内置模型只能由部署者配置，
+前端和管理接口均不能改删；配置完整且地址合法才启用，未配置时不创建虚假可用记录。
+
+AgentLoop 与 legacy 模型配置沿用 `_profile_connection`，Worker 沿用 `profile_connection`；
+这两个入口对内置 ID 仅读取三变量，不回退历史数据库密文或页面可写 `LLM_*` 别名。共享解析器
+以受控环境文件中的显式声明为优先，未声明项才读取进程环境；空值不会悄悄使用另一套 Key。
+服务器 URL 支持根地址、版本路径及完整 Chat Completions 端点，完整端点复用既有 `full_url`
+路径。模型读取不把内置 Key 迁移到 `AI_PROFILE_*`，也不在响应或日志中回显。
+
+用户新建个人模型默认只需 URL、Key、Model ID，使用 OpenAI Chat 兼容协议并声明 Agent 用途。
+回合中的显式个人模型选择仍按原有属主/管理员权限复核；默认模型不会取代用户明确选择。
+思考模板是可选高级配置，未选择时不强制探测；已验证旧模板仍保持连接变更重测门禁。
+此次不变更 AgentLoop 事件、工具与专家，不新增数据库列或迁移；本地测试不代表真实供应商
+联调完成，生产配置和部署尚未执行。
+
+### 修改代码文件与作用清单
+
+- `backend/shared/profile_env.py`：保留 ID、内置三变量解析、配置完整性及 URL 合法性校验。
+- `backend/api/app/platform_model.py`、`backend/api/app/main.py`：幂等登记内置默认模型的非敏感元数据。
+- `backend/api/app/profile_env.py`、`routers/profiles.py`、`backend/worker/app/profile_env.py`：Agent/API/Worker 共用内置配置与凭据隔离。
+- `backend/api/app/profile_access.py`、`routers/admin.py`、`schemas/accounts.py`：内置不可写、默认配置保护与最小模型创建。
+- `frontend/src/components/modals/ProfileModal.vue`、`components/admin/AgentProfilesPanel.vue`、`views/MyModels.vue`、`api/types.ts`、`api/http.ts`：三字段个人模型与只读内置展示。
+- `docker-compose.yml`、`.env.example`、`README.md`：服务器变量接线与操作说明。
+- `backend/api/tests/test_platform_model.py`、`test_profile_schemas.py`、`test_profile_access.py`、`test_profile_credential_scope.py`、`backend/worker/tests/test_platform_model.py`、`frontend/tests/e2e/modelManagement.spec.ts`：调用配置、默认选择、只读、凭据隔离与旧配置回归。

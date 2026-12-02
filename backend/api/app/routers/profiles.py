@@ -5,6 +5,7 @@ import logging
 from fastapi import APIRouter, Depends, Query
 from fastapi import Request as FastApiRequest
 from shared.model_urls import same_origin
+from shared.profile_env import PLATFORM_MODEL_PROFILE_ID, platform_model_ready
 from sqlalchemy.orm import Session
 
 from ..adapters import DEFAULT_TIMEOUT_S, fetch_remote_models
@@ -36,8 +37,6 @@ from ..profile_env import (
     read_global_llm_env,
     read_profile_env,
     remove_profile_env,
-    resolve_env_api_key_for_url,
-    resolve_env_base_url,
     restore_snapshot,
     write_profile_env,
 )
@@ -113,6 +112,10 @@ def _profile_connection(
     """读取环境文件中的 URL、模型 ID、Key，历史密文仅作一次性回退。"""
     try:
         env_values = read_profile_env(profile.id)
+        if profile.id == PLATFORM_MODEL_PROFILE_ID:
+            if not platform_model_ready(env_values):
+                return "", "", None
+            return env_values.base_url or "", env_values.model or "", env_values.api_key
         global_values = read_global_llm_env()
         profile_env_configured = any((env_values.base_url, env_values.model, env_values.api_key))
         global_base_url = (
@@ -146,6 +149,8 @@ def _profile_connection(
 
 def _migrate_profile_to_env(profile: ProtocolProfile) -> ProfileEnvSnapshot | None:
     """把历史数据库字段迁移到环境文件并清空历史密文列。"""
+    if profile.id == PLATFORM_MODEL_PROFILE_ID:
+        return None
     env_values = read_profile_env(profile.id)
     global_values = read_global_llm_env()
     global_base_url = (
@@ -251,6 +256,7 @@ def _profile_out(
         owner_id=owner_id,
         owner_username=owner_username,
         can_manage=can_manage_profile(profile, user),
+        is_builtin=profile.id == PLATFORM_MODEL_PROFILE_ID,
         created_at=profile.created_at,
         updated_at=profile.updated_at,
     )
@@ -499,7 +505,7 @@ def create_profile(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """保留旧协议档创建入口；带模板的新模型必须改走真实探测接口。"""
+    """三字段即可创建 OpenAI 兼容个人模型；显式模板仍须真实探测。"""
     if body.reasoning_template_id:
         raise AppError(ErrorCode.VALIDATION, "使用思考模板的新模型请先测试并添加")
     return _create_profile(body, request, db, user)
@@ -649,6 +655,8 @@ def update_profile(
     user: User = Depends(get_current_user),
 ):
     """保留 legacy 编辑入口；模板模型的连接变更必须先重新验证。"""
+    if profile_id == PLATFORM_MODEL_PROFILE_ID:
+        require_manageable_profile(db, profile_id, user)
     if body.reasoning_template_id:
         raise AppError(ErrorCode.VALIDATION, "使用思考模板的模型请先测试并更新")
     return _update_profile(profile_id, body, request, db, user)
@@ -725,10 +733,10 @@ def get_profile_models(
     env_base_url, _model, env_api_key = _profile_connection(
         profile, allow_global_alias=_alias_allowed(profile)
     )
-    base_url = env_base_url or resolve_env_base_url(profile.protocol)
+    base_url = env_base_url
     if not base_url:
         raise AppError(ErrorCode.VALIDATION, "该协议档未配置目标服务的 Base URL")
-    api_key = env_api_key or resolve_env_api_key_for_url(base_url, protocol=profile.protocol)
+    api_key = env_api_key
     models = fetch_remote_models(
         protocol=profile.protocol,
         base_url=base_url,
@@ -745,7 +753,7 @@ def fetch_models(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """从目标服务 Base URL 获取可用的模型标识列表 (/models)，支持从 .env 自动匹配凭据。"""
+    """获取指定模型端点的目录；个人模型与未保存配置绝不借用其他模型凭据。"""
     if body.full_url:
         raise AppError(ErrorCode.VALIDATION, "完整 URL 模式请手动填写模型标识")
     api_key = body.api_key
@@ -767,15 +775,9 @@ def fetch_models(
         anthropic_version = profile.anthropic_version
         api_key = _reuse_api_key(env_base_url, base_url, env_api_key, api_key)
 
-    # 若未提供 Base URL，尝试从 .env 获取默认 Base URL
-    if not base_url:
-        base_url = resolve_env_base_url(protocol)
     if not base_url:
         raise AppError(ErrorCode.VALIDATION, "请提供目标服务的 Base URL")
-
-    # 若未显式传入 api_key，从 .env 环境配置中自动解析
-    if not api_key:
-        api_key = resolve_env_api_key_for_url(base_url, protocol=protocol)
+    # 不按 URL 扫描全库凭据：同一个网关下也可能存着其他成员的私有 Key。
 
     models = fetch_remote_models(
         protocol=protocol,

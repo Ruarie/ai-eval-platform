@@ -16,11 +16,13 @@ from pathlib import Path
 from threading import RLock
 
 from shared.profile_env import (  # noqa: F401  （对外兼容导出）
+    PLATFORM_MODEL_PROFILE_ID,
     GlobalLlmEnvValues,
     GlobalRagEnvValues,
     ProfileEnvValues,
     global_llm_values_from,
     global_rag_values_from,
+    platform_model_values_from,
     profile_env_keys,
     profile_values_from,
 )
@@ -117,6 +119,8 @@ def _write_content(path: Path, content: str, mode: int = 0o600) -> None:
 def read_profile_env(profile_id: str) -> ProfileEnvValues:
     """读取一个协议档的环境参数；不存在的字段返回 ``None``。"""
     values = _read_values()
+    if profile_id == PLATFORM_MODEL_PROFILE_ID:
+        return platform_model_values_from(values, os.environ)
     return profile_values_from(values, profile_id)
 
 

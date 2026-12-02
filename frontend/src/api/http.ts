@@ -475,6 +475,12 @@ export const api = {
         const p: Profile = {
           id: 'p-' + Date.now(),
           ...payload,
+          name: payload.name || payload.model.slice(0, 128),
+          protocol: payload.protocol || 'openai_chat',
+          usages: payload.usages || ['agent'],
+          visibility: payload.visibility || 'personal',
+          can_manage: true,
+          is_builtin: false,
           created_at: new Date().toISOString(),
         }
         mockStore.profiles.unshift(p)
@@ -501,7 +507,15 @@ export const api = {
     },
     async probeCreate(payload: ProfileProbeCreateIn): Promise<ProfileProbeOut> {
       if (getDataMode() === 'mock') {
-        const profile: Profile = { id: 'p-' + Date.now(), ...payload, created_at: new Date().toISOString() }
+        const profile: Profile = {
+          id: 'p-' + Date.now(), ...payload,
+          name: payload.name || payload.model.slice(0, 128),
+          protocol: payload.protocol || 'openai_chat',
+          usages: payload.usages || ['agent'],
+          visibility: payload.visibility || 'personal',
+          can_manage: true, is_builtin: false,
+          created_at: new Date().toISOString(),
+        }
         mockStore.profiles.unshift(profile)
         const now = new Date().toISOString()
         return { ok: true, profile: { ...profile, reasoning_probe_status: 'passed' }, message: '模拟模式已验证', probe: { status: 'passed', template_id: payload.reasoning_template_id, template_version: 1, supported_efforts: ['off'], attempts: [{ effort: 'off', ok: true }], tested_at: now } }

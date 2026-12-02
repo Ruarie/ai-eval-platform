@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import Field, model_validator
+from shared.profile_env import PLATFORM_MODEL_PROFILE_ID, platform_model_ready
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -48,6 +49,7 @@ from ..models import Session as ChatSession
 from ..profile_env import (
     ProfileEnvSnapshot,
     read_global_rag_env,
+    read_profile_env,
     restore_snapshot,
     write_global_rag_env,
     write_profile_env,
@@ -175,6 +177,12 @@ def _validate_settings(body: dict[str, Any], db: Session) -> None:
     unknown = set(body) - ALLOWED_KEYS
     if unknown:
         raise AppError(ErrorCode.VALIDATION, "存在未定义的设置字段")
+    if (
+        "agent_profile_id" in body
+        and body["agent_profile_id"] != PLATFORM_MODEL_PROFILE_ID
+        and platform_model_ready(read_profile_env(PLATFORM_MODEL_PROFILE_ID))
+    ):
+        raise AppError(ErrorCode.VALIDATION, "平台默认模型由服务器环境变量配置，不能在页面更换")
     if "agent_profile_id" in body and body["agent_profile_id"] is not None:
         profile = db.query(ProtocolProfile).filter(ProtocolProfile.id == body["agent_profile_id"]).first()
         if not profile:
@@ -230,7 +238,7 @@ def put_settings(
     _validate_settings(body, db)
     env_snapshot: ProfileEnvSnapshot | None = None
     try:
-        if body.get("agent_profile_id"):
+        if body.get("agent_profile_id") and body["agent_profile_id"] != PLATFORM_MODEL_PROFILE_ID:
             profile = db.query(ProtocolProfile).filter(ProtocolProfile.id == body["agent_profile_id"]).first()
             base_url, model, api_key = _profile_connection(profile, allow_global_alias=True)
             env_snapshot = write_profile_env(

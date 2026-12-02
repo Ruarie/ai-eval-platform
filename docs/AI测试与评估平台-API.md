@@ -6,13 +6,13 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V2.76 |
-| 本轮审查日期 | 2026-12-01（下线能力中心：移除 `/api/resources*` 与管理概览 `resources` 分组；MCP 中心页面保留为管理端只读目录，底层 API 鉴权不变） |
+| 文档版本 | V2.77 |
+| 本轮审查日期 | 2026-12-02（服务器环境变量内置模型；个人模型支持 URL、Key、Model ID 三字段添加；供应商选择下线） |
 | 上一轮审查 | 2026-12-01（V2.75 同步调用模型接口与远程命令并发上限） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
-| 对应 PRD | V1.71（功能唯一权威） |
+| 对应 PRD | V1.72（功能唯一权威） |
 | 对应设计规范 | V1.12（错误码文案、确认卡字段名、调度中心规范） |
-| 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.15（AgentLoop 单入口；JSON 仍以本文为准） |
+| 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.17（AgentLoop 单入口；JSON 仍以本文为准） |
 | 对应前端计划 | AgentLoop 前端计划 V0.5 |
 | 对应后端计划 | V1.5 |
 | 撰写日期 | 2026-08-18 |
@@ -753,6 +753,24 @@ Agent 收到 `user_message` 后会校验每个 `file_id` 属于当前发言人�
 
 响应 **永不** 含 Key，即使 PUT 刚写入。空字符串 Key = 不修改。
 
+#### 平台内置模型与简化添加（V2.77，2026-12-02）
+
+平台提供一个服务器配置的 OpenAI Chat 兼容模型，专用环境变量为
+`PLATFORM_MODEL_BASE_URL`、`PLATFORM_MODEL_API_KEY`、`PLATFORM_MODEL_ID`。
+API 与 Worker 优先读取 `PROFILE_ENV_FILE` 中已声明的值，未声明时读取进程环境；页面写操作不会覆盖这些变量。
+三项配置完整且 URL 合法时，API 启动幂等登记固定 ID `platform-builtin` 的平台模型元数据，并设为 Agent 默认模型。
+Key 不写入数据库、不迁移到 `AI_PROFILE_*`，不允许个人模型借用；配置缺失时不伪造可用模型，既有模型保持兼容。
+该模型的 `ProfileOut.is_builtin=true`、`can_manage=false`，包括管理员在内都不能通过更新、探测更新或删除接口修改它。
+配置完整时 `agent_profile_id` 只能保持 `platform-builtin`，更换平台默认模型需修改服务器变量并重启 API / Worker。
+
+新增个人模型默认只需提交 `base_url`、`api_key`、`model`：省略 `name` 时取 Model ID（最多 128 字符），
+省略 `protocol` 时使用 `openai_chat`，省略 `usages` 时使用 `["agent"]`，省略 `visibility` 时一律为 `personal`。
+URL 可填服务根地址、版本 Base URL 或完整 Chat Completions 地址；常规地址由公共 URL 工具补齐路径。
+前端移除供应商选择，基本添加走 `POST /api/profiles`，不要求选择或探测思考模板。
+特殊协议、思考模板及输出预算仅在可选高级设置中提供；显式选择模板时才走真实探测流程。
+三字段仅代表 OpenAI 兼容调用配置，不宣称任意供应商协议、思考或工具能力已验证。
+已有模型、个人隔离、跨源修改必须重填 Key、编辑留空 Key 保留旧值等规则不变。
+
 #### 模型思考模板与预注册验证（V2.2，2026-09-15）
 
 V2.2 修订（替代 V2.1 的模型族硬限制和超时说明）：供应商与协议是模板兼容边界，模型名称只决定候选推荐顺序，未知型号、部署 ID 可以选择同供应商模板验证。分别提供开关、枚举、数值、预算、自适应与固定开启方言；开关仅暴露 off/high（界面显示关闭/开启），可选数值模板的平台 low/medium/high/max 映射为 1/33/67/100（不按具体型号默认启用），枚举模板不制造重复档位。模板版本变化后旧探测失效，ProfileOut.reasoning_probe_status 返回 unverified。预算被上下限夹紧后同参的档位只保留一个（优先默认档），避免重复探测和伪强度。ProfileOut 和 AgentLoop options 的 profile 增量 `reasoning_mode`（none/switch/effort/budget/fixed，legacy 为 null），用于真实显示控件语义。
@@ -771,13 +789,13 @@ V2.2 修订（替代 V2.1 的模型族硬限制和超时说明）：供应商与
 
 #### `POST /api/profiles/probe-create`
 
-请求体与 `POST /api/profiles` 相同，另含必填 `reasoning_template_id`。服务端先验证 URL 和模板兼容性，再执行真实验证；返回 `{ok,profile?,probe,message}`。`ok=true` 时 `profile` 是已写入的脱敏协议档；`ok=false` 时 `profile` 为 `null`，不会创建任何协议档或环境变量。前端的新建与批量添加入口必须调用本接口。
+请求体与 `POST /api/profiles` 相同，另含必填 `reasoning_template_id`。服务端先验证 URL 和模板兼容性，再执行真实验证；返回 `{ok,profile?,probe,message}`。`ok=true` 时 `profile` 是已写入的脱敏协议档；`ok=false` 时 `profile` 为 `null`，不会创建任何协议档或环境变量。前端仅在高级设置显式选择思考模板时调用本接口，基本三字段添加无需探测。
 
 #### `POST /api/profiles/{id}/probe-update`
 
-请求体与 `PUT /api/profiles/{id}` 相同，另含必填 `reasoning_template_id`。使用拟更新的连接配置验证；验证失败时原协议档及环境变量保持不变，成功后原子更新。前端编辑模型、端点、协议、输出上限或模板时必须调用本接口。
+请求体与 `PUT /api/profiles/{id}` 相同，另含必填 `reasoning_template_id`。使用拟更新的连接配置验证；验证失败时原协议档及环境变量保持不变，成功后原子更新。前端保留或选择思考模板时调用本接口；无模板模型可直接更新，主动移除旧模板需显式传 `reasoning_template_id=null` 并使原验证结果失效。
 
-原 `POST /api/profiles` / `PUT /api/profiles/{id}` 保留给 legacy 协议档兼容和非模型字段更新；若上述影响思考验证的字段改变，服务端清空已有验证结果，不能静默沿用旧能力。
+`POST /api/profiles` 支持不含模板的三字段添加；`PUT /api/profiles/{id}` 保留给无模板模型和非模型字段更新。若上述影响思考验证的字段改变，服务端清空已有验证结果，不能静默沿用旧能力。
 
 协议档的 `base_url`、`model` 和 `api_key` 由 API 后端脚本写入服务器受控环境文件，数据库只保留
 协议档 ID、名称、协议、用途和上下文窗口等元数据。每个协议档使用独立变量，变量名为：
@@ -806,11 +824,11 @@ AI_PROFILE_<PROFILE_ID_NORMALIZED>_RERANKER_API_KEY
 URL、模型标识和 `has_*_api_key` 布尔值，不返回任何 Key。
 item：`id, name, protocol, base_url, model, usages[], context_window, max_output_tokens, tool_call_mode,
 embedding_base_url, embedding_model, has_embedding_api_key, reranker_base_url, reranker_model,
-has_reranker_api_key, visibility, owner_id, owner_username, can_manage, created_at`
+has_reranker_api_key, visibility, owner_id, owner_username, can_manage, is_builtin, created_at`
 
 #### `POST /api/profiles`  已登录成员
 
-请求体可带 `visibility`：admin 可建 `platform` 或 `personal`；普通成员只能建 `personal`，
+请求体可带 `visibility`：省略时默认 `personal`；admin 为兼容历史可显式建 `platform` 或 `personal`；普通成员只能建 `personal`，
 请求 `platform` 返回 `DENIED`。平台模型要求 admin 角色，个人模型写入 `owner_id=当前账号`。
 归属创建后不可修改；个人模型不会写入 `LLM_*` 全局别名，也不能复用平台凭据。
 
@@ -836,7 +854,7 @@ has_reranker_api_key, visibility, owner_id, owner_username, can_manage, created_
 `anthropic_messages` 可另存 `anthropic_version`（默认 `2023-06-01`）。变更写审计；API Key 不进入数据库，
 `has_api_key`、`has_embedding_api_key`、`has_reranker_api_key` 仅表示环境文件中是否存在对应 Key。
 Embedding 与 Reranker 的 URL、模型和 Key 与主模型使用相同的“按协议档隔离、受控环境文件写入、空 Key 保留旧值”规则；
-更新时只提交需要修改的字段。三类 Key 仅在各自地址同源（协议、主机、有效端口一致）时允许留空保留；跨源变更且存在旧 Key 时，保存、测试并更新、获取模型列表均返回 `VALIDATION`，要求显式填写新 Key。Embedding/Reranker 未设置独立地址时，以主模型地址作为凭据复用边界。获取模型列表自动读取环境凭据仅限已配置的同源端点，禁止按域名子串或协议向任意主机兜底。
+更新时只提交需要修改的字段。三类 Key 仅在各自地址同源（协议、主机、有效端口一致）时允许留空保留；跨源变更且存在旧 Key 时，保存、测试并更新、获取模型列表均返回 `VALIDATION`，要求显式填写新 Key。Embedding/Reranker 未设置独立地址时，以主模型地址作为凭据复用边界。获取模型列表只能读取显式 `profile_id` 对应的可见模型凭据，不带 ID 时使用用户填写的 Key；禁止按 URL 扫描其它协议档或全局凭据，即使同一个网关也不能跨账号借用。
 
 `max_output_tokens` 为 Agent 单回合模型输出上限（映射到上游 `max_tokens` / `max_output_tokens`），取值 256–131072，默认 `8192`；仅影响 `usages` 含 `agent` 的对话调用，不影响 benchmark、judge、用例生成等离线调用。
 
@@ -848,7 +866,7 @@ Embedding 与 Reranker 的 URL、模型和 Key 与主模型使用相同的“按
 
 #### `PUT /api/profiles/{id}` / `DELETE /api/profiles/{id}`
 
-修改或删除协议档（正在被 Agent 后端引用的协议档禁止删除，写审计）。
+修改或删除协议档（正在被 Agent 后端引用的协议档禁止删除，写审计）。平台内置模型始终只读，更新 / 探测更新 / 删除返回 `DENIED`，不能通过页面修改服务器配置。
 
 #### `POST /api/profiles/{id}/check`
 
@@ -5251,4 +5269,31 @@ diff 响应：
 - `backend/api/app/routers/kb.py`、`backend/api/app/schemas/kb.py`：按知识库类型分派，响应增加 `answer`。
 - `backend/api/tests/test_external_chat.py`：上下文解析、非法地址、上游正文不回显、超时。
 - `frontend/src/views/Kb.vue`：外部库页面增加试问。
+
+## V2.77 服务器内置模型与三字段个人模型（2026-12-02）
+
+当前契约见 §3.6：`platform-builtin` 从服务器的 `PLATFORM_MODEL_BASE_URL`、
+`PLATFORM_MODEL_API_KEY`、`PLATFORM_MODEL_ID` 读取配置，三项完整且 URL 合法时由 API 启动
+幂等登记为默认平台模型。列表与详情增量 `is_builtin`，其 `can_manage=false`，管理员也不能
+通过模型写接口或默认模型设置覆盖服务器配置。Key 不存数据库、不回显、不复制到兼容别名。
+缺配置时不创建新内置记录，也不删除旧模型；已登记内置模型缺配置后不可借用旧凭据继续调用。
+
+`POST /api/profiles` 可只提交 `base_url`、`api_key`、`model`，省略名称时使用 Model ID，
+默认 `protocol=openai_chat`、`usages=["agent"]`、`visibility=personal`。高级协议与思考模板
+保持兼容；只有显式选择思考模板才要求探测。目录读取仅使用请求提供的 Key 或可见协议档
+自身的凭据，不再按相同网关 URL 查找其他模型的 Key。此次不新增 REST/WS 路径与数据库列。
+
+### 修改代码文件与作用清单
+
+- `backend/shared/profile_env.py`、`backend/api/app/profile_env.py`、`backend/worker/app/profile_env.py`：统一解析内置三变量、配置完整性校验与 API/Worker 凭据隔离。
+- `backend/api/app/platform_model.py`、`backend/api/app/main.py`：启动时幂等登记内置元数据与默认模型，不持久化 Key。
+- `backend/api/app/profile_access.py`、`backend/api/app/routers/profiles.py`、`backend/api/app/routers/admin.py`：内置只读、默认锁定、三字段创建与目录凭据归属。
+- `backend/api/app/schemas/accounts.py`、`frontend/src/api/types.ts`、`frontend/src/api/http.ts`：可选名称/协议、`is_builtin` 与 Mock 默认值对齐。
+- `frontend/src/components/modals/ProfileModal.vue`：移除供应商选择，三字段默认表单与可选高级设置，保留旧模板编辑兼容。
+- `frontend/src/views/MyModels.vue`、`frontend/src/components/admin/AgentProfilesPanel.vue`：内置只读提示与个人模型添加入口。
+- `docker-compose.yml`、`.env.example`、`README.md`：API/Worker 同配置注入、服务器填写说明与 OpenAI 兼容协议边界。
+- `backend/api/tests/test_platform_model.py`、`test_profile_schemas.py`、`test_profile_access.py`、`test_profile_credential_scope.py`：启动、最小请求、只读、默认锁定及跨账号凭据隔离回归。
+- `backend/worker/tests/test_platform_model.py`、`frontend/tests/e2e/modelManagement.spec.ts`：Worker 配置读取与管理员/成员三字段流程、旧模板及列表回归。
+
+本地隔离测试通过不等于真实供应商连通验收；本次未修改真实服务器 `.env`，也未部署。
 

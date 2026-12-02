@@ -2,7 +2,7 @@
   <div class="my-models-page">
     <div class="row-between">
       <div class="info-strip" style="margin: 0; padding: 6px 14px; border-radius: 8px">
-        我的模型仅本人可见、仅本人可用；平台公共模型由管理端维护，所有成员均可选用。API Key 只写不回显。
+        填写 URL、Key、Model ID 即可添加自己的模型；平台内置模型由服务器配置，所有成员均可选用。API Key 只写不回显。
       </div>
     </div>
 
@@ -30,7 +30,7 @@
       <EmptyState
         v-else-if="!personalProfiles.length"
         title="还没有个人模型"
-        description="添加后只在你自己的对话模型列表中显示，其他成员不可见。"
+        description="只需 URL、Key 和 Model ID；添加后仅在你自己的对话中可用。"
       >
         <template #action>
           <button class="btn btn-primary btn-sm" @click="openCreate">添加我的模型</button>
@@ -83,8 +83,8 @@
           <span class="mono" style="font-size: 12px; color: var(--text-tertiary)">({{ platformProfiles.length }} 个，只读)</span>
         </div>
       </div>
-      <p v-if="!platformProfiles.length" class="small tertiary">管理端尚未配置平台模型。</p>
-      <table v-else class="ds-table">
+      <p v-if="!profiles.some(p => p.is_builtin && p.has_api_key && p.base_url && p.model)" class="small tertiary">平台内置模型尚未配置，请联系管理员在服务器设置模型环境变量。旧平台模型仍可继续使用。</p>
+      <table v-if="platformProfiles.length" class="ds-table">
         <thead>
           <tr>
             <th>模型名称</th>
@@ -99,6 +99,7 @@
               <div class="model-name-cell">
                 <ProviderLogo :provider="getModelLogoKey(p.model)" compact :size="18" />
                 <span>{{ p.name }}</span>
+                <span v-if="p.is_builtin" class="tag-soft">内置 · 服务器配置</span>
               </div>
             </td>
             <td><span class="mono" style="font-size: 12px">{{ p.protocol }}</span></td>

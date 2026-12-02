@@ -69,6 +69,10 @@ services:
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       # 协议档 URL、模型 ID、API Key 的宿主机环境文件；API 加锁刷新，Worker 只读。
       PROFILE_ENV_FILE: ${PROFILE_ENV_FILE:-/run/config/.env}
+      # 平台内置模型只由服务器提供；API 与 Worker 必须使用同一份配置。
+      PLATFORM_MODEL_BASE_URL: ${PLATFORM_MODEL_BASE_URL:-}
+      PLATFORM_MODEL_API_KEY: ${PLATFORM_MODEL_API_KEY:-}
+      PLATFORM_MODEL_ID: ${PLATFORM_MODEL_ID:-}
       # 远程（SSH）工作区：私钥目录只读挂载；白名单留空表示不限制目标主机（凭据决定边界）。
       WORKSPACE_SSH_KEY_DIR: ${WORKSPACE_SSH_KEY_DIR:-/run/secrets/workspace-ssh}
       WORKSPACE_SSH_ALLOWED_HOSTS: ${WORKSPACE_SSH_ALLOWED_HOSTS:-}
@@ -264,6 +268,9 @@ services:
       KEY_ENCRYPTION_KEY: ${KEY_ENCRYPTION_KEY:-}
       SECRET_KEY: ${SECRET_KEY:-dev-secret-change-me}
       PROFILE_ENV_FILE: ${PROFILE_ENV_FILE:-/run/config/.env}
+      PLATFORM_MODEL_BASE_URL: ${PLATFORM_MODEL_BASE_URL:-}
+      PLATFORM_MODEL_API_KEY: ${PLATFORM_MODEL_API_KEY:-}
+      PLATFORM_MODEL_ID: ${PLATFORM_MODEL_ID:-}
       # 与 api 容器共享同一 Redis；Worker 后续按需消费任务事件。
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       # RAG 评测检索的 LightRAG 适配服务地址与内部口令（超时与 api 保持一致）。

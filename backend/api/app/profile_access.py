@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from shared.profile_env import PLATFORM_MODEL_PROFILE_ID
 from sqlalchemy import or_
 from sqlalchemy.orm import Query, Session
 
@@ -39,6 +40,9 @@ def can_view_profile(profile: ProtocolProfile, user: User | None) -> bool:
 
 def can_manage_profile(profile: ProtocolProfile, user: User | None) -> bool:
     """改删权限：平台模型只允许管理端，个人模型允许属主与管理端。"""
+    # 服务器内置配置只能由部署者修改，管理员也不能从页面覆盖或删除。
+    if profile.id == PLATFORM_MODEL_PROFILE_ID:
+        return False
     if is_admin(user):
         return True
     return bool(
@@ -96,7 +100,7 @@ def require_profile_usable(db: Session, profile_id: str, user_id: str) -> Protoc
 def assert_create_scope(user: User, requested: str | None) -> str:
     """创建归属收敛：管理端可选平台/个人，普通成员只能创建个人模型。"""
     if requested is None:
-        return PLATFORM if is_admin(user) else PERSONAL
+        return PERSONAL
     if requested not in {PLATFORM, PERSONAL}:
         raise AppError(ErrorCode.VALIDATION, "协议档归属不合法")
     if requested == PLATFORM and not is_admin(user):

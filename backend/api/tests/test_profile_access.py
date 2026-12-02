@@ -47,8 +47,9 @@ def test_personal_profile_is_owner_scoped() -> None:
 
 
 def test_create_scope_defaults_and_denies_member_platform_request() -> None:
-    """默认归属：admin 建平台模型，成员建个人模型；成员显式建平台模型拒绝。"""
-    assert assert_create_scope(_user("admin"), None) == "platform"
+    """默认均为个人模型；管理员显式建旧平台模型仍兼容，成员请求则拒绝。"""
+    assert assert_create_scope(_user("admin"), None) == "personal"
+    assert assert_create_scope(_user("admin"), "platform") == "platform"
     assert assert_create_scope(_user(), None) == "personal"
     assert assert_create_scope(_user(), "personal") == "personal"
     with pytest.raises(AppError) as caught:

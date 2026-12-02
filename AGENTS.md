@@ -1,6 +1,8 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
+> 版本：V2.58 ｜ 审查日期：2026-12-02（模型管理简化：平台内置模型由服务器 `PLATFORM_MODEL_BASE_URL`、`PLATFORM_MODEL_API_KEY`、`PLATFORM_MODEL_ID` 三变量配置并设为默认，页面只读且 Key 不存数据库、不回显；用户新增默认个人模型只需 URL、Key、Model ID，移除供应商选择，思考模板与特殊协议保留为可选高级设置；模型目录不再按相同网关借用其他档凭据，旧记录保留，无数据库迁移。契约见 API V2.77、PRD V1.72、Agent 文档 V1.7.17。门禁：API 2656 passed/92 skipped，Worker 62 passed/1 skipped，API/Worker ruff 通过；前端 typecheck/build 通过、lint 0 error（65 条 warning）、单测 187/187、e2e 176/176；部署单测 39 项及 Compose 配置校验通过。仅本地隔离验证，未进行真实供应商联调或生产部署。）
+>
 > 版本：V2.57 ｜ 审查日期：2026-12-01（CI 稳定性：AgentLoop 聚焦刷新用例先等待首次 agent-ui 应用再推进假时钟，避免 CI 较慢时首次成功落入 1s 聚焦抑制窗口；数据集覆盖上传用例等确认弹窗真正卸载后再右键，避免 Naive UI 离场过渡遮罩拦截。门禁：`CI=1 npm run test:e2e` 167/167。）
 >
 > 版本：V2.56 ｜ 审查日期：2026-12-01（新增克制的前端动效层：路由页面淡入、管理概览与 KPI 卡片错峰入场、导航图标/选中指示条/品牌微交互、按钮按压反馈、Agent 消息与回合操作栏入场；全部遵守 `prefers-reduced-motion`。页面动画只用 opacity，避免 transform 创建包含块导致 fixed 弹窗按页面高度定位。门禁：typecheck/build 通过、lint 0 error（66 条存量 warning）、单测 187/187、e2e 167/167。）
@@ -457,3 +459,12 @@ except AppError as exc:
 3. **本地先构建与自检**：代码提交前执行 §2.1 的门禁命令；纯说明文档与部署配置按 §3.2 的例外验证，禁止为纯说明文档运行应用构建；
 4. **规范中文提交**：严格采用 `<type>(<scope>): <中文描述>` 格式在**功能分支**上原子化提交；需要评审时可开 PR，但 PR 不运行 GitHub Actions；
 5. **监控部署**：`push main` 后关注 GitHub Actions CI/CD 流水线，异常时按 SOP 处置。
+
+## V2.58 修改代码文件与作用清单（2026-12-02）
+
+- `backend/shared/profile_env.py`、`backend/api/app/profile_env.py`、`backend/worker/app/profile_env.py`：内置三变量共享解析、配置校验与凭据隔离。
+- `backend/api/app/platform_model.py`、`main.py`、`profile_access.py`、`routers/profiles.py`、`routers/admin.py`、`schemas/accounts.py`：启动登记、内置只读、默认锁定与三字段个人模型契约。
+- `frontend/src/components/modals/ProfileModal.vue`、`components/admin/AgentProfilesPanel.vue`、`views/MyModels.vue`、`api/types.ts`、`api/http.ts`：移除新增供应商选择、可选高级设置及内置只读展示。
+- `docker-compose.yml`、`.env.example`、`README.md`：API/Worker 同步注入服务器模型配置与启用说明。
+- `backend/api/tests/test_platform_model.py`、`test_profile_schemas.py`、`test_profile_access.py`、`test_profile_credential_scope.py`、`backend/worker/tests/test_platform_model.py`、`frontend/tests/e2e/modelManagement.spec.ts`：只读、缺配置、最小创建、旧模板编辑与跨账号凭据隔离回归。
+- `docs/AI测试与评估平台-API.md`、`AI测试与评估平台-PRD.md`、`AI测试与评估平台-Agent开发文档.md`：同步产品边界、接口契约与运行接线说明。

@@ -11,9 +11,12 @@ import os
 from pathlib import Path
 
 from shared.profile_env import (  # noqa: F401  （对外兼容导出）
+    PLATFORM_MODEL_PROFILE_ID,
     GlobalLlmEnvValues,
     ProfileEnvValues,
     global_llm_values_from,
+    platform_model_ready,
+    platform_model_values_from,
     profile_values_from,
     read_env_values,
 )
@@ -28,7 +31,10 @@ def _env_path() -> Path:
 
 def read_profile_env(profile_id: str) -> ProfileEnvValues:
     """读取共享环境文件中的协议档连接参数。"""
-    return profile_values_from(read_env_values(_env_path()), profile_id)
+    values = read_env_values(_env_path())
+    if profile_id == PLATFORM_MODEL_PROFILE_ID:
+        return platform_model_values_from(values, os.environ)
+    return profile_values_from(values, profile_id)
 
 
 def read_global_llm_env() -> GlobalLlmEnvValues:
@@ -39,6 +45,11 @@ def read_global_llm_env() -> GlobalLlmEnvValues:
 def profile_connection(profile, *, allow_global_alias: bool = False) -> tuple[str, str, str | None]:
     """返回 Worker 调用所需参数，兼容迁移前的数据库密文。"""
     env_values = read_profile_env(profile.id)
+    # 内置模型不回退数据库缓存或页面别名，移除服务器配置即不可调用。
+    if profile.id == PLATFORM_MODEL_PROFILE_ID:
+        if not platform_model_ready(env_values):
+            return "", "", None
+        return env_values.base_url or "", env_values.model or "", env_values.api_key
     global_values = read_global_llm_env()
     profile_env_configured = any((env_values.base_url, env_values.model, env_values.api_key))
     global_base_url = (

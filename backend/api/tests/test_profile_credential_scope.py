@@ -74,14 +74,14 @@ def test_auxiliary_endpoint_edit_cannot_reuse_hidden_key(monkeypatch, kind):
         profiles._update_profile("unit", body, SimpleNamespace(), _ProfileDb(profile), _ADMIN)
 
 
-@pytest.mark.parametrize("target,expected", [
-    ("https://unrelated.invalid", None), ("https://openai.attacker.invalid", None),
-    ("https://unrelated.invalid/openai", None), ("https://api.openai.com", "fake-global"),
-    ("https://gateway.invalid/v1", "fake-profile"), ("http://gateway.invalid", None),
-    ("https://gateway.invalid:8443", None), ("https://legacy.invalid", "fake-legacy"),
+@pytest.mark.parametrize("target", [
+    "https://unrelated.invalid", "https://openai.attacker.invalid",
+    "https://unrelated.invalid/openai", "https://api.openai.com",
+    "https://gateway.invalid/v1", "http://gateway.invalid",
+    "https://gateway.invalid:8443", "https://legacy.invalid",
 ])
-def test_model_list_global_fallback_requires_bound_origin(monkeypatch, target, expected):
-    """有显式绑定才可自动选密钥，未知主机保持无凭据请求而非泄露全局 Key。"""
+def test_unsaved_model_list_does_not_borrow_environment_credentials(monkeypatch, target):
+    """未指定可见模型 ID 时，即使同源也不能借用任何平台或个人凭据。"""
     content = ("OPENAI_API_KEY=fake-global\nAI_PROFILE_UNIT_BASE_URL=https://gateway.invalid\n"
                "AI_PROFILE_UNIT_API_KEY=fake-profile\nLLM_BASE_URL=https://legacy.invalid\nLLM_API_KEY=fake-legacy\n")
     monkeypatch.setattr(profile_env, "_read_snapshot", lambda *a: SimpleNamespace(content=content))
@@ -89,7 +89,7 @@ def test_model_list_global_fallback_requires_bound_origin(monkeypatch, target, e
     seen = []
     monkeypatch.setattr(profiles, "fetch_remote_models", lambda **kw: seen.append(kw) or [])
     profiles.fetch_models(FetchModelsIn(protocol="openai_responses", base_url=target), SimpleNamespace(), SimpleNamespace())
-    assert seen[0]["api_key"] == expected
+    assert seen[0]["api_key"] is None
 
 
 def test_environment_file_keeps_url_and_key_paired(monkeypatch):
