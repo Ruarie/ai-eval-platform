@@ -7,6 +7,7 @@ API 只把裁剪后的来源写入 ``case_ai_jobs``。这里领取后调用模�
 from __future__ import annotations
 
 import logging
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -131,12 +132,18 @@ def _agent_profile(db: Session, profile_id: str | None = None) -> ProtocolProfil
 
 
 def _snapshot(profile: ProtocolProfile) -> SimpleNamespace:
+    """固化本档连接与模型配置，敏感连接仅在调用内存中使用，不访问跨线程 ORM。"""
     return SimpleNamespace(
         id=profile.id,
         name=profile.name,
         model=profile.model,
         protocol=profile.protocol,
         anthropic_version=profile.anthropic_version,
+        base_url=getattr(profile, "base_url", None),
+        encrypted_key=getattr(profile, "encrypted_key", None),
+        visibility=getattr(profile, "visibility", None),
+        reasoning_template_id=getattr(profile, "reasoning_template_id", None),
+        reasoning_probe=deepcopy(getattr(profile, "reasoning_probe", None)),
     )
 
 
@@ -146,14 +153,19 @@ def _caller(profile: Any) -> Any:
     截断重试、部分结果抢救与失败归因由 ``shared.case_preview`` 的批次执行器
     统一处理；这里再重试会让同一批调用叠加两层重试、突破整单截止时间。
     """
-    base_url, model, api_key = profile_connection(profile, allow_global_alias=True)
+    # 已归属个人的模型不借用平台别名；快照中的旧连接字段只用于本档兼容回退。
+    allow_alias = getattr(profile, "visibility", None) != "personal"
+    base_url, model, api_key = profile_connection(profile, allow_global_alias=allow_alias)
     if not base_url or not model or not api_key:
         raise PreviewError("VALIDATION", f"Agent 协议档「{profile.name}」未配置完整")
     full_url = read_profile_env(profile.id).full_url
     protocol_name = profile.protocol
     anthropic_version = getattr(profile, "anthropic_version", None)
+    reasoning_template_id = getattr(profile, "reasoning_template_id", None)
+    reasoning_probe = deepcopy(getattr(profile, "reasoning_probe", None))
 
     def call(system: str, user: str, **kwargs: Any) -> Any:
+        """每批按固化模板调用一次，参数方言由共享映射处理。"""
         return call_protocol(
             protocol=protocol_name,
             base_url=base_url,
@@ -163,6 +175,8 @@ def _caller(profile: Any) -> Any:
             messages=[{"role": "user", "content": user}],
             system=system,
             anthropic_version=anthropic_version,
+            reasoning_template_id=reasoning_template_id,
+            reasoning_probe=reasoning_probe,
             **kwargs,
         )
 
@@ -229,10 +243,15 @@ def _run_compare(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _run_review(db: Session, payload: dict[str, Any], user_id: str) -> dict[str, Any]:
+    """评审入队修订并持锁复核，旧结果不能被写成编辑后新版本的通过凭据。"""
     case_set_id = str(payload.get("case_set_id") or "")
-    case_set = db.query(CaseSet).filter(CaseSet.id == case_set_id).first()
+    case_set = (db.query(CaseSet).filter(CaseSet.id == case_set_id, CaseSet.deleted_at.is_(None))
+                .populate_existing().with_for_update().first())
     if case_set is None:
         raise PreviewError("NOT_FOUND", "用例集不存在")
+    revision = payload.get("revision")
+    if type(revision) is not int or revision != case_set.revision:
+        raise PreviewError("CONCURRENCY", "用例已变化，请对当前修订重新发起 AI 评审")
     items = (
         db.query(CaseItem)
         .filter(CaseItem.case_set_id == case_set_id)
@@ -250,6 +269,9 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str) -> dict[str,
             "module": item.module,
             "name": item.name,
             "strategy": item.strategy,
+            "priority": item.priority,
+            "feature_point": item.feature_point,
+            "precondition": item.precondition,
             "steps": item.steps,
             "expected": item.expected,
         }
@@ -257,7 +279,7 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str) -> dict[str,
     ]
     profile = _snapshot(_agent_profile(db))
     db.commit()
-    system, user_prompt = build_review_prompt(source_text, cases)
+    system, user_prompt = build_review_prompt(source_text, cases, weights=payload.get("strategy_weights"))
     result = _invoke(
         profile, system, user_prompt,
         temperature=0.1, max_tokens=REVIEW_MAX_TOKENS, timeout_s=REVIEW_TIMEOUT_S,
@@ -270,10 +292,14 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str) -> dict[str,
         "reviewed_at": utcnow().isoformat(),
         "case_count": len(cases),
         "source_truncated": source_truncated,
+        "revision": revision,
     })
-    case_set = db.query(CaseSet).filter(CaseSet.id == case_set_id).first()
+    case_set = (db.query(CaseSet).filter(CaseSet.id == case_set_id, CaseSet.deleted_at.is_(None))
+                .populate_existing().with_for_update().first())
     if case_set is None:
         raise PreviewError("NOT_FOUND", "用例集不存在")
+    if case_set.revision != revision:
+        raise PreviewError("CONCURRENCY", "评审期间用例已更新，旧评审结果未应用，请重新评审")
     checks = [
         check for check in (case_set.checks or [])
         if not (isinstance(check, dict) and check.get("kind") == "ai_review")

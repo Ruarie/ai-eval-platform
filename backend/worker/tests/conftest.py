@@ -10,6 +10,7 @@ from app import case_ai, main, task_state, testcase
 from app.models import (
     CaseAiJob,
     CaseItem,
+    CaseReviewRun,
     CaseSet,
     Notification,
     ProtocolProfile,
@@ -37,7 +38,7 @@ def worker_db_factory(tmp_path, monkeypatch):
     """创建可跨线程访问的临时数据库；供应商和 WS 均不在夹具中调用。"""
     engine = create_engine(f"sqlite:///{tmp_path / 'worker.db'}")
     for model in (
-        Task, TaskEvent, CaseSet, CaseItem, Setting, StoredFile, ProtocolProfile, Notification, CaseAiJob,
+        Task, TaskEvent, CaseSet, CaseItem, Setting, StoredFile, ProtocolProfile, Notification, CaseAiJob, CaseReviewRun,
     ):
         model.__table__.create(engine)
     factory = sessionmaker(engine, autoflush=False)

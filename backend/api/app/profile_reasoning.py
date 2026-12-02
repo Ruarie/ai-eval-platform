@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from shared.reasoning_templates import validated_efforts
 
 from .llm.contracts import ModelConfig
 from .llm.loop_contracts import LlmRequestError
@@ -15,14 +15,7 @@ EFFORTS = ("off", "low", "medium", "high", "max")
 
 def _probe_efforts(probe: object, template: ReasoningTemplate) -> tuple[str, ...]:
     """读取已持久化的探测结果；未验证和异常结构都不能放行运行时调用。"""
-    if not isinstance(probe, Mapping) or probe.get("status") not in {"passed", "partial"}:
-        return ()
-    if probe.get("template_id") != template.id or probe.get("template_version") != template.version:
-        return ()
-    values = probe.get("supported_efforts")
-    if not isinstance(values, list):
-        return ()
-    return tuple(effort for effort in template.allowed_efforts if effort in values)
+    return validated_efforts(probe, template)
 
 
 def profile_reasoning(

@@ -4,12 +4,14 @@ import time
 
 import openai
 from shared.reasoning import openai_effort
+from shared.reasoning_templates import apply_template_options
 from shared.responses import ResponsesStream, response_body, response_text, response_usage
 
 from .errors import AppError, ErrorCode
 
 
-def _body(*, model, messages, system, temperature, max_tokens, reasoning_enabled, reasoning_effort, tools):
+def _body(*, model, messages, system, temperature, max_tokens, reasoning_enabled, reasoning_effort, tools,
+          template_options=None):
     """复用公共消息转换，仅为显式开启的请求添加 reasoning 参数。"""
     from .adapters import _adapt_tools
 
@@ -20,7 +22,9 @@ def _body(*, model, messages, system, temperature, max_tokens, reasoning_enabled
     effort = openai_effort(model, reasoning_effort) if reasoning_enabled else (
         "none" if name.startswith(("gpt-5.1", "gpt-5.2", "gpt-5.3", "gpt-5.4")) else None
     )
-    if effort and not ("[" in model and model.rstrip().endswith("]")):
+    if template_options is not None:
+        apply_template_options(body, template_options, "openai_responses", max_tokens)
+    elif effort and not ("[" in model and model.rstrip().endswith("]")):
         body["reasoning"] = {"effort": effort}
         if reasoning_enabled:
             body["reasoning"]["summary"] = "auto"

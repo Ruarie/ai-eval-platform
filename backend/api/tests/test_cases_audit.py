@@ -4,7 +4,9 @@ import asyncio
 import json
 from datetime import timedelta
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 from fastapi import UploadFile
@@ -24,6 +26,7 @@ from app.models import (
     CaseAiJob,
     CaseFolder,
     CaseItem,
+    CaseReviewRun,
     CaseSet,
     Dataset,
     DatasetRow,
@@ -39,6 +42,7 @@ from app.schemas import (
     CaseAiCompareIn,
     CaseAiFillIn,
     CaseAiGenerateIn,
+    CaseAiReviewIn,
     CaseCancelIn,
     CaseConfirmIn,
     CaseCoverageIn,
@@ -54,7 +58,7 @@ def cases_db():
     """仅在内存库复制相关 DDL；保留 ORM 行为与事务，适配 JSONB 和自增主键。"""
     metadata = MetaData()
     pending = [model.__table__ for model in (
-        User, CaseFolder, CaseSet, CaseItem, CaseAiJob, Task, TaskEvent, Dataset, DatasetRow, StoredFile, AuditLog,
+        User, CaseFolder, CaseSet, CaseItem, CaseAiJob, CaseReviewRun, Task, TaskEvent, Dataset, DatasetRow, StoredFile, AuditLog,
     )]
     while pending:
         table = pending.pop()
@@ -100,11 +104,164 @@ def _add_case(db, case_id="case", **overrides):
     """插入真实用例，缺省为完整的核心正向样本。"""
     row = CaseItem(**{
         "id": case_id, "case_set_id": "set", "name": case_id,
-        "strategy": "正向", "priority": "HX", "expected": "成功", **overrides,
+        "strategy": "正向", "priority": "HX", "steps": "1. 打开页面\n2. 提交有效数据",
+        "expected": "进入成功页", **overrides,
     })
     db.add(row)
     db.commit()
     return row
+
+
+@pytest.fixture
+def quality_draft(cases_db, monkeypatch):
+    """建立完整草稿，保留真实门禁 ORM；版本/资产物化不属于这些失败路径探针。"""
+    _add_case(cases_db)
+    monkeypatch.setattr(routes, "create_version", lambda *args, **kwargs: None)
+    monkeypatch.setattr(routes, "materialize_case_set", lambda *args, **kwargs: None)
+    return cases_db
+
+
+@pytest.mark.parametrize("field,value", [("name", " "), ("steps", ""), ("expected", " "), ("test_type", "待澄清")])
+def test_confirm_blocks_incomplete_actual_rows_even_with_waiver(quality_draft, field, value):
+    """前端待补全标记、计数与 P0 豁免都不能覆盖实际正文缺项。"""
+    db = quality_draft
+    item = db.get(CaseItem, "case")
+    setattr(item, field, value)
+    item.pending_complete = False
+    db.get(CaseSet, "set").generated_count = 100
+    db.commit()
+    with pytest.raises(AppError) as error:
+        routes.confirm_case_set("set", CaseConfirmIn(ok=True, expected_revision=0, p0_waiver_reason="人工范围豁免"),
+                                _request(), db, _actor())
+    assert error.value.code == ErrorCode.VALIDATION and "cases" in error.value.fields
+    assert db.get(CaseSet, "set").status == "generated"
+
+
+@pytest.mark.parametrize("verdict,score", [("needs_fix", 65), ("reject", 20), ("pass", 79), ("reject", 95)])
+def test_confirm_blocks_failed_current_revision_ai_review(quality_draft, verdict, score):
+    """分数和 verdict 都必须达标，当前版本失败评审不能直接入库。"""
+    db = quality_draft
+    db.get(CaseSet, "set").checks = [{"kind": "ai_review", "revision": 0, "verdict": verdict, "score": score}]
+    db.commit()
+    with pytest.raises(AppError) as error:
+        routes.confirm_case_set("set", CaseConfirmIn(ok=True, expected_revision=0), _request(), db, _actor())
+    assert error.value.code == ErrorCode.VALIDATION and "ai_review" in error.value.fields
+    assert db.get(CaseSet, "set").status == "generated"
+
+
+def test_confirm_accepts_current_pass_and_counts_actual_rows(quality_draft):
+    """有效当前评审允许确认，历史 generated_count 偏差按真实条数修正。"""
+    db = quality_draft
+    case_set = db.get(CaseSet, "set")
+    case_set.checks = [{"kind": "ai_review", "revision": 0, "verdict": "pass", "score": 80, "case_count": 1}]
+    case_set.generated_count = 0
+    db.commit()
+    confirmed = routes.confirm_case_set("set", CaseConfirmIn(ok=True, expected_revision=0), _request(), db, _actor())
+    assert confirmed.status == "confirmed" and confirmed.confirmed_count == confirmed.generated_count == 1
+
+
+@pytest.mark.parametrize("operation", ["save", "import", "columns"])
+def test_edit_preserves_failed_review_as_stale_and_requires_rereview(quality_draft, operation):
+    """保存、替换导入和列修改均保留失败评审，不能借重算 checks 逃过门禁。"""
+    db = quality_draft
+    case_set = db.get(CaseSet, "set")
+    failed = {"kind": "ai_review", "revision": 0, "verdict": "needs_fix", "score": 65}
+    case_set.checks = [failed]
+    db.commit()
+    row = {"id": "case", "name": "已修复登录", "strategy": "正向", "priority": "HX",
+           "steps": "1. 填写完整数据\n2. 点击登录", "expected": "进入工作台"}
+    if operation == "save":
+        routes.save_cases("set", CasesPayload(expected_revision=0, cases=[row]), db, _actor())
+    elif operation == "import":
+        routes._write_imported_cases(db, case_set, [row], "xlsx", 0, "replace", "修复.xlsx", _request(), _actor())
+        db.commit()
+    else:
+        routes.update_case_set("set", CaseSetUpdate(expected_revision=0, column_schema=[]), _request(), db, _actor())
+    assert case_set.revision == 1 and failed in case_set.checks
+    with pytest.raises(AppError) as error:
+        routes.confirm_case_set("set", CaseConfirmIn(ok=True, expected_revision=1), _request(), db, _actor())
+    assert "过期" in error.value.message and "ai_review" in error.value.fields
+    case_set.checks = [{"kind": "ai_review", "revision": 1, "verdict": "pass", "score": 90, "case_count": 1}]
+    db.commit()
+    assert routes.confirm_case_set("set", CaseConfirmIn(ok=True, expected_revision=1), _request(), db, _actor()).status == "confirmed"
+
+
+def test_review_history_cannot_be_bypassed_by_clearing_checks(quality_draft):
+    """历史评审存在但兼容 checks 丢失时，必须重新评审而非当成从未评审。"""
+    db = quality_draft
+    db.add(CaseReviewRun(case_set_id="set", verdict="reject", score=20, case_count=1, created_by="owner"))
+    db.commit()
+    with pytest.raises(AppError) as error:
+        routes.confirm_case_set("set", CaseConfirmIn(ok=True, expected_revision=0), _request(), db, _actor())
+    assert "ai_review" in error.value.fields
+
+
+@pytest.mark.parametrize("count", [None, True, 0, 2, "1"])
+def test_ai_review_must_explicitly_cover_all_actual_rows(quality_draft, count):
+    """缺失、伪造类型或只评审部分用例的高分都不能批准入库。"""
+    db = quality_draft
+    review = {"kind": "ai_review", "revision": 0, "verdict": "pass", "score": 95}
+    if count is not None:
+        review["case_count"] = count
+    db.get(CaseSet, "set").checks = [review]
+    db.commit()
+    with pytest.raises(AppError) as caught:
+        routes.confirm_case_set("set", CaseConfirmIn(ok=True, expected_revision=0), _request(), db, _actor())
+    assert caught.value.code == ErrorCode.VALIDATION and "ai_review" in caught.value.fields
+    assert db.get(CaseSet, "set").status == "generated"
+
+
+def test_real_repaired_generation_78_point_review_is_not_admitted(quality_draft):
+    """正式新代码真实探针的 30 条完整用例仍因 78 分评审被门禁拒绝，不虚报质量通过。"""
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "casegen_repaired_golden.json").read_text(encoding="utf-8"))
+    db = quality_draft
+    saved = routes.save_cases("set", CasesPayload(expected_revision=0, cases=fixture["cases"]), db, _actor())
+    case_set = db.get(CaseSet, "set")
+    case_set.checks = [{"kind": "ai_review", **fixture["review"], "revision": saved["revision"], "case_count": 30}]
+    db.commit()
+    with pytest.raises(AppError) as caught:
+        routes.confirm_case_set("set", CaseConfirmIn(ok=True, expected_revision=saved["revision"]), _request(), db, _actor())
+    assert caught.value.code == ErrorCode.VALIDATION and "AI 评审未通过" in caught.value.message
+    assert "ai_review" in caught.value.fields
+    assert case_set.status == "generated" and case_set.generated_count == 30
+    assert db.query(CaseItem).filter(CaseItem.case_set_id == "set").count() == 30
+
+
+def test_confirm_known_strategy_blocks_missing_branches_but_positive_only_is_allowed(quality_draft):
+    """有生成配比时缺策略需修复，单正向请求不强套默认六策略。"""
+    db = quality_draft
+    task = _waiting_task(db)
+    task.config = {"case_source": {"text": "登录及异常"}, "max_cases": 30}
+    db.commit()
+    with pytest.raises(AppError) as error:
+        routes.confirm_case_set("set", CaseConfirmIn(ok=True, expected_revision=0), _request(), db, _actor())
+    assert "checks" in error.value.fields and "边界" in error.value.message
+    task.config = {"case_source": {"text": "登录"}, "strategy_weights": {"positive": 100}, "max_cases": 1}
+    db.commit()
+    assert routes.confirm_case_set("set", CaseConfirmIn(ok=True, expected_revision=0), _request(), db, _actor()).status == "confirmed"
+
+
+def test_manual_draft_can_confirm_without_ai_or_default_strategy(quality_draft):
+    """AI 评审可选，无配比的手工反向集不会被默认六策略阻断。"""
+    db = quality_draft
+    db.get(CaseItem, "case").strategy = "反向"
+    db.commit()
+    assert routes.confirm_case_set("set", CaseConfirmIn(ok=True, expected_revision=0), _request(), db, _actor()).status == "confirmed"
+
+
+def test_ai_review_queue_reuses_task_text_and_revision(cases_db):
+    """默认评审不能丢掉 task.case_source.text，长来源截断和当前修订一起入队。"""
+    _add_case(cases_db)
+    task = _waiting_task(cases_db)
+    source = "FR-101 登录 " + "需求正文" * 6000
+    task.config = {"case_source": {"text": source}, "strategy_weights": {"positive": 100}}
+    cases_db.get(CaseSet, "set").revision = 3
+    cases_db.commit()
+    queued = routes.ai_review_case_set("set", CaseAiReviewIn(), cases_db, _actor())
+    payload = cases_db.get(CaseAiJob, queued["job_id"]).payload
+    assert payload["source_text"] == source[:20000] and payload["source_truncated"] is True
+    assert payload["revision"] == 3 and payload["strategy_weights"]["positive"] == 100
+
 
 
 def _waiting_task(db, *, expired=False):
@@ -159,6 +316,50 @@ def test_excel_source_uses_original_filename_with_bin_storage(cases_db, tmp_path
     ))
     cases_db.commit()
     assert routes._read_stored_file_text(cases_db, "excel", "owner") == "登录需求 错误密码应拒绝登录"
+
+
+def test_docx_source_is_read_for_queue_and_task_review(cases_db, tmp_path):
+    """上传 UUID 格式的 Word 正文同时进入生成队列和关联任务评审来源。"""
+    data = BytesIO()
+    namespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    with ZipFile(data, "w") as archive:
+        archive.writestr("word/document.xml", f'<w:document xmlns:w="{namespace}"><w:body><w:p><w:r><w:t>FR-101 错误密码返回 403 P0</w:t></w:r></w:p></w:body></w:document>')
+    source = tmp_path / "upload-uuid.bin"
+    source.write_bytes(data.getvalue())
+    cases_db.add(StoredFile(
+        id="word", filename="需求.docx", kind="docx", uploaded_by="owner",
+        size_bytes=source.stat().st_size, sha256="0" * 64, storage_path=str(source),
+    ))
+    cases_db.commit()
+    queued = routes.ai_generate_cases(CaseAiGenerateIn(source_doc_id="word", max_count=1), cases_db, _actor())
+    payload = cases_db.get(CaseAiJob, queued["job_id"]).payload
+    assert payload["source_text"] == "FR-101 错误密码返回 403 P0"
+    assert payload["source_truncated"] is False
+    task = _waiting_task(cases_db)
+    task.config = {"case_source": {"file_id": "word"}}
+    cases_db.commit()
+    assert routes._generation_source(cases_db, cases_db.get(CaseSet, "set"), "owner") == (payload["source_text"], False)
+
+
+@pytest.mark.parametrize("suffix,content", [
+    ("docx", b"corrupt-docx"), ("xlsx", b"corrupt-xlsx"),
+    ("pdf", b"corrupt-pdf"), ("txt", b"\xffbinary"), ("doc", b"old-office"),
+])
+def test_invalid_document_is_rejected_before_queue_or_provider(cases_db, tmp_path, monkeypatch, suffix, content):
+    """文档解析失败不能入队或调用模型，公开文案不泄漏原始文件内容。"""
+    source = tmp_path / "upload-uuid"
+    source.write_bytes(content)
+    cases_db.add(StoredFile(
+        id="invalid", filename=f"需求.{suffix}", kind=suffix, uploaded_by="owner",
+        size_bytes=len(content), sha256="0" * 64, storage_path=str(source),
+    ))
+    cases_db.commit()
+    monkeypatch.setattr(routes, "call_agent_model", lambda *_a, **_k: pytest.fail("无效文档不得调用模型"))
+    with pytest.raises(AppError) as caught:
+        routes.ai_generate_cases(CaseAiGenerateIn(source_doc_id="invalid"), cases_db, _actor())
+    assert caught.value.code == ErrorCode.VALIDATION
+    assert "corrupt-" not in caught.value.message and "binary" not in caught.value.message
+    assert cases_db.query(CaseAiJob).count() == 0
 
 
 def test_generate_applies_requested_weights_and_drops_model_identity(cases_db, monkeypatch):
@@ -438,12 +639,13 @@ def test_confirm_requires_waiver_when_source_p0_is_missing(cases_db, monkeypatch
     monkeypatch.setattr(routes, "create_version", lambda *args, **kwargs: None)
     monkeypatch.setattr(routes, "materialize_case_set", lambda *args, **kwargs: None)
     task = _waiting_task(cases_db)
-    task.config = {"case_source": {"text": "| FR-101 | 提交 | P0 |\n| FR-204 | 撤回 | P0 |"}}
+    task.config = {"case_source": {"text": "| FR-101 | 提交 | P0 |\n| FR-204 | 撤回 | P0 |"},
+                   "strategy_weights": {"positive": 100}}
     case_set = cases_db.get(CaseSet, "set")
     case_set.generated_count = 1
     cases_db.add(CaseItem(
         id="c1", case_set_id="set", name="提交成功", strategy="正向", priority="HX",
-        feature_point="FR-101 提交", expected="已提交",
+        feature_point="FR-101 提交", steps="1. 填写完整工单\n2. 点击提交", expected="已提交",
     ))
     cases_db.commit()
     with pytest.raises(AppError) as error:
@@ -761,7 +963,7 @@ def test_generate_dedupes_duplicate_names_before_quota(cases_db, monkeypatch):
     """同名重复用例先去重再裁剪，不能挤掉真正不同的用例。"""
     output = [
         {"name": "登录成功", "strategy": "正向", "priority": "HX"},
-        {"name": "登录 成功", "strategy": "正向", "priority": "HX"},
+        {"name": "登录成功", "strategy": "正向", "priority": "HX"},
         {"name": "密码错误", "strategy": "反向", "priority": "YC"},
     ]
     monkeypatch.setattr(routes, "call_agent_model", lambda *a, **k: SimpleNamespace(text=json.dumps(output)))

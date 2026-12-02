@@ -5,13 +5,12 @@ from __future__ import annotations
 import base64
 import mimetypes
 import os
-import shutil
-import zipfile
+import stat
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
-from xml.etree import ElementTree
 
+from shared.document_text import MAX_DOCUMENT_BYTES, DocumentTextError, extract_document_text
 from sqlalchemy.orm import Session
 
 from ..errors import AppError, ErrorCode
@@ -23,12 +22,11 @@ MAX_TEXT_BYTES = 4 * 1024 * 1024
 MAX_TEXT_CHARS_PER_FILE = 12_000
 MAX_CONTEXT_CHARS = 32_000
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
-# DOCX 正文 XML 解压后上限，防压缩炸弹拖垮 API 进程内存。
-MAX_DOCX_XML_BYTES = 32 * 1024 * 1024
 TEXT_SUFFIXES = {".md", ".txt", ".html", ".json", ".yaml", ".yml", ".csv", ".jsonl"}
 # 懒加载附件：所有可读文本 staging 进会话工作区，由模型用 read 工具按需读取。
 # 统一路径后，CSV/JSON/YAML 不再和 TXT/Markdown 走两套截断策略。
 TEXT_LAZY_SUFFIXES = TEXT_SUFFIXES
+DOCUMENT_LAZY_SUFFIXES = {".docx", ".pdf", ".xlsx", ".xlsm"}
 
 
 def _file_id(item: object) -> str:
@@ -144,52 +142,96 @@ def prefetch_history_files(db: Session, attachment_lists: list[object]) -> dict[
 
 def _workspace_attachment_path(file_id: str, filename: str) -> str:
     """会话工作区内附件文件名（file_id 前缀防重名，原始名便于模型识别）。"""
-    return f"{file_id}-{Path(filename).name}"
+    name = Path(filename).name
+    if not file_id or any(char in file_id for char in ("/", "\\")) or name in {"", ".", ".."}:
+        raise ValueError("附件文件标识不合法")
+    return f"{file_id}-{name}"
 
 
-def stage_attachments(workspace_dir: str, files: list[StoredFile]) -> None:
-    """把文本附件复制到会话工作区（沙箱执行根同源，BLK-1 修复），供 read 读取。
+def stage_attachments(workspace_dir: str, files: list[StoredFile]) -> dict[str, str]:
+    """在同源沙箱发布文本及 Office/PDF 派生正文，返回实际可读的相对路径。
 
     - ``workspace_dir`` = 会话实际沙箱根（未绑定 = legacy 自动目录；绑定 =
       工作区 scope——由调用方/``model_content_for_message`` 解析，保证附件
       相对路径 ``attachments/{file_id}-{name}`` 位于 read/bash 同一根下）；
-    - 复制到工作区的新 inode，避免 bash 原地写入时篡改 ``/data/files`` 原文件；
+    - 复制到新 inode，Office/PDF 只发布解析后的 .txt，不修改上传原件；
     - 临时文件经同目录原子发布，避免并发 staging 覆盖已有的工作区文件；
-    - 目标已存在时跳过（幂等），不覆盖模型可能已改写的文件。
+    - 以目录句柄和 O_NOFOLLOW 拒绝 attachments 符号链接，禁止写到沙箱外；
+    - 目标已存在时幂等保留，不覆盖模型可能已改写的文件。
     """
     if not files:
-        return
-    attach_dir = os.path.join(workspace_dir, "attachments")
-    os.makedirs(attach_dir, exist_ok=True)
-    for stored in files:
-        if Path(stored.filename).suffix.lower() not in TEXT_LAZY_SUFFIXES:
-            continue
-        source = Path(stored.storage_path)
-        if not source.is_file():
-            continue
-        target = os.path.join(attach_dir, _workspace_attachment_path(stored.id, stored.filename))
-        if os.path.exists(target):
-            continue
-        temporary = os.path.join(attach_dir, f".{stored.id}-{uuid4().hex}.staging")
+        return {}
+    paths: dict[str, str] = {}
+    root_fd = attach_fd = None
+    try:
+        os.makedirs(workspace_dir, exist_ok=True)
+        root_fd = os.open(workspace_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
-            shutil.copyfile(source, temporary)
-            try:
-                # 同目录硬链接只用于原子占位；源文件已是副本，最终不会与上传卷共享 inode。
-                os.link(temporary, target)
-            except FileExistsError:
+            os.mkdir("attachments", mode=0o700, dir_fd=root_fd)
+        except FileExistsError:
+            pass
+        attach_fd = os.open("attachments", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
+        for stored in files:
+            suffix = Path(stored.filename).suffix.lower()
+            if suffix not in TEXT_LAZY_SUFFIXES | DOCUMENT_LAZY_SUFFIXES:
                 continue
-            except OSError:
-                # 极少数文件系统不支持 hard link 时，使用 O_EXCL 保留同样的不覆盖语义。
-                try:
-                    with open(temporary, "rb") as source_handle, open(target, "xb") as target_handle:
-                        shutil.copyfileobj(source_handle, target_handle)
-                except FileExistsError:
-                    continue
-        finally:
+            source = Path(stored.storage_path)
+            temporary = f".{uuid4().hex}.staging"
             try:
-                os.unlink(temporary)
-            except FileNotFoundError:
-                pass
+                target = _workspace_attachment_path(stored.id, stored.filename)
+                if suffix in DOCUMENT_LAZY_SUFFIXES:
+                    target += ".txt"
+                try:
+                    existing = os.stat(target, dir_fd=attach_fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    existing = None
+                if existing is not None:
+                    if stat.S_ISREG(existing.st_mode):
+                        paths[stored.id] = f"attachments/{target}"
+                    continue
+                raw = _read_document_bytes(source)
+                text = extract_document_text(
+                    raw, filename=stored.filename, kind=getattr(stored, "kind", None),
+                )
+                content = text.encode("utf-8") if suffix in DOCUMENT_LAZY_SUFFIXES else raw
+                descriptor = os.open(
+                    temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                    0o600, dir_fd=attach_fd,
+                )
+                with os.fdopen(descriptor, "wb") as target_handle:
+                    target_handle.write(content)
+                try:
+                    # 同目录链接只发布已完成的新副本，目标竞争存在时绝不覆盖。
+                    os.link(
+                        temporary, target, src_dir_fd=attach_fd, dst_dir_fd=attach_fd,
+                        follow_symlinks=False,
+                    )
+                except FileExistsError:
+                    if not stat.S_ISREG(os.stat(target, dir_fd=attach_fd, follow_symlinks=False).st_mode):
+                        continue
+                paths[stored.id] = f"attachments/{target}"
+            except (OSError, ValueError) as exc:
+                agent_trace(f"附件正文发布失败 type={type(exc).__name__} suffix={suffix}")
+            finally:
+                try:
+                    os.unlink(temporary, dir_fd=attach_fd)
+                except OSError as exc:
+                    if not isinstance(exc, FileNotFoundError):
+                        agent_trace(f"附件临时正文清理失败 type={type(exc).__name__}")
+    except OSError as exc:
+        agent_trace(f"附件目录不可写 type={type(exc).__name__}")
+    finally:
+        if attach_fd is not None:
+            os.close(attach_fd)
+        if root_fd is not None:
+            os.close(root_fd)
+    return paths
+
+
+def _read_document_bytes(path: Path) -> bytes:
+    """解析前限制输入字节，超限交给共享解析器生成安全错误。"""
+    with path.open("rb") as handle:
+        return handle.read(MAX_DOCUMENT_BYTES + 1)
 
 
 def _read_limited(path: Path) -> bytes:
@@ -207,83 +249,35 @@ def _truncate(text: str, limit: int = MAX_TEXT_CHARS_PER_FILE) -> str:
 
 
 def _extract_docx(path: Path) -> str:
-    """从 DOCX 的正文 XML 提取段落文本，不依赖 Office 进程。
-
-    Word 生成的 document.xml 从不含 DTD。带 ``<!DOCTYPE`` / ``<!ENTITY`` 的正文只可能
-    是构造文件：实体递归展开（billion laughs）能在 32MB 上限内膨胀到吃光进程内存，
-    因此在解析前直接拒绝。
-    """
-    with zipfile.ZipFile(path) as archive:
-        with archive.open("word/document.xml") as member:
-            xml = member.read(MAX_DOCX_XML_BYTES + 1)
-    if len(xml) > MAX_DOCX_XML_BYTES:
-        raise ValueError("DOCX 正文解压后超过上限")
-    head = xml[:4096].lower()
-    if b"<!doctype" in head or b"<!entity" in xml.lower():
-        raise ValueError("DOCX 正文包含不受支持的 DTD 声明")
-    root = ElementTree.fromstring(xml)
-    lines: list[str] = []
-    for paragraph in root.iter("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p"):
-        parts = [
-            node.text or ""
-            for node in paragraph.iter("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t")
-        ]
-        if parts:
-            lines.append("".join(parts))
-    return "\n".join(lines)
+    """保留历史内部入口，实际解析与后台来源共用安全实现。"""
+    return extract_document_text(_read_document_bytes(path), filename="attachment.docx")
 
 
 def _extract_xlsx(path: Path) -> str:
-    """按工作表读取 XLSX 前 80 行，转换成模型可读的制表文本。"""
-    from openpyxl import load_workbook
-
-    workbook = load_workbook(path, read_only=True, data_only=True)
-    try:
-        lines: list[str] = []
-        for sheet in workbook.worksheets:
-            lines.append(f"[工作表：{sheet.title}]")
-            for row_index, row in enumerate(sheet.iter_rows(values_only=True)):
-                if row_index >= 80:
-                    lines.append("…[工作表行数已截断]")
-                    break
-                values = ["" if value is None else str(value) for value in row[:30]]
-                if any(values):
-                    lines.append("\t".join(values))
-        return "\n".join(lines)
-    finally:
-        workbook.close()
+    """通过原始格式解析字节流，UUID 存储名不会影响 XLSX 类型识别。"""
+    return extract_document_text(_read_document_bytes(path), filename="attachment.xlsx")
 
 
 def _extract_pdf(path: Path) -> str:
-    """提取 PDF 页面文字；解析失败时返回受控提示，不暴露内部异常。"""
-    from pypdf import PdfReader
-
-    reader = PdfReader(str(path))
-    pages: list[str] = []
-    for page in reader.pages[:40]:
-        text = page.extract_text() or ""
-        if text.strip():
-            pages.append(text)
-        if sum(len(item) for item in pages) >= MAX_TEXT_CHARS_PER_FILE:
-            break
-    return "\n\n".join(pages)
+    """仅解析文字层，不把扫描件或损坏 PDF 伪装成可读需求。"""
+    return extract_document_text(_read_document_bytes(path), filename="attachment.pdf")
 
 
 def _extract_document(stored: StoredFile) -> str:
-    """按扩展名解析文本、PDF、DOCX 或 XLSX。"""
+    """按原始文件名共用解析器，错误只返回受控提示。"""
     path = Path(stored.storage_path)
     if not path.is_file():
         return "（文件内容暂不可读取，请通过前端预览或下载查看。）"
     suffix = Path(stored.filename).suffix.lower()
     try:
-        if suffix in TEXT_SUFFIXES:
-            return _read_limited(path).decode("utf-8-sig", errors="replace")
-        if suffix == ".pdf":
-            return _extract_pdf(path)
-        if suffix == ".docx":
-            return _extract_docx(path)
-        if suffix == ".xlsx":
-            return _extract_xlsx(path)
+        if suffix in TEXT_SUFFIXES | DOCUMENT_LAZY_SUFFIXES:
+            return extract_document_text(
+                _read_document_bytes(path), filename=stored.filename,
+                kind=getattr(stored, "kind", None),
+            )
+    except DocumentTextError as exc:
+        agent_trace(f"附件正文解析失败 type={type(exc).__name__} suffix={suffix}")
+        return f"（{exc}。请重新上传可读文档或改用文本。）"
     except Exception as exc:
         # 降级文案对用户友好，但服务端必须留痕才能定位具体格式的解析缺陷。
         agent_trace(f"附件正文解析失败 type={type(exc).__name__} suffix={suffix}")
@@ -326,15 +320,15 @@ def build_model_content(
 ) -> str | list[dict[str, Any]]:
     """把用户正文、可解析文档和图片合成一次模型请求内容。
 
-    txt/md 附件在 ``workspace_dir`` 可用时改为「路径清单」形式：模型用 read
+    文本和 Office/PDF 正文在 ``workspace_dir`` 可用时改为「路径清单」：模型用 read
     工具按需读取（懒加载省 token）；未提供工作区（历史/离线上下文）时回退
-    内联注入。图片仍以内部图片块附加；pdf/docx/xlsx 等保持内联抽取（后续
-    版本再迁移到 read 工具路径）。
+    有限内联并标注截断。图片仍以内部图片块附加，文档解析不进行 OCR。
     """
     text = prompt.strip() or "请阅读并处理以下附件。"
     if not files:
         return text
 
+    staged = stage_attachments(workspace_dir, files) if workspace_dir else {}
     sections: list[str] = []
     image_parts: list[dict[str, Any]] = []
     for stored in files:
@@ -348,11 +342,12 @@ def build_model_content(
             else:
                 sections.append(f"- {label}（图片过大或读取失败，本轮未传给模型）")
             continue
-        if suffix in TEXT_LAZY_SUFFIXES and workspace_dir:
-            rel = f"attachments/{_workspace_attachment_path(stored.id, stored.filename)}"
+        if stored.id in staged:
+            rel = staged[stored.id]
+            description = "已提取的文档文字正文" if suffix in DOCUMENT_LAZY_SUFFIXES else "文本附件"
             sections.append(
                 f"### {label}\n"
-                f"（文本附件已放入会话工作区，相对路径 {rel}。"
+                f"（{description}已放入会话工作区，相对路径 {rel}。"
                 f"请用 read 工具读取该文件内容后再回答；长内容请用 offset/limit 分段读取。）"
             )
             continue
@@ -405,7 +400,7 @@ def model_content_for_message(
 ) -> str | list[dict[str, Any]]:
     """读取一条 user 消息的附件，并生成只供模型使用的上下文内容。
 
-    同时把 txt/md 附件 staging 进会话沙箱根（幂等），使 read 工具可读。
+    同时把文本或文档派生正文 staging 进会话沙箱根（幂等），使 read 工具可读。
     ``sandbox_dir`` 由回合装配方传入（与工具注入根同源）；为 None 时（历史/
     离线装配）自行按会话绑定解析，解析失败回退内联注入。
     """
@@ -413,6 +408,4 @@ def model_content_for_message(
     workspace_dir: str | None = None
     if files:
         workspace_dir = sandbox_dir or _resolve_content_workspace(db, row.session_id)
-        if workspace_dir:
-            stage_attachments(workspace_dir, files)
     return build_model_content(row.content, files, workspace_dir=workspace_dir)

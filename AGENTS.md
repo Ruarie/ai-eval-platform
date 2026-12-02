@@ -1,6 +1,8 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
+> 版本：V2.59 ｜ 审查日期：2026-12-02（用例生成质量修复：① API/Worker 共用思考模板与端点识别，校验已验证档位，后台优先 off，否则最低有效档并给正文预算，真实 JSON 方言接线，不自动换模型或跨个人凭据回退。② 仅删除全部业务字段完全相同的用例，名称、业务扩展列、大小写和内部空白承载的分支均保留；单策略软配额只在总数超限时选择。③ 文本/DOCX/文字层 PDF/XLSX 共用受限安全解析，格式按原名识别，DOCX 保留表格、Excel 读取全表；Agent 发布隔离且不覆盖的 txt 正文供 read 分段访问，无 OCR，后台仍明确裁剪到 20000 字符。④ 入库复查真实正文与实际策略，已有 AI 评审须当前整数 revision、pass、有效 80–100 分且显式整数 case_count 等于实际总条数；编辑使评审过期，清空 checks 或 P0 豁免不可绕过；评审期间编辑以 CONCURRENCY 拒绝旧结果。契约见 API V2.78、PRD V1.73、Agent 文档 V1.7.18，无迁移。门禁：API 2758 passed/99 skipped，Worker 89 passed/1 skipped，API/shared 与 Worker/shared ruff 通过；前端 typecheck/build 通过、lint 0 error（65 条 warning）、单测 187/187、CI=1 e2e 184/184。隔离真实 hy4 复验三批 30/30 保留、无误去重，AI 评审 78 分 needs_fix，ORM 回归确认被门禁拒绝；编号覆盖不等于分支完整。未提交、推送或上线，未改生产配置/业务数据。）
+>
 > 版本：V2.58 ｜ 审查日期：2026-12-02（模型管理简化：平台内置模型由服务器 `PLATFORM_MODEL_BASE_URL`、`PLATFORM_MODEL_API_KEY`、`PLATFORM_MODEL_ID` 三变量配置并设为默认，页面只读且 Key 不存数据库、不回显；用户新增默认个人模型只需 URL、Key、Model ID，移除供应商选择，思考模板与特殊协议保留为可选高级设置；模型目录不再按相同网关借用其他档凭据，旧记录保留，无数据库迁移。契约见 API V2.77、PRD V1.72、Agent 文档 V1.7.17。门禁：API 2656 passed/92 skipped，Worker 62 passed/1 skipped，API/Worker ruff 通过；前端 typecheck/build 通过、lint 0 error（65 条 warning）、单测 187/187、e2e 176/176；部署单测 39 项及 Compose 配置校验通过。仅本地隔离验证，未进行真实供应商联调或生产部署。）
 >
 > 版本：V2.57 ｜ 审查日期：2026-12-01（CI 稳定性：AgentLoop 聚焦刷新用例先等待首次 agent-ui 应用再推进假时钟，避免 CI 较慢时首次成功落入 1s 聚焦抑制窗口；数据集覆盖上传用例等确认弹窗真正卸载后再右键，避免 Naive UI 离场过渡遮罩拦截。门禁：`CI=1 npm run test:e2e` 167/167。）
@@ -468,3 +470,15 @@ except AppError as exc:
 - `docker-compose.yml`、`.env.example`、`README.md`：API/Worker 同步注入服务器模型配置与启用说明。
 - `backend/api/tests/test_platform_model.py`、`test_profile_schemas.py`、`test_profile_access.py`、`test_profile_credential_scope.py`、`backend/worker/tests/test_platform_model.py`、`frontend/tests/e2e/modelManagement.spec.ts`：只读、缺配置、最小创建、旧模板编辑与跨账号凭据隔离回归。
 - `docs/AI测试与评估平台-API.md`、`AI测试与评估平台-PRD.md`、`AI测试与评估平台-Agent开发文档.md`：同步产品边界、接口契约与运行接线说明。
+
+## V2.59 修改代码文件与作用清单（2026-12-02）
+
+- `backend/shared/reasoning_templates.py`、`model_provider.py`、`backend/api/app/llm/providers/reasoning_templates.py`、`catalog.py`、`profile_reasoning.py`：共享模板/端点判断、探测版本与有效档位校验，保持 API 错误兼容。
+- `backend/api/app/adapters.py`、`adapters_clients.py`、`responses_adapter.py`、`llm_client.py`、`backend/worker/app/protocol.py`：后台思考参数投影为 Chat/Responses/Messages/Google 的真实 JSON，移除不兼容参数、保留正文预算。
+- `backend/worker/app/testcase.py`、`case_ai.py`：固化模板探测快照与本档凭据，分批生成、评审字段和修订并发复核。
+- `backend/shared/document_text.py`、`backend/api/app/agent/attachments.py`、API/Worker `requirements.txt`：受限文本/Office/PDF 解析、`pypdf==7.2.0`、原始格式识别、派生正文原子发布和原件隔离。
+- `backend/shared/casegen.py`、`case_preview.py`、`backend/api/app/routers/cases.py`：业务字段精确去重、软配额与真实策略自检、来源修复、待澄清/正文/评审修订/评审条数入库检查。
+- `frontend/src/views/Cases.vue`、`api/types.ts`、`api/http.ts`：DOCX/PDF 来源校验、OCR 边界、结构/AI 评审独立提示与修订 Mock。
+- `backend/api/tests/test_background_reasoning.py`、`test_document_text.py`、`test_casegen.py`、`test_cases_audit.py`，`backend/worker/tests/test_background_reasoning.py`、`test_case_ai_quality.py`、`test_testcase.py`、`conftest.py`，`frontend/tests/e2e/casesAudit.spec.ts`：最终 HTTP JSON、文档安全/长文读取、分支保留及入库/并发回归。
+- `backend/api/tests/fixtures/casegen_branch_golden.json`、`casegen_repaired_golden.json`：旧真实样本误去重回归与新 30 条/78 分样本拒绝入库回归，无凭据。
+- `docs/AI测试与评估平台-API.md`、`AI测试与评估平台-PRD.md`、`AI测试与评估平台-Agent开发文档.md`、`AI测试与评估平台-用例生成质量修复验证报告.md`：契约、产品/运行边界、实际门禁与未上线说明。

@@ -329,7 +329,7 @@ def _finalize(
     cases, dropped = rebalance_with_stats(cases, max_count, weights=weights)
     if not cases:
         raise PreviewError("UPSTREAM", "模型未返回符合所选策略的有效用例")
-    checks = selfcheck(cases, weights=weights, source_text=source_text)
+    checks = selfcheck(cases, weights=weights, source_text=source_text, target_count=max_count)
     notice = partial_notice(outcome)
     if notice:
         # 部分批次失败时候选不完整，必须在采纳前提示，而不是静默少几条。

@@ -4,3 +4,5 @@ psycopg2-binary==2.9.10
 cryptography==50.0.2
 # testcase 任务解析 Excel 来源文档，版本与 api 容器保持一致
 openpyxl==3.1.5
+# 文本型 PDF 需求解析，与 API 共用同一版本，不引入 OCR。
+pypdf==7.2.0
