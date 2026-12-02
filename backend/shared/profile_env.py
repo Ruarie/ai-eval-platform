@@ -13,11 +13,16 @@ from __future__ import annotations
 import ast
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
+
+from .model_urls import model_request_url, same_origin
 
 _PROFILE_ID_RE = re.compile(r"[^A-Za-z0-9]+")
 _KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# 内置模型使用保留 ID 与独立变量，绝不借用页面可写的 LLM_* 兼容别名。
+PLATFORM_MODEL_PROFILE_ID = "platform-builtin"
 
 
 @dataclass(frozen=True)
@@ -26,7 +31,7 @@ class ProfileEnvValues:
 
     base_url: str | None
     model: str | None
-    api_key: str | None
+    api_key: str | None = field(repr=False)
     full_url: bool = False  # 完整端点不追加协议后缀。
     embedding_base_url: str | None = None
     embedding_model: str | None = None
@@ -123,6 +128,40 @@ def profile_values_from(values: Mapping[str, str], profile_id: str) -> ProfileEn
         reranker_model=values.get(keys["reranker_model"]) or values.get("AI_RERANKER_MODEL") or None,
         reranker_api_key=values.get(keys["reranker_api_key"]) or values.get("AI_RERANKER_API_KEY") or None,
     )
+
+
+def platform_model_values_from(
+    values: Mapping[str, str], process_values: Mapping[str, str],
+) -> ProfileEnvValues:
+    """内置模型只读投影；文件显式声明（包括空值）优先于进程环境。"""
+    def value(key: str) -> str | None:
+        """端点、模型与密钥从同一套专用变量读取，不查找其他模型的凭据。"""
+        return (values.get(key, process_values.get(key, "")) or "").strip() or None
+
+    base_url = value("PLATFORM_MODEL_BASE_URL")
+    try:
+        full_url = bool(base_url and urlsplit(base_url).path.rstrip("/").endswith("/chat/completions"))
+    except ValueError:
+        full_url = False
+    return ProfileEnvValues(
+        base_url=base_url,
+        model=value("PLATFORM_MODEL_ID"),
+        api_key=value("PLATFORM_MODEL_API_KEY"),
+        full_url=full_url,
+    )
+
+
+def platform_model_ready(values: ProfileEnvValues) -> bool:
+    """三项配置完整且地址合法才登记内置模型，不发起真实模型请求。"""
+    if not values.base_url or not values.model or not values.api_key:
+        return False
+    try:
+        if not same_origin(values.base_url, values.base_url):
+            return False
+        model_request_url(values.base_url, "openai_chat", full_url=values.full_url)
+    except ValueError:
+        return False
+    return len(values.base_url) <= 1024 and len(values.model) <= 256
 
 
 def global_llm_values_from(values: Mapping[str, str]) -> GlobalLlmEnvValues:

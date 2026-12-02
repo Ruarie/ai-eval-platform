@@ -19,6 +19,7 @@ from .harness.orchestration.agents import (
 from .harness.skills.registry import SKILL_CATALOG
 from .harness.skills.storage import ensure_skill_files
 from .models import ProtocolProfile, User
+from .platform_model import bootstrap_platform_model
 from .routers import (
     admin,
     agent_memories,
@@ -217,6 +218,9 @@ async def lifespan(app: FastAPI):
     ensure_skill_files()
     _bootstrap_admin()
     _bootstrap_preview()
+    # Alembic 已建表，此处只登记环境内置模型元数据，不持久化任何 Key。
+    with SessionLocal() as db:
+        bootstrap_platform_model(db)
     # H0：Agent Registry 静态引用校验在引导数据之后执行；strict 模式抛
     # AppError(VALIDATION) 阻止进程启动（fail-fast），见 AGENTS.md H0 硬门槛。
     _validate_agent_registry()

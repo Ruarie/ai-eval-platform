@@ -15,7 +15,9 @@
     </div>
 
     <div class="agent-default-controls">
+      <span v-if="builtinConfigured" class="small tertiary">平台默认模型由服务器环境变量配置</span>
       <n-select
+        v-else
         v-model:value="selectedAgentProfileId"
         class="agent-select-input"
         placeholder="选择 Agent 默认协议档"
@@ -25,13 +27,17 @@
         @update:value="handleUpdateAgentProfile"
       />
       <button
-        v-if="selectedAgentProfile"
+        v-if="selectedAgentProfile && canManage(selectedAgentProfile)"
         class="btn btn-secondary btn-sm"
         @click="openModal(selectedAgentProfile)"
       >
         配置模型
       </button>
     </div>
+  </div>
+  <div class="info-strip" style="margin: 0">
+    {{ builtinConfigured ? '平台内置模型只读，更换请修改服务器 PLATFORM_MODEL_BASE_URL、PLATFORM_MODEL_API_KEY、PLATFORM_MODEL_ID。' : '尚未配置平台内置模型，请在服务器填写 PLATFORM_MODEL_BASE_URL、PLATFORM_MODEL_API_KEY、PLATFORM_MODEL_ID 后重启 API / Worker。' }}
+    新增自定义模型只需 URL、Key、Model ID，默认仅自己可用；旧平台模型保持兼容。
   </div>
 
   <!-- 协议档列表主面板 -->
@@ -65,7 +71,7 @@
             <line x1="12" y1="5" x2="12" y2="19"></line>
             <line x1="5" y1="12" x2="19" y2="12"></line>
           </svg>
-          <span>新增协议档</span>
+          <span>添加我的模型</span>
         </button>
 
         <button class="btn btn-secondary btn-sm" :disabled="loading" @click="loadProfiles">
@@ -124,7 +130,7 @@
           </div>
           <button
             class="btn btn-secondary btn-xs"
-            @click="openModalWithVendor(group)"
+            @click="openModal(null)"
           >
             + 添加模型
           </button>
@@ -143,6 +149,7 @@
                 <ProviderLogo class="model-chip-brand" :provider="getModelLogoKey(p.model)" compact :size="18" />
                 <span class="model-chip-name" :title="p.name">{{ p.name }}</span>
                 <span v-if="p.id === selectedAgentProfileId" class="tag-soft agent-core-tag">核心驱动</span>
+                <span v-if="p.is_builtin" class="tag-soft">内置 · 服务器配置</span>
                 <span class="tag-soft" :class="p.visibility === 'personal' ? 'scope-personal-tag' : 'scope-platform-tag'">
                   {{ p.visibility === 'personal' ? `${p.owner_username || '成员'} 私有` : '平台' }}
                 </span>
@@ -183,9 +190,11 @@
                 <span v-if="p.usages?.includes('agent')" class="kind-tag kind-rag">Agent</span>
               </div>
               <div class="row" style="gap: 6px">
-                <button v-if="p.usages?.includes('agent')" class="link-btn small" @click="emit('open-agent-prompt', p)">提示词</button>
-                <button class="link-btn small" @click="openModal(p)">编辑</button>
+                <button v-if="p.usages?.includes('agent') && p.visibility !== 'personal'" class="link-btn small" @click="emit('open-agent-prompt', p)">提示词</button>
+                <span v-if="p.is_builtin" class="small tertiary">服务器配置 · 只读</span>
+                <button v-if="canManage(p)" class="link-btn small" @click="openModal(p)">编辑</button>
                 <button
+                  v-if="canManage(p)"
                   class="link-btn danger small"
                   :disabled="p.id === selectedAgentProfileId"
                   :title="p.id === selectedAgentProfileId ? '当前档已被指定为 Agent 默认后端，禁止删除' : ''"
@@ -200,9 +209,9 @@
       </div>
 
       <div v-if="!loading && filteredProfiles.length === 0" class="empty-state-wrap">
-        <EmptyState title="暂无匹配的协议档" description="调整搜索条件，或新增供应商协议档。">
+        <EmptyState title="暂无匹配的模型" description="调整搜索条件，或用 URL、Key 和 Model ID 添加自己的模型。">
           <template #action>
-            <button class="btn btn-primary btn-sm" @click="openModal(null)">新增协议档</button>
+            <button class="btn btn-primary btn-sm" @click="openModal(null)">添加我的模型</button>
           </template>
         </EmptyState>
       </div>
@@ -230,6 +239,7 @@
               <span class="row" style="gap: 8px; align-items: center">
                 <span>{{ p.name }}</span>
                 <span v-if="p.id === selectedAgentProfileId" class="tag-soft agent-core-tag">核心驱动</span>
+                <span v-if="p.is_builtin" class="tag-soft">内置 · 服务器配置</span>
                 <span class="tag-soft" :class="p.visibility === 'personal' ? 'scope-personal-tag' : 'scope-platform-tag'">
                   {{ p.visibility === 'personal' ? `${p.owner_username || '成员'} 私有` : '平台' }}
                 </span>
@@ -284,9 +294,11 @@
                 <button class="link-btn small" :disabled="checkingId === p.id" @click="handleCheck(p)">
                   {{ checkingId === p.id ? '检测中…' : '详情' }}
                 </button>
-                <button v-if="p.usages?.includes('agent')" class="link-btn small" @click="emit('open-agent-prompt', p)">提示词</button>
-                <button class="link-btn small" @click="openModal(p)">编辑</button>
+                <button v-if="p.usages?.includes('agent') && p.visibility !== 'personal'" class="link-btn small" @click="emit('open-agent-prompt', p)">提示词</button>
+                <span v-if="p.is_builtin" class="small tertiary">服务器配置 · 只读</span>
+                <button v-if="canManage(p)" class="link-btn small" @click="openModal(p)">编辑</button>
                 <button
+                  v-if="canManage(p)"
                   class="link-btn danger small"
                   :disabled="p.id === selectedAgentProfileId"
                   :title="p.id === selectedAgentProfileId ? '当前档已被指定为 Agent 默认后端，禁止删除' : ''"
@@ -302,7 +314,7 @@
             <td colspan="9">
               <EmptyState title="暂无匹配的协议档" description="点击右上角新增 OpenAI / Anthropic 协议档">
                 <template #action>
-                  <button class="btn btn-primary btn-sm" @click="openModal(null)">新增协议档</button>
+                  <button class="btn btn-primary btn-sm" @click="openModal(null)">添加我的模型</button>
                 </template>
               </EmptyState>
             </td>
@@ -315,9 +327,8 @@
   <ProfileModal
     v-model:show="showModal"
     :profile="selectedProfile"
-    :initial-data="modalInitialData"
-    scope="platform"
-    allow-scope-choice
+    scope="personal"
+    :default-usages="['agent']"
     @success="loadProfiles"
   />
 
@@ -354,6 +365,8 @@ const dialog = useDialog()
 // ═══════════════════════════════════════════════════════════════
 const viewMode = ref<'cards' | 'table'>('cards')
 const profiles = ref<Profile[]>([])
+const builtinProfile = computed(() => profiles.value.find(p => p.is_builtin) || null)
+const builtinConfigured = computed(() => Boolean(builtinProfile.value?.has_api_key && builtinProfile.value.base_url && builtinProfile.value.model))
 const profileSearch = ref('')
 const vendorFilter = ref<string | null>(null)
 const usageFilter = ref<string | null>(null)
@@ -462,25 +475,15 @@ function formatContextWindow(tokens?: number): string {
   return `${(tokens / 1000).toFixed(0)}k`
 }
 
-const modalInitialData = ref<{ vendorKey?: string; base_url?: string; full_url?: boolean; protocol?: any; name?: string } | null>(null)
-
-function openModal(profile: Profile | null) {
-  safeBlur()
-  selectedProfile.value = profile ? JSON.parse(JSON.stringify(profile)) : null
-  modalInitialData.value = null
-  showModal.value = true
+/** 旧服务未返回 can_manage 时兼容管理端；内置模型始终只读。 */
+function canManage(profile: Profile): boolean {
+  return !profile.is_builtin && profile.can_manage !== false
 }
 
-function openModalWithVendor(group: VendorGroup) {
+function openModal(profile: Profile | null) {
+  if (profile && !canManage(profile)) return
   safeBlur()
-  selectedProfile.value = null
-  modalInitialData.value = {
-    vendorKey: group.logoKey !== 'custom' ? group.logoKey : undefined,
-    base_url: group.base_url,
-    full_url: group.full_url,
-    protocol: group.protocol,
-    name: group.name,
-  }
+  selectedProfile.value = profile ? JSON.parse(JSON.stringify(profile)) : null
   showModal.value = true
 }
 
@@ -565,6 +568,7 @@ async function handleCheck(p: Profile) {
 }
 
 function handleDelete(p: Profile) {
+  if (!canManage(p)) return
   dialog.warning({
     title: `删除协议档「${p.name}」？`,
     content: '删除后，依赖此协议档的评测任务将无法再次发起。',

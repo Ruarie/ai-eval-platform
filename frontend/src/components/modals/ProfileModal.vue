@@ -9,66 +9,41 @@
     @update:show="$emit('update:show', $event)"
   >
     <div class="profile-form">
+      <p class="field-hint">填写 URL、API Key 和 Model ID 即可添加自己的模型，默认使用 OpenAI 兼容接口。密钥只写不回显。</p>
       <div class="field">
-        <label class="field-label">协议档名称 <span class="req">*</span></label>
-        <n-input v-model:value="form.name" placeholder="例如：DeepSeek 日常助手" />
+        <label class="field-label">服务 URL <span class="req">*</span></label>
+        <n-input v-model:value="form.base_url" maxlength="1024" placeholder="https://api.example.com/v1" aria-label="服务 URL" />
+        <span class="small tertiary">可填服务根地址、版本地址或完整 /chat/completions 地址；需能从服务器访问。</span>
       </div>
 
-      <!-- 管理端新建时可选择平台公共模型或个人私有模型；成员只能建私有模型。 -->
-      <div v-if="props.allowScopeChoice && !isEdit" class="field">
-        <label class="field-label">模型归属 <span class="req">*</span></label>
-        <n-radio-group v-model:value="form.visibility">
-          <n-space :size="16">
-            <n-radio value="platform">平台公共模型（全员可用）</n-radio>
-            <n-radio value="personal">我的私有模型（仅自己可用）</n-radio>
-          </n-space>
-        </n-radio-group>
-      </div>
-
-      <!-- 供应商快捷分类预设选择 -->
       <div class="field">
-        <label class="field-label">供应商快速填充</label>
-        <div class="vendor-picker">
-          <button v-for="vendor in PROFILE_VENDORS" :key="vendor.key" type="button" :class="{selected:selectedVendor === vendor.key}" :aria-pressed="selectedVendor === vendor.key" @click="handleSelectVendor(vendor.key)">
-            <ProviderLogo :provider="vendor.key"/><span>{{ vendor.name }}</span>
-          </button>
+        <div class="row-between">
+          <label class="field-label">API Key <span v-if="!isEdit" class="req">*</span></label>
+          <span v-if="props.profile?.has_api_key" class="key-status-badge ok">● 已配置密钥</span>
         </div>
+        <n-input
+          v-model:value="form.api_key"
+          type="password"
+          maxlength="4096"
+          show-password-on="click"
+          aria-label="API Key"
+          :placeholder="isEdit ? '留空保留原 Key；地址跨源变更须重新填写' : '请输入 API Key'"
+        />
+        <span class="small tertiary">同源地址编辑可留空保留 Key；变更协议、主机或端口须重新填写。免密本地服务可填写占位 Key。</span>
       </div>
 
-      <div class="form-row">
-        <div class="field">
-          <label class="field-label">协议类型 <span class="req">*</span></label>
-          <n-select :value="form.protocol" :options="protocolOptions" @update:value="handleProtocolChange" />
-        </div>
-        <div class="field">
-          <label class="field-label">
-            <span>模型标识名 <span class="req">*</span></span>
-            <ProviderLogo v-if="form.model.trim()" :provider="getModelLogoKey(form.model)" compact :size="16" />
-          </label>
-          <div class="row" style="gap: 6px">
-            <n-input
-              v-model:value="form.model"
-              class="grow"
-              placeholder="选择或输入供应商的模型 ID"
-              @update:value="handleManualModelChange"
-            />
-            <n-button
-              type="info"
-              secondary
-              size="small"
-              :loading="fetchingModels"
-              :disabled="form.full_url"
-              style="flex: 0 0 auto"
-              title="根据当前 Base URL 和 API Key 从服务端点拉取所有可用模型 ID"
-              @click="handleFetchRemoteModels"
-            >
-              获取模型 (/models)
-            </n-button>
-          </div>
+      <div class="field">
+        <label class="field-label">
+          Model ID <span class="req">*</span>
+          <ProviderLogo v-if="form.model.trim()" :provider="getModelLogoKey(form.model)" compact :size="16" />
+        </label>
+        <div class="row" style="gap: 6px">
+          <n-input v-model:value="form.model" class="grow" maxlength="256" placeholder="请输入模型 ID，例如 gpt-4.1" aria-label="Model ID" @update:value="handleManualModelChange" />
+          <n-button type="info" secondary size="small" :loading="fetchingModels" :disabled="form.full_url" title="按当前 URL 和 Key 获取模型目录，也可直接手动填写" @click="handleFetchRemoteModels">
+            获取模型
+          </n-button>
         </div>
       </div>
-
-      <p v-if="selectedVendor" class="field-hint">{{ vendorProtocolHint }}</p>
 
       <div v-if="modelParameterDefinitions.length" class="field">
         <label class="field-label">模型请求字段（由 /models 目录提供）</label>
@@ -92,54 +67,36 @@
         </span>
       </div>
 
-      <div class="field">
-        <div class="row-between">
-          <label class="field-label">{{ form.full_url ? '完整请求 URL' : 'Base URL' }} <span class="req">*</span></label>
-          <label class="url-mode"><span>完整 URL</span><n-switch v-model:value="form.full_url" size="small" aria-label="完整 URL" /></label>
+      <!-- 常规添加只暴露三项连接信息；旧协议与显式思考模板保留为可选高级配置。 -->
+      <n-button text type="primary" class="advanced-toggle" :aria-expanded="advancedOpen" aria-controls="profile-advanced-settings" @click="advancedOpen = !advancedOpen">
+        {{ advancedOpen ? '收起高级设置' : '高级设置（可选）' }}
+      </n-button>
+      <div v-show="advancedOpen" id="profile-advanced-settings" class="advanced-settings">
+        <div class="field">
+          <label class="field-label">显示名称（可选）</label>
+          <n-input v-model:value="form.name" maxlength="128" placeholder="默认使用 Model ID" />
         </div>
-        <n-input
-          v-model:value="form.base_url"
-          :placeholder="form.full_url ? 'https://api.example.com/v1/chat/completions' : 'https://api.openai.com/v1'"
-        />
-      </div>
-
-      <p class="field-hint">{{ form.full_url ? '原样使用此地址，不追加任何协议后缀。请手动填写模型标识。' : '自动补齐协议请求路径；已有的供应商版本路径会保留。' }}</p>
-
-      <div class="field">
-        <label class="field-label">思考模板 <span class="req">*</span></label>
-        <n-select
-          v-model:value="form.reasoning_template_id"
-          @update:value="templateSelectionManual = true"
-          :options="reasoningTemplateOptions"
-          :loading="loadingTemplates"
-          :disabled="!reasoningTemplates.length"
-          placeholder="请先选择供应商以加载模板"
-        />
-        <span class="small tertiary">{{ selectedTemplate?.description || '模板会在保存前以真实请求验证，未通过不会保存模型。' }}</span>
-        <span v-if="props.profile?.reasoning_probe_status" class="small tertiary">当前状态：{{ probeStatusText }}</span>
-        <span v-if="isEdit" class="small tertiary">原生工具：{{ toolProbeStatusText }}</span>
-      </div>
-
-      <div class="field">
-        <div class="row-between">
-          <label class="field-label">
-            API Key
-            <span style="font-size: 11.5px; color: var(--text-tertiary); margin-left: 6px">(密钥不回显；同源地址留空保留，变更协议、主机或端口须重新填写)</span>
-          </label>
-          <span v-if="props.profile?.has_api_key" class="key-status-badge ok">
-            ● 已配置密钥
-          </span>
-          <span v-else class="key-status-badge none">
-            ○ 未配置密钥
-          </span>
+        <div class="field">
+          <label class="field-label">接口协议</label>
+          <n-select :value="form.protocol" :options="ALL_PROTOCOL_OPTIONS" @update:value="handleProtocolChange" />
         </div>
-        <n-input
-          v-model:value="form.api_key"
-          type="password"
-          show-password-on="click"
-          :placeholder="props.profile?.has_api_key ? '已配置密钥；地址跨源变更须重新填写' : '可选；私有端点或免密模型可留空'"
-        />
-      </div>
+        <div class="field">
+          <label class="url-mode"><span>原样使用完整 URL</span><n-switch v-model:value="form.full_url" size="small" aria-label="完整 URL" /></label>
+          <span class="small tertiary">开启后不追加协议路径，支持完整端点的查询参数；请手动填写 Model ID。</span>
+        </div>
+        <div class="field">
+          <label class="field-label">思考模板（可选）</label>
+          <n-select
+            v-model:value="form.reasoning_template_id"
+            :options="reasoningTemplateOptions"
+            :loading="loadingTemplates"
+            clearable
+            placeholder="不选模板，直接添加"
+          />
+          <span class="small tertiary">{{ selectedTemplate?.description || '不选模板即可直接保存；选择后才会发送真实请求验证思考与工具能力，未通过不会保存。' }}</span>
+          <span v-if="props.profile?.reasoning_probe_status" class="small tertiary">当前状态：{{ probeStatusText }}</span>
+          <span v-if="isEdit" class="small tertiary">原生工具：{{ toolProbeStatusText }}</span>
+        </div>
 
       <div v-if="form.protocol === 'anthropic_messages'" class="field">
         <label class="field-label">Anthropic Version Header</label>
@@ -183,7 +140,7 @@
             <n-radio-button value="legacy">兼容 JSON-ReAct</n-radio-button>
           </n-space>
         </n-radio-group>
-        <span class="small tertiary">此设置影响首轮流式兼容策略；工具发送仍受平台开关控制。勾选 Agent 用途后，保存时会验证工具调用及结果回填。</span>
+        <span class="small tertiary">工具发送仍受平台开关控制。选择思考模板并启用 Agent 用途时，保存才会验证工具调用及结果回填。</span>
       </div>
 
       <div class="field">
@@ -196,13 +153,14 @@
           </n-space>
         </n-checkbox-group>
       </div>
+      </div>
     </div>
 
     <template #footer>
       <div style="display: flex; gap: 8px; justify-content: flex-end">
         <n-button @click="$emit('update:show', false)">取消</n-button>
         <n-button type="primary" :loading="saving" @click="handleSave">
-          {{ isEdit ? '测试并更新' : '测试并添加' }}
+          {{ form.reasoning_template_id ? (isEdit ? '测试并更新' : '测试并添加') : (isEdit ? '保存修改' : '添加模型') }}
         </n-button>
       </div>
     </template>
@@ -217,7 +175,7 @@
 </template>
 
 <script setup lang="ts">
-import { findPresetVendor, getVendorProtocolPreset, PROFILE_VENDORS } from '../../utils/profileVendors'
+import { findPresetVendor } from '../../utils/profileVendors'
 import { getModelLogoKey } from '../../utils/providerLogo'
 import ProviderLogo from '../ProviderLogo.vue'
 
@@ -239,8 +197,7 @@ import {
 import { api } from '../../api/http'
 import type {
   Profile,
-  ProfileProbeCreateIn,
-  ProfileProbeUpdateIn,
+  ProfileCreateIn,
   ProtocolType,
   ProfileUsage,
   ReasoningTemplate,
@@ -254,14 +211,11 @@ import { getErrorMessage } from '../../utils/error'
 const props = defineProps<{
   show: boolean
   profile?: Profile | null
-  /** 新建时的默认归属；管理端可选平台，成员页固定 personal。 */
+  /** 新建默认个人归属；旧平台记录编辑时保持原有归属。 */
   scope?: 'platform' | 'personal'
-  /** 仅管理端页面展示归属选择。 */
-  allowScopeChoice?: boolean
   /** 新建时的默认用途；「我的模型」默认勾选 agent，创建后即可在对话中选用。 */
   defaultUsages?: ProfileUsage[]
   initialData?: {
-    vendorKey?: string
     base_url?: string
     full_url?: boolean
     protocol?: ProtocolType
@@ -279,7 +233,7 @@ const saving = ref(false)
 const fetchingModels = ref(false)
 const showFetchModal = ref(false)
 const fetchedModelList = ref<RemoteModel[]>([])
-const selectedVendor = ref<string | null>(null)
+const advancedOpen = ref(false)
 const selectedModelId = ref('')
 const selectedModelOwner = ref<string | undefined>()
 const modelParameterDefinitions = ref<RemoteModelParameter[]>([])
@@ -322,27 +276,26 @@ const form = ref<{
   context_window: number
   max_output_tokens: number
   tool_call_mode: ToolCallMode
-  reasoning_template_id: string
+  reasoning_template_id: string | null
   visibility: 'platform' | 'personal'
 }>({
   name: '',
   protocol: 'openai_chat',
-  base_url: 'https://api.openai.com/v1',
+  base_url: '',
   model: '',
   api_key: '',
   anthropic_version: '2023-06-01',
-  usages: ['target'],
+  usages: ['agent'],
   context_window: 200000,
   max_output_tokens: 8192,
   tool_call_mode: 'native',
   full_url: false,
-  reasoning_template_id: '',
-  visibility: 'platform',
+  reasoning_template_id: null,
+  visibility: 'personal',
 })
 
 const modalTitle = computed(() => {
-  if (isEdit.value) return '编辑模型协议档'
-  return form.value.visibility === 'personal' ? '新增我的私有模型' : '新增平台模型'
+  return isEdit.value ? '编辑模型' : '新增我的模型'
 })
 
 const ALL_PROTOCOL_OPTIONS: Array<{ label: string; value: ProtocolType }> = [
@@ -351,39 +304,25 @@ const ALL_PROTOCOL_OPTIONS: Array<{ label: string; value: ProtocolType }> = [
   { label: 'Anthropic Messages (/messages)', value: 'anthropic_messages' },
 ]
 
-const VENDOR_MAP = Object.fromEntries(PROFILE_VENDORS.map(v => [v.key, v]))
-const selectedVendorConfig = computed(() => selectedVendor.value ? VENDOR_MAP[selectedVendor.value] : null)
-const selectedProtocolPreset = computed(() => getVendorProtocolPreset(selectedVendor.value, form.value.protocol))
-const protocolOptions = computed(() => ALL_PROTOCOL_OPTIONS.map(option => ({
-  ...option,
-  disabled: Boolean(selectedVendorConfig.value && !selectedVendorConfig.value.protocols[option.value]),
-  label: selectedVendorConfig.value && !selectedVendorConfig.value.protocols[option.value]
-    ? `${option.label}（官方未提供）`
-    : option.label,
-})))
-const vendorProtocolHint = computed(() => {
-  const vendor = selectedVendorConfig.value
-  if (!vendor) return ''
-  const supported = ALL_PROTOCOL_OPTIONS
-    .filter(option => vendor.protocols[option.value])
-    .map(option => option.label.split(' (')[0])
-    .join('、')
-  const note = selectedProtocolPreset.value?.note
-  return `${vendor.name} 已核对协议：${supported}。${note ? ` ${note}` : ''}`
-})
 const TEMPLATE_PROVIDER: Record<string, string> = { gemini: 'google' }
-const VENDOR_BY_PROVIDER: Record<string, string> = { google: 'gemini' }
-const reasoningTemplateOptions = computed(() => reasoningTemplates.value.map(template => ({ label: template.name, value: template.id })))
+const reasoningTemplateOptions = computed(() => {
+  const options = reasoningTemplates.value.map(template => ({ label: template.name, value: template.id }))
+  const current = form.value.reasoning_template_id
+  // 目录不可用或旧模板失效时仍保留用户原有配置，不能悄悄替换成别的模板。
+  if (current && !options.some(option => option.value === current)) {
+    options.unshift({ label: props.profile?.reasoning_template_name || '原有模板（保存时重新验证）', value: current })
+  }
+  return options
+})
 const selectedTemplate = computed(() => reasoningTemplates.value.find(template => template.id === form.value.reasoning_template_id) || null)
 const probeStatusText = computed(() => ({ legacy: '旧规则兼容', unverified: '待验证', passed: '已通过', partial: '部分通过', failed: '验证失败' }[props.profile?.reasoning_probe_status || 'legacy']))
 const toolProbeStatusText = computed(() => ({ unverified: '未验证', passed: '往返已通过（单档位）', failed: '未通过，请检查模型或通道配置', skipped: '未执行' }[props.profile?.tool_probe_status || 'unverified']))
-// 连续输入、切换供应商和协议会并发拉取；只有最后一次响应有资格改写模板选择。
+// 目录只在高级设置中加载，连续输入时仅采用最后一次响应，不自动选择模板。
 let templateLoadRevision = 0
-// 用户显式选择后保留；新建及失效配置默认跟随当前模型的推荐。
-const templateSelectionManual = ref(false)
 
 function currentProvider() {
-  const vendor = selectedVendor.value || VENDOR_BY_PROVIDER[props.profile?.provider || ''] || props.profile?.provider || ''
+  const vendor = findPresetVendor(form.value.base_url, form.value.protocol, form.value.name, form.value.reasoning_template_id)
+    || props.profile?.provider || 'newapi'
   return TEMPLATE_PROVIDER[vendor] || vendor
 }
 
@@ -391,10 +330,9 @@ async function loadReasoningTemplates() {
   const revision = ++templateLoadRevision
   const provider = currentProvider()
   const model = form.value.model.trim()
-  if (!provider || !model) {
+  if (!advancedOpen.value || !model) {
     loadingTemplates.value = false
     reasoningTemplates.value = []
-    form.value.reasoning_template_id = ''
     return
   }
   loadingTemplates.value = true
@@ -402,71 +340,23 @@ async function loadReasoningTemplates() {
     const templates = await api.profiles.listReasoningTemplates(provider, form.value.protocol, model)
     if (revision !== templateLoadRevision) return
     reasoningTemplates.value = templates
-    if (!templateSelectionManual.value || !templates.some(template => template.id === form.value.reasoning_template_id)) {
-      form.value.reasoning_template_id = templates[0]?.id || ''
-    }
   } catch (err: unknown) {
     if (revision !== templateLoadRevision) return
     reasoningTemplates.value = []
-    form.value.reasoning_template_id = ''
     message.error(getErrorMessage(err, '获取思考模板失败'))
   } finally {
     if (revision === templateLoadRevision) loadingTemplates.value = false
   }
 }
 
-async function handleSelectVendor(val: string | null) {
-  if (!val || !VENDOR_MAP[val]) return
-  selectedVendor.value = val
-  templateSelectionManual.value = false
-  clearModelParameters()
-  const item = VENDOR_MAP[val]
-  const preset = item.protocols[item.default_protocol]
-  if (!preset) return
-  form.value.api_key = preset.api_key || ''
-  fetchedModelList.value = []
-  form.value.full_url = false
-  form.value.base_url = preset.base_url
-  form.value.protocol = item.default_protocol
-  form.value.context_window = item.context_window || 200000
-  form.value.model = preset.model
-  form.value.name = preset.model ? `${item.name} (${preset.model})` : item.name
-  await loadReasoningTemplates()
-  if (preset.base_url) {
-    message.info(`已快速填充 ${item.name} 厂商端点与协议配置`)
-  } else {
-    message.info(`已切换到 ${item.name} 协议，请填写实际部署地址`)
-  }
-}
-
-async function handleProtocolChange(protocol: ProtocolType) {
-  const vendor = selectedVendorConfig.value
-  const preset = vendor?.protocols[protocol]
-  if (vendor && !preset) {
-    message.warning(`${vendor.name} 未提供该协议的官方快速填充配置`)
-    return
-  }
+function handleProtocolChange(protocol: ProtocolType) {
+  // 选择协议不再触发供应商预设，保留用户填写的 URL、Key 与 Model ID。
   form.value.protocol = protocol
-  if (vendor && preset) {
-    templateSelectionManual.value = false
-    clearModelParameters()
-    fetchedModelList.value = []
-    form.value.full_url = false
-    const selfHosted = vendor.key === 'newapi' || vendor.key === 'ollama'
-    form.value.base_url = selfHosted ? form.value.base_url || preset.base_url : preset.base_url
-    form.value.model = selfHosted ? form.value.model || preset.model : preset.model
-    form.value.context_window = vendor.context_window || 200000
-    form.value.name = form.value.model ? `${vendor.name} (${form.value.model})` : vendor.name
-  }
-  await loadReasoningTemplates()
-  if (vendor && preset && !preset.base_url) {
-    message.info(`${vendor.name} 没有统一公网 Base URL，请填写实际部署地址`)
-  }
 }
 
 async function handleFetchRemoteModels() {
   if (!form.value.base_url.trim()) {
-    message.warning('请先填写 Base URL')
+    message.warning('请先填写服务 URL')
     return
   }
   fetchingModels.value = true
@@ -535,77 +425,57 @@ function onModelSelect(model: RemoteModel) {
   modelParameterDefinitions.value = model.parameters || []
   modelParameterValues.value = {}
   form.value.model = model.id
-  if (!form.value.name || form.value.name.includes('(')) {
-    const vendorName = selectedVendor.value ? VENDOR_MAP[selectedVendor.value]?.name : ''
-    form.value.name = vendorName ? `${vendorName} (${model.id})` : model.id
-  }
-  void loadReasoningTemplates()
   message.info(`已选用模型: ${model.id}`)
 }
 
 async function onBatchCreate(modelIds: string[]) {
   if (!modelIds.length) return
-  if (!form.value.reasoning_template_id) {
-    message.warning('请选择思考模板后再批量测试')
+  if (!form.value.base_url.trim() || !form.value.api_key.trim()) {
+    message.warning('批量添加请填写服务 URL 和 API Key')
     return
   }
   saving.value = true
+  let count = 0
   try {
-    let count = 0
     let toolFailures = 0
     for (const mId of modelIds) {
-      const vendorName = selectedVendor.value ? VENDOR_MAP[selectedVendor.value]?.name : '模型'
-      // 系统推荐随批量中的具体模型重新计算，显式选择的模板则保持不变。
-      let templateId = form.value.reasoning_template_id
-      if (!templateSelectionManual.value) {
-        const candidates = await api.profiles.listReasoningTemplates(currentProvider(), form.value.protocol, mId)
-        templateId = candidates[0]?.id || templateId
-      }
-      const result = await api.profiles.probeCreate({
-        name: `${vendorName} ${mId}`,
-        protocol: form.value.protocol,
-        base_url: form.value.base_url.trim(),
-        full_url: form.value.full_url,
-        model: mId,
-        api_key: form.value.api_key.trim(),
-        anthropic_version: form.value.anthropic_version?.trim() || undefined,
-        usages: form.value.usages,
-        context_window: form.value.context_window,
-        max_output_tokens: form.value.max_output_tokens,
-        tool_call_mode: form.value.tool_call_mode,
-        reasoning_template_id: templateId,
-        visibility: form.value.visibility,
-      })
-      if (!result.ok) {
-        if (count) emit('success')
-        message.error(`${mId}：${result.message}`)
-        return
+      const payload = { ...modelPayload(mId), name: mId.slice(0, 128), visibility: form.value.visibility }
+      if (form.value.reasoning_template_id) {
+        const result = await api.profiles.probeCreate({ ...payload, reasoning_template_id: form.value.reasoning_template_id })
+        if (!result.ok) {
+          message.error(`${mId}：${result.message}`)
+          return
+        }
+        if (result.probe.tool_probe?.status === 'failed') toolFailures++
+      } else {
+        await api.profiles.create(payload)
       }
       count++
-      if (result.probe.tool_probe?.status === 'failed') toolFailures++
     }
     if (toolFailures) message.warning(`已创建 ${count} 个协议档，其中 ${toolFailures} 个原生工具未通过，请检查后再用于 Agent。`, { duration: 10000 })
     else message.success(`已批量创建 ${count} 个模型协议档！`)
     emit('update:show', false)
-    emit('success')
   } catch (err: unknown) {
     message.error(getErrorMessage(err, '批量创建失败'))
   } finally {
     saving.value = false
+    // 部分成功后也刷新列表，避免已保存的模型被后续失败遮住。
+    if (count) emit('success')
   }
 }
 
 watch(
   [() => props.show, () => props.profile],
   ([showVal, profileVal]) => {
+    ++templateLoadRevision
+    loadingTemplates.value = false
     if (showVal) {
-      // 已通过的自选方言保留；版本失效的旧模型重新推荐，避免继续沿用错误映射。
-      templateSelectionManual.value = Boolean(profileVal?.reasoning_template_id
-        && ['passed', 'partial'].includes(profileVal.reasoning_probe_status || ''))
-      selectedVendor.value = props.initialData?.vendorKey
-        || (profileVal ? findPresetVendor(profileVal.base_url, profileVal.protocol, profileVal.name, profileVal.reasoning_template_id) : null)
-        || null
       clearModelParameters()
+      reasoningTemplates.value = []
+      fetchedModelList.value = []
+      showFetchModal.value = false
+      // 有特殊协议或旧模板的编辑默认展开高级区，不丢弃已有验证配置。
+      advancedOpen.value = Boolean(profileVal && (profileVal.protocol !== 'openai_chat' || profileVal.reasoning_template_id))
       if (profileVal) {
         form.value = {
           name: profileVal.name || '',
@@ -614,124 +484,117 @@ watch(
           model: profileVal.model || '',
           api_key: '',
           anthropic_version: profileVal.anthropic_version || '2023-06-01',
-          usages: profileVal.usages ? [...profileVal.usages] : ['target'],
+          usages: profileVal.usages ? [...profileVal.usages] : ['agent'],
           context_window: profileVal.context_window || 200000,
           max_output_tokens: profileVal.max_output_tokens || 8192,
           tool_call_mode: profileVal.tool_call_mode || 'native',
           full_url: profileVal.full_url ?? false,
-          reasoning_template_id: profileVal.reasoning_template_id || '',
-          visibility: profileVal.visibility || props.scope || 'platform',
+          reasoning_template_id: profileVal.reasoning_template_id || null,
+          visibility: profileVal.visibility || props.scope || 'personal',
         }
       } else if (props.initialData) {
         form.value = {
-          name: props.initialData.name ? `${props.initialData.name} 模型` : '',
+          name: props.initialData.name || '',
           protocol: props.initialData.protocol || 'openai_chat',
-          base_url: props.initialData.base_url || 'https://api.openai.com/v1',
+          base_url: props.initialData.base_url || '',
           model: '',
           api_key: '',
           anthropic_version: '2023-06-01',
-          usages: props.defaultUsages ? [...props.defaultUsages] : ['target'],
+          usages: props.defaultUsages ? [...props.defaultUsages] : ['agent'],
           context_window: 200000,
           max_output_tokens: 8192,
           tool_call_mode: 'native',
           full_url: props.initialData.full_url ?? false,
-          reasoning_template_id: '',
-          visibility: props.scope || 'platform',
+          reasoning_template_id: null,
+          visibility: props.scope || 'personal',
         }
       } else {
         form.value = {
           name: '',
           protocol: 'openai_chat',
-          base_url: 'https://api.openai.com/v1',
+          base_url: '',
           model: '',
           api_key: '',
           anthropic_version: '2023-06-01',
-          usages: props.defaultUsages ? [...props.defaultUsages] : ['target'],
+          usages: props.defaultUsages ? [...props.defaultUsages] : ['agent'],
           context_window: 200000,
           max_output_tokens: 8192,
           tool_call_mode: 'native',
           full_url: false,
-          reasoning_template_id: '',
-          visibility: props.scope || 'platform',
+          reasoning_template_id: null,
+          visibility: props.scope || 'personal',
         }
       }
-      void loadReasoningTemplates()
+      if (advancedOpen.value) void loadReasoningTemplates()
     }
   },
   { immediate: true },
 )
 
 watch(
-  [() => form.value.protocol, () => form.value.model],
+  [advancedOpen, () => form.value.protocol, () => form.value.model, () => form.value.base_url],
   () => {
     if (props.show) void loadReasoningTemplates()
   },
 )
 
-async function handleSave() {
-  const name = form.value.name.trim()
-  const model = form.value.model.trim()
-  const baseUrl = form.value.base_url.trim()
+/** 单个与批量添加共用默认值；名称自动取模型 ID，不再要求用户另填。 */
+function modelPayload(model = form.value.model.trim()): ProfileCreateIn {
+  return {
+    name: form.value.name.trim() || model.slice(0, 128),
+    protocol: form.value.protocol,
+    base_url: form.value.base_url.trim(),
+    full_url: form.value.full_url,
+    model,
+    api_key: form.value.api_key.trim(),
+    anthropic_version: form.value.anthropic_version?.trim() || undefined,
+    usages: form.value.usages,
+    context_window: form.value.context_window,
+    max_output_tokens: form.value.max_output_tokens,
+    tool_call_mode: form.value.tool_call_mode,
+  }
+}
 
-  if (!name || !model || !baseUrl) {
-    message.warning('请确保名称、模型标识名及 Base URL 已填写')
+async function handleSave() {
+  if (saving.value) return
+  if (props.profile?.is_builtin) {
+    message.warning('平台内置模型请在服务器环境变量中修改')
     return
   }
-  if (!form.value.reasoning_template_id) {
-    message.warning('请选择思考模板后再测试')
+  if (!form.value.model.trim() || !form.value.base_url.trim()) {
+    message.warning('请填写服务 URL 和 Model ID')
+    return
+  }
+  if (!isEdit.value && !form.value.api_key.trim()) {
+    message.warning('请填写 API Key')
     return
   }
 
   saving.value = true
   try {
-    if (isEdit.value && props.profile?.id) {
-      const payload: ProfileProbeUpdateIn = {
-        name,
-        protocol: form.value.protocol,
-        base_url: baseUrl,
-        full_url: form.value.full_url,
-        model,
-        api_key: form.value.api_key.trim(),
-        anthropic_version: form.value.anthropic_version?.trim() || undefined,
-        usages: form.value.usages,
-        context_window: form.value.context_window,
-        max_output_tokens: form.value.max_output_tokens,
-        tool_call_mode: form.value.tool_call_mode,
-        reasoning_template_id: form.value.reasoning_template_id,
-      }
-      if (form.value.api_key.trim()) {
-        payload.api_key = form.value.api_key.trim()
-      }
-      const result = await api.profiles.probeUpdate(props.profile.id, payload)
+    const payload = modelPayload()
+    const templateId = form.value.reasoning_template_id
+    if (templateId) {
+      // 只有显式模板走探测；旧模板编辑仍必须验证，不静默沿用过期能力。
+      const result = isEdit.value && props.profile?.id
+        ? await api.profiles.probeUpdate(props.profile.id, { ...payload, reasoning_template_id: templateId })
+        : await api.profiles.probeCreate({ ...payload, visibility: form.value.visibility, reasoning_template_id: templateId })
       if (!result.ok) {
         message.error(result.message)
         return
       }
       if (result.probe.tool_probe?.status === 'failed') message.warning(result.message, { duration: 10000 })
       else message.success(result.message)
+    } else if (isEdit.value && props.profile?.id) {
+      await api.profiles.update(props.profile.id, {
+        ...payload,
+        // 用户主动清除旧模板时显式失效探测，不把取消选择误作保留。
+        reasoning_template_id: props.profile.reasoning_template_id ? null : undefined,
+      })
+      message.success('模型已更新')
     } else {
-      const payload: ProfileProbeCreateIn = {
-        name,
-        protocol: form.value.protocol,
-        base_url: baseUrl,
-        full_url: form.value.full_url,
-        model,
-        api_key: form.value.api_key.trim(),
-        anthropic_version: form.value.anthropic_version?.trim() || undefined,
-        usages: form.value.usages,
-        context_window: form.value.context_window,
-        max_output_tokens: form.value.max_output_tokens,
-        tool_call_mode: form.value.tool_call_mode,
-        reasoning_template_id: form.value.reasoning_template_id,
-        visibility: form.value.visibility,
-      }
-      const result = await api.profiles.probeCreate(payload)
-      if (!result.ok) {
-        message.error(result.message)
-        return
-      }
-      if (result.probe.tool_probe?.status === 'failed') message.warning(result.message, { duration: 10000 })
-      else message.success(result.message)
+      await api.profiles.create({ ...payload, visibility: form.value.visibility })
+      message.success('模型已添加，可在自己的对话中选用')
     }
     emit('update:show', false)
     emit('success')
@@ -745,7 +608,8 @@ async function handleSave() {
 
 <style scoped>
 .url-mode{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary)}
-.vendor-picker{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.vendor-picker button{display:flex;min-width:0;flex-direction:column;align-items:center;gap:7px;border:1px solid var(--border-color,#e2e8f0);border-radius:12px;background:var(--bg-card,#fff);color:var(--text-secondary);padding:12px 3px;font:inherit;font-size:11px;cursor:pointer}.vendor-picker button:hover,.vendor-picker button.selected{border-color:#43876e;background:#edf7f1;color:#245f47}
+.advanced-toggle { align-self: flex-start; }
+.advanced-settings { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border-color); }
 
 .profile-form {
   max-height: calc(100dvh - 200px);
@@ -828,5 +692,5 @@ async function handleSave() {
   color: var(--text-tertiary);
   background: rgba(255, 255, 255, 0.04);
 }
-@media(max-width:560px){.form-row{grid-template-columns:1fr}.vendor-picker{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px){.form-row{grid-template-columns:1fr}}
 </style>

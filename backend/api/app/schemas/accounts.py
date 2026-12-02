@@ -81,8 +81,8 @@ class UserOut(OrmOut):
 class ProfileCreate(ApiModel):
     """创建协议档时的可写字段；两类模型的 API Key 仅在本模型出现。"""
 
-    name: str = Field(min_length=1, max_length=128)
-    protocol: Literal["openai_chat", "openai_responses", "anthropic_messages"]
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    protocol: Literal["openai_chat", "openai_responses", "anthropic_messages"] = "openai_chat"
     base_url: str = Field(min_length=1, max_length=1024)
     full_url: bool = False  # 原样使用完整请求地址。
     model: str = Field(min_length=1, max_length=256)
@@ -94,7 +94,7 @@ class ProfileCreate(ApiModel):
     reranker_model: str | None = Field(default=None, max_length=256)
     reranker_api_key: str | None = Field(default=None, max_length=4096)
     anthropic_version: str | None = Field(default=None, max_length=64)
-    usages: list[Literal["target", "agent", "judge"]] = Field(default_factory=list)
+    usages: list[Literal["target", "agent", "judge"]] = Field(default_factory=lambda: ["agent"])
     context_window: int = Field(default=200000, ge=1000, le=10000000, description="上下文窗口大小 (Tokens)")
     max_output_tokens: int = Field(
         default=8192, ge=256, le=131072, description="Agent 单回合模型输出上限 (max_tokens)"
@@ -123,6 +123,16 @@ class ProfileCreate(ApiModel):
                 if k in data and isinstance(data[k], str) and not data[k].strip():
                     data[k] = None
         return data
+
+    @model_validator(mode="after")
+    def default_model_name(self) -> ProfileCreate:
+        """三字段添加自动以 Model ID 命名；仍保留显式名称与特殊协议配置。"""
+        self.base_url = self.base_url.strip()
+        self.model = self.model.strip()
+        if not self.base_url or not self.model:
+            raise ValueError("模型服务地址和 Model ID 不能为空")
+        self.name = self.name or self.model[:128]
+        return self
 
 class ProfileUpdate(ApiModel):
     """更新协议档；空的两类 API Key 均表示不修改既有密文。"""
@@ -203,6 +213,8 @@ class ProfileOut(OrmOut):
     owner_id: str | None = None
     owner_username: str | None = None
     can_manage: bool = False
+    # 内置模型仅通过服务器环境配置，管理端也不能编辑或删除。
+    is_builtin: bool = False
     created_at: Any
     updated_at: Any
 
