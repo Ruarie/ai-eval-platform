@@ -187,15 +187,32 @@ summary: 根据需求生成待确认测试用例
 """
 
 
+_EARLY_TESTCASE_TEMPLATE = """---
+id: skill-testcase
+name: 用例生成
+kind: testcase
+version: 1.0
+enabled: true
+summary: 生成评测测试用例
+---
+## 工作流
+
+1. 确认协议档与生成策略槽位；缺槽发确认卡。
+2. 确认卡 kind=testcase；六策略 LLM 生成、72h 确认超时扫描。
+3. 不得在对话进程内同步生成完整用例集。
+"""
+
+
+@pytest.mark.parametrize("legacy_template", [_LEGACY_TESTCASE_TEMPLATE, _EARLY_TESTCASE_TEMPLATE])
 @pytest.mark.parametrize("customized", [False, True])
-def test_skill_initialization_only_upgrades_unmodified_default(tmp_path, monkeypatch, customized) -> None:
-    """完整旧模板升级到新默认；只改一字的管理员副本也必须原样保留。"""
+def test_skill_initialization_only_upgrades_unmodified_default(tmp_path, monkeypatch, customized, legacy_template) -> None:
+    """两个已发布的完整旧模板升级；只改一字的管理员副本也必须原样保留。"""
     from app.harness.skills.storage import skill_path
 
     monkeypatch.setenv("AGENT_SKILLS_ROOT", str(tmp_path / "skills"))
     target = skill_path("skill-testcase")
     target.parent.mkdir(parents=True)
-    content = _LEGACY_TESTCASE_TEMPLATE + ("\n团队定制：重点验证权限隔离。\n" if customized else "")
+    content = legacy_template + ("\n团队定制：重点验证权限隔离。\n" if customized else "")
     target.write_text(content, encoding="utf-8")
     ensure_skill_files()
     document = read_skill_document("skill-testcase")

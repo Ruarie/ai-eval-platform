@@ -29,6 +29,8 @@ SKILL_KINDS: Final[dict[str, str]] = {"skill-testcase": "testcase"}
 _LEGACY_TEMPLATE_DIGESTS: Final[dict[str, frozenset[str]]] = {
     "skill-testcase": frozenset({
         "94ce908bad6253d73a759f60bcef7e6ae99d49261aefd0b12cb81048840667fc",
+        # 线上存量完整匹配 f8b9844 首次发布的默认模板，不以版本号猜测定制内容。
+        "dbeb34efe8f6b945b1c50227a36d362bc397104731afd4a3eaa3de42febe40ee",
     }),
 }
 _SKILL_ID_RE: Final[re.Pattern[str]] = re.compile(r"^skill-[a-z0-9-]{1,56}$")
