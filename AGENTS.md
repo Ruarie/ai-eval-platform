@@ -1,6 +1,8 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
+> 版本：V2.60 ｜ 审查日期：2026-12-02（停用 Skill 清理与用例生成技能优化：删除基准评测、知识库评测、压测三个模板及注册/选择/前端引用，知识库检索与历史任务/报告保留。唯一 `skill-testcase` 升级 2.0，强化真实来源、分段阅读、需求/测试分支、可执行步骤/可判定预期、确认入队与审核证据边界；具备 `task.create` 的主 AgentLoop 每回合实际注入一次不可变正文/修订快照，只读专家/子专家不加载，管理员编辑下回合生效，真实 Skill 用量与记忆分开归因。仅完整匹配首次发布或上一版的旧默认模板才升级，定制副本保留；升级/编辑/审计恢复共用线程与 Linux 旁路文件写锁，锁内复查指纹，禁止并发覆盖。契约见 API V2.79、PRD V1.74、Agent 文档 V1.7.19，无 REST/WS/数据库增量或迁移。门禁：API 2788 passed/99 skipped，Worker 89 passed/1 skipped，API/shared ruff 通过；前端 typecheck/build 通过、lint 0 error（65 条存量 warning）、单测 189/189、CI=1 e2e 188/188；技能相关回归 90/90 含跨进程互斥和两个历史默认版本，git diff --check 通过。上述为发布前隔离回归，尚未据此声明真实模型质量通过或生产部署成功；未改生产配置/业务数据。）
+>
 > 版本：V2.59 ｜ 审查日期：2026-12-02（用例生成质量修复：① API/Worker 共用思考模板与端点识别，校验已验证档位，后台优先 off，否则最低有效档并给正文预算，真实 JSON 方言接线，不自动换模型或跨个人凭据回退。② 仅删除全部业务字段完全相同的用例，名称、业务扩展列、大小写和内部空白承载的分支均保留；单策略软配额只在总数超限时选择。③ 文本/DOCX/文字层 PDF/XLSX 共用受限安全解析，格式按原名识别，DOCX 保留表格、Excel 读取全表；Agent 发布隔离且不覆盖的 txt 正文供 read 分段访问，无 OCR，后台仍明确裁剪到 20000 字符。④ 入库复查真实正文与实际策略，已有 AI 评审须当前整数 revision、pass、有效 80–100 分且显式整数 case_count 等于实际总条数；编辑使评审过期，清空 checks 或 P0 豁免不可绕过；评审期间编辑以 CONCURRENCY 拒绝旧结果。契约见 API V2.78、PRD V1.73、Agent 文档 V1.7.18，无迁移。门禁：API 2758 passed/99 skipped，Worker 89 passed/1 skipped，API/shared 与 Worker/shared ruff 通过；前端 typecheck/build 通过、lint 0 error（65 条 warning）、单测 187/187、CI=1 e2e 184/184。隔离真实 hy4 复验三批 30/30 保留、无误去重，AI 评审 78 分 needs_fix，ORM 回归确认被门禁拒绝；编号覆盖不等于分支完整。未提交、推送或上线，未改生产配置/业务数据。）
 >
 > 版本：V2.58 ｜ 审查日期：2026-12-02（模型管理简化：平台内置模型由服务器 `PLATFORM_MODEL_BASE_URL`、`PLATFORM_MODEL_API_KEY`、`PLATFORM_MODEL_ID` 三变量配置并设为默认，页面只读且 Key 不存数据库、不回显；用户新增默认个人模型只需 URL、Key、Model ID，移除供应商选择，思考模板与特殊协议保留为可选高级设置；模型目录不再按相同网关借用其他档凭据，旧记录保留，无数据库迁移。契约见 API V2.77、PRD V1.72、Agent 文档 V1.7.17。门禁：API 2656 passed/92 skipped，Worker 62 passed/1 skipped，API/Worker ruff 通过；前端 typecheck/build 通过、lint 0 error（65 条 warning）、单测 187/187、e2e 176/176；部署单测 39 项及 Compose 配置校验通过。仅本地隔离验证，未进行真实供应商联调或生产部署。）
@@ -202,6 +204,7 @@
 | :--- | :--- | :--- |
 | benchmark 基准评测 | 已停用；执行器已从 Worker 移除（2026-12），遗留未结束任务由退役扫描取消，报告只读 | API 只读路由 `backend/api/app/routers/reports.py` |
 | testcase 用例生成 | 真实执行器（六策略 LLM 生成、72h 确认超时扫描） | `backend/worker/app/testcase.py` |
+| Agent 运行时 Skill | 仅保留 `skill-testcase` 默认模板 2.0；具备 `task.create` 的主 AgentLoop 每回合实际加载一次安全校验后的正文/修订快照，管理员编辑下回合生效，子专家/只读专家不加载。仅完整匹配旧默认内容才升级持久化副本，定制内容保留；停用 Skill 不再发布、枚举或加载 | `backend/api/app/harness/skills/`、`backend/api/app/agent/loop_wiring.py` |
 | 需求基线与覆盖 | MVP 已交付：编号抽取、基线确认、用例绑定、覆盖率与自动关联候选；不改用例正文与 revision | `backend/shared/requirements.py`、`backend/api/app/routers/requirements.py` |
 | 用例评审与版本 | MVP 已交付：人工评审请求/结论/评论、AI 历史、版本快照/diff/回滚新草稿；评审状态独立于 status | `backend/api/app/routers/case_reviews.py`、`backend/shared/case_review.py` |
 | 用例质量看板 | MVP 已交付：运行/生成/确认/采纳率/成功率/AI 均分与按天/模型/状态/模块分布；只读聚合 | `backend/api/app/routers/metrics.py`、`frontend/src/views/CasegenQuality.vue` |
@@ -482,3 +485,13 @@ except AppError as exc:
 - `backend/api/tests/test_background_reasoning.py`、`test_document_text.py`、`test_casegen.py`、`test_cases_audit.py`，`backend/worker/tests/test_background_reasoning.py`、`test_case_ai_quality.py`、`test_testcase.py`、`conftest.py`，`frontend/tests/e2e/casesAudit.spec.ts`：最终 HTTP JSON、文档安全/长文读取、分支保留及入库/并发回归。
 - `backend/api/tests/fixtures/casegen_branch_golden.json`、`casegen_repaired_golden.json`：旧真实样本误去重回归与新 30 条/78 分样本拒绝入库回归，无凭据。
 - `docs/AI测试与评估平台-API.md`、`AI测试与评估平台-PRD.md`、`AI测试与评估平台-Agent开发文档.md`、`AI测试与评估平台-用例生成质量修复验证报告.md`：契约、产品/运行边界、实际门禁与未上线说明。
+
+## V2.60 修改代码文件与作用清单（2026-12-02）
+
+- `backend/api/app/harness/skills/{storage,registry,workflows,__init__}.py`、`files/skill-testcase/SKILL.md`：只登记用例生成、模板 2.0、完整旧模板匹配升级、定制保留、升级/编辑/审计恢复共用写锁、不可变正文/修订与接管校验；删除基准评测、知识库评测、压测三个 `SKILL.md`。
+- `backend/api/app/agent/loop_wiring.py`、`experts.py`、`expert_prompts/testcase_agent.md`：能力门控真实加载、下回合刷新、三协议 Skill 用量归因及角色/工作流职责分离。
+- `backend/api/app/agent/workflow_nodes.py`、`router_node.py`、`harness/orchestration/{plan,confirm_spec}.py`、`harness/contracts/artifacts.py`：移除旧技能选择引用，旧任务拒绝与图内安全收尾。
+- `frontend/src/agent/skillLabels.ts`、`api/http.ts`、`components/admin/AgentSkillsPanel.vue`、`components/modals/AgentSkillFileModal.vue`、`views/Dispatch.vue`：唯一目录/Mock/标签/星图节点及编辑下回合生效；保留历史任务与标识色。
+- `backend/api/tests/test_harness_skills.py`、`test_agent_skill_admin.py`、`test_agent_experts.py`、`test_loop_wiring.py`、`test_hybrid_h0_foundation.py`、`test_hybrid_h2_workflow.py`、`test_hybrid_h3_taor.py`：安全读写、定制保留、真实请求/回合快照、角色边界、旧 ID 拒绝及三协议用量回归。
+- `frontend/tests/skillLabels.test.mjs`、`agent-skills-fixture.html`、`e2e/agentSkills.spec.ts`、`e2e/dispatchIntegration.spec.ts`：唯一目录、按需预览、修订保存/刷新、冲突草稿与星图；纯内存夹具不接触生产 API/配置。
+- `docs/AI测试与评估平台-API.md`、`AI测试与评估平台-PRD.md`、`AI测试与评估平台-Agent开发文档.md`：同步唯一技能、能力门控、回合生效、质量边界和当前兼容契约。

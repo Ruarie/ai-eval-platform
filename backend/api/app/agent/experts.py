@@ -57,7 +57,7 @@ EXPERTS: tuple[ExpertDef, ...] = (
     ExpertDef(
         expert_id=DEFAULT_EXPERT_ID,
         name="通用助手",
-        description="平台默认助手：对话、工作区文件、评测任务入队与查询。",
+        description="平台默认助手：对话、工作区文件、用例生成任务入队与查询。",
         badge="通用",
         default=True,
     ),

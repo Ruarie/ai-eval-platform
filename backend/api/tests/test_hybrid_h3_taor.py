@@ -174,10 +174,10 @@ def test_plan_node_parses_and_initializes_state() -> None:
 def test_plan_node_l0_fallback_on_bad_protocol() -> None:
     """模型输出非 plan.v1 → build_plan L0 降级（技能合并、3–7 步）。"""
     node = make_plan_node(_ScriptedGateway("抱歉，这不是 JSON"))
-    update = node(_state("对数据集 D 跑一次基准评测"))
+    update = node(_state("按登录需求生成测试用例"))
     steps = update["plan"]["slots"]["steps"]
     assert 3 <= len(steps) <= 7
-    assert "基准评测" in update["plan"]["intent"]
+    assert "生成测试用例" in update["plan"]["intent"]
 
 
 def test_plan_node_l0_fallback_on_model_error() -> None:
@@ -185,9 +185,9 @@ def test_plan_node_l0_fallback_on_model_error() -> None:
 
     gateway = _ScriptedGateway()
     gateway._errors = [AppError(ErrorCode.UPSTREAM, "上游 5xx")]
-    update = make_plan_node(gateway)(_state("对 profile-A 跑一次基准评测"))
+    update = make_plan_node(gateway)(_state("按登录需求生成测试用例"))
     assert 3 <= len(update["plan"]["slots"]["steps"]) <= 7
-    assert update["plan"]["skill_id"] == "skill-benchmark"
+    assert update["plan"]["skill_id"] == "skill-testcase"
 
 
 def test_plan_node_rejects_step_count_out_of_range() -> None:
@@ -197,10 +197,10 @@ def test_plan_node_rejects_step_count_out_of_range() -> None:
         '"steps":["读取报告","给出结论"]',
     )
     node = make_plan_node(_ScriptedGateway(plan_2_steps))
-    update = node(_state("对数据集 D 跑一次基准评测"))
+    update = node(_state("按登录需求生成测试用例"))
     steps = update["plan"]["slots"]["steps"]
     assert 3 <= len(steps) <= 7
-    assert update["plan"]["skill_id"] == "skill-benchmark"  # L0 已正确判技能
+    assert update["plan"]["skill_id"] == "skill-testcase"  # L0 仅返回已登记的可执行技能
 
 
 # ─── 3. discover 节点：视野收窄与 fail-fast ───

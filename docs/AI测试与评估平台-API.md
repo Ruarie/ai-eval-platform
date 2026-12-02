@@ -6,13 +6,13 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V2.78 |
-| 本轮审查日期 | 2026-12-02（后台思考参数统一接线、分支保守去重、需求文档共享解析与入库质量门禁） |
+| 文档版本 | V2.79 |
+| 本轮审查日期 | 2026-12-02（移除停用 Skill、优化用例生成流程并接入 AgentLoop 回合快照） |
 | 上一轮审查 | 2026-12-01（V2.75 同步调用模型接口与远程命令并发上限） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
-| 对应 PRD | V1.73（功能唯一权威） |
+| 对应 PRD | V1.74（功能唯一权威） |
 | 对应设计规范 | V1.12（错误码文案、确认卡字段名、调度中心规范） |
-| 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.18（AgentLoop 单入口；JSON 仍以本文为准） |
+| 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.19（AgentLoop 单入口；JSON 仍以本文为准） |
 | 对应前端计划 | AgentLoop 前端计划 V0.5 |
 | 对应后端计划 | V1.5 |
 | 撰写日期 | 2026-08-18 |
@@ -985,11 +985,15 @@ Embedding 与 Reranker 的 URL、模型和 Key 与主模型使用相同的“按
 
 ---
 
-### 3.6.2 Agent 技能与 Prompt 编排（V1.58 受控）
+### 3.6.2 Agent 技能与 Prompt 编排（V2.79 受控）
 
-技能文件统一存放于运行时 `skills/<skill_id>/SKILL.md`（容器默认 `/data/skills`）。文件头部必须恰为 `id`、`name`、`kind`、`version`、`enabled`、`summary` 六个字段，并以 `## 工作流` 开始正文。目录阶段只读取固定上限的头部生成 Skill Hint；仅在本轮规划选中 `skill_id` 后读取完整正文。所有读取先验证目标 `SKILL.md` 存在；`skill-rag` 仍因引擎未接入保持 `enabled=false`，不得编辑为启用。
+平台只登记 `skill-testcase`（用例生成）；停用的基准评测、知识库评测和压测 Skill 已移除文件与目录项，旧 ID 不再允许读取、编辑或运行。知识库检索与历史任务/报告查询不受影响。技能文件统一存放于运行时 `skills/<skill_id>/SKILL.md`（容器默认 `/data/skills`）。文件头部必须恰为 `id`、`name`、`kind`、`version`、`enabled`、`summary` 六个字段，并以 `## 工作流` 开始正文。
 
-管理端只有既有已登录成员可使用下列 `/api/admin/*` 接口；每次写入均写 `AuditLog`，审计明细只记录技能 ID、修订指纹或字符数，绝不保存技能/提示词正文或凭据。会话沙箱中的 `read/write/edit` 只能作用于会话工作区，不能通过这些工具修改运行时 `skills/` 或 Prompt 配置。
+目录阶段只读取固定上限的头部生成 Skill Hint。AgentLoop 主运行只有在本轮工具视野包含 `task.create` 时，才读取唯一用例生成 Skill 的完整正文与 revision，并作为不可变回合快照注入模型请求；子专家和不具备用例生成能力的专家不加载。咨询回合仍禁止建单或为任务参数无端澄清。legacy 显式回放继续按本轮规划选中的已登记 ID 加载，不生成已移除 Skill 的索引。技能缺失、禁用、包含疑似凭据/接管性措辞或规格不合法时 fail-closed，不回退硬编码工作流。
+
+核心安全、权限、工具白名单、确认与任务状态机优先于 Skill；Skill 不新增工具、权限、后台任务类型或 WS 字段。管理员更新从下一回合生效，正在执行的回合不重读。`context_meter.breakdown.skill` 只统计实际注入本次模型请求的 Skill 段，未注入为 0，分项合计与输入估算保持一致。启动初始化只创建已登记技能；已有副本仅在完整内容指纹等于旧版未修改内置模板时升级，管理员定制内容原样保留。持久卷中遗留的停用文件不再枚举或加载，不在启动时删除用户文件。
+
+管理端只有已登录管理员可使用下列 `/api/admin/*` 接口；每次写入均写 `AuditLog`，审计明细只记录技能 ID、修订指纹或字符数，绝不保存技能/提示词正文或凭据。会话沙箱中的 `read/write/edit` 只能作用于会话工作区，不能通过这些工具修改运行时 `skills/` 或 Prompt 配置。
 
 #### `GET /api/admin/skills`
 
@@ -997,17 +1001,17 @@ Embedding 与 Reranker 的 URL、模型和 Key 与主模型使用相同的“按
 
 ```json
 {
-  "items": [{"id":"skill-benchmark","name":"基准评测","kind":"benchmark","version":"1.0","enabled":true,"summary":"执行大模型基准评测"}]
+  "items": [{"id":"skill-testcase","name":"用例生成","kind":"testcase","version":"2.0","enabled":true,"summary":"核实需求来源与测试分支，生成可执行、可审核的用例草稿"}]
 }
 ```
 
 #### `GET /api/admin/skills/{skill_id}`
 
-管理员预览单个 `SKILL.md` 完整文本，返回 `{ "id", "content", "revision", "metadata" }`。文件不存在返回 `NOT_FOUND`；头部或正文不符合上述统一规格返回 `VALIDATION`。
+管理员预览单个 `SKILL.md` 完整文本，返回 `{ "id", "content", "revision", "metadata" }`。未登记 ID（包括已移除 ID）或文件不存在返回 `NOT_FOUND`；头部或正文不符合上述统一规格返回 `VALIDATION`。
 
 #### `PUT /api/admin/skills/{skill_id}`
 
-body：`{ "content":"...", "expected_revision":"16位修订指纹" }`。服务端先验证 ID、文件存在、固定头部、`kind` 与平台任务类型、启用状态和正文，再以原子写入保存。`expected_revision` 不匹配返回 `CONCURRENCY`，前端必须重新预览后再提交。
+body：`{ "content":"...", "expected_revision":"16位修订指纹" }`。服务端先验证 ID、文件存在、固定头部、`kind` 与平台任务类型、启用状态、正文及疑似凭据/接管性措辞，再以原子写入保存。启动升级、编辑和审计恢复共用写入互斥，在锁内重新读取并复查指纹，Linux Compose 多进程通过保留的旁路文件锁协同。`expected_revision` 不匹配返回 `CONCURRENCY`，前端必须重新预览后再提交，旧修订不能覆盖已保存的内容。写入不改变当前活动回合的 Skill 快照。
 
 #### `GET /api/admin/agent-prompts/{profile_id}` / `PUT /api/admin/agent-prompts/{profile_id}`
 
@@ -5321,4 +5325,17 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - `frontend/src/views/Cases.vue`、`api/types.ts`、`api/http.ts`：DOCX/PDF 上传校验与 OCR 提示、独立结构/评审提示及 Mock 修订契约。
 - `backend/api/tests/test_background_reasoning.py`、`test_document_text.py`、`test_casegen.py`、`test_cases_audit.py`、`backend/worker/tests/test_background_reasoning.py`、`test_case_ai_quality.py`、`test_testcase.py`、`conftest.py`、`frontend/tests/e2e/casesAudit.spec.ts`：最终 HTTP JSON、解析安全/沙箱读取、分支保留及完整/失败/过期/部分评审回归。
 - `backend/api/tests/fixtures/casegen_branch_golden.json`、`casegen_repaired_golden.json`、`docs/AI测试与评估平台-用例生成质量修复验证报告.md`：脱敏真实样本、78 分拒绝入库证据及分层验证边界。
+
+## V2.79 唯一用例生成 Skill（2026-12-02）
+
+当前技能与管理接口契约见 §3.6.2。只登记 `skill-testcase`；旧 ID 不再读写或运行，遗留持久卷文件不枚举/加载。具备 `task.create` 的主 AgentLoop 每回合加载一次安全校验后的正文与 revision，管理员编辑下回合生效，默认升级只精确匹配未修改旧模板。实际注入的技能段计入既有上下文仪表，核心权限、确认入队、后台生成和人工入库流程不变。不新增 REST/WS 路径、字段、数据库列或迁移。
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/harness/skills/`：删除三个停用模板与注册项，优化 `skill-testcase` 2.0、按完整内容安全升级及读取/编辑校验。
+- `backend/api/app/agent/loop_wiring.py`、`experts.py`、`expert_prompts/testcase_agent.md`：能力门控、不可变回合正文/修订注入、真实技能用量及唯一工作流来源。
+- `backend/api/app/agent/workflow_nodes.py`、`harness/orchestration/{plan,confirm_spec}.py`、`harness/contracts/artifacts.py`：清理旧技能选择引用，保留停用业务拒绝。
+- `frontend/src/agent/skillLabels.ts`、`api/http.ts`、`components/admin/AgentSkillsPanel.vue`、`components/modals/AgentSkillFileModal.vue`、`views/Dispatch.vue`：唯一目录/星图与编辑生效提示，保留历史任务标识色。
+- 技能、管理接口、Loop 装配、legacy 规划与前端目录/编辑测试：唯一目录、旧 ID 拒绝、安全读取、回合刷新、定制保留及三协议用量归因回归。
+- `frontend/tests/skillLabels.test.mjs`、`agent-skills-fixture.html`、`e2e/agentSkills.spec.ts`、`e2e/dispatchIntegration.spec.ts`：纯内存管理页夹具、目录与修订编辑/冲突回归。
 

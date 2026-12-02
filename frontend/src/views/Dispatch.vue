@@ -453,18 +453,14 @@ const R_SKILL = 152   // 技能 Agent 内环半径
 const R_WORKER = 258  // Worker 外环半径
 const MAX_QUEUE_CHIPS = 8 // 队列轨道最多平铺的工单数，溢出以 +N 提示
 
-// 四大业务技能域（PRD §5.5.2）：角度采用屏幕坐标系（y 轴向下，90° 为正下方）
+// 仅展示当前可执行的用例技能（PRD §5.5.2）；停用任务仍可在历史列表中追溯。
 const SKILL_DEFS = [
-  { kind: 'benchmark' as TaskKind, name: 'Benchmark', fullName: 'Benchmark 基准评测', icon: '📊', color: 'var(--c-datasets)', angle: -90, desc: '模型评测 · 数据集 · 先评后压' },
-  { kind: 'rag' as TaskKind, name: 'RAG', fullName: 'RAG 质量评估', icon: '🔍', color: 'var(--c-kb)', angle: 0, desc: '知识库 · 黄金 QA · 4 模式检索' },
-  { kind: 'stress' as TaskKind, name: 'Stress', fullName: '共享压测', icon: '⚡', color: 'var(--c-stress)', angle: 90, desc: '继承父任务 · SLA 拐点定位' },
-  { kind: 'testcase' as TaskKind, name: 'Testcase', fullName: '用例生成', icon: '🧩', color: 'var(--c-cases)', angle: 180, desc: 'PRD/OpenAPI · 6 大策略配比' },
+  { kind: 'testcase' as TaskKind, name: 'Testcase', fullName: '用例生成', icon: '🧩', color: 'var(--c-cases)', angle: -90, desc: '需求与分支覆盖 · 6 大策略 · 草稿审核' },
 ]
 
-/** 业务标识色（工单芯片左侧色条） */
+/** 历史任务类型的标识色仍保留，但不把它们显示为当前可执行的 Skill。 */
 function kindColor(kind: TaskKind): string {
-  const def = SKILL_DEFS.find(s => s.kind === kind)
-  return def ? def.color : 'var(--text-tertiary)'
+  return ({ benchmark: 'var(--c-datasets)', rag: 'var(--c-kb)', stress: 'var(--c-stress)', testcase: 'var(--c-cases)' })[kind] || 'var(--text-tertiary)'
 }
 
 /** 文本截断：星图芯片宽度有限，超长标签省略号收尾。 */

@@ -1,7 +1,7 @@
 """技能文件存储：统一 ``skills/<skill_id>/SKILL.md`` 规格与按需读取。
 
-技能目录只读取固定大小的 YAML 风格头部以生成 Hint；模型选中某技能后才读取
-完整工作流正文。运行环境可通过 ``AGENT_SKILLS_ROOT`` 把可编辑副本放到
+技能目录只读取固定大小的 YAML 风格头部以生成 Hint；具备用例生成能力的
+主运行按回合读取完整工作流快照。运行环境可通过 ``AGENT_SKILLS_ROOT`` 把可编辑副本放到
 ``/data/skills``，避免修改镜像内的代码文件后在重建时丢失。
 """
 
@@ -9,37 +9,36 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from threading import RLock
 from typing import Final
 
 from app.errors import AppError, ErrorCode
-from app.harness.prompts.system import assert_no_secret_leak
+from app.harness.prompts.system import assert_no_secret_leak, assert_no_takeover
 
 SKILL_FILENAME: Final[str] = "SKILL.md"
 HEADER_READ_LIMIT: Final[int] = 8192
-SKILL_IDS: Final[tuple[str, ...]] = (
-    "skill-benchmark",
-    "skill-testcase",
-    "skill-rag",
-    "skill-stress",
-)
-SKILL_KINDS: Final[dict[str, str]] = {
-    "skill-benchmark": "benchmark",
-    "skill-testcase": "testcase",
-    "skill-rag": "rag",
-    "skill-stress": "stress",
+SKILL_IDS: Final[tuple[str, ...]] = ("skill-testcase",)
+SKILL_KINDS: Final[dict[str, str]] = {"skill-testcase": "testcase"}
+# 仅精确匹配未修改的旧内置全文才升级；版本号相同的管理员定制文件绝不覆盖。
+_LEGACY_TEMPLATE_DIGESTS: Final[dict[str, frozenset[str]]] = {
+    "skill-testcase": frozenset({
+        "94ce908bad6253d73a759f60bcef7e6ae99d49261aefd0b12cb81048840667fc",
+        # 线上存量完整匹配 f8b9844 首次发布的默认模板，不以版本号猜测定制内容。
+        "dbeb34efe8f6b945b1c50227a36d362bc397104731afd4a3eaa3de42febe40ee",
+    }),
 }
-RUNTIME_DISABLED_SKILLS: Final[frozenset[str]] = frozenset(
-    {"skill-benchmark", "skill-rag", "skill-stress"}
-)
 _SKILL_ID_RE: Final[re.Pattern[str]] = re.compile(r"^skill-[a-z0-9-]{1,56}$")
 _REQUIRED_HEADER_KEYS: Final[frozenset[str]] = frozenset(
     {"id", "name", "kind", "version", "enabled", "summary"}
 )
+# 本地线程与 Linux 多进程共用写入互斥；读取仍只依赖完整文件的原子替换。
+_SKILL_WRITE_LOCK = RLock()
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,11 +55,16 @@ class SkillMetadata:
 
 @dataclass(frozen=True, slots=True)
 class SkillDocument:
-    """供管理页预览的完整技能文件与乐观并发修订标识。"""
+    """供管理预览及回合注入的不可变全文与乐观并发修订标识。"""
 
     metadata: SkillMetadata
     content: str
     revision: str
+
+    @property
+    def workflow(self) -> str:
+        """从同一个已校验全文快照提取正文，不重读磁盘造成修订漂移。"""
+        return self.content.split("\n---\n", 1)[1].strip()
 
 
 def _template_root() -> Path:
@@ -87,22 +91,54 @@ def skill_path(skill_id: str) -> Path:
     return get_skills_root() / _validate_skill_id(skill_id) / SKILL_FILENAME
 
 
+@contextmanager
+def _skill_mutation_lock(target: Path) -> Iterator[None]:
+    """将指纹复查与替换串行化，防止启动升级覆盖已保存的定制内容。
+
+    Linux Compose 的多个 API 进程通过保留的旁路文件锁协同；不能锁住会被
+    原子替换的 SKILL.md 本身，也不能删除锁文件造成不同进程持有不同 inode。
+    Windows 本地开发仅使用线程锁，不承担 Linux 多进程部署语义。
+    """
+    with _SKILL_WRITE_LOCK:
+        if os.name == "nt":
+            yield
+            return
+        import fcntl
+
+        try:
+            descriptor = os.open(target.parent / ".skill-write.lock", os.O_CREAT | os.O_RDWR, 0o600)
+        except OSError:
+            raise AppError(ErrorCode.CONCURRENCY, "技能文件写入锁不可用，请稍后重试") from None
+        with os.fdopen(descriptor, "r+", encoding="utf-8") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX)
+            except OSError:
+                raise AppError(ErrorCode.CONCURRENCY, "技能文件写入锁不可用，请稍后重试") from None
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 def ensure_skill_files() -> None:
-    """首次启动把内置模板复制到持久化 skills 目录；已有文件绝不覆盖。"""
+    """仅初始化已登记模板，或升级精确匹配的旧默认副本；保留管理员定制。"""
     target_root = get_skills_root()
     template_root = _template_root()
     for skill_id in SKILL_IDS:
         target = target_root / skill_id / SKILL_FILENAME
-        if target.is_file():
-            continue
         source = template_root / skill_id / SKILL_FILENAME
         if not source.is_file():
             raise RuntimeError(f"内置技能模板缺失：{skill_id}")
         if target.resolve() == source.resolve():
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
-        os.chmod(target, 0o600)
+        with _skill_mutation_lock(target):
+            # 等待其他写入完成后再判断旧模板，不能用等待前的指纹决定覆盖。
+            if target.is_file():
+                digest = sha256(target.read_bytes()).hexdigest()
+                if digest not in _LEGACY_TEMPLATE_DIGESTS.get(skill_id, frozenset()):
+                    continue
+            _write_skill_document(target, _normalize_skill_document(skill_id, source.read_text("utf-8")))
 
 
 def skill_file_exists(skill_id: str) -> bool:
@@ -136,11 +172,9 @@ def _parse_header(header: str, *, expected_skill_id: str) -> SkillMetadata:
         raise AppError(ErrorCode.VALIDATION, "技能文件 kind 与平台任务类型不一致")
     if values["enabled"] not in {"true", "false"}:
         raise AppError(ErrorCode.VALIDATION, "技能文件 enabled 必须为 true 或 false")
-    file_enabled = values["enabled"] == "true"
-    # 持久卷中的旧技能文件不会随镜像更新；下线技能即使旧头部仍写 true，运行时也必须关闭。
-    if expected_skill_id not in RUNTIME_DISABLED_SKILLS and not file_enabled:
+    enabled = values["enabled"] == "true"
+    if not enabled:
         raise AppError(ErrorCode.VALIDATION, "技能文件启用状态与平台能力状态不一致")
-    enabled = file_enabled and expected_skill_id not in RUNTIME_DISABLED_SKILLS
     if len(values["name"]) > 64 or len(values["summary"]) > 240 or len(values["version"]) > 32:
         raise AppError(ErrorCode.VALIDATION, "技能文件头部字段长度超限")
     return SkillMetadata(
@@ -156,6 +190,7 @@ def _parse_header(header: str, *, expected_skill_id: str) -> SkillMetadata:
 def _split_document(content: str, *, skill_id: str) -> tuple[SkillMetadata, str]:
     """验证完整文件并分离元数据与工作流正文。"""
     assert_no_secret_leak(content)
+    assert_no_takeover(content)
     marker = "\n---\n"
     end = content.find(marker, 4)
     if end < 0:
@@ -201,8 +236,7 @@ def read_skill_document(skill_id: str) -> SkillDocument:
 def load_skill_workflow_file(skill_id: str) -> str:
     """选中技能后才读取完整正文，实现工作流的渐进式披露。"""
     document = read_skill_document(skill_id)
-    _metadata, workflow = _split_document(document.content, skill_id=document.metadata.skill_id)
-    return workflow
+    return document.workflow
 
 
 def _write_skill_document(target: Path, content: str) -> None:
@@ -227,22 +261,27 @@ def _normalize_skill_document(skill_id: str, content: str) -> str:
 
 def update_skill_document(skill_id: str, content: str, expected_revision: str) -> SkillDocument:
     """以修订指纹保护并原子写入单个 SKILL.md，禁止跨技能覆盖。"""
-    current = read_skill_document(skill_id)
-    if expected_revision != current.revision:
-        raise AppError(ErrorCode.CONCURRENCY, "技能文件已被其他修改覆盖，请重新预览后再保存")
-    normalized = _normalize_skill_document(skill_id, content)
-    header = normalized.split("\n---\n", 1)[0]
-    if skill_id in RUNTIME_DISABLED_SKILLS and re.search(r"(?m)^enabled\s*:\s*true\s*$", header):
-        raise AppError(ErrorCode.VALIDATION, "评测与压测技能已停用，不能重新启用")
-    _write_skill_document(skill_path(skill_id), normalized)
-    return read_skill_document(skill_id)
+    target = skill_path(skill_id)
+    if not target.is_file():
+        raise AppError(ErrorCode.NOT_FOUND, "技能文件不存在")
+    with _skill_mutation_lock(target):
+        current = read_skill_document(skill_id)
+        if expected_revision != current.revision:
+            raise AppError(ErrorCode.CONCURRENCY, "技能文件已被其他修改覆盖，请重新预览后再保存")
+        normalized = _normalize_skill_document(skill_id, content)
+        _write_skill_document(target, normalized)
+        return read_skill_document(skill_id)
 
 
 def restore_skill_document(skill_id: str, content: str, expected_revision: str) -> SkillDocument:
     """仅当本次写入仍是最新修订时恢复旧文件，供审计失败补偿使用。"""
-    current = read_skill_document(skill_id)
-    if current.revision != expected_revision:
-        raise AppError(ErrorCode.CONCURRENCY, "技能文件已被其他修改覆盖，无法自动恢复")
-    normalized = _normalize_skill_document(skill_id, content)
-    _write_skill_document(skill_path(skill_id), normalized)
-    return read_skill_document(skill_id)
+    target = skill_path(skill_id)
+    if not target.is_file():
+        raise AppError(ErrorCode.NOT_FOUND, "技能文件不存在")
+    with _skill_mutation_lock(target):
+        current = read_skill_document(skill_id)
+        if current.revision != expected_revision:
+            raise AppError(ErrorCode.CONCURRENCY, "技能文件已被其他修改覆盖，无法自动恢复")
+        normalized = _normalize_skill_document(skill_id, content)
+        _write_skill_document(target, normalized)
+        return read_skill_document(skill_id)

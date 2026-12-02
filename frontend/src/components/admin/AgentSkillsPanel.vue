@@ -5,7 +5,7 @@
       <div class="panel-header-row">
         <div class="panel-title-area">
           <span class="panel-title-text">Agent 技能编排</span>
-          <span class="tag-soft">统一 SKILL.md · 内置技能与专家角色</span>
+          <span class="tag-soft">唯一内置用例生成 Skill · 编辑后下回合生效</span>
         </div>
 
         <div class="panel-actions-area">
