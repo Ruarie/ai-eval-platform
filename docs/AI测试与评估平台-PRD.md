@@ -6,8 +6,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V1.72 |
-| 本轮审查日期 | 2026-12-02（平台内置一个服务器环境变量模型；用户自定义模型只填 URL、Key、Model ID；新增弹窗移除供应商选择） |
+| 文档版本 | V1.73 |
+| 本轮审查日期 | 2026-12-02（需求文档解析、后台思考接线、测试分支去重与入库质量门禁） |
 | 文档状态 | V1.31 已实现三类准备专家与受控草稿；V1.30 的完整计划/报告连接仍待实现，后台恢复与专家通讯仍待 P2/P3 |
 | 撰写日期 | 2026-08-17 |
 | 本轮修订 | 2026-09-26：V1.47 新增“我的记忆”，支持个人／个人工作区范围的主动保存、更正、撤回及私有主会话按预算召回；语义向量检索和自动抽取仍未交付。 |
@@ -1726,3 +1726,22 @@ Agent 会话顶栏新增「历史轨迹」：读取已持久化的 `agent_events
 - `backend/api/tests/test_platform_model.py`、`test_profile_schemas.py`、`test_profile_access.py`、`test_profile_credential_scope.py`、`backend/worker/tests/test_platform_model.py`、`frontend/tests/e2e/modelManagement.spec.ts`：最小添加、只读、旧配置兼容及账号隔离验证。
 
 真实供应商连通与生产上线尚未验收；此次只完成代码和本地隔离回归，不改真实服务器配置。
+
+## V1.73 需求到用例的质量闭环（2026-12-02）
+
+需求来源支持文本、DOCX、带文字层的 PDF 和 XLSX，损坏/加密/纯扫描文件给出明确失败提示，不把乱码当需求、不新增 OCR。DOCX 保留需求表格行，Excel 不再只读第一工作表前 80 行。需求解析上限为输入及 ZIP 展开各 32 MiB、ZIP 2000 条目、正文 100 万字符、Excel 累计 10 万行/1024 列、PDF 500 页；超限要求拆分，公开错误不包含内部路径。Agent 可分段读取解析后的长文，后台生成仍只使用前 20000 字符并明确标注截断，不能把编号覆盖当作长文全覆盖。
+
+后台用例调用遵循用户模型已验证的思考模板，优先使用支持关闭思考的档位，避免仅思考而没有正文；三字段无模板模型保持兼容，不自动切换模型。去重仅删除全部业务字段完全相同的条目，包括名称与业务扩展列，不归一大小写或内部空白：同一 FR 下不同角色、状态、输入、预期及策略必须保留，总数未超用户上限时不按单策略软配额删掉有效分支。策略自检按用户实际选择和目标规模检查，不对「只生成正向」或小目标强套六策略。
+
+草稿可保留待澄清项供人工补齐；确认入库须有名称、执行步骤、明确预期且没有显式待澄清。已知生成配比时检查可达的策略缺项与反向/边界占比；手工草稿无配比不套默认。P0 编号豁免不能绕过正文完整性和评审门禁。
+
+AI 评审可选，但做过之后必须当前修订评审通过（pass、有效分数 80–100）且显式评审条数等于当前全部实际用例数才可确认；缺失条数或只评审部分用例不算通过。编辑、导入或修改列定义使原评审过期，需要重评；保存或清空显示不能删除评审历史以绕过失败结论。异步评审期间发生编辑时不批准新版本。人工评审工作流状态仍独立，不额外强制指定评审人。结构门禁与模型评分均不是语义正确性的绝对保证，编号齐全仍须检查分支、时序、边界和业务预期。
+
+### 修改代码文件与作用清单
+
+- `backend/shared/reasoning_templates.py`、`model_provider.py` 及 API/Worker 调用入口：共享思考方言、探测修订门禁、后台档位选择与凭据隔离。
+- `backend/shared/document_text.py`、`backend/api/app/agent/attachments.py`、API/Worker 来源读取及依赖：安全解析、UUID Office 文件、解析硬上限与原件隔离的长文分段读取。
+- `backend/shared/casegen.py`、`case_preview.py`、`backend/api/app/routers/cases.py`、`backend/worker/app/case_ai.py`：精确业务去重、实际策略自检、评审字段与条数、修订复核及确认门禁。
+- `frontend/src/views/Cases.vue`、`api/types.ts`、`api/http.ts`、`frontend/tests/e2e/casesAudit.spec.ts`：DOCX/PDF 来源入口与质量失败/过期/不完整评审流程。
+- API 的 `test_background_reasoning.py`、`test_document_text.py`、`test_casegen.py`、`test_cases_audit.py`，Worker 的 `test_background_reasoning.py`、`test_case_ai_quality.py`、`test_testcase.py` 及两份 `casegen_*_golden.json`：参数、解析、分支保留和真实 78 分样本的入库拒绝回归。
+- `docs/AI测试与评估平台-用例生成质量修复验证报告.md`：实际验证结果、覆盖与评分区别、已知边界及未上线说明。

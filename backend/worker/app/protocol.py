@@ -21,6 +21,11 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from shared.model_urls import model_request_url
+from shared.reasoning_templates import (
+    TemplateConfigError,
+    apply_template_options,
+    background_reasoning,
+)
 from shared.responses import response_body, response_text, response_usage
 
 # 契约支持的两类协议（与 protocol_profiles 的 CHECK 约束一致）
@@ -140,13 +145,21 @@ def call_protocol(
     max_tokens: int = 1024,
     anthropic_version: str | None = None,
     timeout_s: float = DEFAULT_TIMEOUT_S,
+    reasoning_template_id: str | None = None,
+    reasoning_probe: object = None,
 ) -> AdapterResult:
-    """按协议适配调用被测模型并返回统一结构的结果对象。"""
+    """按协议调用模型；显式模板使用已验证后台档位，未配置时保持旧协议兼容。"""
     if protocol not in SUPPORTED_PROTOCOLS:
         raise ProtocolCallError("VALIDATION", f"协议不受支持：{protocol}")
 
     try:
+        max_tokens, template_options = background_reasoning(
+            template_id=reasoning_template_id, probe=reasoning_probe,
+            base_url=base_url, model=model, protocol=protocol, max_tokens=max_tokens,
+        )
         url = model_request_url(base_url, protocol, full_url=full_url)
+    except TemplateConfigError as exc:
+        raise ProtocolCallError("VALIDATION", str(exc)) from exc
     except ValueError as exc:
         raise ProtocolCallError("VALIDATION", "模型服务地址不合法") from exc
     base = base_url
@@ -162,7 +175,7 @@ def call_protocol(
         }
         # 推理模型默认输出 thinking 块，小预算下会吃掉全部输出 tokens 导致正文为空。
         # 与 api 侧一致：xiaomimimo 系列与阿里云 MaaS 网关（deepseek-v4 / glm 等）显式关闭思考提速并避免正文为空
-        if "xiaomimimo" in base or "maas.aliyuncs.com" in base:
+        if not reasoning_template_id and ("xiaomimimo" in base or "maas.aliyuncs.com" in base):
             body["thinking"] = {"type": "disabled"}
         headers["Authorization"] = f"Bearer {api_key}"
 
@@ -181,11 +194,13 @@ def call_protocol(
             body["system"] = system
         # 推理模型默认输出 thinking 块，小预算下会吃掉全部输出 tokens 导致正文为空。
         # 阿里云 MaaS 网关（deepseek-v4 / glm 等）显式关闭思考，保证评测正文非空
-        if "maas.aliyuncs.com" in base:
+        if not reasoning_template_id and "maas.aliyuncs.com" in base:
             body["thinking"] = {"type": "disabled"}
         headers["x-api-key"] = api_key
         headers["anthropic-version"] = anthropic_version or "2023-06-01"
 
+    if reasoning_template_id:
+        apply_template_options(body, template_options, protocol, max_tokens)
     started = time.perf_counter()
     try:
         data = _post_json(url, body, headers, timeout_s)

@@ -12,10 +12,9 @@ awaiting_case_confirm 时写入（+72h），本域不主动维护。
 """
 
 import asyncio
-import io
 import json
 import logging
-import zipfile
+from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
@@ -26,11 +25,16 @@ from pydantic import ValidationError
 from shared.case_preview import PreviewError, generate_candidates, run_compare
 from shared.casegen import (
     STRATEGY_WEIGHTS,
+    TARGET_COUNT,
     build_coverage_prompt,
     clip_source,
+    incomplete_case_fields,
     missing_p0_ids,
     parse_coverage,
+    selfcheck,
+    validate_strategy_weights,
 )
+from shared.document_text import MAX_DOCUMENT_BYTES, DocumentTextError, extract_document_text
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -56,6 +60,7 @@ from ..models import (
     CaseAiJob,
     CaseFolder,
     CaseItem,
+    CaseReviewRun,
     CaseSet,
     ProtocolProfile,
     Task,
@@ -168,23 +173,26 @@ def _lock_editable_case_set(db: Session, set_id: str) -> tuple[CaseSet, Task | N
     return case_set, task
 
 
-def _generation_source_text(db: Session, case_set: CaseSet, user_id: str) -> str:
-    """取生成该用例集时的需求正文。没有来源时不把手工用例集当成缺 P0。"""
+def _generation_source(db: Session, case_set: CaseSet, user_id: str) -> tuple[str, bool]:
+    """复用任务的文本/文件来源并保留截断信号，已知来源不可读时不得伪装无需求。"""
     if not case_set.task_id:
-        return ""
+        return "", False
     task = db.query(Task).filter(Task.id == case_set.task_id).first()
-    source = ((task.config or {}).get("case_source") or {}) if task else {}
+    config = (task.config or {}) if task else {}
+    source = config.get("case_source") or {}
     text = str(source.get("text") or "").strip()
-    file_id = str(source.get("file_id") or "").strip()
+    # 来源 ID 始终属于任务 JSON 快照，Task ORM 没有 file_id 列。
+    file_id = str(source.get("file_id") or config.get("file_id") or "").strip()
     if not text and file_id:
-        try:
-            text = _read_stored_file_text(db, file_id, user_id)
-        except AppError:
-            return ""
+        text = _read_stored_file_text(db, file_id, user_id)
     if not text:
-        return ""
-    clipped, _truncated = clip_source(text)
-    return clipped
+        return "", False
+    return clip_source(text)
+
+
+def _generation_source_text(db: Session, case_set: CaseSet, user_id: str) -> str:
+    """P0 门禁使用参与生成的需求窗口，不把手工用例集当成缺 P0。"""
+    return _generation_source(db, case_set, user_id)[0]
 
 
 def _require_p0_waiver(db: Session, case_set: CaseSet, user_id: str, reason: str | None) -> None:
@@ -269,8 +277,10 @@ def _upsert_case(
         merged = dict(case.extras or {})
         merged.update(extras)
         case.extras = merged
-    # name / expected 任一缺失即视为待补全，映射入库时进入目标集待补全行
-    case.pending_complete = not (case.name or "").strip() or not (case.expected or "").strip()
+    # 待补全标记与候选/确认门禁共用规则，缺步骤或明确待澄清也不能标成完整。
+    case.pending_complete = bool(incomplete_case_fields({
+        "name": case.name, "steps": case.steps, "expected": case.expected, "test_type": case.test_type,
+    }))
     return case
 
 
@@ -307,6 +317,71 @@ def _selfcheck_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not any(item.get("strategy") == "反向" for item in items):
         checks.append({"level": "warning", "code": "missing_constraint_negative", "message": "自检提示：缺少反向（约束/异常）策略用例"})
     return checks
+
+
+def _generation_strategy(task: Task | None) -> tuple[dict[str, int] | None, int | None]:
+    """只有已知生成任务才恢复实际策略；手工或缺元数据的历史草稿不套默认配比。"""
+    config = (task.config or {}) if task else {}
+    if not config.get("case_source") and "strategy_weights" not in config:
+        return None, None
+    try:
+        weights = validate_strategy_weights(config.get("strategy_weights"))
+        target = int(config.get("max_cases") or config.get("max_count") or TARGET_COUNT)
+    except (ValueError, TypeError) as exc:
+        raise AppError(ErrorCode.VALIDATION, "生成策略配置不合法，请重新生成") from exc
+    return weights, target
+
+
+def _refresh_case_checks(db: Session, case_set: CaseSet, items: list[dict]) -> list[dict]:
+    """重算策略提示但保留旧 AI 评审修订，保存/导入不能清除失败评审绕过门禁。"""
+    task = db.query(Task).filter(Task.id == case_set.task_id).first() if case_set.task_id else None
+    weights, target = _generation_strategy(task)
+    checks = (selfcheck(items, weights=weights, target_count=target)
+              if weights is not None else _selfcheck_items(items))
+    reviews = [check for check in (case_set.checks or [])
+               if isinstance(check, dict) and check.get("kind") == "ai_review"]
+    return [*checks, *reviews]
+
+
+def _require_case_quality(db: Session, case_set: CaseSet, task: Task | None) -> list[CaseItem]:
+    """入库前读取实际行，检查正文、已知策略及当前修订 AI 评审，不信任前端完整标记。"""
+    cases = _list_cases(db, case_set)
+    if not cases:
+        raise AppError(ErrorCode.VALIDATION, "用例集至少需要一条用例才能确认入库")
+    items = [_case_to_item(case) for case in cases]
+    labels = {"name": "名称", "steps": "步骤", "expected": "预期", "clarification": "待澄清内容"}
+    incomplete = []
+    for index, item in enumerate(items, 1):
+        fields = incomplete_case_fields(item)
+        if fields:
+            incomplete.append(f"第{index}条：" + "、".join(labels[field] for field in fields))
+    if incomplete:
+        shown = "；".join(incomplete[:8])
+        raise AppError(ErrorCode.VALIDATION, f"请先补全用例再入库：{shown}", fields={"cases": shown})
+    weights, target = _generation_strategy(task)
+    if weights is not None:
+        structural = selfcheck(items, weights=weights, target_count=target)
+        errors = [str(check.get("message") or "") for check in structural if check.get("level") == "error"]
+        if errors:
+            shown = "；".join(errors[:8])
+            raise AppError(ErrorCode.VALIDATION, shown, fields={"checks": shown})
+    reviews = [check for check in (case_set.checks or [])
+               if isinstance(check, dict) and check.get("kind") == "ai_review"]
+    has_history = db.query(CaseReviewRun.id).filter(CaseReviewRun.case_set_id == case_set.id).first() is not None
+    if reviews or has_history:
+        current = reviews[-1] if reviews else {}
+        if type(current.get("revision")) is not int or current["revision"] != case_set.revision:
+            raise AppError(ErrorCode.VALIDATION, "AI 评审已过期，请对当前用例重新评审后入库",
+                           fields={"ai_review": "请重新评审当前修订"})
+        score = current.get("score")
+        if (current.get("verdict") != "pass" or type(score) not in {int, float}
+                or not 80 <= score <= 100):
+            raise AppError(ErrorCode.VALIDATION, "AI 评审未通过（须 pass 且至少 80 分），请修复后重评",
+                           fields={"ai_review": "请修复评审问题并重新评审"})
+        if type(current.get("case_count")) is not int or current["case_count"] != len(cases):
+            raise AppError(ErrorCode.VALIDATION, "AI 评审未覆盖当前全部用例，请拆分并重新评审",
+                           fields={"ai_review": "请评审全部当前用例"})
+    return cases
 
 
 def _parsed_row_to_case_in(item: dict[str, Any]) -> CaseIn:
@@ -503,6 +578,9 @@ def _profile_snapshot(profile: ProtocolProfile) -> Any:
         usages=list(profile.usages or []),
         anthropic_version=profile.anthropic_version,
         encrypted_key=profile.encrypted_key,
+        visibility=getattr(profile, "visibility", None),
+        reasoning_template_id=getattr(profile, "reasoning_template_id", None),
+        reasoning_probe=deepcopy(getattr(profile, "reasoning_probe", None)),
     )
 
 
@@ -621,36 +699,25 @@ def create_case_set_from_candidates(
 
 
 def _read_stored_file_text(db: Session, file_id: str, user_id: str) -> str:
-    """读取来源文档正文（文本/xlsx），用于 AI 用例生成的素材。"""
+    """校验来源归属并共用安全解析器，读取层不隐瞒正文截断。"""
     from pathlib import Path
 
     stored = require_owned_source_file(db, file_id, user_id)
     if not stored.storage_path:
         raise AppError(ErrorCode.NOT_FOUND, "来源文档不存在或已删除")
     path = Path(stored.storage_path)
-    if not path.exists():
-        raise AppError(ErrorCode.NOT_FOUND, "来源文档已从磁盘移除")
-    suffix = Path(stored.filename).suffix.lower()
-    if suffix in {".xlsx", ".xlsm"} or stored.kind in {"xlsx", "xlsm"}:
-        from openpyxl import load_workbook
-
-        lines: list[str] = []
-        # 上传存储使用 .bin；通过字节流避免 openpyxl 按内部路径后缀拒绝合法工作簿。
-        try:
-            wb = load_workbook(io.BytesIO(path.read_bytes()), read_only=True, data_only=True)
-        except (zipfile.BadZipFile, OSError, ValueError, KeyError) as exc:
-            raise AppError(ErrorCode.VALIDATION, "来源文档不是有效的 Excel 工作簿") from exc
-        try:
-            for sheet in wb.worksheets:
-                for row in sheet.iter_rows(values_only=True):
-                    line = " ".join(str(cell) for cell in row if cell is not None)
-                    if line.strip():
-                        lines.append(line)
-        finally:
-            wb.close()
-        # 截断由调用方 clip_source 统一处理，这里才能把「是否截断」如实报给前端。
-        return "\n".join(lines)
-    return path.read_bytes().decode("utf-8", errors="ignore")
+    try:
+        with path.open("rb") as stream:
+            content = stream.read(MAX_DOCUMENT_BYTES + 1)
+        # 存储路径使用 UUID；格式只取原始上传元数据。clip_source 在调用方统一标记截断。
+        return extract_document_text(content, filename=stored.filename, kind=stored.kind)
+    except FileNotFoundError as exc:
+        raise AppError(ErrorCode.NOT_FOUND, "来源文档已从磁盘移除") from exc
+    except DocumentTextError as exc:
+        raise AppError(ErrorCode.VALIDATION, str(exc)) from exc
+    except OSError as exc:
+        logger.debug("来源文档读取失败 type=%s", type(exc).__name__)
+        raise AppError(ErrorCode.INTERNAL, "读取来源文档失败") from exc
 
 
 @router.get("/import-template")
@@ -861,7 +928,7 @@ def save_cases(
     db.flush()
     _refresh_generated_count(db, case_set)
     cases = _list_cases(db, case_set)
-    case_set.checks = _selfcheck_items([_case_to_item(case) for case in cases])
+    case_set.checks = _refresh_case_checks(db, case_set, [_case_to_item(case) for case in cases])
     case_set.revision += 1
     db.commit()
     return {"items": [_case_to_item(case) for case in cases], "total": len(cases),
@@ -876,9 +943,7 @@ def ai_review_case_set(
     user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """登记 AI 评审。打分和历史写入由 Worker 完成，本请求只做来源与空集校验。"""
-    case_set = db.query(CaseSet).filter(CaseSet.id == set_id).first()
-    if not case_set:
-        raise AppError(ErrorCode.NOT_FOUND, "用例集不存在")
+    case_set = _get_case_set_or_404(db, set_id, lock=True)
     has_items = (
         db.query(CaseItem.id).filter(CaseItem.case_set_id == set_id).first() is not None
     )
@@ -888,21 +953,22 @@ def ai_review_case_set(
     source_text = (body.source_text or "").strip()
     doc_id = body.source_doc_id
     if not source_text and not doc_id and case_set.task_id:
-        task = db.query(Task).filter(Task.id == case_set.task_id).first()
-        doc_id = ((task.config or {}).get("case_source") or {}).get("file_id") if task else None
+        source_text, source_truncated = _generation_source(db, case_set, user.id)
+    else:
+        source_truncated = False
     if doc_id and not source_text:
-        try:
-            source_text = _read_stored_file_text(db, doc_id, user.id)
-        except Exception:  # noqa: BLE001 - 来源不可读时退化为纯用例评审
-            logger.warning("AI 评审读取来源文档失败 doc_id=%s", doc_id)
-            source_text = ""
-    source_truncated = False
+        source_text = _read_stored_file_text(db, doc_id, user.id)
     if source_text.strip():
-        source_text, source_truncated = clip_source(source_text)
+        source_text, truncated = clip_source(source_text)
+        source_truncated = source_truncated or truncated
+    task = db.query(Task).filter(Task.id == case_set.task_id).first() if case_set.task_id else None
+    weights, _target = _generation_strategy(task)
     return _enqueue_case_ai(db, user, "review", {
         "case_set_id": set_id,
+        "revision": case_set.revision,
         "source_text": source_text,
         "source_truncated": source_truncated,
+        "strategy_weights": weights,
     })
 
 
@@ -923,9 +989,10 @@ def confirm_case_set(
     if case_set.revision != body.expected_revision:
         raise AppError(ErrorCode.CONCURRENCY, "用例已由其他操作更新，请刷新后再审核")
     if body.ok:
-        if case_set.generated_count < 1:
-            raise AppError(ErrorCode.VALIDATION, "用例集至少需要一条用例才能确认入库")
+        cases = _require_case_quality(db, case_set, task)
         _require_p0_waiver(db, case_set, user.id, body.p0_waiver_reason)
+        case_set.generated_count = len(cases)
+        case_set.checks = _refresh_case_checks(db, case_set, [_case_to_item(case) for case in cases])
         if (body.p0_waiver_reason or "").strip():
             case_set.p0_waiver_reason = body.p0_waiver_reason.strip()[:500]
         # 入库即形成不可变版本；后续回滚只新建草稿，不改写该快照。
@@ -1146,7 +1213,7 @@ def _write_imported_cases(
         imported += 1
     db.flush()
     _refresh_generated_count(db, case_set)
-    case_set.checks = _selfcheck_items([_case_to_item(case) for case in _list_cases(db, case_set)])
+    case_set.checks = _refresh_case_checks(db, case_set, [_case_to_item(case) for case in _list_cases(db, case_set)])
     case_set.revision += 1
     db.add(
         AuditLog(

@@ -293,9 +293,10 @@
         </div>
 
         <div class="review-summary" aria-label="用例草稿审核信息">
-          <span class="review-count">待补全 {{ pendingCompleteCount }} 条 · 缺步骤 {{ missingStepsCount }} 条（可暂存草稿，入库前请核对）</span>
-          <span v-if="!currentSet.checks?.length" class="review-clear">服务端自检：无提示</span>
-          <span v-for="check in currentSet.checks" :key="check.code" class="review-check" :class="`check-${check.level}`">{{ check.message }}</span>
+          <span class="review-count">待补全 {{ pendingCompleteCount }} 条 · 缺步骤 {{ missingStepsCount }} 条（可暂存草稿，补齐后才能入库）</span>
+          <span v-if="!qualityChecks.length" class="review-clear">结构自检：无提示</span>
+          <span v-for="check in qualityChecks" :key="check.code" class="review-check" :class="`check-${check.level}`">{{ check.message }}</span>
+          <span v-if="aiReviewStatus" class="review-check" :class="aiReviewNeedsWork ? 'check-error' : 'review-clear'">{{ aiReviewStatus }}</span>
         </div>
 
         <!-- 3. 用例表格：分页网格 + 居中自定义多选框 -->
@@ -677,11 +678,11 @@
           </div>
           </template>
           <div v-else class="field">
-            <label class="field-label">需求文件（UTF-8 文本或 Excel）</label>
-            <input ref="sourceFileInput" type="file" accept=".txt,.md,.csv,.json,.yaml,.yml,.xlsx" class="source-file-input" aria-label="选择需求文件" :disabled="aiGen.sourceUploading || aiBusy" @change="uploadSourceFile" />
+            <label class="field-label">需求文件（文本、Word、PDF 或 Excel）</label>
+            <input ref="sourceFileInput" type="file" accept=".txt,.md,.csv,.json,.yaml,.yml,.xlsx,.docx,.pdf" class="source-file-input" aria-label="选择需求文件" :disabled="aiGen.sourceUploading || aiBusy" @change="uploadSourceFile" />
             <button class="btn btn-secondary btn-md" :disabled="aiGen.sourceUploading || aiBusy" @click="sourceFileInput?.click()">{{ aiGen.sourceUploading ? `上传中 ${aiGen.sourceUploadPercent}%…` : '选择需求文件' }}</button>
             <p v-if="aiGen.sourceUploading" class="field-hint" role="status">已上传 {{ aiGen.sourceUploadPercent }}%，等待服务端保存…</p>
-            <p class="field-hint">{{ aiGen.sourceFileName || '尚未选择文件；支持 UTF-8 文本、Markdown、CSV 和 Excel。' }}</p>
+            <p class="field-hint">{{ aiGen.sourceFileName || '尚未选择文件；支持文本、Markdown、CSV、DOCX、带文字层 PDF 和 XLSX，不支持扫描件 OCR。' }}</p>
           </div>
 
           <div class="divider-title">六策略生成配比</div>
@@ -1139,8 +1140,32 @@ const strategyDistribution = computed(() => {
   return map
 })
 const isSixStrategyCovered = computed(() => STRATEGIES.every(s => (strategyDistribution.value[s] || 0) > 0))
-const pendingCompleteCount = computed(() => cases.value.filter(c => !c.name.trim() || !c.expected_result.trim()).length)
-const missingStepsCount = computed(() => cases.value.filter(c => !c.steps?.length).length)
+// 完整性提示覆盖步骤与显式待澄清；最终入库门禁始终由后端重新读取实际行决定。
+/** 草稿与候选共用显式待澄清识别，避免把业务状态词误判为占位。 */
+function hasClarificationMarker(value: string) {
+  // 仅识别完整占位词或显式「待澄清：」标记，不误判「验证待确认状态」等业务描述。
+  return /^(待澄清|待确认|待补全|待定|tbd|todo)$/i.test(value.trim())
+    || /^\s*(?:\d+[.)、]\s*)?(?:待澄清|待确认|待补全|待定|tbd|todo)\s*[:：]/im.test(value)
+}
+const pendingCompleteCount = computed(() => cases.value.filter(c => !c.name.trim() || !c.expected_result.trim()
+  || !c.steps?.some(step => step.trim())
+  || [c.name, c.expected_result, c.source?.test_type || '', ...(c.steps || [])].some(hasClarificationMarker)).length)
+const missingStepsCount = computed(() => cases.value.filter(c => !c.steps?.some(step => step.trim())).length)
+const qualityChecks = computed(() => (currentSet.value?.checks || []).filter(check => check.kind !== 'ai_review'))
+const currentAiReview = computed(() => [...(currentSet.value?.checks || [])].reverse().find(check => check.kind === 'ai_review'))
+const aiReviewNeedsWork = computed(() => !!currentAiReview.value && (currentAiReview.value.revision !== currentSet.value?.revision
+  || currentAiReview.value.verdict !== 'pass' || !Number.isFinite(currentAiReview.value.score)
+  || (currentAiReview.value.score || 0) < 80 || (currentAiReview.value.score || 0) > 100
+  || currentAiReview.value.case_count !== cases.value.length))
+const aiReviewStatus = computed(() => {
+  // 旧评审无修订号同样视为过期，避免用户误把历史高分当成本轮通过。
+  const review = currentAiReview.value
+  if (!review) return ''
+  if (review.revision !== currentSet.value?.revision) return 'AI 评审已过期，请对当前修订重新评审后入库'
+  if (review.case_count !== cases.value.length) return 'AI 评审未覆盖当前全部用例，请重新评审'
+  return aiReviewNeedsWork.value ? `AI 评审未通过（${review.score ?? '—'} 分），请修复后重评`
+    : `AI 评审通过（${review.score} 分）`
+})
 
 // ─── 分页与即时搜索过滤 (Pagination & Instant Filter) ───
 const page = ref(1)
@@ -2281,8 +2306,8 @@ async function uploadSourceFile(e: Event) {
   if (aiGen.value.generating || aiGen.value.applying || aiGen.value.sourceUploading) return
   const file = input.files?.[0]
   if (!file) return
-  if (!/\.(txt|md|csv|json|yaml|yml|xlsx)$/i.test(file.name)) {
-    message.warning('仅支持 UTF-8 文本、Markdown、CSV、JSON、YAML 或 Excel 文件')
+  if (!/\.(txt|md|csv|json|yaml|yml|xlsx|docx|pdf)$/i.test(file.name)) {
+    message.warning('仅支持 UTF-8 文本、Markdown、CSV、JSON、YAML、DOCX、带文字层 PDF 或 XLSX；不支持扫描件 OCR')
     input.value = ''
     return
   }
@@ -2302,6 +2327,7 @@ async function uploadSourceFile(e: Event) {
 }
 function candidateNeedsClarification(c: AiCaseCandidate): boolean {
   return !c.name.trim() || !c.expected_result.trim() || !c.stepsText.trim()
+    || [c.name, c.expected_result, c.stepsText, c.source?.test_type || ''].some(hasClarificationMarker)
 }
 
 /** 将人工审核后的候选字段转为入库输入，保留后端未在页面展示的扩展字段。 */

@@ -21,6 +21,11 @@ from typing import TYPE_CHECKING
 
 import anthropic
 import openai
+from shared.reasoning_templates import (
+    TemplateConfigError,
+    apply_template_options,
+    background_reasoning,
+)
 
 from .adapters_clients import (  # noqa: F401  对外重导出
     _anthropic_client,
@@ -309,6 +314,7 @@ def _build_request_body(
     tools: list[dict] | None,
     system_segments: tuple[SystemSegment, ...] | None,
     prompt_cache: bool | None,
+    template_options: dict | None = None,
 ) -> dict:
     """按协议拼装上游请求体；流式与非流式共用同一份逻辑，避免两处漂移。
 
@@ -328,10 +334,13 @@ def _build_request_body(
         }
         if native_tools:
             body["tools"] = native_tools
-        _apply_compatible_thinking(body, base, model, reasoning_enabled, reasoning_effort)
-        _apply_openai_reasoning(
-            body, model=model, enabled=reasoning_enabled, effort=reasoning_effort
-        )
+        if template_options is not None:
+            apply_template_options(body, template_options, protocol, max_tokens)
+        else:
+            _apply_compatible_thinking(body, base, model, reasoning_enabled, reasoning_effort)
+            _apply_openai_reasoning(
+                body, model=model, enabled=reasoning_enabled, effort=reasoning_effort
+            )
         return body
 
     body = {
@@ -348,7 +357,9 @@ def _build_request_body(
             system_segments,
             cache_enabled=_prompt_cache_flag(prompt_cache),
         )
-    if reasoning_enabled and _supports_anthropic_thinking(model):
+    if template_options is not None:
+        apply_template_options(body, template_options, protocol, max_tokens)
+    elif reasoning_enabled and _supports_anthropic_thinking(model):
         body["thinking"] = {
             "type": "enabled",
             "budget_tokens": _anthropic_thinking_budget(max_tokens, reasoning_effort),
@@ -376,6 +387,8 @@ def call_protocol(
     tools: list[dict] | None = None,
     system_segments: tuple[SystemSegment, ...] | None = None,
     prompt_cache: bool | None = None,
+    reasoning_template_id: str | None = None,
+    reasoning_probe: object = None,
 ) -> AdapterResult:
     """按协议适配调用上游模型并返回统一结构的结果对象。
 
@@ -386,12 +399,23 @@ def call_protocol(
     if protocol not in SUPPORTED_PROTOCOLS:
         raise AppError(ErrorCode.VALIDATION, f"协议不受支持：{protocol}")
 
+    template_options = None
+    if reasoning_template_id:
+        try:
+            max_tokens, template_options = background_reasoning(
+                template_id=reasoning_template_id, probe=reasoning_probe,
+                base_url=base_url, model=model, protocol=protocol, max_tokens=max_tokens,
+            )
+        except TemplateConfigError as exc:
+            raise AppError(ErrorCode.VALIDATION, str(exc)) from exc
+
     if protocol == "openai_responses":
         from .responses_adapter import call_responses
 
         return call_responses(base_url=base_url, api_key=api_key, timeout_s=timeout_s, full_url=full_url,
             model=model, messages=messages, system=system, temperature=temperature, max_tokens=max_tokens,
-            reasoning_enabled=reasoning_enabled, reasoning_effort=reasoning_effort, tools=tools)
+            reasoning_enabled=reasoning_enabled, reasoning_effort=reasoning_effort, tools=tools,
+            template_options=template_options)
 
     base = base_url.strip() if full_url else service_base_url(base_url)
     client: object | None = None
@@ -409,6 +433,7 @@ def call_protocol(
         tools=tools,
         system_segments=system_segments,
         prompt_cache=prompt_cache,
+        template_options=template_options,
     )
     started = time.perf_counter()
     try:

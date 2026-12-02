@@ -59,15 +59,14 @@ def test_parse_cases_rejects_invalid_payload():
         casegen.parse_cases("[{\"strategy\": \"正向\"}]")  # 无 name 的条目被过滤后为空
 
 
-def test_rebalance_trims_overweight_strategy():
-    # 正向超配比被截断；总条数不超上限
+def test_rebalance_keeps_valid_branches_when_total_is_within_limit():
+    """单策略超过软配额不删有效分支，总数内保留全部结果并交给自检提示失衡。"""
     cases = [{"name": f"用例{i}", "strategy": "正向"} for i in range(40)]
     cases += [{"name": f"反用例{i}", "strategy": "反向"} for i in range(5)]
     result = casegen.rebalance_by_strategy(cases, 45)
     positives = [c for c in result if c["strategy"] == "正向"]
     negatives = [c for c in result if c["strategy"] == "反向"]
-    # 45 条配额：正向 18（40%）、反向 11（25%）；不足的 5 条反向全保留
-    assert len(positives) == 18
+    assert len(positives) == 40
     assert len(negatives) == 5
     assert len(result) <= 45
 
@@ -181,15 +180,16 @@ def test_rebalance_reports_dropped_unknown_and_over_quota():
 
 
 def test_dedupe_cases_keeps_first_and_counts_duplicates():
-    """同名同策略只保留首条；名称空白差异不算不同用例。"""
+    """全部业务字段相同只保留首条；名称内部空白仍可能标识不同输入。"""
     items = [
         {"name": "登录 成功", "strategy": "正向"},
+        {"name": "登录成功", "strategy": "正向"},
         {"name": "登录成功", "strategy": "正向"},
         {"name": "登录成功", "strategy": "反向"},
         {"name": "密码错误", "strategy": "反向"},
     ]
     kept, dropped = casegen.dedupe_cases(items)
-    assert [item["name"] for item in kept] == ["登录 成功", "登录成功", "密码错误"]
+    assert [item["name"] for item in kept] == ["登录 成功", "登录成功", "登录成功", "密码错误"]
     assert dropped == 1
 
 
@@ -256,8 +256,8 @@ def test_parse_cases_reports_entries_dropped_for_missing_name():
     assert casegen.parse_cases(raw) == items
 
 
-def test_dedupe_cases_merges_same_steps_and_expected():
-    """换名字但步骤与预期一字不差的近似重复必须合并。"""
+def test_dedupe_cases_keeps_different_names_even_when_body_matches():
+    """不同名称可能携带独立输入边界，步骤相同也只能提示人工检查，不能自动删除。"""
     base = {"strategy": "正向", "module": "登录", "feature_point": "验证码有效期",
             "steps": "1. 输入手机号\n2. 输入验证码\n3. 点击登录", "expected": "登录成功并跳转首页"}
     items = [
@@ -266,8 +266,8 @@ def test_dedupe_cases_merges_same_steps_and_expected():
         {**base, "name": "验证码过期提示", "expected": "提示验证码已过期"},
     ]
     kept, dropped = casegen.dedupe_cases(items)
-    assert dropped == 1
-    assert [item["name"] for item in kept] == ["验证码有效期校验", "验证码过期提示"]
+    assert dropped == 0
+    assert len(kept) == 3
 
 
 def test_requirement_rules_extracts_numbered_and_constraint_lines():
@@ -313,16 +313,16 @@ def test_format_steps_numbers_semicolon_actions():
     assert casegen.format_steps("只点一次登录") == "只点一次登录"
 
 
-def test_dedupe_cases_drops_near_duplicate_feature_points():
-    """名称和功能点高度重合的改写只留第一条，不同规则都保留。"""
+def test_dedupe_cases_keeps_similar_names_without_branch_evidence():
+    """功能点和名称相近但缺正文时不能确认是同一分支，保留给人工审核。"""
     items = [
         {"name": "重复退款申请被拦截", "strategy": "反向", "feature_point": "重复退款拦截"},
         {"name": "重复退款再次申请被拦截", "strategy": "反向", "feature_point": "重复退款拦截"},
         {"name": "缺少 file 字段时拒绝上传", "strategy": "反向", "feature_point": "必填字段校验"},
     ]
     kept, dropped = casegen.dedupe_cases(items)
-    assert dropped == 1
-    assert [item["feature_point"] for item in kept] == ["重复退款拦截", "必填字段校验"]
+    assert dropped == 0
+    assert len(kept) == 3
 
 
 def test_dedupe_cases_keeps_pending_cases_without_content_signature():
@@ -334,10 +334,103 @@ def test_dedupe_cases_keeps_pending_cases_without_content_signature():
     assert casegen.dedupe_cases(items)[1] == 0
 
 
+@pytest.mark.parametrize("change", [
+    {"strategy": "反向"}, {"precondition": "以普通成员访问他人的工单"},
+    {"steps": "1. 打开已撤回工单\n2. 再次点击撤回"},
+    {"expected": "返回 403 且工单状态不变"}, {"module": "管理端"},
+    {"submodule": "重复撤回"}, {"输入": "错误手机号"},
+])
+def test_dedupe_keeps_same_name_requirement_with_different_branch(change):
+    """同名同 FR 的角色、状态、输入或策略变化都不能被精确/近似去重吞掉。"""
+    base = {"name": "FR-301 工单状态校验", "feature_point": "FR-301 工单状态权限",
+            "strategy": "正向", "module": "工单", "priority": "HX",
+            "precondition": "以工单创建人登录", "steps": "1. 打开待审核工单\n2. 点击撤回",
+            "expected": "返回 200 且状态变为已撤回"}
+    kept, dropped = casegen.dedupe_cases([base, {**base, **change}])
+    assert len(kept) == 2 and dropped == 0
+
+
+@pytest.mark.parametrize("field,left,right", [
+    ("steps", '1. 输入用户名 "Admin"\n2. 登录', '1. 输入用户名 "admin"\n2. 登录'),
+    ("steps", '1. 输入 "a b"\n2. 搜索', '1. 输入 "ab"\n2. 搜索'),
+    ("expected", '返回标识 "OK"', '返回标识 "ok"'),
+    ("precondition", '用户名为 "A B"', '用户名为 "AB"'),
+    ("name", 'FR-301 用户名 Admin', 'FR-301 用户名 admin'),
+])
+def test_dedupe_preserves_case_sensitive_and_whitespace_input_boundaries(field, left, right):
+    """正文和名称中的大小写、空白输入不能被指纹标准化吞掉。"""
+    base = {"name": "FR-301 输入校验", "strategy": "反向", "feature_point": "FR-301 用户名",
+            "steps": "1. 输入用户名\n2. 登录", "expected": "返回 400 且登录被拒绝"}
+    kept, dropped = casegen.dedupe_cases([{**base, field: left}, {**base, field: right}])
+    assert len(kept) == 2 and dropped == 0
+
+
+def test_real_30_case_golden_keeps_403_409_413_415_and_all_strategies():
+    """复用真实模型的隔离原始样本：后处理不再把 30 条误删成 13 条。"""
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "casegen_branch_golden.json").read_text(encoding="utf-8"))
+    cases, duplicate = casegen.dedupe_cases(fixture["cases"])
+    cases, stats = casegen.rebalance_with_stats(cases, 30)
+    assert len(cases) == 30 and duplicate == 0 and stats["dropped_over_quota"] == 0
+    assert {case["strategy"] for case in cases} == set(casegen.STRATEGY_NAMES.values())
+    expected = " ".join(case["expected"] for case in cases)
+    assert all(str(code) in expected for code in (403, 409, 413, 415))
+    assert casegen.missing_p0_ids(fixture["source_text"], cases) == []
+    assert casegen.selfcheck(cases, source_text=fixture["source_text"], target_count=30) == []
+
+
+def test_selfcheck_reports_missing_selected_strategies_and_risk_ratio():
+    """只看 FR 编号并不能保证质量，策略缺项及反向/边界比例不足必须如实报错。"""
+    cases = [{"name": str(index), "strategy": "正向", "priority": "HX"} for index in range(30)]
+    codes = {check["code"] for check in casegen.selfcheck(cases, target_count=30)}
+    assert {"missing_constraint_negative", "missing_strategy_boundary", "missing_strategy_equivalence",
+            "missing_strategy_state", "missing_strategy_scenario", "insufficient_risk_cases"} <= codes
+    assert casegen.selfcheck(cases, weights={"positive": 100}, target_count=30) == []
+    assert casegen.selfcheck(cases[:1], target_count=1) == []
+
+
+def test_review_prompt_keeps_precondition_and_late_assertions_and_selected_weights():
+    """前置角色与第 120 字后的状态断言进评审，单正向任务不被默认六策略扣分。"""
+    system, prompt = casegen.build_review_prompt("FR-301 权限", [{
+        "name": "拒绝他人工单", "feature_point": "FR-301 越权拒绝", "strategy": "反向",
+        "precondition": "普通成员不是工单属主", "steps": "1. 打开工单\n" + "操作说明" * 40 + "\n2. 提交审核",
+        "expected": "HTTP 403，状态不变，审计记录一条拒绝事件",
+    }], weights={"positive": 100})
+    assert "普通成员不是工单属主" in prompt and "2. 提交审核" in prompt
+    assert "FR-301 越权拒绝" in prompt and "正向 100%" in prompt
+    assert "不同分支" in system and "前置条件" in system
+    system, _user = casegen.build_prompts("登录", 3, weights={"positive": 100})
+    assert "40%" not in system and "六类策略都要出现" not in system
+
+
 def test_mark_pending_complete_flags_missing_expected_or_steps():
     assert casegen.mark_pending_complete({"name": "a", "steps": "1. x", "expected": "ok"})["pending_complete"] is False
     assert casegen.mark_pending_complete({"name": "a", "steps": "1. x", "expected": "  "})["pending_complete"] is True
     assert casegen.mark_pending_complete({"name": "a", "expected": "ok"})["pending_complete"] is True
+
+
+@pytest.mark.parametrize("field,value", [
+    ("name", "待定"), ("test_type", "待澄清"), ("expected", "待澄清：具体阈值未明确"),
+    ("steps", "1. 进入页面\n2. TODO: 补充输入数据"), ("expected", "TBD"),
+])
+def test_explicit_clarification_is_incomplete(field, value):
+    """完整字段中的显式占位同样需要补齐，不能伪装已具备执行条件。"""
+    case = {"name": "验证业务", "steps": "1. 输入数据", "expected": "状态为已完成", field: value}
+    assert "clarification" in casegen.incomplete_case_fields(case)
+
+
+def test_pending_business_status_is_not_a_clarification_marker():
+    """包含待确认状态的业务分支不是占位，不可误拦正常用例。"""
+    assert casegen.incomplete_case_fields({
+        "name": "验证待确认状态可以撤回", "steps": "1. 将工单转为待确认状态\n2. 点击撤回",
+        "expected": "工单状态从待确认变为草稿", "test_type": "状态迁移",
+    }) == []
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+def test_nonfinite_ai_score_cannot_crash_or_become_a_passing_score(value):
+    """异常数值安全收敛为不通过的分数，不泄漏 OverflowError 到用户。"""
+    review = casegen.parse_review(json.dumps({"verdict": "pass", "score": value}))
+    assert review["score"] == 0
 
 def test_split_sections_uses_markdown_headings():
     """按需求小节切分，供分批生成使用；每节要能独立成 prompt。"""

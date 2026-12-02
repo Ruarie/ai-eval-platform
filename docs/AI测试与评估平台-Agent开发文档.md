@@ -2,11 +2,11 @@
 
 > ⚠️ **文档维护提示（2026-09-11）**：本文部分章节含历史实现引用（`agent/react.py`、`plan_solve.py`、`reflect.py`、`clarify.py` 等模块已删除，ReAct / Plan-Solve 图已由 AgentLoop v2 取代）；当前实现与契约以 `AGENTS.md` 状态地图及本文最新修订为准。
 
-> 版本：V1.7.17
+> 版本：V1.7.18
 > 状态：新建会话统一使用 AgentLoop v2；历史 legacy 行仅保留审计与显式回放路径。此前骨架化与混合引擎说明属于 legacy 路径及其历史阶段，不能据此认定新路径仍为纯对话。前端输入栏按每回合协议档选择模型和思考强度，完整真实供应商/Linux Runner 联调验收仍未结束。
 > 审查日期：2026-12-02
-> 对应需求：`AI测试与评估平台-PRD.md` V1.72
-> 对应接口：`AI测试与评估平台-API.md` V2.77
+> 对应需求：`AI测试与评估平台-PRD.md` V1.73
+> 对应接口：`AI测试与评估平台-API.md` V2.78
 
 ## 1. legacy 骨架化运行链路（历史基线）
 
@@ -727,3 +727,20 @@ AgentLoop 与 legacy 模型配置沿用 `_profile_connection`，Worker 沿用 `p
 - `frontend/src/components/modals/ProfileModal.vue`、`components/admin/AgentProfilesPanel.vue`、`views/MyModels.vue`、`api/types.ts`、`api/http.ts`：三字段个人模型与只读内置展示。
 - `docker-compose.yml`、`.env.example`、`README.md`：服务器变量接线与操作说明。
 - `backend/api/tests/test_platform_model.py`、`test_profile_schemas.py`、`test_profile_access.py`、`test_profile_credential_scope.py`、`backend/worker/tests/test_platform_model.py`、`frontend/tests/e2e/modelManagement.spec.ts`：调用配置、默认选择、只读、凭据隔离与旧配置回归。
+
+## V1.7.18 用例生成质量接线（2026-12-02）
+
+后台用例生成、页面 AI 作业及同步补全复用共享思考模板映射；模板探测必须状态通过或部分通过、ID/版本一致且档位有证据，优先已验证 off，否则最低已验证档位并保留正文预算。无模板保留原协议行为，不新增按模型名猜测关闭参数的逻辑；API 统一归一安全错误，不返回上游异常原文。
+
+附件的文本、DOCX、带文字层 PDF、XLSX 共用安全解析器，格式按原始文件名识别而非 UUID 存储路径。DOCX 表格按需求行提取，Excel 读取全部工作表和第 80 行之后的正文。解析硬上限为输入及 ZIP 展开各 32 MiB、ZIP 2000 条目、正文 100 万字符、Excel 累计 10 万行/1024 列、PDF 500 页；拒绝 Office DTD/ENTITY，PDF 不执行外部解码命令。Office/PDF 派生正文以独立 txt 暂存到会话工作区，遵守限额、目录 FD/O_NOFOLLOW、非覆盖、原子发布和上传原件隔离。read 可读取后半段；旧 DOC/XLS、加密或无文字 PDF 不伪装成功，不新增 OCR，解析错误不返回内部路径。后台来源仍明确受 20000 字符上限约束，不能据此声称长文全文覆盖。
+
+去重仅删除全部业务字段完全相同的条目，包括名称与业务扩展列，不归一大小写或内部空白；同 FR 的不同测试分支保留，策略软配额仅是总数超限时的选择依据。评审传入功能点/前置/步骤/预期，分别保留至 1000/2000/4000/4000 字符并明确超限截断；默认来源复用任务 `config.case_source`，不读取不存在的 `Task.file_id`。入队固化整数 revision，完成持锁复核。保存保留旧评审 check 的 revision 以标示过期，确认前重新检查正文和实际策略；已有评审时须当前修订 pass、有效 80–100 分且显式整数 case_count 等于全部实际用例数。评审历史存在时清空 checks 仍要求重评，P0 豁免不绕过这些门禁。草稿可以待澄清，正式入库不可以；AI 评审仍可选且不替代业务人工复核。
+
+### 修改代码文件与作用清单
+
+- `backend/shared/reasoning_templates.py`、`model_provider.py`、API 模板/供应商兼容桥接、`adapters.py`、`adapters_clients.py`、`responses_adapter.py`、`llm_client.py`、`profile_reasoning.py` 与 Worker `protocol.py`：模板单一事实源、探测版本校验及最终参数接线。
+- `backend/shared/document_text.py`、`backend/api/app/agent/attachments.py`、API/Worker 依赖：安全文档解析、`pypdf==7.2.0` 与派生正文沙箱访问。
+- `backend/shared/casegen.py`、`case_preview.py`、`backend/worker/app/testcase.py`、`case_ai.py`、`backend/api/app/routers/cases.py`：业务字段精确去重、实际配比质量检查、评审修订/条数及确认门禁。
+- `frontend/src/views/Cases.vue`、`api/types.ts`、`api/http.ts`、`frontend/tests/e2e/casesAudit.spec.ts`：DOCX/PDF 选择及上传校验、OCR 提示和质量状态回归。
+- API/Worker 的 `test_background_reasoning.py`、API 的 `test_document_text.py`、`test_casegen.py`、`test_cases_audit.py`、Worker 的 `test_case_ai_quality.py`、`test_testcase.py`：真实 SDK JSON、解析安全/长文 read、分支保留及评审并发回归。
+- `backend/api/tests/fixtures/casegen_branch_golden.json`、`casegen_repaired_golden.json` 与 `docs/AI测试与评估平台-用例生成质量修复验证报告.md`：脱敏样本、78 分拒绝确认的 ORM 回归与验证层次说明。

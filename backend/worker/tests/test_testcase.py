@@ -1,8 +1,10 @@
 """用例 Worker 的来源权限、文件格式、模型数据和确认超时回归。"""
 
 from datetime import timedelta
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import Mock
+from zipfile import ZipFile
 
 import pytest
 from openpyxl import Workbook
@@ -43,6 +45,57 @@ def test_excel_source_reads_uuid_storage_path(worker_db_factory, tmp_path):
         assert testcase._read_source(db, {"file_id": "file"}, "owner") == "支付 订单创建成功"
         with pytest.raises(FileNotFoundError):
             testcase._read_source(db, {"file_id": "file"}, "other")
+
+
+def test_docx_source_reads_original_type_and_full_text(worker_db_factory, tmp_path):
+    """Worker 对 UUID 文件也使用共享 Word 解析，完整正文由上层统一裁剪。"""
+    data = BytesIO()
+    namespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    text = "需求说明" * 5100 + " FR-999 末尾需求"
+    with ZipFile(data, "w") as archive:
+        archive.writestr("word/document.xml", f'<w:document xmlns:w="{namespace}"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>')
+    path = tmp_path / "upload-uuid"
+    path.write_bytes(data.getvalue())
+    with worker_db_factory() as db:
+        db.add(_file(path, filename="需求.docx", kind="docx"))
+        db.commit()
+        assert testcase._read_source(db, {"file_id": "file"}, "owner") == text
+
+
+def test_missing_source_reports_safe_error_without_internal_storage_path(worker_db_factory, tmp_path):
+    """排队后文件被移除时只展示安全失败文案，不回显 FileNotFoundError 内部路径。"""
+    path = tmp_path / "private-storage-marker"
+    with worker_db_factory() as db:
+        db.add(_file(path, filename="需求.docx", kind="docx"))
+        db.commit()
+        with pytest.raises(FileNotFoundError) as caught:
+            testcase._read_source(db, {"file_id": "file"}, "owner")
+        assert str(caught.value) == "来源文件已从磁盘移除"
+        assert "private-storage-marker" not in str(caught.value)
+
+
+@pytest.mark.parametrize("suffix,content", [
+    ("docx", b"corrupt-docx"), ("xlsx", b"corrupt-xlsx"),
+    ("pdf", b"corrupt-pdf"), ("txt", b"\xffbinary"), ("doc", b"old-office"),
+])
+def test_invalid_document_fails_before_worker_provider_call(worker_db_factory, tmp_path, monkeypatch, suffix, content):
+    """历史队列中的损坏/旧 Office/二进制文本也不能静默读取后继续生成。"""
+    path = tmp_path / "source-uuid"
+    path.write_bytes(content)
+    with worker_db_factory() as db:
+        db.add(_file(path, filename=f"需求.{suffix}", kind=suffix))
+        db.add(Task(id="task", kind="testcase", status="running", created_by="owner",
+                    config={"case_source": {"file_id": "file"}}))
+        db.commit()
+    provider = Mock(side_effect=AssertionError("不得调用供应商"))
+    monkeypatch.setattr(testcase, "call_protocol", provider)
+    testcase.run_testcase("task")
+    provider.assert_not_called()
+    with worker_db_factory() as db:
+        task = db.get(Task, "task")
+        assert task.status == "failed" and task.result["error_code"] == "VALIDATION"
+        assert "corrupt-" not in task.result["error_message"]
+        assert db.query(CaseSet).count() == 0
 
 
 def test_worker_rechecks_source_owner_before_any_provider_call(worker_db_factory, tmp_path, monkeypatch):
@@ -119,7 +172,7 @@ def test_generation_persists_only_while_task_still_owns_execution(
                 db.commit()
                 if interruption == "expired":
                     assert task_state.recover_expired_task_leases(db) == 1
-        return SimpleNamespace(text='[{"id":"model-id","name":"登录成功","strategy":"正向","priority":"HX","expected":"进入工作台"}]')
+        return SimpleNamespace(text='[{"id":"model-id","name":"登录成功","strategy":"正向","priority":"HX","steps":"1.填写账号；2.提交登录","expected":"进入工作台"}]')
 
     monkeypatch.setattr(testcase, "call_protocol", complete_model)
     testcase.run_testcase("task")

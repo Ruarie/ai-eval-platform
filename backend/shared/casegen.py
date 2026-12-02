@@ -441,6 +441,17 @@ def build_prompts(
     weights = validate_strategy_weights(weights)
     ratio_desc = "、".join(f"{STRATEGY_NAMES[key]} {value}%" for key, value in weights.items())
     priority_desc = "、".join(f"{value}（{PRIORITY_LABELS[value]}）" for value in PRIORITY_VALUES)
+    selected = [STRATEGY_NAMES[key] for key, value in weights.items() if value > 0]
+    risk_weight = weights.get("negative", 0) + weights.get("boundary", 0)
+    # 所选策略优先于默认风险配比，小批次不能同时满足六类时不提出不可达要求。
+    strategy_requirement = (
+        ("六类策略都要出现，" if len(selected) == 6 else "所选策略都要出现，")
+        if target_count >= len(selected) else "本批条数少于所选策略种数，优先覆盖高权重策略与 P0，"
+    )
+    strategy_requirement += (
+        f"边界与反向合计不低于 {risk_weight}%（按条数取整），"
+        if risk_weight else ""
+    ) + "只生成权重非零的策略，不用默认配比覆盖用户选择。"
     # 风险驱动、需求追溯与可观察断言参考 designing-functional-tests（MIT）：
     # https://github.com/jaktestowac/awesome-copilot-for-testers/blob/main/skills/designing-functional-tests/SKILL.md
     # 仅适配其方法原则，不复制技能正文或模板。
@@ -456,11 +467,12 @@ def build_prompts(
         "覆盖要求：带编号的条目（FR-/NFR-/BR-）代表功能域，不允许整段跳过；"
         "标 P0 的条目必须一条用例对应一条，条数不足时先砍 P1/P2，禁止用低优先级用例"
         "挤占 P0 名额；覆盖不全时宁可少写近似重复用例。"
-        "六类策略都要出现，边界与反向合计不低于 40%，纯正向堆量视为不合格。"
+        f"{strategy_requirement}"
         "expected 必须含可判定信号：具体提示文案、HTTP 状态码、字段值、数量或时序，"
         "不得只写「正常」「成功」。"
         "生成后自检：逐个模块核对是否有对应用例，缺失的模块必须补齐再输出。"
         "不同用例的 name 与 feature_point 不得只是同一规则的改写。"
+        "同一需求编号下不同角色、状态、输入、预期或策略是不同测试分支，须分别保留。"
         "不要输出 id、case_set_id、mapped、pending_complete、extras、sort_order。"
         "需求未给出确定预期时不要编造；expected 留空，并在 test_type 标记“待澄清”。"
         "每条用例必须包含 strategy（策略，取值限于 正向/反向/边界/等价类/状态迁移/场景）、"
@@ -604,25 +616,23 @@ def mark_pending_complete(case: dict) -> dict:
     前端此前靠自己重算「待补全」数量，其它消费方（导出、脚本、导入）拿不到
     任何信号，因此接口层必须显式回传。
     """
-    missing = [field for field in PENDING_FIELDS if not str(case.get(field) or "").strip()]
-    return {**case, "pending_complete": bool(missing)}
+    return {**case, "pending_complete": bool(incomplete_case_fields(case))}
 
 
-def _content_signature(item: dict) -> tuple[str, str, str, str] | None:
-    """构造「同一条用例换了名字」的指纹；字段过短时返回 None 避免误合并。"""
-    steps = "".join(str(item.get("steps") or "").split()).lower()
-    expected = "".join(str(item.get("expected") or "").split()).lower()
-    if len(steps) < 8 or len(expected) < 4:
-        return None
-    module = str(item.get("module") or "").strip().lower()
-    feature = str(item.get("feature_point") or "").strip().lower()
-    return (module, feature, steps, expected)
+def incomplete_case_fields(case: dict) -> list[str]:
+    """草稿可留空，但正式结果必须有名称、步骤、预期且不再带显式待澄清标记。"""
+    missing = [field for field in ("name", *PENDING_FIELDS) if not str(case.get(field) or "").strip()]
+    # 只识别明确占位或测试类型标记，不把「验证待确认状态」等正常业务名称误判。
+    pending = {"待澄清", "待确认", "待补全", "待定", "tbd", "todo"}
+    values = [str(case.get(field) or "").strip().lower() for field in ("name", "test_type", *PENDING_FIELDS)]
+    if any(value in pending or re.search(r"(?m)^\s*(?:\d+[.)、]\s*)?(?:待澄清|待确认|待补全|待定|tbd|todo)\s*[:：]", value)
+           for value in values):
+        missing.append("clarification")
+    return missing
 
 
 _CN_CHUNK = re.compile(r"[\u4e00-\u9fff]+")
 _LATIN_WORD = re.compile(r"[A-Za-z0-9_/.]{2,}")
-# 与质量评分同一口径：名称+功能点的中文二元组重叠达到该值视为同一规则的改写。
-NEAR_DUP_OVERLAP = 0.75
 
 
 def _bigrams(text: str) -> set[str]:
@@ -639,21 +649,6 @@ def _bigrams(text: str) -> set[str]:
     return grams
 
 
-def _near_key(item: dict) -> set[str] | None:
-    """名称和功能点太短时不参与近似去重，避免把「登录」这类短词误并。"""
-    text = f"{item.get('name') or ''} {item.get('feature_point') or ''}"
-    grams = _bigrams(text)
-    if len(grams) < 4:
-        return None
-    return grams
-
-
-def _overlaps(left: set[str], right: set[str]) -> float:
-    if not left or not right:
-        return 0.0
-    return len(left & right) / min(len(left), len(right))
-
-
 _REQ_ID = re.compile(r"(?:FR|NFR|BR|SR)-\d{2,4}", re.IGNORECASE)
 _P0_MARK = re.compile(r"(?<![A-Za-z0-9])P0(?![A-Za-z0-9])")
 
@@ -665,44 +660,16 @@ def case_requirement_ids(item: dict) -> set[str]:
 
 
 def dedupe_cases(items: list[dict]) -> tuple[list[dict], int]:
-    """按名称、步骤预期、以及名称+功能点近似度去重，返回 ``(保留项, 丢弃条数)``。
-
-    模型凑数时有三种重复：同名改写、换名字但步骤/预期一字不差、以及功能点只改了几个字。
-    前两种用精确指纹；第三种用与质量评分相同的二元组重叠（≥ 0.75）。
-    指纹要求步骤 ≥ 8 字且预期 ≥ 4 字，近似键至少 4 个词片，避免把「留空待澄清」或短名称误合并。
-    缺名称的条目不参与名称去重（由上层判缺项）。
-
-    带有尚未保留过的需求编号时，不按步骤或功能点近似合并。三份实测需求都出现过
-    「待审批可同意」和「待审批可撤回」因措辞接近被并成一条，后一条 P0 就此消失。
-    """
-    seen_name: set[tuple[str, str]] = set()
-    seen_content: set[tuple[str, str, str, str]] = set()
-    seen_near: list[set[str]] = []
-    covered_ids: set[str] = set()
+    """仅删除全部业务字段完全相同的条目，不按名称/FR 相似度删业务分支。"""
+    seen_exact: set[str] = set()
     result: list[dict] = []
     for item in items:
-        strategy = str(item.get("strategy") or "")
-        name = "".join(str(item.get("name") or "").split()).lower()
-        signature = _content_signature(item)
-        near = _near_key(item)
-        ids = case_requirement_ids(item)
-        # 新编号代表另一条规则，即使步骤措辞接近也不能当成重复灌水。
-        novel = bool(ids - covered_ids)
-        if name and (strategy, name) in seen_name:
+        # 输入大小写、内部空白及仅写在名称中的数据都可能是测试边界，禁止归一后合并。
+        business = {key: value for key, value in item.items() if key not in MODEL_RESERVED_KEYS}
+        exact = json.dumps(business, ensure_ascii=False, sort_keys=True, default=str)
+        if exact in seen_exact:
             continue
-        if not novel and signature is not None and signature in seen_content:
-            continue
-        if not novel and near is not None and any(
-            _overlaps(near, prev) >= NEAR_DUP_OVERLAP for prev in seen_near
-        ):
-            continue
-        if name:
-            seen_name.add((strategy, name))
-        if signature is not None:
-            seen_content.add(signature)
-        if near is not None:
-            seen_near.append(near)
-        covered_ids |= ids
+        seen_exact.add(exact)
         result.append(item)
     return result, len(items) - len(result)
 
@@ -744,21 +711,32 @@ _REVIEW_VERDICTS = ("pass", "needs_fix", "reject")
 _REVIEW_DIMENSIONS = ("coverage", "executability", "dedup", "distribution")
 
 
-def build_review_prompt(source_text: str, cases: list[dict]) -> tuple[str, str]:
+def build_review_prompt(
+    source_text: str, cases: list[dict], weights: dict[str, int] | None = None,
+) -> tuple[str, str]:
     """组装「用例评审」提示词：覆盖、可执行性、重复、分布四维打分并给问题清单。
 
     与覆盖检查的区别：覆盖只回答"缺什么"，评审还要判断"写得好不好用"——
     步骤是否可操作、预期能否判定、是否重复堆量、策略分布是否失衡。
     """
     lines = []
+
+    def excerpt(value: object, limit: int) -> str:
+        """保留字段段落与后续断言，超安全上限时显式标注，避免伪装完整输入。"""
+        text = str(value or "").strip()
+        return text if len(text) <= limit else text[:limit] + "\n（字段超长，后续内容已截断）"
+
     for index, case in enumerate(cases, start=1):
         module = str(case.get("module") or "通用").strip()
         name = str(case.get("name") or "").strip()
         strategy = str(case.get("strategy") or "").strip()
-        steps = " ".join(str(case.get("steps") or "").split())[:120]
-        expected = " ".join(str(case.get("expected") or "").split())[:120]
+        feature = excerpt(case.get("feature_point"), 1000)
+        precondition = excerpt(case.get("precondition"), 2000)
+        steps = excerpt(case.get("steps"), 4000)
+        expected = excerpt(case.get("expected"), 4000)
         lines.append(
             f"{index}. [{module}] {name}（策略:{strategy or '未标注'}）"
+            f"\n   功能点：{feature or '（未标注）'}\n   前置条件：{precondition or '（空）'}"
             f"\n   步骤：{steps or '（空）'}\n   预期：{expected or '（空）'}"
         )
     system = (
@@ -771,6 +749,9 @@ def build_review_prompt(source_text: str, cases: list[dict]) -> tuple[str, str]:
         "4. distribution 策略分布：正向/反向/边界/等价类/状态迁移/场景是否失衡，"
         "边界与异常是否明显偏少。\n"
         "只针对给定的需求与用例判断，不要臆造需求中不存在的内容；措辞不同不算缺失。\n"
+        "前置条件中的角色、数据与状态同样有效，不因步骤未重复这些信息就扣分。"
+        "同一需求编号下不同角色/状态/输入/预期/策略属于不同分支，不视为重复。"
+        "明确截断的字段不能按缺失内容臆造问题。\n"
         "问题清单最多 20 条，每条给出 case（对应用例名，覆盖缺口可写「（缺失）」）、"
         "type（coverage/executability/dedup/distribution）、detail（≤120 字）、fix（≤120 字，可执行的改法）。\n"
         "verdict 规则：总分 ≥80 为 pass，60–79 为 needs_fix，<60 为 reject。\n"
@@ -782,6 +763,9 @@ def build_review_prompt(source_text: str, cases: list[dict]) -> tuple[str, str]:
     )
     user = (
         f"需求文档：\n{source_text}\n\n"
+        + ("本次用户策略配比：" + "、".join(f"{STRATEGY_NAMES[key]} {value}%" for key, value in validate_strategy_weights(weights).items()) + "。只按所选策略评审分布。\n\n"
+           if weights is not None else "未提供策略配比：不强套默认六策略，按需求风险判断分布。\n\n")
+        +
         f"待评审用例（共 {len(cases)} 条）：\n" + "\n".join(lines)
     )
     return system, user
@@ -790,7 +774,7 @@ def build_review_prompt(source_text: str, cases: list[dict]) -> tuple[str, str]:
 def _review_score(value: object) -> int:
     try:
         score = int(float(value))  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
     return max(0, min(100, score))
 
@@ -871,15 +855,15 @@ def parse_coverage(text: str) -> dict:
 def rebalance_with_stats(
     items: list[dict], max_count: int, weights: dict[str, int] | None = None,
 ) -> tuple[list[dict], dict[str, int]]:
-    """按策略配比裁剪并返回丢弃统计：超出配比的截断，不足的保留。
+    """仅在总数超限时按策略软配额选择，不因同策略分支多就删除未超限的有效用例。
 
     统计用于向用户解释「模型给了 N 条、实际保留 M 条」：
     ``dropped_unknown_strategy`` = 策略不在本次所选配比内的条目（含模型自创策略），
-    ``dropped_over_quota`` = 同一策略超过配额或总数超过 max_count 的条目。
+    ``dropped_over_quota`` = 总数超过 max_count 后未被选中的条目。
 
     带新需求编号的用例先保留，不受策略配额限制，直到总数达到 ``max_count``。
     默认配比里状态迁移只有约 5%，三份实测都把后出现的 P0 状态用例裁掉，
-    只留下更早的一条低优先级状态用例。没有编号的用例仍按原配额从前往后截取。
+    只留下更早的一条低优先级状态用例。软配额不足时用其余有效分支填满总数。
     """
     weights = validate_strategy_weights(weights)
     total_weight = sum(weights.values())
@@ -896,6 +880,9 @@ def rebalance_with_stats(
             dropped_unknown += 1
             continue
         eligible.append(item)
+
+    if len(eligible) <= max_count:
+        return eligible, {"dropped_unknown_strategy": dropped_unknown, "dropped_over_quota": 0}
 
     covered: set[str] = set()
     anchors: list[dict] = []
@@ -933,9 +920,17 @@ def rebalance_with_stats(
             continue
         selected.append(item)
         used[strategy] = used.get(strategy, 0) + 1
+    # 配比是偏好而非逐策略删除门槛；未凑满总数时保留其余有效业务分支。
+    selected_ids = {id(item) for item in selected}
+    for item in eligible:
+        if len(selected) >= max_count:
+            break
+        if id(item) not in selected_ids:
+            selected.append(item)
+            selected_ids.add(id(item))
     return selected, {
         "dropped_unknown_strategy": dropped_unknown,
-        "dropped_over_quota": dropped_over_quota,
+        "dropped_over_quota": len(eligible) - len(selected),
     }
 
 
@@ -969,6 +964,7 @@ def selfcheck(
     cases: list[dict],
     weights: dict[str, int] | None = None,
     source_text: str = "",
+    target_count: int | None = None,
 ) -> list[dict]:
     """自检红字（PRD 5.4.1 P0）：无核心正向、缺约束反向 → 确认页红字检查项。
 
@@ -979,7 +975,12 @@ def selfcheck(
     """
     weights = validate_strategy_weights(weights)
     checks: list[dict] = []
-    if weights.get("positive", 0) > 0:
+    active = [key for key, weight in weights.items() if weight > 0]
+    capacity = len(cases) if target_count is None else target_count
+    feasible = capacity >= len(active)
+    required = set(active if feasible else sorted(active, key=lambda key: -weights[key])[:capacity])
+    # 旧纯函数调用保留核心正向/反向口径；实际生成和确认传入目标规模，避免小规模不可达。
+    if weights.get("positive", 0) > 0 and (target_count is None or "positive" in required):
         positives = [case for case in cases if case.get("strategy") == "正向"]
         core_positives = [
             case
@@ -990,10 +991,21 @@ def selfcheck(
             checks.append({"level": "error", "code": "no_core_positive", "message": "自检未通过：未生成任何正向策略用例"})
         elif not core_positives:
             checks.append({"level": "error", "code": "no_core_positive", "message": "自检未通过：正向用例中没有 HX 核心用例"})
-    if weights.get("negative", 0) > 0:
+    if weights.get("negative", 0) > 0 and (target_count is None or "negative" in required):
         negatives = [case for case in cases if case.get("strategy") == "反向"]
         if not negatives:
             checks.append({"level": "error", "code": "missing_constraint_negative", "message": "自检未通过：缺少反向（约束/异常）策略用例"})
+    for key in ("boundary", "equivalence", "state", "scenario"):
+        name = STRATEGY_NAMES[key]
+        if key in required and not any(case.get("strategy") == name for case in cases):
+            checks.append({"level": "error", "code": f"missing_strategy_{key}",
+                           "message": f"自检未通过：缺少所选的{name}策略用例"})
+    risk_weight = weights.get("negative", 0) + weights.get("boundary", 0)
+    required_risk = len(cases) * risk_weight // 100
+    actual_risk = sum(case.get("strategy") in {"反向", "边界"} for case in cases)
+    if actual_risk < required_risk:
+        checks.append({"level": "error", "code": "insufficient_risk_cases",
+                       "message": f"自检未通过：反向与边界仅 {actual_risk}/{len(cases)} 条，按所选 {risk_weight}% 配比至少需 {required_risk} 条"})
     if source_text:
         missing = missing_p0_ids(source_text, cases)
         if missing:

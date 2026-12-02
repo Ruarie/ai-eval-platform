@@ -6,13 +6,13 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V2.77 |
-| 本轮审查日期 | 2026-12-02（服务器环境变量内置模型；个人模型支持 URL、Key、Model ID 三字段添加；供应商选择下线） |
+| 文档版本 | V2.78 |
+| 本轮审查日期 | 2026-12-02（后台思考参数统一接线、分支保守去重、需求文档共享解析与入库质量门禁） |
 | 上一轮审查 | 2026-12-01（V2.75 同步调用模型接口与远程命令并发上限） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
-| 对应 PRD | V1.72（功能唯一权威） |
+| 对应 PRD | V1.73（功能唯一权威） |
 | 对应设计规范 | V1.12（错误码文案、确认卡字段名、调度中心规范） |
-| 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.17（AgentLoop 单入口；JSON 仍以本文为准） |
+| 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.18（AgentLoop 单入口；JSON 仍以本文为准） |
 | 对应前端计划 | AgentLoop 前端计划 V0.5 |
 | 对应后端计划 | V1.5 |
 | 撰写日期 | 2026-08-18 |
@@ -1290,6 +1290,10 @@ case item 包含：`id, strategy, priority, module, name, precondition, steps, e
 
 确认、废弃和 Worker 超时扫描按 `CaseSet → Task` 顺序锁定并复核状态；到达 `expires_at` 后不能确认。关联任务已取消或失败时不能把用例确认成成功。确认后的用例集保持不可编辑，AI 补全也不得绕过该状态检查。
 
+V2.78 入库门禁：服务端重新读取实际用例，拒绝空名称、空步骤、空预期及显式「待澄清/待确认/待补全」的用例（草稿仍允许保留）。返回 `VALIDATION`，`fields.cases` 指出待补全行。已知关联任务策略配比时按该配比重算结构检查：规模足以容纳所选策略时检查缺项，反向与边界占比按用户配比并允许整数条数取整；手工用例没有配比时不套用默认六策略。结构错误返回 `fields.checks`。P0 豁免仅豁免需求编号缺口，不能绕过这些门禁。
+
+AI 评审仍是可选操作；一旦存在评审记录，确认须有当前整数 `revision` 的 `verdict=pass` 且有效数值 `80<=score<=100`，并且显式整数 `case_count` 与实际用例总数一致（缺失、布尔值、字符串或只评审部分用例须重评）。失败或过期评审返回 `VALIDATION`、`fields.ai_review`，须修改后重评。`checks` 中 `kind=ai_review` 增量 `revision`（评审所针对的用例修订号）；保存、导入或修改列定义后保留该记录并视为过期，存在评审历史时清空 `checks` 也不能绕过门禁。旧评审无修订号时须重评。异步评审在入队和完成时复核修订号，期间发生编辑则作业以 `CONCURRENCY` 失败，不把旧结果写为新版本评审。
+
 #### `POST /api/case-sets/{id}/cancel`
 
 JSON body 必须传读取时的整数 `expected_revision`，可附 `reason`。修订号冲突返回 `CONCURRENCY` (409)；成功后用例集与等待确认的关联任务同置 `cancelled`。
@@ -1316,8 +1320,9 @@ JSON body 必须传读取时的整数 `expected_revision`，可附 `reason`。�
 该接口只返回候选，不创建用例集：
 
 - `source_doc_id` 仅接受当前成员上传的文件；越权或不存在统一 `UNAUTHORIZED`。任务创建、重跑与 Worker 消费执行相同来源授权检查。
-- Excel 按上传时的 `filename / kind` 识别并抽取表格正文；存储文件的 UUID 路径不用于判断格式。
-- `strategy_weights` 只接受六类已知策略的整数百分比（0–100，合计 100，未提供的键视为 0）；未传时使用默认配比。提示词与结果裁剪使用同一份配比。
+- 文本、DOCX、带文字层 PDF、XLSX 按上传时的 `filename / kind` 共享解析，存储文件的 UUID 路径不用于判断格式。损坏、加密、纯扫描或不支持的旧 DOC/XLS 返回安全的 `VALIDATION`；不把二进制当 UTF-8 正文，不新增 OCR。
+- 需求解析上限：输入 32 MiB、ZIP 展开 32 MiB/2000 条目、正文 100 万字符、Excel 累计 10 万行/1024 列、PDF 500 页。DOCX 保留段落及表格行，Excel 读取全部工作表及第 80 行之后的正文；解析器兼容 XLSM 但不执行宏。Office XML 拒绝 DTD/ENTITY，PDF 禁用外部解码命令。超限明确失败，不把局部提取伪装全文，公开错误不包含磁盘路径或解析器异常原文。这是需求解析限额，不是通用上传接口的文件限额。
+- `strategy_weights` 只接受六类已知策略的整数百分比（0–100，合计 100，未提供的键视为 0）；未传时使用默认配比。提示词与结果整理使用同一份配比。总数未超上限时保留所选策略的不同测试分支，不因单策略超过软配额丢弃；超总数上限时才按配比选取并计入裁剪统计。
 - `max_count` 为 1–80 的整数；超出上限返回 `VALIDATION`，不静默截成 80。未传时默认 45。规模只由该字段决定，不再接受不生效的 `complexity`。
 - 模型不能指定用例 `id / case_set_id / mapped / pending_complete` 等服务端身份或状态；这些字段不会作为模型扩展列透传。
 - 来源正文超过 20000 字符时**只使用前 20000 字符**，并返回 `source_truncated=true`；调用方必须提示用户拆分需求，不得当作完整覆盖。
@@ -1347,7 +1352,7 @@ JSON body 必须传读取时的整数 `expected_revision`，可附 `reason`。�
 - `source_truncated`：来源是否被截断到 20000 字符。
 - `pending_complete`：候选缺 `expected` 或 `steps` 时为 `true`，供审核页与脚本一致识别待补全项。
 - 生成提示要求 `steps` 至少两行并使用「1. / 2.」编号，`expected` 写出可核对的提示、跳转、状态、状态码、金额或次数；需求中的编号规则与「必填 / 不可 / 不得 / 必须 / 校验」约束会逐条列入提示，`feature_point` 保留规则原词。服务端会把分号拼在一行的多个操作整理成编号步骤。
-- `dropped`：整理统计，用于向用户解释「模型给了 N 条、实际保留 M 条」。`dropped_duplicate` 为同名同策略、「步骤+预期完全一致」，或名称与功能点高度重合的近似重复条数（去重在配额裁剪之前执行）；`dropped_missing_name` / `dropped_non_object` 为缺用例名称、非对象条目被丢弃的条数。
+- `dropped`：整理统计，用于向用户解释「模型给了 N 条、实际保留 M 条」。`dropped_duplicate` 仅计全部业务字段完全相同的条目（包括名称与业务扩展列，不归一大小写或内部空白；忽略服务端保留身份/状态字段）。仅名称或同一 FR 功能点相似不足以删除。不同角色、状态、输入、预期或策略的分支保留；去重在总数裁剪之前执行。`dropped_missing_name` / `dropped_non_object` 为缺用例名称、非对象条目被丢弃的条数。
 
 #### `POST /api/case-sets/ai-compare`
 
@@ -5296,4 +5301,24 @@ diff 响应：
 - `backend/worker/tests/test_platform_model.py`、`frontend/tests/e2e/modelManagement.spec.ts`：Worker 配置读取与管理员/成员三字段流程、旧模板及列表回归。
 
 本地隔离测试通过不等于真实供应商连通验收；本次未修改真实服务器 `.env`，也未部署。
+
+## V2.78 用例链路与入库质量修复（2026-12-02）
+
+后台生成、对比、评审及同步补全共用 Agent 的官方模板目录和参数映射。已配置模板时严格核对探测状态、模板 ID/版本及支持档位，优先选已验证 `off`；不能关闭时选已验证的最低档位并保留输出预算。未配置模板的三字段模型保留原协议行为，不新增供应商方言猜测。Chat 的 `reasoning_effort` 与 Responses 的 `reasoning.effort` 按协议转换，移除不兼容的 temperature，并尊重模板输出预算字段；配置过期/未验证返回 `VALIDATION`。
+
+Agent 附件和后台需求读取共用安全文档解析。会话工作区中的 DOCX/PDF/XLSX 正文发布为独立 `.txt` 派生文件，供 `read` 分段读取；不修改上传原件，不覆盖已有沙箱文件。无工作区时沿用有限内联且明确提示截断。后台需求正文仍保留 20000 字符上限与 `source_truncated`，不宣称截断后的内容是全文覆盖。
+
+结果仅删除全部业务字段完全相同的用例，包括名称与业务扩展列；不归一大小写或内部空白，不按名称或 FR 相似度删除分支。低于总数上限时不因单策略超过软配额删除有效用例。
+
+评审输入包含功能点、前置条件、步骤和预期，字段分别最多保留 1000/2000/4000/4000 字符，超限显式标注；默认来源复用任务 `case_source.text/file_id`，不访问不存在的 `Task.file_id`。只有评审覆盖当前全部实际用例且当前修订通过才可作为入库依据。评审及确认修订规则见 §3.8；不增加数据库列、迁移或新 REST/WS 路径。
+
+### 修改代码文件与作用清单
+
+- `backend/shared/reasoning_templates.py`、`model_provider.py`、`backend/api/app/llm/providers/reasoning_templates.py`、`catalog.py`、`profile_reasoning.py`：共享模板/端点识别、探测修订校验与 API 兼容桥接。
+- `backend/worker/app/protocol.py`、`testcase.py`、`case_ai.py`、`backend/api/app/adapters.py`、`adapters_clients.py`、`responses_adapter.py`、`llm_client.py`：后台思考档位、最终 JSON 方言和正文预算接线，不自动换模型或借用个人模型外的凭据。
+- `backend/shared/document_text.py`、`backend/api/app/agent/attachments.py`、API/Worker `requirements.txt`：安全文本/Office/PDF 解析、`pypdf==7.2.0`、UUID 流读取、派生正文原子发布和长文分段访问。
+- `backend/shared/casegen.py`、`case_preview.py`、`backend/api/app/routers/cases.py`、`backend/worker/app/case_ai.py`：完全相同业务字段去重、总数软配额、实际配比自检、正文/修订/评审条数门禁及评审并发复核。
+- `frontend/src/views/Cases.vue`、`api/types.ts`、`api/http.ts`：DOCX/PDF 上传校验与 OCR 提示、独立结构/评审提示及 Mock 修订契约。
+- `backend/api/tests/test_background_reasoning.py`、`test_document_text.py`、`test_casegen.py`、`test_cases_audit.py`、`backend/worker/tests/test_background_reasoning.py`、`test_case_ai_quality.py`、`test_testcase.py`、`conftest.py`、`frontend/tests/e2e/casesAudit.spec.ts`：最终 HTTP JSON、解析安全/沙箱读取、分支保留及完整/失败/过期/部分评审回归。
+- `backend/api/tests/fixtures/casegen_branch_golden.json`、`casegen_repaired_golden.json`、`docs/AI测试与评估平台-用例生成质量修复验证报告.md`：脱敏真实样本、78 分拒绝入库证据及分层验证边界。
 

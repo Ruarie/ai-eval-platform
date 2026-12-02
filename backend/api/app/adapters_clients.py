@@ -79,8 +79,10 @@ def _openai_chat_create(client: object, body: dict, *, stream: bool = False) -> 
         # ``stream`` 是 SDK 的正式参数，不再作为手写 HTTP JSON 字段传递。
         request["stream"] = True
     vendor_body: dict[str, object] = {}
-    if "thinking" in request:
-        vendor_body["thinking"] = request.pop("thinking")
+    # 共享模板的供应商扩展必须经 SDK extra_body 合入，不能作为未知 SDK 形参。
+    for key in ("thinking", "enable_thinking", "thinking_budget", "chat_template_kwargs", "reasoning_split"):
+        if key in request:
+            vendor_body[key] = request.pop(key)
     if "extra_body" in request:
         # 当前 Gemini 兼容档要求请求 JSON 中存在字面 ``extra_body`` 字段；
         # SDK 的 extra_body 参数会合并请求体，故此处保留一层同名键。
@@ -102,6 +104,9 @@ def _anthropic_messages_create(
     request = dict(body)
     if stream:
         request["stream"] = True
+    # output_config 由模板定义，兼容旧 SDK 时通过扩展正文发送。
+    if "output_config" in request:
+        request["extra_body"] = {"output_config": request.pop("output_config")}
     return client.messages.create(  # type: ignore[attr-defined]
         **request,
         extra_headers={"anthropic-version": anthropic_version or "2023-06-01"},

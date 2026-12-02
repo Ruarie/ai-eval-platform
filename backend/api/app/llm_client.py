@@ -9,6 +9,7 @@ import logging
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from copy import deepcopy
 
 from sqlalchemy.orm import Session
 
@@ -109,7 +110,9 @@ def call_profile_model(
     报「无法解析」既误导用户（看起来像模型乱写），也浪费一次完整调用的成本。
     重试仍截断才以 BUDGET_EXCEEDED 明确告知「减少条数重试」。
     """
-    base_url, model, api_key = _profile_connection(profile, allow_global_alias=True)
+    # 个人协议档仅使用自身凭据，跨线程快照也必须保留这个归属边界。
+    allow_alias = getattr(profile, "visibility", None) != "personal"
+    base_url, model, api_key = _profile_connection(profile, allow_global_alias=allow_alias)
     if not base_url or not model or not api_key:
         missing = "、".join(
             name for name, value in (("URL", base_url), ("模型", model), ("API Key", api_key)) if not value
@@ -119,8 +122,12 @@ def call_profile_model(
     from .profile_env import read_profile_env
 
     full_url = read_profile_env(profile.id).full_url
+    # 进入模型调用前固化 ORM 元数据，后台与同步入口遵守同一模板探测门禁。
+    reasoning_template_id = getattr(profile, "reasoning_template_id", None)
+    reasoning_probe = deepcopy(getattr(profile, "reasoning_probe", None))
 
     def invoke(budget: int) -> AdapterResult:
+        """用同一模板及探测快照调用，截断重试只改变输出预算。"""
         return call_protocol(
             full_url=full_url,
             protocol=profile.protocol,
@@ -133,6 +140,8 @@ def call_profile_model(
             max_tokens=budget,
             anthropic_version=profile.anthropic_version,
             timeout_s=timeout_s,
+            reasoning_template_id=reasoning_template_id,
+            reasoning_probe=reasoning_probe,
         )
 
     try:

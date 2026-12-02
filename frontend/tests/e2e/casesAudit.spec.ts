@@ -22,9 +22,10 @@ async function setup(page: Page) {
   let failCandidateCreate = false
   let failGenerate = false
   let failUpload = false
+  let confirmError = ''
   let createCalls = 0
   const sets = ['a', 'b', 'c'].map(id => ({ id, task_id: id === 'b' ? 'task-b' : null, name: `用例集${id.toUpperCase()}`, status: 'generated',
-    revision: 0, generated_count: 1, confirmed_count: 0, checks: [], column_schema: [{ key: 'custom_field', name: '扩展属性', type: 'text' }] }))
+    revision: 0, generated_count: 1, confirmed_count: 0, checks: [] as Record<string, unknown>[], column_schema: [{ key: 'custom_field', name: '扩展属性', type: 'text' }] }))
   const rows: Record<string, Record<string, unknown>[]> = { a: [row()], b: [row('row-b', 'B用例')], c: [row('row-c', 'C用例')] }
   await page.route(/^http:\/\/127\.0\.0\.1:5273\/api\//, async route => {
     const url = new URL(route.request().url())
@@ -32,7 +33,8 @@ async function setup(page: Page) {
     if (url.pathname === '/api/files') {
       if (holds.has('fileUpload')) { held.fileUpload = route; return }
       if (failUpload) return route.fulfill({ status: 400, json: { code: 'VALIDATION', message: '上传失败' } })
-      return route.fulfill({ json: { id: 'source-doc-1', filename: '需求.md', size: 12 } })
+      const filename = route.request().postData()?.match(/filename="([^"]+)"/)?.[1] || '需求.md'
+      return route.fulfill({ json: { id: 'source-doc-1', filename, size: 12 } })
     }
     if (url.pathname === '/api/case-sets/from-candidates') {
       const payload = route.request().postDataJSON()
@@ -91,6 +93,7 @@ async function setup(page: Page) {
     if (url.pathname.endsWith('/confirm')) {
       const set = sets.find(s => s.id === id)!
       if (route.request().postDataJSON().expected_revision !== set.revision) return route.fulfill({ status: 409, json: { code: 'CONCURRENCY', message: '用例已由其他操作更新，请刷新后再确认' } })
+      if (confirmError) return route.fulfill({ status: 400, json: { code: 'VALIDATION', message: confirmError } })
       confirms.push(id)
       set.status = 'confirmed'
       return route.fulfill({ json: set })
@@ -125,6 +128,7 @@ async function setup(page: Page) {
     get createCalls() { return createCalls }, failSave: () => { failSave = true }, recoverSave: () => { failSave = false },
     failNewImport: () => { failNewImport = true },
     failCandidateCreate: () => { failCandidateCreate = true }, recoverCandidateCreate: () => { failCandidateCreate = false },
+    failConfirm: (message: string) => { confirmError = message },
     failGenerate: () => { failGenerate = true }, failUpload: () => { failUpload = true } }
 }
 
@@ -237,6 +241,62 @@ test('确认入库检查修订号，旧页面不能确认他人更新的草稿',
   await expect(page.getByText('用例已在其他窗口更新，请刷新核对后再确认入库')).toBeVisible()
   expect(ctx.confirms).toEqual([])
   await expect(page.locator('.main-toolbar .status-badge')).toContainText('草稿待审')
+})
+
+for (const sample of [
+  { title: '失败', revision: 0, score: 65, verdict: 'needs_fix', message: 'AI 评审未通过（65 分），请修复后重评', error: true },
+  { title: '过期', revision: -1, score: 95, verdict: 'pass', message: 'AI 评审已过期，请对当前修订重新评审后入库', error: true },
+  { title: '通过', revision: 0, score: 90, verdict: 'pass', message: 'AI 评审通过（90 分）', error: false },
+]) {
+  test(`草稿明确显示 AI 评审${sample.title}，不混同结构自检`, async ({ page }) => {
+    const ctx = await setup(page)
+    ctx.sets[0].checks = [{ kind: 'ai_review', revision: sample.revision, score: sample.score, verdict: sample.verdict, case_count: 1 }]
+    await page.reload()
+    const summary = page.getByLabel('用例草稿审核信息')
+    await expect(summary).toContainText('结构自检：无提示')
+    const status = summary.getByText(sample.message, { exact: true })
+    await expect(status).toBeVisible()
+    await expect(status).toHaveClass(new RegExp(sample.error ? 'check-error' : 'review-clear'))
+  })
+}
+
+test('高分但未评审全部用例不能显示通过，入库失败保留草稿', async ({ page }) => {
+  const ctx = await setup(page)
+  ctx.sets[0].checks = [{ kind: 'ai_review', revision: 0, score: 95, verdict: 'pass', case_count: 0 }]
+  ctx.failConfirm('AI 评审未覆盖当前全部用例，请拆分并重新评审')
+  await page.reload()
+  await expect(page.getByLabel('用例草稿审核信息')).toContainText('AI 评审未覆盖当前全部用例，请重新评审')
+  await page.getByRole('button', { name: '确认入库用例集' }).click()
+  await expect(page.getByText('AI 评审未覆盖当前全部用例，请拆分并重新评审', { exact: true })).toBeVisible()
+  expect(ctx.confirms).toEqual([])
+  expect(ctx.sets[0].status).toBe('generated')
+  await expect(page.locator('.main-toolbar .status-badge')).toContainText('草稿待审')
+})
+
+test('保存新修订保留旧评审并显示过期，先保存再核对不能一次直接入库', async ({ page }) => {
+  const ctx = await setup(page)
+  ctx.sets[0].checks = [{ kind: 'ai_review', revision: 0, score: 95, verdict: 'pass', case_count: 1 }]
+  await page.reload()
+  await rename(page, '补齐断言后的新修订')
+  await page.getByRole('button', { name: '确认入库用例集' }).click()
+  await expect.poll(() => ctx.saves.length).toBe(1)
+  await expect(page.getByLabel('用例草稿审核信息')).toContainText('AI 评审已过期，请对当前修订重新评审后入库')
+  await expect(page.getByText('修改已保存，请核对最新自检提示后再次点击“确认入库”', { exact: true })).toBeVisible()
+  expect(ctx.confirms).toEqual([])
+  expect(ctx.sets[0].revision).toBe(1)
+})
+
+test('显式待澄清预期显示待补全，后端拒绝入库后仍可编辑', async ({ page }) => {
+  const ctx = await setup(page)
+  ctx.rows.a[0].expected = '待澄清：具体时间阈值未定义'
+  ctx.rows.a[0].pending_complete = false
+  ctx.failConfirm('请先补全用例再入库：第1条：待澄清内容')
+  await page.reload()
+  await expect(page.getByLabel('用例草稿审核信息')).toContainText('待补全 1 条')
+  await page.getByRole('button', { name: '确认入库用例集' }).click()
+  await expect(page.getByText('请先补全用例再入库：第1条：待澄清内容', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '新增测试用例' })).toBeEnabled()
+  expect(ctx.confirms).toEqual([])
 })
 
 test('废弃草稿保留只读记录并显示真实状态', async ({ page }) => {
@@ -628,6 +688,24 @@ test('上传需求文件通过 source_doc_id 生成，数量可调至 1–80', a
   await expect(slider).toHaveAttribute('aria-valuemin', '1')
   await expect(slider).toHaveAttribute('aria-valuemax', '80')
 })
+
+for (const suffix of ['docx', 'pdf']) {
+  test(`需求文件选择支持 ${suffix.toUpperCase()}，生成只传文件 ID`, async ({ page }) => {
+    const ctx = await setup(page)
+    await page.getByRole('button', { name: 'PRD 用例推导向导', exact: true }).click()
+    await page.getByLabel('上传需求文件').check()
+    const input = page.getByLabel('选择需求文件')
+    await expect(input).toHaveAttribute('accept', new RegExp(`\\.${suffix}`))
+    await expect(page.getByText(/不支持扫描件 OCR/)).toBeVisible()
+    // 正文解析由后端真实格式回归覆盖；浏览器这里只验证上传与 source_doc_id 接线。
+    await input.setInputFiles({ name: `需求.${suffix}`, mimeType: 'application/octet-stream', buffer: Buffer.from('fixture-only') })
+    await expect(page.getByText(`需求.${suffix}`, { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '推导候选用例 →' })).toBeEnabled()
+    await page.getByRole('button', { name: '推导候选用例 →' }).click()
+    await expect.poll(() => ctx.generations.length).toBe(1)
+    expect(ctx.generations[0]).toMatchObject({ source_doc_id: 'source-doc-1', source_text: '' })
+  })
+}
 
 test('需求文件慢上传显示进度，且请求使用 180 秒超时', async ({ page }) => {
   const ctx = await setup(page)

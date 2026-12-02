@@ -561,6 +561,13 @@ export interface TestCaseCheck {
   level: 'error' | 'warning'
   code: string
   message: string
+  // AI 评审条目使用独立字段；revision 缺失的历史评审不能批准当前修订。
+  kind?: 'ai_review'
+  revision?: number
+  /** 评审实际读取的条数，缺失或未覆盖全部当前用例时不能入库。 */
+  case_count?: number
+  score?: number
+  verdict?: 'pass' | 'needs_fix' | 'reject'
 }
 
 /** 用例保存输入：新行省略 ID，固定字段之外允许扩展列。 */

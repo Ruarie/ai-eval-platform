@@ -1147,6 +1147,7 @@ export const api = {
       case_count: number
       reviewed_at: string
       source_truncated: boolean
+      revision: number
     }> {
       if (getDataMode() === 'mock') {
         return {
@@ -1165,6 +1166,7 @@ export const api = {
           case_count: 0,
           reviewed_at: new Date().toISOString(),
           source_truncated: false,
+          revision: 0,
         }
       }
       const posted = await http.post(`/api/case-sets/${id}/ai-review`, payload || {}, { timeout: 20000 })

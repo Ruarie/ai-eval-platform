@@ -1,8 +1,8 @@
 """用例生成 Skill 真实执行器（M2 W8 / PRD 5.4.1）。
 
 执行流程：
-1. 读任务快照 ``case_source``（file_id 或 text）：文本类（PRD/OpenAPI/Markdown）
-   经 Agent 协议档 LLM 按六策略配比生成；Excel 由 openpyxl 抽取文本行后同路生成；
+1. 读任务快照 ``case_source``（file_id 或 text）：文本、DOCX、文字层 PDF、Excel
+   共用安全正文提取，经选定 Agent 协议档 LLM 按实际策略配比生成；
 2. 规模口径：目标中等 45 条，硬上限 80（PRD：简单/中/复杂 20/45/80）；
    分批计划总数受 80 约束，合并后按配比裁剪到目标条数；
 3. 自检红字（P0）：无核心正向、缺约束反向 → 写入 ``case_sets.checks``；
@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import time
+from copy import deepcopy
 from datetime import timedelta
 from pathlib import Path
 
@@ -38,11 +39,13 @@ from shared.casegen import (
     TARGET_COUNT,
     clip_source,
     dedupe_cases,
+    incomplete_case_fields,
     plan_generation_batches,
     rebalance_with_stats,
     selfcheck,
     validate_strategy_weights,
 )
+from shared.document_text import MAX_DOCUMENT_BYTES, DocumentTextError, extract_document_text
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
@@ -99,10 +102,7 @@ def _fail(db: Session, task: Task, code: str, message: str) -> None:
 
 
 def _read_source(db: Session, case_source: dict, user_id: str) -> str:
-    """读取来源文档内容：file_id 走文件卷，text 直取；Excel 抽取文本行。
-
-    口径镜像 api 侧 ``cases.py`` 的来源文档读取（xlsx 逐行拼接、其余 UTF-8 容错读）。
-    """
+    """消费前复验文件归属，与 API/Agent 共用安全解析，保留真实截断信号。"""
     text = (case_source.get("text") or "").strip()
     if text:
         # 不在读取层截断：上层需要知道「是否发生过截断」才能提示用户拆分需求。
@@ -112,29 +112,19 @@ def _read_source(db: Session, case_source: dict, user_id: str) -> str:
         raise ValueError("case_source 缺少 file_id 或 text")
     stored = db.query(StoredFile).filter(StoredFile.id == file_id).first()
     # 排队后权限可能变化，消费前必须复验；知道文件 ID 不构成读取授权。
-    if not stored or stored.uploaded_by != user_id:
+    if not stored or stored.uploaded_by != user_id or not stored.storage_path:
         raise FileNotFoundError("来源文件不存在或已删除")
     path = Path(stored.storage_path)
-    if not path.exists():
-        raise FileNotFoundError("来源文件已从磁盘移除")
-    suffix = Path(stored.filename or "").suffix.lower()
-    if suffix in {".xlsx", ".xlsm"} or stored.kind in {"xlsx", "xlsm"}:
-        from openpyxl import load_workbook
-
-        # 文件卷以 UUID 命名，传入二进制流避免 openpyxl 按存储路径误判类型。
+    try:
         with path.open("rb") as stream:
-            workbook = load_workbook(stream, read_only=True, data_only=True)
-            try:
-                lines = []
-                for sheet in workbook.worksheets:
-                    for row in sheet.iter_rows(values_only=True):
-                        line = " ".join(str(cell) for cell in row if cell is not None)
-                        if line.strip():
-                            lines.append(line)
-            finally:
-                workbook.close()
-        return "\n".join(lines)
-    return path.read_bytes().decode("utf-8", errors="ignore")
+            content = stream.read(MAX_DOCUMENT_BYTES + 1)
+    except FileNotFoundError as exc:
+        # 消费层会展示这段安全文案，不能把磁盘内部路径放进任务错误。
+        raise FileNotFoundError("来源文件已从磁盘移除") from exc
+    except OSError as exc:
+        logger.debug("来源文档读取失败 type=%s", type(exc).__name__)
+        raise DocumentTextError("读取来源文档失败，请重新上传") from exc
+    return extract_document_text(content, filename=stored.filename, kind=stored.kind)
 
 
 def _to_case_items(case_set_id: str, cases: list[dict]) -> list[CaseItem]:
@@ -163,7 +153,7 @@ def _to_case_items(case_set_id: str, cases: list[dict]) -> list[CaseItem]:
                 expected=expected,
                 test_type=str(case.get("test_type") or ""),
                 extras=extras,
-                pending_complete=not name.strip() or not expected.strip(),
+                pending_complete=bool(incomplete_case_fields(case)),
                 sort_order=index,
             )
         )
@@ -171,15 +161,7 @@ def _to_case_items(case_set_id: str, cases: list[dict]) -> list[CaseItem]:
 
 
 def _pick_generation_profile(db: Session, profile_id: str | None, owner_id: str | None = None):
-    """选生成用例用的协议档；返回 ``(profile, 是否发生了切换)``。
-
-    用例生成是"长结构化 JSON 输出"，effort 型思考模板（``reasoning_effort`` 只是
-    建议值、思考量由模型决定）会把 max_tokens 全烧在思考上、正文为空——实测 hy4
-    单模块 8K/16K 预算均输出 0 字符。因此优先选非 effort 模板的档位。
-
-    归属边界：快照指定的个人模型必须属于任务创建者；自动换档只在平台模型中挑选，
-    绝不能让一个任务借用其他成员的私有模型或凭据。
-    """
+    """保留任务选定的模型及归属；思考风险由已验证档位处理，不擅自换模型。"""
     preferred = (
         db.query(ProtocolProfile).filter(ProtocolProfile.id == profile_id).first()
         if profile_id
@@ -191,22 +173,6 @@ def _pick_generation_profile(db: Session, profile_id: str | None, owner_id: str 
     ):
         preferred = None
 
-    def risky(item: ProtocolProfile | None) -> bool:
-        return bool(item) and "effort" in str(getattr(item, "reasoning_template_id", "") or "").lower()
-
-    if preferred and not risky(preferred):
-        return preferred, False
-    safe = (
-        db.query(ProtocolProfile)
-        .filter(
-            ProtocolProfile.visibility == "platform",
-            ~ProtocolProfile.reasoning_template_id.ilike("%effort%"),
-        )
-        .order_by(ProtocolProfile.created_at)
-        .first()
-    )
-    if safe:
-        return safe, True
     return preferred, False
 
 
@@ -274,20 +240,14 @@ def run_testcase(task_id: str) -> None:
         )
         row = db.query(Setting).filter(Setting.key == "agent_profile_id").first()
         profile_id = requested_id or (row.value if row else None)
-        profile, profile_switched = _pick_generation_profile(db, profile_id, task.created_by)
-        if profile_switched:
-            db.add(TaskEvent(
-                task_id=task.id, event="progress",
-                message=(
-                    f"所选协议档使用「思考强度」型模板（思考量不可控，容易把输出预算"
-                    f"全用于思考导致正文为空），本次生成改用「{profile.name}」"
-                ),
-            ))
-            db.commit()
+        profile, _profile_switched = _pick_generation_profile(db, profile_id, task.created_by)
         if not profile:
             _fail(db, task, "VALIDATION", "未配置 Agent 协议档或未填写 API Key，无法生成用例")
             return
-        base_url, model, api_key = profile_connection(profile, allow_global_alias=True)
+        # 任务使用个人模型时保持其独立凭据边界，不能借用平台全局 Key。
+        base_url, model, api_key = profile_connection(
+            profile, allow_global_alias=getattr(profile, "visibility", None) != "personal",
+        )
         if not api_key:
             _fail(db, task, "VALIDATION", "未配置 Agent 协议档或未填写 API Key，无法生成用例")
             return
@@ -314,9 +274,12 @@ def run_testcase(task_id: str) -> None:
         protocol_name = profile.protocol
         anthropic_version = profile.anthropic_version
         full_url = read_profile_env(profile.id).full_url
+        reasoning_template_id = getattr(profile, "reasoning_template_id", None)
+        reasoning_probe = deepcopy(getattr(profile, "reasoning_probe", None))
         session_id = task.session_id
 
         def invoke(system_prompt: str, user_prompt: str, **kwargs):
+            """各批使用同一模型模板快照，线程内只访问普通值。"""
             return call_protocol(
                 protocol=protocol_name,
                 base_url=base_url,
@@ -326,6 +289,8 @@ def run_testcase(task_id: str) -> None:
                 messages=[{"role": "user", "content": user_prompt}],
                 system=system_prompt,
                 anthropic_version=anthropic_version,
+                reasoning_template_id=reasoning_template_id,
+                reasoning_probe=reasoning_probe,
                 **kwargs,
             )
 
@@ -416,13 +381,13 @@ def run_testcase(task_id: str) -> None:
             # 去重与裁剪都是静默行为，必须让用户知道实际保留数与丢弃原因。
             parts = []
             if dropped_duplicate:
-                parts.append(f"同名、同内容或近似功能点去重 {dropped_duplicate} 条")
+                parts.append(f"同一测试分支重复去重 {dropped_duplicate} 条")
             if parse_stats["dropped_missing_name"]:
                 parts.append(f"缺少用例名称丢弃 {parse_stats['dropped_missing_name']} 条")
             if dropped["dropped_unknown_strategy"]:
                 parts.append(f"策略不匹配丢弃 {dropped['dropped_unknown_strategy']} 条")
             if dropped["dropped_over_quota"]:
-                parts.append(f"超出配额丢弃 {dropped['dropped_over_quota']} 条")
+                parts.append(f"超出目标总数丢弃 {dropped['dropped_over_quota']} 条")
             db.add(TaskEvent(
                 task_id=task.id, event="progress",
                 message="按所选策略整理：" + "；".join(parts),
@@ -443,7 +408,7 @@ def run_testcase(task_id: str) -> None:
             status="generated",
             generated_count=len(cases),
             confirmed_count=0,
-            checks=selfcheck(cases, weights=weights, source_text=source_text),
+            checks=selfcheck(cases, weights=weights, source_text=source_text, target_count=max_count),
             expires_at=expires_at,
         )
         db.add(case_set)
