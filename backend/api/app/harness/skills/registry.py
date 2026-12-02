@@ -1,9 +1,7 @@
 """Harness 技能体系：技能目录与启用门禁（M10 阶段 4，SK-4/SK-5）。
 
-``SKILL_CATALOG`` 为技能目录单一事实源（前端 ``skillLabels.ts`` 同源对齐，
-非同步副本）；``DISABLED_SKILLS`` 为未接入技能集（LightRAG 未接入时
-``rag`` 必须失败，禁止 mock succeeded，SK-4/MEM-5）。``list_hints`` 返回
-全部 SkillHint（M7 晚波契约）供 M4 路由注入；完整工作流见 ``workflows.py``。
+``SKILL_CATALOG`` 只登记仍可执行的用例生成技能；停用技能不再暴露索引或正文。
+``list_hints`` 返回轻量 SkillHint 供 legacy 路由注入；完整工作流见 ``workflows.py``。
 """
 
 from __future__ import annotations
@@ -12,18 +10,12 @@ from collections.abc import Mapping
 
 from app.errors import AppError, ErrorCode
 from app.harness.contracts import SkillHint
-from app.harness.skills.storage import RUNTIME_DISABLED_SKILLS, list_skill_metadata
+from app.harness.skills.storage import list_skill_metadata, read_skill_metadata
 
 # 技能目录（单一事实源；skill_id → (名称, 一句话描述, kind)）
 SKILL_CATALOG: dict[str, tuple[str, str, str]] = {
-    "skill-benchmark": ("基准评测", "执行大模型基准评测", "benchmark"),
-    "skill-testcase": ("用例生成", "根据需求生成待确认测试用例", "testcase"),
-    "skill-rag": ("知识库评测", "执行知识库评测", "rag"),
-    "skill-stress": ("压测", "执行共享压测", "stress"),
+    "skill-testcase": ("用例生成", "核实需求来源与测试分支，生成可执行、可审核的用例草稿", "testcase"),
 }
-
-# 未接入技能（LightRAG 未接入 → rag 必须失败；禁止 mock succeeded）
-DISABLED_SKILLS: frozenset[str] = RUNTIME_DISABLED_SKILLS
 
 
 def skill_to_kind(skill_id: str) -> str:
@@ -35,11 +27,10 @@ def skill_to_kind(skill_id: str) -> str:
 
 
 def assert_skill_enabled(skill_id: str) -> None:
-    """未接入 skill 抛 AppError(VALIDATION, "技能未启用")；禁止 mock succeeded。"""
+    """拒绝未登记技能，并复验运行文件的启用状态；缺失或非法时不降级。"""
     if skill_id not in SKILL_CATALOG:
         raise AppError(ErrorCode.VALIDATION, f"未知技能：{skill_id}")
-    if skill_id in DISABLED_SKILLS:
-        raise AppError(ErrorCode.VALIDATION, "技能未启用")
+    read_skill_metadata(skill_id)
 
 
 def get_hint(skill_id: str) -> SkillHint:

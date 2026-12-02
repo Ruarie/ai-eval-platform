@@ -32,7 +32,7 @@ class _CommitFailureDb:
 def test_agent_skill_management_requires_authentication() -> None:
     """技能目录与文件预览不能在未登录状态下读取。"""
     client = TestClient(app)
-    for path in ("/api/admin/skills", "/api/admin/skills/skill-benchmark"):
+    for path in ("/api/admin/skills", "/api/admin/skills/skill-testcase"):
         response = client.get(path)
         assert response.status_code == 401
         assert response.json()["code"] == "UNAUTHORIZED"
@@ -69,13 +69,13 @@ def test_agent_skill_audit_failure_restores_previous_file(tmp_path, monkeypatch:
     """审计提交失败时，必须恢复刚才被替换的 SKILL.md 原内容。"""
     monkeypatch.setenv("AGENT_SKILLS_ROOT", str(tmp_path / "skills"))
     ensure_skill_files()
-    before = read_skill_document("skill-benchmark")
-    updated = before.content.replace("执行大模型基准评测", "执行团队基准评测", 1)
+    before = read_skill_document("skill-testcase")
+    updated = before.content.replace("核实需求来源与测试分支", "核实团队需求与测试分支", 1)
     db = _CommitFailureDb()
 
     with pytest.raises(AppError) as error:
         put_agent_skill(
-            "skill-benchmark",
+            "skill-testcase",
             AgentSkillUpdateIn(content=updated, expected_revision=before.revision),
             SimpleNamespace(client=None),
             db,
@@ -85,4 +85,4 @@ def test_agent_skill_audit_failure_restores_previous_file(tmp_path, monkeypatch:
     assert error.value.code == ErrorCode.INTERNAL
     assert "已恢复原内容" in error.value.message
     assert db.rolled_back is True
-    assert read_skill_document("skill-benchmark").content == before.content
+    assert read_skill_document("skill-testcase").content == before.content

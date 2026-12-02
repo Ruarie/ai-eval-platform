@@ -14,7 +14,7 @@
 - ``confirm_id`` 与 ``clarify_id`` 互斥；``engine=workflow`` 时 ``replan_count``
   恒为 0（W0–W7 无重规划）；
 - W0 二段路由：业务歧义（零命中 / 并列）**禁止猜测**，错误消息就地收尾；
-  非法 / 已禁用 ``skill_id``（skill-rag）→ VALIDATION fail-closed；
+  非法 / 已移除 ``skill_id`` → VALIDATION fail-closed；
 - W6 是唯一入队出口（``enqueue_long_task``）；确认动作的行锁事务（
   ``pending_confirm`` 清卡）由 ws 直连层承担（H2 批次 2，图内不 interrupt）。
 """
@@ -47,16 +47,12 @@ from app.schemas import TaskCreate
 
 # ── 技能候选关键词（目录单一事实源 + 别名；命中即技能意图候选）──
 _SKILL_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("skill-benchmark", ("基准评测", "评测", "benchmark", "跑分")),
     ("skill-testcase", ("用例生成", "测试用例", "用例", "testcase")),
-    ("skill-stress", ("压测", "stress", "压测任务")),
-    ("skill-rag", ("知识库评测", "知识库", "rag")),
 )
 
-# 「rag/知识库评测」复合词：折叠为单一技能意图，避免「跑 rag 评测」被
-# 「评测」命中 benchmark 造成并列歧义（对齐 router_node 的折叠语义）。
-_RAG_EVAL_COMPOUND = re.compile(
-    r"(?:rag|知识库)\s*(?:质量)?\s*评测|评测\s*(?:质量)?\s*(?:rag|知识库)"
+# 保留停用业务的显式拒绝，不再用旧技能 ID 承载候选或索引。
+_RETIRED_TASK_INTENT = re.compile(
+    r"评测|benchmark|压测|stress|跑分|先评(?:后|再)压|评完再压", re.IGNORECASE
 )
 
 # H2 只安全预填用户已明确给出的平台引用，不猜测中文名称，也不访问数据库做
@@ -106,16 +102,11 @@ def _configurable() -> dict:
 
 
 def _skill_candidates(text: str) -> tuple[str, ...]:
-    """文本中的技能候选（目录序去重）；rag 复合词先折叠。"""
-    if _RAG_EVAL_COMPOUND.search(text):
-        return ("skill-rag",)
-    if has_quality_then_stress_intent(text):
-        # 先评后压归一为质量任务，禁止与 skill-stress 并列后误判业务歧义。
-        return ("skill-benchmark",)
+    """仅返回仍登记的技能候选；停用任务不产生旧索引。"""
+    if _RETIRED_TASK_INTENT.search(text):
+        return ()
     hits: list[str] = []
     for skill_id, keywords in _SKILL_KEYWORDS:
-        if skill_id == "skill-rag":
-            continue  # 复合词已单独处理；裸「知识库/rag」词不作为基准评测并列源
         if any(keyword in text for keyword in keywords) and skill_id not in hits:
             hits.append(skill_id)
     return tuple(hits)
@@ -255,7 +246,15 @@ def select_skill_node(state: GraphState) -> dict:
             **_step("W0_select_skill"),
             "workflow_failed": True,
             "pending_events": _error_events(
-                "VALIDATION", "请明确说明要执行的评测任务；概念问答可直接提问"
+                "VALIDATION", "请明确说明要执行的用例生成任务；概念问答可直接提问"
+            ),
+        }
+    if _RETIRED_TASK_INTENT.search(text):
+        return {
+            **_step("W0_select_skill"),
+            "workflow_failed": True,
+            "pending_events": _error_events(
+                "VALIDATION", "平台已停止评测与压测，仅支持测试用例生成"
             ),
         }
     suggested_skill_id = state.get("skill_id")
@@ -340,7 +339,7 @@ def load_skill_node(state: GraphState) -> dict:
     if not skill_id or state.get("workflow_failed"):
         return _step("W2_load_skill")
     try:
-        load_skill_workflow(skill_id)  # assert_skill_enabled 内含 rag fail-closed
+        load_skill_workflow(skill_id)  # 已移除或未登记技能一律 fail-closed
     except AppError as exc:
         return {
             **_step("W2_load_skill"),
@@ -356,18 +355,23 @@ def load_skill_node(state: GraphState) -> dict:
 def validate_gates_node(state: GraphState, *, config: RunnableConfig | None = None) -> dict:
     """W3：门禁先行（规则与 feedback.rules 同源语义）。
 
-    - kind 白名单：非四类评测 kind 拒绝（防御）；
-    - 先评后压：直接请求 stress（无 parent 派生链）拒绝；
+    - kind 白名单：只允许用例生成，已移除技能或旧任务类型拒绝；
     - 会话占槽：``configurable["session_probe"]``（ws 注入可调用返回
       ``has_active_task``）存在且为 True 时拒绝；未注入跳过并注记。
     """
     skill_id = state.get("skill_id")
     if not skill_id or state.get("workflow_failed"):
         return _step("W3_validate_gates")
-    kind = skill_to_kind(skill_id)
     failed_code: str | None = None
     message: str | None = None
-    if kind not in CONFIRM_KINDS:
+    try:
+        kind = skill_to_kind(skill_id)
+    except AppError as exc:
+        kind = None
+        failed_code, message = exc.code.value, "未知或已移除的技能，平台仅支持测试用例生成"
+    if failed_code:
+        pass  # 已移除技能不能抛出图外异常，更不能继续会话占槽或创建任务。
+    elif kind not in CONFIRM_KINDS:
         failed_code, message = "VALIDATION", f"未知任务类型：{kind}"
     elif kind != "testcase":
         failed_code, message = "VALIDATION", "平台已停止评测与压测，仅支持测试用例生成"

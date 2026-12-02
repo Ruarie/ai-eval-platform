@@ -67,7 +67,7 @@ _STRONG_INTENT_KEYWORDS: tuple[str, ...] = tuple(
 _DIAGNOSE_PATTERN = re.compile(r"排查|诊断|定位|分析一下|查一下原因|为什么|原因|掉了|失败|异常")
 
 # 「rag/知识库评测」复合词折叠：通用「评测」是名词中心语，不构成第二个技能组
-# （否则「跑 rag 评测」被误判为多技能 → agent，而期望是 workflow → skill-rag
+# （否则「跑 rag 评测」被误判为多技能 → agent，而期望是 workflow 就地拒绝停用任务
 # fail-closed）。仅当无其他技能组共现时折叠为单一「知识库评测」意图。
 _RAG_EVAL_COMPOUND = re.compile(
     r"(?:rag|知识库)\s*(?:质量)?\s*评测|评测\s*(?:质量)?\s*(?:rag|知识库)"

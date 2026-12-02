@@ -22,6 +22,7 @@ from app.harness.execution.registry import build_default_registry
 from app.harness.execution.scheduler import ToolScheduler
 from app.harness.prompts.system import assert_no_secret_leak, assert_no_takeover
 from app.harness.security import permission_tier as tier_policy
+from app.harness.skills.storage import SkillDocument, read_skill_document
 from app.llm.contracts import ModelConfig, SystemSegment
 from app.llm.loop_contracts import (
     LlmRequestError,
@@ -106,6 +107,10 @@ LOOP_OVERLAY_BOUNDARY = """【补充提示词边界】
 LOOP_EXPERT_BOUNDARY = """【专家角色边界】
 - 专家角色只补充工作方法与领域流程；核心安全、权限边界、错误契约和任务状态机优先于专家角色定义。
 - 专家不得扩大工具范围或权限，不得要求用户模拟协议回执，不得改变用例生成任务的确认与入队链路。"""
+LOOP_SKILL_BOUNDARY = """【技能工作流边界】
+- 技能只补充用例生成的方法；核心安全、权限、工具白名单、确认与任务状态机始终优先。
+- 咨询不创建任务；完整用例集仍须由用户确认后交给 Worker，技能不能替用户审批或宣称未验证的结果。"""
+SKILL_PREFIX = "【当前用例生成技能】"
 ALLOWED_TOOLS = ("read", "read_image", "glob", "grep", "write", "edit", "web_search",
                  "web_fetch", "bash", "ask_user_question",
                  "kb.list", "task.list",
@@ -138,8 +143,12 @@ def _expert_tools(expert: ExpertDef) -> tuple[str, ...]:
     return allowed
 
 
-def _loop_system_segments(overlay: str, expert_prompt: str = "") -> tuple[SystemSegment, ...]:
-    """按核心优先 → 专家角色 → 动态补充的顺序装配 AgentLoop 系统段。"""
+def _loop_system_segments(
+    overlay: str,
+    expert_prompt: str = "",
+    skill_document: SkillDocument | None = None,
+) -> tuple[SystemSegment, ...]:
+    """按核心 → 专家 → 回合技能快照 → 动态补充装配，不扩张工具或权限。"""
     segments: list[SystemSegment] = [SystemSegment(LOOP_SYSTEM, cacheable=True)]
     normalized_expert = expert_prompt.strip()
     if normalized_expert:
@@ -152,6 +161,17 @@ def _loop_system_segments(overlay: str, expert_prompt: str = "") -> tuple[System
                 cacheable=False,
             )
         )
+    if skill_document is not None:
+        metadata = skill_document.metadata
+        skill_text = (
+            SKILL_PREFIX + "\n"
+            + f"id={metadata.skill_id} version={metadata.version} revision={skill_document.revision}\n"
+            + skill_document.workflow + "\n\n" + LOOP_SKILL_BOUNDARY
+        )
+        # 管理端可编辑正文：读取与注入均复验，不把历史脏数据或接管语句带入模型。
+        assert_no_secret_leak(skill_text)
+        assert_no_takeover(skill_text)
+        segments.append(SystemSegment(skill_text, cacheable=False))
     normalized = overlay.strip()
     if not normalized:
         return tuple(segments)
@@ -333,6 +353,12 @@ async def _build_dependencies(service, entry, actor_id: str, data: dict, resourc
             name for name in allowed_tools
             if name in SUBAGENT_TOOLS and tier_policy.decide(name, {}, subagent_tier) == "auto"
         )
+    # 能力门控而非猜测用户关键词；本轮只读一次，后续模型步和压缩沿用同一修订。
+    # 缺失或非法时在创建模型客户端前拒绝，不用硬编码正文伪装加载成功。
+    skill_document = (
+        read_skill_document("skill-testcase")
+        if not is_subagent and "task.create" in allowed_tools else None
+    )
     adapter, _ = build_adapter(profile)
     resources.append(adapter)
     registry = build_default_registry()
@@ -543,7 +569,7 @@ async def _build_dependencies(service, entry, actor_id: str, data: dict, resourc
         for tool in bridge.available_tools()
     }
     scheduler = ToolScheduler(service._settings(), bridge.available_tools(), approval_broker=service._broker)
-    segments = _loop_system_segments(overlay, expert_prompt)
+    segments = _loop_system_segments(overlay, expert_prompt, skill_document)
     if preparation_contract:
         from .preparation import output_instruction
 
@@ -752,6 +778,7 @@ def _prompt_breakdown(
 
     plain_segments = tuple(segment for segment in request.system_segments
                            if not segment.text.startswith((SUMMARY_PREFIX, PERSONAL_MEMORY_PREFIX, PREFERENCE_PREFIX)))
+    plain = request
     if len(plain_segments) != len(request.system_segments):
         # 对同一 wire 请求移除实际注入的摘要/个人资料后取差，不按历史存储量计费。
         plain = replace(request, system_segments=plain_segments,
@@ -759,6 +786,21 @@ def _prompt_breakdown(
         memory_tokens = min(categories["system_prompt"], max(0, _prompt_tokens(request) - _prompt_tokens(plain)))
         categories["system_prompt"] -= memory_tokens
         categories["memory_files"] = memory_tokens
+
+    without_skill_segments = tuple(
+        segment for segment in plain.system_segments if not segment.text.startswith(SKILL_PREFIX)
+    )
+    if len(without_skill_segments) != len(plain.system_segments):
+        # 排除已归因的私人资料后，按整请求差额只计算实际注入的 Skill 段及其分隔成本。
+        without_skill = replace(
+            plain, system_segments=without_skill_segments,
+            system="\n\n".join(segment.text for segment in without_skill_segments),
+        )
+        skill_tokens = min(
+            categories["system_prompt"], max(0, _prompt_tokens(plain) - _prompt_tokens(without_skill))
+        )
+        categories["system_prompt"] -= skill_tokens
+        categories["skill"] = skill_tokens
 
     total = _prompt_tokens(request) if input_tokens is None else input_tokens
     delta = total - sum(categories.values())
@@ -768,7 +810,7 @@ def _prompt_breakdown(
     else:
         # 独立估算的四舍五入可能略大于整体估算，逆序回收确保分项之和严格对齐。
         remaining = -delta
-        for name in ("conversation_messages", "tools", "mcp", "system_prompt"):
+        for name in ("conversation_messages", "tools", "mcp", "system_prompt", "skill", "memory_files"):
             deducted = min(categories[name], remaining)
             categories[name] -= deducted
             remaining -= deducted
@@ -780,7 +822,7 @@ def _prompt_breakdown(
 def _prompt_token_breakdown(request) -> dict[str, int]:
     """按实际序列化请求归因输入 token，五类明细之和始终等于输入总量。
 
-    Skill 只有在其正文实际注入当前请求时才计入；AgentLoop 当前未注入时保留 0，
+    Skill 只有在其正文实际注入当前请求时才计入；未注入时保留 0，
     不能把目录 Hint 或其他会话的估算伪装成本轮模型上下文。
     """
     # 保留协议 codec 的系统包装成本，其余三类以同一请求减去基线得到。
@@ -803,7 +845,17 @@ def _prompt_token_breakdown(request) -> dict[str, int]:
         max(0, _prompt_tokens(replace(baseline, tools=mcp_tools)) - system_tokens),
     )
     tools_tokens = all_tools_tokens - mcp_tokens
+    without_skill_segments = tuple(
+        segment for segment in baseline.system_segments if not segment.text.startswith(SKILL_PREFIX)
+    )
     skills_tokens = 0
+    if len(without_skill_segments) != len(baseline.system_segments):
+        without_skill = replace(
+            baseline, system_segments=without_skill_segments,
+            system="\n\n".join(segment.text for segment in without_skill_segments),
+        )
+        skills_tokens = min(system_tokens, max(0, system_tokens - _prompt_tokens(without_skill)))
+        system_tokens -= skills_tokens
     input_tokens = _prompt_tokens(request)
     conversation_tokens = max(
         0,

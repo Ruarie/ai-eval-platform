@@ -1,7 +1,6 @@
 """Harness 技能体系（M10）：技能目录、启用门禁与按需工作流。"""
 
 from .registry import (
-    DISABLED_SKILLS,
     SKILL_CATALOG,
     assert_skill_enabled,
     get_hint,
@@ -12,7 +11,6 @@ from .registry import (
 from .workflows import load_skill_workflow
 
 __all__ = [
-    "DISABLED_SKILLS",
     "SKILL_CATALOG",
     "assert_skill_enabled",
     "get_hint",

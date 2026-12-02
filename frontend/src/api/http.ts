@@ -1821,10 +1821,7 @@ export const api = {
     async listAgentSkills(): Promise<AgentSkillMetadata[]> {
       if (getDataMode() === 'mock') {
         return [
-          { id: 'skill-benchmark', name: '基准评测', kind: 'benchmark', version: '1.0', enabled: true, summary: '执行大模型基准评测' },
-          { id: 'skill-testcase', name: '用例生成', kind: 'testcase', version: '1.0', enabled: true, summary: '生成评测测试用例' },
-          { id: 'skill-rag', name: '知识库评测', kind: 'rag', version: '1.0', enabled: false, summary: '执行知识库评测' },
-          { id: 'skill-stress', name: '压测', kind: 'stress', version: '1.0', enabled: true, summary: '执行共享压测' },
+          { id: 'skill-testcase', name: '用例生成', kind: 'testcase', version: '2.0', enabled: true, summary: '核实需求来源与测试分支，生成可执行、可审核的用例草稿' },
         ]
       }
       const { data } = await http.get('/api/admin/skills')
@@ -1858,8 +1855,8 @@ export const api = {
     async listAgentExpertPrompts(): Promise<AgentExpertPromptMetadata[]> {
       if (getDataMode() === 'mock') {
         return [
-          { id: 'general', name: '通用助手', description: '平台默认助手：对话、工作区文件、评测任务入队与查询。', badge: '通用', prompt_available: false, overridden: false },
-          { id: 'testcase-agent', name: '测试用例设计专家', description: '从需求文档生成测试用例：需求解析 → 功能点/测试点拆分 → 六类用例 → CSV 交付。', badge: '用例设计', prompt_available: true, overridden: readMockExpertPrompt('testcase-agent').overridden },
+          { id: 'general', name: '通用助手', description: '平台默认助手：对话、工作区文件、用例生成任务入队与查询。', badge: '通用', prompt_available: false, overridden: false },
+          { id: 'testcase-agent', name: '测试用例设计专家', description: '根据需求发起测试用例生成任务，在「用例」页审核生成的草稿。', badge: '用例设计', prompt_available: true, overridden: readMockExpertPrompt('testcase-agent').overridden },
         ]
       }
       const { data } = await http.get('/api/admin/experts')

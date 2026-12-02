@@ -276,15 +276,15 @@ def test_normal_instructions_not_rejected() -> None:
 def test_extract_skill_examples_returns_section_body(monkeypatch) -> None:
     """正文中 ``## 示例请求`` 段被提取（不含标题、不含后续段）。"""
     workflow = (
-        "## 工作流\n1. 选数据集\n2. 入队评测\n\n"
-        "## 示例请求\n- 用户：按 profile-A 跑基准评测\n- 期望：workflow\n\n"
+        "## 工作流\n1. 确认需求\n2. 入队生成\n\n"
+        "## 示例请求\n- 用户：按登录需求生成用例\n- 期望：workflow\n\n"
         "## 其它说明\n（不属于示例段）"
     )
     monkeypatch.setattr(
         "app.harness.skills.workflows.load_skill_workflow", lambda skill_id: workflow
     )
-    body = extract_skill_examples("skill-benchmark")
-    assert body.startswith("- 用户：按 profile-A 跑基准评测")
+    body = extract_skill_examples("skill-testcase")
+    assert body.startswith("- 用户：按登录需求生成用例")
     assert "其它说明" not in body
 
 
@@ -294,11 +294,11 @@ def test_extract_skill_examples_empty_when_missing(monkeypatch) -> None:
         "app.harness.skills.workflows.load_skill_workflow",
         lambda skill_id: "## 工作流\n1. 直接入队",
     )
-    assert extract_skill_examples("skill-benchmark") == ""
+    assert extract_skill_examples("skill-testcase") == ""
 
 
 def test_extract_skill_examples_disabled_skill_validation() -> None:
-    """skill-rag 未接入：示例段提取同样 fail-closed。"""
+    """已移除技能：示例段提取同样 fail-closed。"""
     with pytest.raises(AppError) as exc:
         extract_skill_examples("skill-rag")
     assert exc.value.code == ErrorCode.VALIDATION

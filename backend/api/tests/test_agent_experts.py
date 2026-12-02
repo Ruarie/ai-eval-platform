@@ -133,15 +133,21 @@ def test_expert_prompt_segments_order_and_boundary():
 
 
 def test_testcase_expert_guides_worker_draft_instead_of_file_only_delivery():
-    """测试用例专家使用平台任务入队，生成结果由用户在用例页审核。"""
+    """角色保留身份与工具边界，生成/来源/审核流程以实际注入的唯一 Skill 为准。"""
+    from app.harness.skills.storage import read_skill_document
+
     prompt = experts.get_expert("testcase-agent").system_prompt
-    assert "task.create" in prompt and 'kind="testcase"' in prompt
-    assert "case_source.text" in prompt and "case_source.file_id" in prompt
-    assert "queued" in prompt and "用例" in prompt and "确认入库" in prompt
-    assert "task.status" in prompt and "不能作为等待 Worker 完成的循环" in prompt
-    assert "/cases?task_id=<实际 task_id>" in prompt
-    assert "/cases?set_id=<实际 case_set_id>" in prompt
-    assert "不要把工作区 JSONL/CSV 当作已入库用例" in prompt
+    assert "skill-testcase" in prompt and "唯一工作流来源" in prompt
+    assert "工作区文件不是已入库用例" in prompt
+    assert "子专家" in prompt and "不能代替用户确认" in prompt
+    document = read_skill_document("skill-testcase")
+    segments = loop_wiring._loop_system_segments("", prompt, document)
+    injected = "\n\n".join(segment.text for segment in segments)
+    for expected in (
+        'kind="testcase"', "case_source.text", "case_source.file_id", "queued",
+        "task.status", "单次查询", "/cases?task_id=<实际ID>", "/cases?set_id=<实际ID>", "人工确认仍由用户",
+    ):
+        assert expected in injected
 
 
 def test_expert_prompt_avoids_takeover_phrases():

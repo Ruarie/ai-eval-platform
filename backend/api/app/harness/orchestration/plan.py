@@ -14,21 +14,14 @@ from app.harness.contracts import PlanArtifact, TaskSessionState, validate_plan_
 from app.harness.orchestration.budget import Budget
 from app.harness.orchestration.router import short_tool_names
 from app.harness.prompts import parse_plan_protocol
-from app.harness.skills import DISABLED_SKILLS
+from app.harness.skills import assert_skill_enabled
 
 # L0 技能组：关键词 → 意图 / skill_id / 步骤标题。不含过宽的「测试」。
-# 英文别名与 detect_plan_intent 技能组对齐，避免「benchmark + testcase」规划失败。
+# 仅登记可执行的用例生成技能；停用任务不再产生技能索引。
 _L0_SKILLS: tuple[tuple[str, str, str, str], ...] = (
-    ("评测", "运行基准评测", "skill-benchmark", "确认基准评测的数据集与协议档"),
-    ("benchmark", "运行基准评测", "skill-benchmark", "确认基准评测的数据集与协议档"),
     ("用例", "生成测试用例", "skill-testcase", "确认用例生成范围与策略"),
     ("testcase", "生成测试用例", "skill-testcase", "确认用例生成范围与策略"),
-    ("知识库", "知识库评测", "skill-rag", "确认知识库评测前置（未接入须如实拒绝）"),
-    ("rag", "知识库评测", "skill-rag", "确认知识库评测前置（未接入须如实拒绝）"),
-    ("压测", "运行压测", "skill-stress", "确认压测仅能在评测成功后经确认卡派生"),
-    ("stress", "运行压测", "skill-stress", "确认压测仅能在评测成功后经确认卡派生"),
 )
-_STRESS_PHRASES: tuple[str, ...] = ("先评后压", "先评再压", "评完再压")
 
 # 多短工具链的 L0 规划模板。规划模型不可用时仍可让内部图保留“先规划、再执行”
 # 的边界，不把用户提供的 <PLAN> / ReAct 文本当作平台控制协议。
@@ -56,9 +49,6 @@ def _dedupe(items: tuple[str, ...]) -> tuple[str, ...]:
 def _matched_skills(raw: str) -> list[tuple[str, str, str]]:
     """收集全部命中技能 ``(intent, skill_id, step)``。"""
     hits: list[tuple[str, str, str]] = []
-    if any(phrase in raw for phrase in _STRESS_PHRASES):
-        hits.append(("运行基准评测", "skill-benchmark", "确认基准评测的数据集与协议档"))
-        hits.append(("运行压测", "skill-stress", "确认压测仅能在评测成功后经确认卡派生"))
     for keyword, intent, skill_id, step in _L0_SKILLS:
         if keyword in raw:
             hits.append((intent, skill_id, step))
@@ -78,13 +68,6 @@ def _build_steps(
     steps = ["用 task 列出本轮步骤"]
     steps.extend(_SHORT_TOOL_STEPS[name] for name in short_tools)
     steps.extend(item[2] for item in skills)
-    if any(item[1] == "skill-stress" for item in skills) or any(
-        phrase in raw for phrase in _STRESS_PHRASES
-    ):
-        if "先评后压" not in "".join(steps):
-            steps.append("遵守先评后压：对话路径不得直接发起压测确认卡")
-    if any(item[1] in DISABLED_SKILLS for item in skills):
-        steps.append("知识库评测未接入，必须如实告知，禁止伪装成功")
     steps.append("向用户说明长任务须经确认卡入队，对话内只执行短工具")
     if len(steps) < 3:
         steps.append("根据已有信息汇总结论与下一步")
@@ -102,10 +85,7 @@ def _l0_fallback(raw: str) -> PlanArtifact | None:
         (("执行多短工具链",) if short_tools else ()) + tuple(item[0] for item in skills)
     )
     skill_ids = _dedupe(tuple(item[1] for item in skills))
-    needs_confirm = any(
-        skill_id in {"skill-benchmark", "skill-testcase", "skill-rag", "skill-stress"}
-        for skill_id in skill_ids
-    )
+    needs_confirm = bool(skill_ids)
     return PlanArtifact(
         intent="，并".join(intents),
         skill_id=skill_ids[0] if len(skill_ids) == 1 else None,
@@ -137,9 +117,14 @@ def build_plan(raw: str, fail_reason: str = "") -> PlanArtifact:
     """
     try:
         result = parse_plan_protocol(raw)
-        return validate_plan_artifact(dict(result["fields"]))
+        plan = validate_plan_artifact(dict(result["fields"]))
     except AppError:
-        pass
+        plan = None
+    if plan is not None:
+        # 通用契约仍可反序列化历史索引，但新规划不得选择未登记或已移除的技能。
+        if plan.skill_id:
+            assert_skill_enabled(plan.skill_id)
+        return plan
     fallback = _l0_fallback(raw)
     if fallback is not None:
         if fail_reason:

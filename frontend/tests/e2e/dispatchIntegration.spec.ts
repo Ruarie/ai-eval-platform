@@ -34,6 +34,8 @@ test('调度大盘在两万条队列下保持有界请求和真实状态计数',
   })
 
   await page.goto('/tests/dispatch-integration-fixture.html')
+  await expect(page.locator('.skill-node')).toHaveCount(1)
+  await expect(page.locator('.skill-node')).toContainText('Testcase')
   await expect(page.locator('.task-chip.running')).toContainText('old-runn')
   await expect(page.locator('.task-chip.awaiting_case_confirm')).toHaveCount(2)
   await expect(page.locator('.kpi').filter({ hasText: '排队队列深度' }).locator('.kpi-num')).toHaveText('20000')

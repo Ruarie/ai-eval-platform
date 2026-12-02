@@ -2,11 +2,11 @@
 
 > ⚠️ **文档维护提示（2026-09-11）**：本文部分章节含历史实现引用（`agent/react.py`、`plan_solve.py`、`reflect.py`、`clarify.py` 等模块已删除，ReAct / Plan-Solve 图已由 AgentLoop v2 取代）；当前实现与契约以 `AGENTS.md` 状态地图及本文最新修订为准。
 
-> 版本：V1.7.18
+> 版本：V1.7.19
 > 状态：新建会话统一使用 AgentLoop v2；历史 legacy 行仅保留审计与显式回放路径。此前骨架化与混合引擎说明属于 legacy 路径及其历史阶段，不能据此认定新路径仍为纯对话。前端输入栏按每回合协议档选择模型和思考强度，完整真实供应商/Linux Runner 联调验收仍未结束。
 > 审查日期：2026-12-02
-> 对应需求：`AI测试与评估平台-PRD.md` V1.73
-> 对应接口：`AI测试与评估平台-API.md` V2.78
+> 对应需求：`AI测试与评估平台-PRD.md` V1.74
+> 对应接口：`AI测试与评估平台-API.md` V2.79
 
 ## 1. legacy 骨架化运行链路（历史基线）
 
@@ -744,3 +744,26 @@ AgentLoop 与 legacy 模型配置沿用 `_profile_connection`，Worker 沿用 `p
 - `frontend/src/views/Cases.vue`、`api/types.ts`、`api/http.ts`、`frontend/tests/e2e/casesAudit.spec.ts`：DOCX/PDF 选择及上传校验、OCR 提示和质量状态回归。
 - API/Worker 的 `test_background_reasoning.py`、API 的 `test_document_text.py`、`test_casegen.py`、`test_cases_audit.py`、Worker 的 `test_case_ai_quality.py`、`test_testcase.py`：真实 SDK JSON、解析安全/长文 read、分支保留及评审并发回归。
 - `backend/api/tests/fixtures/casegen_branch_golden.json`、`casegen_repaired_golden.json` 与 `docs/AI测试与评估平台-用例生成质量修复验证报告.md`：脱敏样本、78 分拒绝确认的 ORM 回归与验证层次说明。
+
+## V1.7.19 唯一用例生成 Skill 与回合快照（2026-12-02）
+
+删除停用的基准评测、知识库评测、压测 Skill 的发布文件与目录/选择引用；知识库检索、历史任务与报告只读功能仍保留。管理端只登记 `skill-testcase`，默认模板升级为 2.0，工作方法覆盖咨询/执行辨别、真实来源与分段阅读、需求编号/测试分支、可执行步骤/可判定预期、风险和实际策略、确认入队、草稿审核及评审证据边界。Worker 仍使用既有用例生成提示词与质量门禁，Skill 不把对话进程改为同步生成器，也不新增强制 AI 评审政策。
+
+AgentLoop 装配先按主/子运行和专家白名单确定工具视野，只有主运行包含 `task.create` 时才读取完整技能文件。通用助手及用例专家均实际加载；只读专家和所有子专家不读取、不注入。门控依据工具能力而非易漂移的需求关键词；咨询回合即使具备生成能力也不得建任务。文件缺失、启用/头部/正文非法、疑似凭据或接管性措辞均在构造模型资源前拒绝，不回退硬编码正文。
+
+同一文件读取同时生成正文、元数据与 revision 的不可变快照；核心 → 专家 → 技能 → 协议档补充顺序装配，动态技能段不标记为可缓存静态段。当前回合的后续模型步及上下文压缩沿用该快照，管理员保存从下一回合生效。用例专家提示词只保留身份、工具及技能使用约定，不维护另一份生成流程。所有权限、确认卡和任务状态由平台代码继续控制。
+
+用量按实际请求的技能段及分隔开销归因，不计目录或磁盘存储量；先剥离已归因摘要/个人资料，再取移除技能后的整体 wire 估算差额，三协议的 `breakdown.skill` 与 `memory_files` 不混算，所有分项非负且合计等于输入估算。旧五类 token helper 同步按实际技能段归因，不新增事件或 WS 字段。
+
+启动仅初始化已登记技能；已有 `skill-testcase` 仅在完整 SHA-256 指纹精确匹配旧版未修改内置模板时原子升级。只改一字的定制副本也保留，不以版本号判断覆盖。升级、编辑和审计恢复共用线程互斥，Linux Compose 另持 `.skill-write.lock` 旁路文件锁，等待后在锁内重新读取指纹再替换，返回本次保存快照。锁文件保留，不能锁住会被替换的正文文件或删除锁文件造成 inode 分裂；Windows 本地开发仅承担线程互斥。持久卷中的停用文件不再枚举或加载，但启动不会删除用户文件。本轮不改数据库或生产配置，不提交或上线。
+
+验收：API 全量 2786 passed/99 skipped，Worker 89 passed/1 skipped，API/shared ruff 通过；前端 typecheck/build 通过、lint 0 error（65 条存量 warning）、单测 189/189，`CI=1 npm run test:e2e` 188/188。技能/管理/Loop 专项 88/88，覆盖升级/编辑/恢复互斥及独立进程写锁；管理页与调度星图专项 5/5，隔离浏览器预览未发配置写入。`git diff --check` 通过。本轮验证的是运行接线、存储安全与页面契约，未重跑真实供应商生成/质量评测，不能据此保证业务零漏项；未提交、推送或上线。
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/harness/skills/{storage,registry,workflows,__init__}.py`、`files/skill-testcase/SKILL.md`：唯一目录、默认升级、不可变快照与安全校验、优化工作流；移除三个停用 `SKILL.md`。
+- `backend/api/app/agent/loop_wiring.py`、`experts.py`、`expert_prompts/testcase_agent.md`：能力门控的真实注入、回合刷新、三协议用量归因、角色/技能职责分离及当前能力文案。
+- `backend/api/app/agent/workflow_nodes.py`、`harness/orchestration/{plan,confirm_spec}.py`、`harness/contracts/artifacts.py`：legacy 新规划不产生已移除技能索引，停用任务拒绝保持。
+- `frontend/src/agent/skillLabels.ts`、`api/http.ts`、`components/admin/AgentSkillsPanel.vue`、`components/modals/AgentSkillFileModal.vue`、`views/Dispatch.vue`：唯一技能目录/Mock/标签/星图节点及下回合生效说明；历史任务类型和标识色保留。
+- `backend/api/tests/test_harness_skills.py`、`test_agent_skill_admin.py`、`test_agent_experts.py`、`test_loop_wiring.py`、`test_hybrid_h0_foundation.py`、`test_hybrid_h2_workflow.py`、`test_hybrid_h3_taor.py`：删除/读取拒绝、默认升级与定制保留、真实请求/回合快照、用量与角色回归。
+- `frontend/tests/skillLabels.test.mjs`、`agent-skills-fixture.html`、`e2e/agentSkills.spec.ts`、`e2e/dispatchIntegration.spec.ts`：唯一目录与星图、按需预览、修订保存/刷新与冲突保留草稿；夹具只存浏览器内存。

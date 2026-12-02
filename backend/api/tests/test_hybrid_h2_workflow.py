@@ -79,7 +79,7 @@ def test_w0_ambiguous_and_empty_reject_without_guessing() -> None:
     """并列与零命中均就地收尾（不猜测技能）。"""
     both = select_skill_node(_state("帮我跑一次基准评测和压测任务"))
     assert both["workflow_failed"] is True
-    assert "当前仅支持测试用例生成" in next(
+    assert "仅支持测试用例生成" in next(
         e for e in both["pending_events"] if e["kind"] == "error"
     )["payload"]["message"]
     none = select_skill_node(_state("帮我看看这个"))

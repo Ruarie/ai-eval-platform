@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><title>Agent 技能管理隔离夹具</title></head>
+<body>
+  <div id="app"></div>
+  <script type="module">
+    import { createApp, h } from 'vue'
+    import naive, { NDialogProvider, NMessageProvider } from 'naive-ui'
+    import AgentSkillsPanel from '../src/components/admin/AgentSkillsPanel.vue'
+    import { api, ApiError } from '../src/api/http'
+    import { ErrorCode } from '../src/api/types'
+    import '../src/styles/tokens.css'
+    import '../src/styles/base.css'
+
+    // 只挂载真实管理组件，所有配置保存在浏览器内存，绝不访问生产 API 或技能卷。
+    const metadata = {
+      id: 'skill-testcase', name: '用例生成', kind: 'testcase', version: '2.0', enabled: true,
+      summary: '核实需求来源与测试分支，生成可执行、可审核的用例草稿',
+    }
+    const content = `---\nid: ${metadata.id}\nname: ${metadata.name}\nkind: testcase\nversion: 2.0\nenabled: true\nsummary: ${metadata.summary}\n---\n## 工作流\n\n核实需求来源，保留不同测试分支，由用户确认后交给 Worker 生成草稿。\n`
+    const state = {
+      document: { id: metadata.id, metadata, content, revision: '0000000000000001' },
+      writes: [], catalogReads: 0, previewReads: 0, failSave: false,
+    }
+    window.__agentSkillsFixture = state
+    api.admin.listAgentSkills = async () => {
+      state.catalogReads++
+      return [structuredClone(state.document.metadata)]
+    }
+    api.admin.listAgentExpertPrompts = async () => []
+    api.admin.getAgentSkill = async id => {
+      state.previewReads++
+      if (id !== metadata.id) throw new ApiError('技能文件不存在', ErrorCode.NOT_FOUND, 404)
+      return structuredClone(state.document)
+    }
+    api.admin.updateAgentSkill = async (id, payload) => {
+      if (id !== metadata.id) throw new ApiError('技能文件不存在', ErrorCode.NOT_FOUND, 404)
+      if (state.failSave || payload.expected_revision !== state.document.revision) {
+        throw new ApiError('技能文件已修改，请刷新预览后再保存', ErrorCode.CONCURRENCY, 409)
+      }
+      state.writes.push({ id, ...structuredClone(payload) })
+      const updatedMetadata = {
+        ...state.document.metadata,
+        summary: payload.content.match(/^summary: (.*)$/m)?.[1] || metadata.summary,
+        version: payload.content.match(/^version: (.*)$/m)?.[1] || metadata.version,
+      }
+      state.document = { id, metadata: updatedMetadata, content: payload.content,
+        revision: (state.writes.length + 1).toString(16).padStart(16, '0') }
+      return structuredClone(state.document)
+    }
+    createApp({ render: () => h(NMessageProvider, {}, {
+      default: () => h(NDialogProvider, {}, {
+        default: () => h(AgentSkillsPanel, { agentProfile: null }),
+      }),
+    }) }).use(naive).mount('#app')
+  </script>
+</body>
+</html>

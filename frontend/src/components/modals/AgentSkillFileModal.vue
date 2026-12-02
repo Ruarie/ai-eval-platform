@@ -10,7 +10,7 @@
   >
     <div class="skill-file-modal">
       <n-alert type="info" :bordered="false">
-        预览前服务端会确认此技能的 <code>SKILL.md</code> 存在并符合统一规格。目录阶段只读取头部；完整工作流仅在本页预览或 Agent 选中技能后按需加载。
+        唯一内置用例生成技能由具备生成能力的主智能体按回合加载。目录只读取头部；正文须符合统一规格，编辑保存后从下一回合生效，当前回合保持原版本。
       </n-alert>
 
       <div v-if="loading" class="skill-file-state">正在读取技能文件…</div>
@@ -120,7 +120,7 @@ async function saveDocument() {
     draft.value = result.content
     editing.value = false
     emit('saved', result)
-    message.success('SKILL.md 已保存并写入审计记录')
+    message.success('SKILL.md 已保存并写入审计，从下一回合生效')
   } catch (error: unknown) {
     message.error(getErrorMessage(error, '技能文件保存失败，请刷新预览后重试'))
   } finally {

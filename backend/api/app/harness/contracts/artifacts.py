@@ -20,7 +20,7 @@ from typing import Literal, TypeVar, cast
 class SkillHint:
     """技能名称 + 一句话描述（SK-1），常驻提示不常驻正文。"""
 
-    skill_id: str  # 如 "skill-benchmark"
+    skill_id: str  # 如 "skill-testcase"
     name: str  # 显示名
     summary: str  # 一句话描述
 

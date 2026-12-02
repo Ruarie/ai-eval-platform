@@ -68,14 +68,12 @@ def _blob(plan: PlanArtifact) -> str:
 
 
 def kind_from_plan(plan: PlanArtifact) -> str | None:
-    """规划 → 确认卡 kind；``skill-stress`` 收成 benchmark（先评后压）。"""
+    """规划 → 确认卡 kind；已登记技能优先，旧业务文本仅保留历史解析语义。"""
     if plan.skill_id:
         try:
             mapped = skill_to_kind(plan.skill_id)
         except AppError:
             mapped = None
-        if mapped == "stress":
-            return "benchmark"
         if mapped in _QUALITY_KINDS:
             return mapped
     blob = _blob(plan)
@@ -96,8 +94,6 @@ def kind_from_plan(plan: PlanArtifact) -> str | None:
 
 def wants_stress(plan: PlanArtifact) -> bool:
     """规划是否勾选先评后压（对话路径不得直接 kind=stress）。"""
-    if plan.skill_id == "skill-stress":
-        return True
     blob = _blob(plan)
     return any(
         token in blob
