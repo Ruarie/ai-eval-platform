@@ -78,6 +78,31 @@
         test_type: '回归', mapped: true, pending_complete: false,
       },
     ]
+    // 用例布局验收复用真实壳层，额外长正文与五分类仅存在本地内存中。
+    if (query.get('case_layout') === '1') {
+      caseSet.name = '订单支付用例集 · 隔离布局样例'
+      cases[0].feature_point = 'FR-101 同一订单支付成功后，只扣减一次账户余额并生成一条支付流水。'
+      cases[0].precondition = '1. 测试账号已登录并通过实名认证。\n2. 订单处于待支付状态，金额为 100 元。\n3. 账户可用余额为 150 元，无冻结金额。'
+      cases[0].steps = '1. 进入订单详情页，核对订单号与应付金额。\n2. 点击付款，选择余额支付。\n3. 输入有效支付密码并提交。\n4. 查看支付结果页。\n5. 返回订单详情，查询订单状态。\n6. 打开账户流水，核对扣款金额与笔数。'
+      cases[0].expected = '1. 支付结果页显示“支付成功”。\n2. 订单状态更新为“已支付”。\n3. 账户可用余额由 150 元变为 50 元。\n4. 仅新增一条 100 元扣款流水。\n5. 返回订单页后不会再次显示待支付操作。'
+      cases[1].priority = 'YC'
+      const branches = [
+        ['等价类', 'FHX', '支付方式', '可用支付方式均可完成支付'],
+        ['边界', 'BJ', '金额边界', '余额等于订单金额时可支付'],
+        ['状态迁移', 'HX', '重复提交', '已支付订单再次提交不重复扣款'],
+        ['场景', 'BL', '订单列表', '遍历不同订单状态并核对可用操作'],
+      ]
+      branches.forEach(([strategy, priority, submodule, name], index) => cases.push({
+        id: `layout-case-${index + 3}`, code: `TC-00${index + 3}`, name,
+        module: '收银台', submodule, feature_point: `FR-10${index + 2} ${name}`,
+        strategy, priority, precondition: '已准备对应状态的测试订单，账号已登录。',
+        steps: '1. 打开测试订单并确认前提状态。\n2. 执行当前测试分支对应的操作。',
+        expected: '界面操作、订单状态与账户流水均符合本条需求规则。',
+        test_type: '回归', mapped: false, pending_complete: false,
+      }))
+      caseSet.generated_count = cases.length
+      if (query.get('case_readonly') === '1') caseSet.status = 'confirmed'
+    }
     const dataset = {
       id: 'typography-dataset', name: '登录与账号管理历史数据集', version: 3, row_count: 1,
       pending_complete_count: 0, metric: 'contain', owner: '字号验证成员', column_schema: [],

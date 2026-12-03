@@ -41,6 +41,22 @@ def test_build_prompts_guides_risk_traceability_and_observable_cases():
     assert "需求未给出确定预期时不要编造" in system
 
 
+def test_generation_uses_five_business_classifications_without_changing_strategy_contract():
+    """分类与六策略分离，八字段仍复用原 JSON 键，不把退役 ZD 加进新生成提示。"""
+    system, _ = casegen.build_prompts("订单状态需求", 10)
+    assert casegen.CASE_CLASSIFICATION_VALUES == ("HX", "FHX", "BJ", "BL", "YC")
+    assert "priority（用例分类" in system
+    assert "分类不是测试策略" in system
+    for key, label in [("module", "模块"), ("submodule", "子模块"), ("feature_point", "测试点描述"),
+                       ("name", "用例描述"), ("precondition", "前提条件"), ("steps", "可执行操作步骤"), ("expected", "预期结果")]:
+        assert f"{key}（{label}" in system
+    for value in ["HX", "FHX", "BJ", "BL", "YC"]:
+        assert f"{value}（" in system
+    assert "ZD（" not in system
+    assert "高风险流程覆盖正向、反向、边界、权限及中断恢复" in system
+    assert casegen.parse_cases('[{"name":"保留旧中断用例","strategy":"state","priority":"ZD"}]')[0]["priority"] == "ZD"
+
+
 def test_parse_cases_tolerates_fences_and_prose():
     # 允许代码围栏与首尾解释文字
     raw = '好的，以下是用例：\n```json\n[{"name": "登录成功", "strategy": "正向"}]\n```\n以上共 1 条。'

@@ -1,6 +1,8 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
+> 版本：V2.61 ｜ 审查日期：2026-12-03（用例页八字段与五分类：主表、详情、AI 候选和 Excel 前八业务列统一为模块、子模块、测试点描述、用例描述、前提条件、操作步骤、预期结果、用例分类，复用既有 module/submodule/feature_point/name/precondition/steps/expected/priority。新建选项与新生成提示只列 HX/FHX/BJ/BL/YC，旧 ZD 及早期分类原值保留，不自动重分类；六策略独立用于生成、自检与去重。子模块贯通行内/详情编辑、保存、候选追加与改存草稿；编号固定、内部横向滚动、资源树可收起，长正文四行预览/全文展开及只读详情，不缩小正文字阶。Excel 新表头同序且兼容旧别名，编号/策略/测试类型/运行态与扩展数据保留，示例按字段投影。修复键盘 Enter 开始编辑后被 keyup 立即结束的问题，网格按键不接管搜索/按钮。契约见 API V2.80、PRD V1.75、设计规范 V1.17、Agent 文档 V1.7.20；无 REST/WS/数据库增量或迁移，不改运行时 Skill 正文、模型接线、精确去重及入库质量门禁。发布前验证结果见文末，发布状态以流水线与线上版本核验为准；不改生产配置/业务数据。）
+>
 > 版本：V2.60 ｜ 审查日期：2026-12-02（停用 Skill 清理与用例生成技能优化：删除基准评测、知识库评测、压测三个模板及注册/选择/前端引用，知识库检索与历史任务/报告保留。唯一 `skill-testcase` 升级 2.0，强化真实来源、分段阅读、需求/测试分支、可执行步骤/可判定预期、确认入队与审核证据边界；具备 `task.create` 的主 AgentLoop 每回合实际注入一次不可变正文/修订快照，只读专家/子专家不加载，管理员编辑下回合生效，真实 Skill 用量与记忆分开归因。仅完整匹配首次发布或上一版的旧默认模板才升级，定制副本保留；升级/编辑/审计恢复共用线程与 Linux 旁路文件写锁，锁内复查指纹，禁止并发覆盖。契约见 API V2.79、PRD V1.74、Agent 文档 V1.7.19，无 REST/WS/数据库增量或迁移。门禁：API 2788 passed/99 skipped，Worker 89 passed/1 skipped，API/shared ruff 通过；前端 typecheck/build 通过、lint 0 error（65 条存量 warning）、单测 189/189、CI=1 e2e 188/188；技能相关回归 90/90 含跨进程互斥和两个历史默认版本，git diff --check 通过。上述为发布前隔离回归，尚未据此声明真实模型质量通过或生产部署成功；未改生产配置/业务数据。）
 >
 > 版本：V2.59 ｜ 审查日期：2026-12-02（用例生成质量修复：① API/Worker 共用思考模板与端点识别，校验已验证档位，后台优先 off，否则最低有效档并给正文预算，真实 JSON 方言接线，不自动换模型或跨个人凭据回退。② 仅删除全部业务字段完全相同的用例，名称、业务扩展列、大小写和内部空白承载的分支均保留；单策略软配额只在总数超限时选择。③ 文本/DOCX/文字层 PDF/XLSX 共用受限安全解析，格式按原名识别，DOCX 保留表格、Excel 读取全表；Agent 发布隔离且不覆盖的 txt 正文供 read 分段访问，无 OCR，后台仍明确裁剪到 20000 字符。④ 入库复查真实正文与实际策略，已有 AI 评审须当前整数 revision、pass、有效 80–100 分且显式整数 case_count 等于实际总条数；编辑使评审过期，清空 checks 或 P0 豁免不可绕过；评审期间编辑以 CONCURRENCY 拒绝旧结果。契约见 API V2.78、PRD V1.73、Agent 文档 V1.7.18，无迁移。门禁：API 2758 passed/99 skipped，Worker 89 passed/1 skipped，API/shared 与 Worker/shared ruff 通过；前端 typecheck/build 通过、lint 0 error（65 条 warning）、单测 187/187、CI=1 e2e 184/184。隔离真实 hy4 复验三批 30/30 保留、无误去重，AI 评审 78 分 needs_fix，ORM 回归确认被门禁拒绝；编号覆盖不等于分支完整。未提交、推送或上线，未改生产配置/业务数据。）
@@ -495,3 +497,15 @@ except AppError as exc:
 - `backend/api/tests/test_harness_skills.py`、`test_agent_skill_admin.py`、`test_agent_experts.py`、`test_loop_wiring.py`、`test_hybrid_h0_foundation.py`、`test_hybrid_h2_workflow.py`、`test_hybrid_h3_taor.py`：安全读写、定制保留、真实请求/回合快照、角色边界、旧 ID 拒绝及三协议用量回归。
 - `frontend/tests/skillLabels.test.mjs`、`agent-skills-fixture.html`、`e2e/agentSkills.spec.ts`、`e2e/dispatchIntegration.spec.ts`：唯一目录、按需预览、修订保存/刷新、冲突草稿与星图；纯内存夹具不接触生产 API/配置。
 - `docs/AI测试与评估平台-API.md`、`AI测试与评估平台-PRD.md`、`AI测试与评估平台-Agent开发文档.md`：同步唯一技能、能力门控、回合生效、质量边界和当前兼容契约。
+
+## V2.61 修改代码文件与作用清单（2026-12-03）
+
+- `frontend/src/views/Cases.vue`、`styles/views/cases.css`：八业务列与完整编辑/只读详情、候选子模块链路、长正文与固定辅助列/内部滚动、资源树收起和键盘流。
+- `frontend/src/utils/caseClassification.ts`、`api/types.ts`、`components/modals/ImportCasesExcelModal.vue`：五分类标签/新建选项、已有分类原值保留、八字段与旧模板导入说明。
+- `backend/api/app/case_excel.py`、`app/services/case_io.py`：新表头与旧别名兼容、模板示例按字段投影、前八列同序、正文换行/表头冻结、元信息与扩展列完整导出。
+- `backend/shared/casegen.py`：共享生成提示明确八字段语义与五分类，保持六策略、历史解析、质量门禁与精确业务字段去重。
+- `backend/api/tests/test_case_excel.py`、`test_casegen.py`：八字段与五分类、新旧表头、模板/导出往返及历史 ZD/六策略回归。
+- `frontend/tests/caseClassification.test.mjs`、`tests/e2e/casesAudit.spec.ts`、`casesFieldsLayout.spec.ts`、`typography.spec.ts`、`tests/typography-fixture.html`：字段保存/重载、分类与旧数据、候选追加/重试/改存、只读全文/键盘和明暗主题 1440/1280/390px 布局；夹具仅使用内存，不写生产 API/配置。
+- `docs/AI测试与评估平台-API.md`、`AI测试与评估平台-PRD.md`、`AI测试与评估平台-设计规范.md`、`AI测试与评估平台-Agent开发文档.md`：对应字段键、布局、生成与兼容边界。
+
+发布前验证：API 全量 2804 passed/92 skipped，Worker 89 passed/1 skipped，API/shared ruff 通过；前端 typecheck/build 通过，lint 0 error（65 条存量 warning），单测 193/193、CI=1 E2E 217/217（包含最终多行测试点详情复跑）；部署单测 39/39，迁移链唯一 head `f1a2b3c4d5e6`，`git diff --check` 通过。开发验收时生产地址的浏览器直访被环境拦截，视觉验收使用本地隔离样例；不把本地测试和截图当作真实模型质量或生产部署证据。发布状态以远端提交、流水线与线上版本核验为准，不改生产配置/业务数据。

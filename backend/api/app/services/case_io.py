@@ -9,6 +9,7 @@ from typing import Any
 from xml.sax.saxutils import escape
 
 from openpyxl import Workbook
+from openpyxl.styles import Alignment
 
 from ..case_excel import EXPORT_FIXED_COLUMNS
 from ..models import CaseItem, CaseSet, uuid_str
@@ -75,6 +76,17 @@ def build_xlsx(case_set: CaseSet, cases: list[CaseItem]) -> bytes:
             row.append(value)
         row.extend((case.extras or {}).get(key) for key, _ in extra_columns)
         sheet.append(row)
+    # 业务列与页面同序，长步骤/预期按原换行显示，元信息和扩展列仍完整导出。
+    for index, (field, _title) in enumerate(EXPORT_FIXED_COLUMNS, start=1):
+        column_letter = sheet.cell(1, index).column_letter
+        sheet.column_dimensions[column_letter].width = (
+            40 if field in {"feature_point", "name", "precondition", "steps", "expected"} else 18
+        )
+    for row in sheet.iter_rows():
+        for cell in row:
+            cell.alignment = Alignment(vertical="top", wrap_text=True)
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
     buffer = io.BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()

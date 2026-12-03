@@ -134,19 +134,203 @@ async function setup(page: Page) {
 
 /** 双击单元格进入现有编辑交互，再显式失焦完成编辑。 */
 async function rename(page: Page, text: string, index = 0) {
-  const cell = page.locator('.data-row').nth(index).locator('td').nth(3)
+  const cell = page.locator('.data-row').nth(index).locator('[data-case-field="name"]')
   await cell.click()
   await cell.click()
-  await cell.locator('input').fill(text)
-  await cell.locator('input').press('Tab')
+  await cell.getByRole('textbox').fill(text)
+  await cell.getByRole('textbox').press('Tab')
 }
 
 async function generateCandidate(page: Page) {
   await page.getByRole('button', { name: 'PRD 用例推导向导', exact: true }).click()
   await page.getByPlaceholder('粘贴需求文档段落、状态转移逻辑或 OpenAPI 规范...').fill('登录功能需求')
   await page.getByRole('button', { name: '推导候选用例 →' }).click()
-  await expect(page.getByRole('textbox', { name: '候选 1 名称' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: '候选 1 用例描述' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: '候选 1 测试点描述', exact: true })).toHaveJSProperty('tagName', 'TEXTAREA')
 }
+
+/** 切走再读取原集，验证保存后的服务端快照而非页面未提交状态。 */
+async function reloadFirstSet(page: Page) {
+  await page.locator('.file-node').filter({ hasText: '用例集B' }).click()
+  await expect(page.locator('.main-dataset-title')).toHaveText('用例集B')
+  await page.locator('.file-node').filter({ hasText: '用例集A' }).click()
+  await expect(page.locator('.main-dataset-title')).toHaveText('用例集A')
+  await expect(page.locator('.data-row')).toHaveCount(1)
+}
+
+test('主表按八个业务字段排序，测试策略不冒充用例分类', async ({ page }) => {
+  await setup(page)
+  const headers = await page.locator('th[data-case-field]').allTextContents()
+  expect(headers.map(text => text.replace(/\s*\*\s*/g, '').trim())).toEqual([
+    '模块', '子模块', '测试点描述', '用例描述', '前提条件', '操作步骤', '预期结果', '用例分类',
+  ])
+  await expect(page.getByRole('columnheader', { name: '测试策略', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('columnheader', { name: '优先级', exact: true })).toHaveCount(0)
+  await expect(page.locator('.data-row [data-case-field="submodule"]')).toHaveText('登录')
+  await expect(page.locator('.data-row [data-case-field="steps"]')).toContainText('1. 登录')
+  await expect(page.locator('.metrics-strip')).toContainText('正向')
+})
+
+test('八字段编辑后保存重载不丢值，测试策略和扩展数据仍完整', async ({ page }) => {
+  const ctx = await setup(page)
+  await page.getByRole('button', { name: '查看用例 TC-001 详情', exact: true }).click()
+  const values = {
+    '编辑模块': '订单', '编辑子模块': '重复支付', '编辑测试点描述': 'FR-101 同一订单最多扣款一次',
+    '编辑用例描述': '重复提交同一订单时不再次扣款', '编辑前提条件': '已登录\n订单已支付',
+    '编辑操作步骤': '1. 打开同一订单\n2. 再次提交支付', '编辑预期结果': '提示订单已支付\n余额与流水均不再变化',
+  }
+  for (const [name, value] of Object.entries(values)) await page.getByRole('textbox', { name, exact: true }).fill(value)
+  await page.getByRole('button', { name: '保存修改', exact: true }).click()
+  await expect(page.locator('.case-edit-dialog')).toBeHidden()
+  await page.locator('.data-row [data-case-field="priority"]').click()
+  await page.getByLabel('选择用例 TC-001 用例分类', { exact: true }).selectOption('BL')
+  await page.getByRole('button', { name: '保存用例修改', exact: true }).click()
+  await expect.poll(() => ctx.saves.length).toBe(1)
+  expect(ctx.saves[0].cases[0]).toMatchObject({
+    id: 'row-a', module: '订单', submodule: '重复支付', feature_point: 'FR-101 同一订单最多扣款一次',
+    name: '重复提交同一订单时不再次扣款', precondition: '已登录\n订单已支付',
+    steps: '1. 打开同一订单\n2. 再次提交支付', expected: '提示订单已支付\n余额与流水均不再变化',
+    priority: 'BL', strategy: '正向', test_type: '回归', custom_field: '保留扩展数据',
+  })
+  await expect(page.getByRole('button', { name: '保存用例修改', exact: true })).toBeDisabled()
+  await reloadFirstSet(page)
+  await page.getByRole('button', { name: '查看用例 TC-001 详情', exact: true }).click()
+  for (const [name, value] of Object.entries(values)) await expect(page.getByRole('textbox', { name, exact: true })).toHaveValue(value)
+  await expect(page.locator('.case-edit-dialog')).toContainText('BL · 遍历')
+})
+
+for (const classification of ['HX', 'FHX', 'BJ', 'BL', 'YC']) {
+  test(`用例分类 ${classification} 可选择、保存并重载`, async ({ page }) => {
+    const ctx = await setup(page)
+    await page.locator('.data-row [data-case-field="priority"]').click()
+    const select = page.getByLabel('选择用例 TC-001 用例分类', { exact: true })
+    expect(await select.locator('option').evaluateAll(options => options.map(option => (option as HTMLOptionElement).value))).toEqual(['HX', 'FHX', 'BJ', 'BL', 'YC'])
+    await select.selectOption(classification)
+    await page.getByRole('button', { name: '保存用例修改', exact: true }).click()
+    await expect.poll(() => ctx.saves.length).toBe(1)
+    expect(ctx.saves[0].cases[0].priority).toBe(classification)
+    expect(ctx.saves[0].cases[0].strategy).toBe('正向')
+    await reloadFirstSet(page)
+    await expect(page.locator('.data-row [data-case-field="priority"] .priority-badge')).toHaveText(classification)
+  })
+}
+
+test('旧空字段和历史分类不被补成虚假步骤或自动改类', async ({ page }) => {
+  const ctx = await setup(page)
+  delete ctx.rows.a[0].submodule
+  ctx.rows.a[0].steps = ''
+  ctx.rows.a[0].priority = 'ZD'
+  await reloadFirstSet(page)
+  await expect(page.locator('.data-row [data-case-field="submodule"]')).toHaveText('—')
+  await expect(page.locator('.data-row [data-case-field="steps"]')).toHaveText('—')
+  await expect(page.locator('.data-row [data-case-field="priority"]')).toHaveText('ZD（历史）')
+  await rename(page, '仅修改旧用例描述')
+  await page.getByRole('button', { name: '保存用例修改', exact: true }).click()
+  await expect.poll(() => ctx.saves.length).toBe(1)
+  expect(ctx.saves[0].cases[0]).toMatchObject({ submodule: '', steps: '', priority: 'ZD', strategy: '正向' })
+})
+
+test('已入库版本可以查看完整八字段，但没有可写控件或保存入口', async ({ page }) => {
+  const ctx = await setup(page)
+  ctx.sets[0].status = 'confirmed'
+  ctx.rows.a[0].steps = '1. 输入账号\n2. 提交登录\n3. 查看用户信息'
+  await reloadFirstSet(page)
+  await page.getByRole('button', { name: '查看用例 TC-001 详情', exact: true }).click()
+  await expect(page.locator('.case-edit-dialog')).toContainText('当前版本只读')
+  await expect(page.getByRole('textbox', { name: '编辑子模块', exact: true })).toHaveValue('登录')
+  await expect(page.getByRole('textbox', { name: '编辑测试点描述', exact: true })).toHaveJSProperty('tagName', 'TEXTAREA')
+  await expect(page.getByRole('textbox', { name: '编辑操作步骤', exact: true })).toHaveValue('1. 输入账号\n2. 提交登录\n3. 查看用户信息')
+  for (const name of ['编辑模块', '编辑子模块', '编辑测试点描述', '编辑用例描述', '编辑前提条件', '编辑操作步骤', '编辑预期结果']) {
+    await expect(page.getByRole('textbox', { name, exact: true })).toHaveJSProperty('readOnly', true)
+  }
+  await expect(page.locator('.case-edit-dialog').getByRole('button', { name: '保存修改', exact: true })).toHaveCount(0)
+  expect(ctx.saves).toEqual([])
+})
+
+test('搜索包含子模块、测试点和步骤，长文本展开只改变显示', async ({ page }) => {
+  const ctx = await setup(page)
+  const steps = Array.from({ length: 9 }, (_, index) => `${index + 1}. 检查唯一信号-${index}并记录结果`).join('\n')
+  ctx.rows.a[0].steps = steps
+  await reloadFirstSet(page)
+  const search = page.getByRole('textbox', { name: '在当前用例集中极速筛选', exact: true })
+  for (const query of ['登录', '身份验证', '唯一信号-8']) {
+    await search.fill(query)
+    await expect(page.locator('.data-row')).toHaveCount(1)
+  }
+  await search.fill('不存在的测试分支')
+  await expect(page.locator('.data-row')).toHaveCount(0)
+  await search.fill('')
+  const text = page.locator('.data-row [data-case-field="steps"] .cell-content')
+  const collapsed = (await text.boundingBox())!.height
+  await page.getByRole('button', { name: '展开长文本', exact: true }).click()
+  await expect.poll(async () => (await text.boundingBox())!.height).toBeGreaterThan(collapsed)
+  await expect(text).toHaveText(steps)
+  await page.getByRole('button', { name: '收起长文本', exact: true }).click()
+  await expect.poll(async () => (await text.boundingBox())!.height).toBeLessThanOrEqual(collapsed + 1)
+  expect(ctx.saves).toEqual([])
+})
+
+test('键盘导航遵循新列顺序，进入步骤时打开完整编辑', async ({ page }) => {
+  await setup(page)
+  await page.locator('.data-row .case-row-number').click()
+  const table = page.locator('.table-container')
+  await table.press('ArrowRight')
+  await expect(page.locator('.data-row [data-case-field="module"]')).toHaveClass(/cell-cursor/)
+  await table.press('ArrowRight')
+  await expect(page.locator('.data-row [data-case-field="submodule"]')).toHaveClass(/cell-cursor/)
+  await table.press('Enter')
+  await expect(page.getByLabel('编辑用例 TC-001 子模块', { exact: true })).toBeFocused()
+  await page.getByLabel('编辑用例 TC-001 子模块', { exact: true }).press('Escape')
+  await expect(table).toBeFocused()
+  for (const field of ['feature_point', 'name', 'precondition', 'steps']) {
+    await table.press('ArrowRight')
+    await expect(page.locator(`.data-row [data-case-field="${field}"]`)).toHaveClass(/cell-cursor/)
+  }
+  await table.press('Enter')
+  await expect(page.getByRole('textbox', { name: '编辑操作步骤', exact: true })).toBeVisible()
+})
+
+test('Enter 和 Escape 结束行内编辑后恢复网格，描述仍可换行', async ({ page }) => {
+  const ctx = await setup(page)
+  const table = page.locator('.table-container')
+  await page.locator('.data-row .case-row-number').click()
+  await table.press('ArrowRight')
+  await table.press('Enter')
+  const module = page.getByLabel('编辑用例 TC-001 模块', { exact: true })
+  await expect(module).toBeFocused()
+  await module.fill('订单')
+  await module.press('Enter')
+  await expect(table).toBeFocused()
+  await expect(page.locator('.data-row [data-case-field="module"]')).toHaveText('订单')
+  await table.press('ArrowRight')
+  await table.press('Enter')
+  const submodule = page.getByLabel('编辑用例 TC-001 子模块', { exact: true })
+  await submodule.fill('未保存的子模块')
+  await submodule.press('Escape')
+  await expect(table).toBeFocused()
+  await expect(page.locator('.data-row [data-case-field="submodule"]')).toHaveText('登录')
+  await table.press('ArrowRight')
+  await table.press('ArrowRight')
+  await table.press('Enter')
+  const description = page.getByLabel('编辑用例 TC-001 用例描述', { exact: true })
+  await expect(description).toBeFocused()
+  await description.fill('第一行用例描述')
+  await description.press('End')
+  await description.press('Enter')
+  await description.pressSequentially('第二行用例描述')
+  await expect(description).toHaveValue('第一行用例描述\n第二行用例描述')
+  await description.press('Control+Enter')
+  await expect(table).toBeFocused()
+  // 已有单元格光标时，搜索框里的空格不能被网格当成勾选快捷键。
+  const search = page.getByRole('textbox', { name: '在当前用例集中极速筛选', exact: true })
+  await search.fill('订单')
+  await search.press('End')
+  await search.press('Space')
+  await expect(search).toHaveValue('订单 ')
+  await page.getByRole('button', { name: '保存用例修改', exact: true }).click()
+  await expect.poll(() => ctx.saves.length).toBe(1)
+  expect(ctx.saves[0].cases[0]).toMatchObject({ module: '订单', submodule: '登录', name: '第一行用例描述\n第二行用例描述' })
+})
 
 test('PRD 生成请求遵循真实后端字段契约', async ({ page }) => {
   const ctx = await setup(page)
@@ -358,8 +542,8 @@ test('迟到的用例集响应不能覆盖后来选择的用例集', async ({ pa
 test('保存期间的新编辑保持待保存，新行回写服务端 ID', async ({ page }) => {
   const ctx = await setup(page)
   await page.getByRole('button', { name: '新增测试用例' }).click()
-  await page.locator('.data-row').nth(1).locator('input').fill('新用例')
-  await page.locator('.data-row').nth(1).locator('input').press('Tab')
+  await page.locator('.data-row').nth(1).locator('[data-case-field="name"]').getByRole('textbox').fill('新用例')
+  await page.locator('.data-row').nth(1).locator('[data-case-field="name"]').getByRole('textbox').press('Tab')
   ctx.holds.add('save')
   await page.getByRole('button', { name: '保存用例修改' }).click()
   await expect.poll(() => !!ctx.held.save).toBe(true)
@@ -512,7 +696,12 @@ test('真实六策略候选可筛选且保存规范名称，旧策略别名兼�
   expect(ctx.saves[1].cases[5].strategy).toBe('状态迁移')
   ctx.rows.b[0].strategy = '等价'
   await page.locator('.file-node').filter({ hasText: '用例集B' }).click()
-  await expect(page.locator('.data-row')).toContainText('等价类')
+  // 策略不再占用业务表格列，以规范化后的筛选计数和保存结果验证旧别名。
+  const equivalenceFilter = page.locator('.strategy-pill').filter({ hasText: '等价类' })
+  await expect(equivalenceFilter).toContainText('1')
+  await equivalenceFilter.click()
+  await expect(page.locator('.data-row')).toHaveCount(1)
+  await expect(page.locator('.data-row')).toContainText('B用例')
   await rename(page, '旧别名用例')
   await page.getByRole('button', { name: '保存用例修改' }).click()
   await expect.poll(() => ctx.saves.length).toBe(3)
@@ -556,26 +745,28 @@ test('候选完整审核后原子保存为新草稿，步骤与功能点可在�
   const ctx = await setup(page)
   await generateCandidate(page)
   await expect(page.getByLabel('新建草稿并保存候选')).toBeChecked()
-  await page.getByRole('textbox', { name: '候选 1 名称' }).fill('审核后登录用例')
-  await page.getByRole('textbox', { name: '候选 1 功能点' }).fill('登录令牌刷新')
-  await page.getByRole('textbox', { name: '候选 1 执行步骤' }).fill('1. 输入账号\n2. 提交登录')
+  await page.getByRole('textbox', { name: '候选 1 用例描述' }).fill('审核后登录用例')
+  await page.getByRole('textbox', { name: '候选 1 子模块' }).fill('令牌管理')
+  await page.getByRole('textbox', { name: '候选 1 测试点描述' }).fill('登录令牌刷新')
+  await page.getByRole('textbox', { name: '候选 1 操作步骤' }).fill('1. 输入账号\n2. 提交登录')
   await page.getByRole('textbox', { name: '新草稿名称' }).fill('登录功能草稿')
   if (process.env.CASE_REVIEW_SHOTS) await page.screenshot({ path: 'test-results/cases-candidate-desktop.png', fullPage: true })
   await page.getByRole('button', { name: '采纳并保存候选 (1 条)' }).click()
   await expect.poll(() => ctx.candidateCreates.length).toBe(1)
   expect(ctx.createCalls).toBe(0)
   expect(ctx.candidateCreates[0]).toMatchObject({ name: '登录功能草稿', cases: [{
-    name: '审核后登录用例', feature_point: '登录令牌刷新', steps: '1. 输入账号\n2. 提交登录',
+    name: '审核后登录用例', submodule: '令牌管理', feature_point: '登录令牌刷新', steps: '1. 输入账号\n2. 提交登录',
   }] })
   expect(ctx.candidateCreates[0].cases[0]).not.toHaveProperty('id')
   await expect(page.locator('.main-dataset-title')).toHaveText('登录功能草稿')
   await page.getByRole('button', { name: '详细编辑用例 TC-001' }).click()
-  await page.getByRole('textbox', { name: '编辑功能点' }).fill('登录验证码')
-  await page.getByRole('textbox', { name: '编辑执行步骤' }).fill('1. 输入验证码\n2. 验证成功')
+  await page.getByRole('textbox', { name: '编辑子模块' }).fill('验证码校验')
+  await page.getByRole('textbox', { name: '编辑测试点描述' }).fill('登录验证码')
+  await page.getByRole('textbox', { name: '编辑操作步骤' }).fill('1. 输入验证码\n2. 验证成功')
   await page.getByRole('button', { name: '保存修改', exact: true }).last().click()
   await page.getByRole('button', { name: '保存用例修改' }).click()
   await expect.poll(() => ctx.saves.length).toBe(1)
-  expect(ctx.saves[0].cases[0]).toMatchObject({ feature_point: '登录验证码', steps: '1. 输入验证码\n2. 验证成功' })
+  expect(ctx.saves[0].cases[0]).toMatchObject({ submodule: '验证码校验', feature_point: '登录验证码', steps: '1. 输入验证码\n2. 验证成功' })
 })
 
 test('原子采纳失败保留候选且不创建空集', async ({ page }) => {
@@ -584,7 +775,7 @@ test('原子采纳失败保留候选且不创建空集', async ({ page }) => {
   await generateCandidate(page)
   await page.getByRole('button', { name: '采纳并保存候选 (1 条)' }).click()
   await expect.poll(() => ctx.candidateCreates.length).toBe(1)
-  await expect(page.getByRole('textbox', { name: '候选 1 名称' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: '候选 1 用例描述' })).toBeVisible()
   expect(ctx.sets).toHaveLength(3)
   expect(ctx.createCalls).toBe(0)
 })
@@ -597,7 +788,7 @@ test('当前草稿保存失败后可重试，候选不重复追加', async ({ pa
   await page.getByRole('button', { name: '采纳并保存候选 (1 条)' }).click()
   await expect.poll(() => ctx.saves.length).toBe(1)
   await expect(page.getByRole('button', { name: '重试保存候选' })).toBeVisible()
-  await expect(page.getByRole('textbox', { name: '候选 1 名称' })).toBeDisabled()
+  await expect(page.getByRole('textbox', { name: '候选 1 用例描述' })).toBeDisabled()
   await page.locator('.n-drawer').getByRole('button', { name: '取消', exact: true }).click()
   await page.getByRole('button', { name: 'PRD 用例推导向导', exact: true }).click()
   await expect(page.getByLabel('追加到当前草稿「用例集A」')).toBeChecked()
@@ -624,23 +815,23 @@ test('当前草稿修订冲突时保留候选并提示核对，不诱导重复�
 test('已编辑候选关闭后重开仍保留，重新生成需确认覆盖', async ({ page }) => {
   await setup(page)
   await generateCandidate(page)
-  await page.getByRole('textbox', { name: '候选 1 名称' }).fill('人工修订的候选')
+  await page.getByRole('textbox', { name: '候选 1 用例描述' }).fill('人工修订的候选')
   await page.locator('.n-drawer').getByRole('button', { name: '取消', exact: true }).click()
   await page.getByRole('button', { name: 'PRD 用例推导向导', exact: true }).click()
-  await expect(page.getByRole('textbox', { name: '候选 1 名称' })).toHaveValue('人工修订的候选')
+  await expect(page.getByRole('textbox', { name: '候选 1 用例描述' })).toHaveValue('人工修订的候选')
   await page.getByRole('button', { name: '← 返回调整 PRD' }).click()
   await page.getByRole('button', { name: '推导候选用例 →' }).click()
   await expect(page.getByText('重新生成候选？')).toBeVisible()
   await page.getByRole('button', { name: '保留候选' }).click()
   await page.locator('.n-drawer').getByRole('button', { name: '取消', exact: true }).click()
   await page.getByRole('button', { name: 'PRD 用例推导向导', exact: true }).click()
-  await expect(page.getByRole('textbox', { name: '候选 1 名称' })).toHaveValue('人工修订的候选')
+  await expect(page.getByRole('textbox', { name: '候选 1 用例描述' })).toHaveValue('人工修订的候选')
 })
 
 test('覆盖重新生成失败时仍保留已编辑候选', async ({ page }) => {
   const ctx = await setup(page)
   await generateCandidate(page)
-  await page.getByRole('textbox', { name: '候选 1 名称' }).fill('保留的人工修订')
+  await page.getByRole('textbox', { name: '候选 1 用例描述' }).fill('保留的人工修订')
   await page.getByRole('button', { name: '← 返回调整 PRD' }).click()
   ctx.failGenerate()
   await page.getByRole('button', { name: '推导候选用例 →' }).click()
@@ -648,7 +839,7 @@ test('覆盖重新生成失败时仍保留已编辑候选', async ({ page }) => 
   await expect.poll(() => ctx.generations.length).toBe(2)
   await page.locator('.n-drawer').getByRole('button', { name: '取消', exact: true }).click()
   await page.getByRole('button', { name: 'PRD 用例推导向导', exact: true }).click()
-  await expect(page.getByRole('textbox', { name: '候选 1 名称' })).toHaveValue('保留的人工修订')
+  await expect(page.getByRole('textbox', { name: '候选 1 用例描述' })).toHaveValue('保留的人工修订')
 })
 
 test('原草稿未保存时新生成草稿仍可从侧栏找回', async ({ page }) => {
@@ -786,7 +977,7 @@ test('新草稿保存未完成时不能返回或修改候选，旧响应只完�
   await page.getByRole('button', { name: '采纳并保存候选 (1 条)' }).click()
   await expect.poll(() => !!ctx.held.candidateCreate).toBe(true)
   await expect(page.getByRole('button', { name: '← 返回调整 PRD' })).toBeDisabled()
-  await expect(page.getByRole('textbox', { name: '候选 1 名称' })).toBeDisabled()
+  await expect(page.getByRole('textbox', { name: '候选 1 用例描述' })).toBeDisabled()
   await expect(page.locator('.n-drawer').getByRole('button', { name: '取消', exact: true })).toBeDisabled()
   const payload = ctx.candidateCreates[0]
   const created = { id: 'generated-slow', task_id: null, name: payload.name, status: 'generated',
@@ -811,14 +1002,14 @@ test('推导请求进行中冻结来源和策略，不能并行采纳旧候选',
   await page.getByRole('button', { name: 'PRD 用例推导向导', exact: true }).click()
   await expect(page.getByRole('button', { name: /采纳并保存候选/ })).toHaveCount(0)
   await ctx.held.generate.fulfill({ json: { items: [row('candidate', '来源 A 候选')] } })
-  await expect(page.getByRole('textbox', { name: '候选 1 名称' })).toHaveValue('来源 A 候选')
+  await expect(page.getByRole('textbox', { name: '候选 1 用例描述' })).toHaveValue('来源 A 候选')
   expect(ctx.generations[0].source_text).toBe('来源 A')
 })
 
 test('详情弹窗打开时不能切集，原行变化也不能写入别的用例', async ({ page }) => {
   const ctx = await setup(page)
   await page.getByRole('button', { name: '详细编辑用例 TC-001' }).click()
-  await page.getByPlaceholder('输入用例名称...').fill('仅 A 的编辑')
+  await page.getByRole('textbox', { name: '编辑用例描述', exact: true }).fill('仅 A 的编辑')
   await page.locator('.file-node').filter({ hasText: '用例集B' }).evaluate((node: HTMLElement) => node.click())
   await expect(page.locator('.main-dataset-title')).toHaveText('用例集A')
   await page.getByRole('button', { name: '保存修改', exact: true }).last().click()
@@ -840,7 +1031,7 @@ test('当前草稿拒绝保存时可改存新草稿，失败不移除旧行，�
   await rename(page, '本批候选的后续编辑', 1)
   await page.getByRole('button', { name: 'PRD 用例推导向导', exact: true }).click()
   await page.getByRole('button', { name: '改存新草稿' }).click()
-  await expect(page.getByRole('textbox', { name: '候选 1 名称' })).toHaveValue('本批候选的后续编辑')
+  await expect(page.getByRole('textbox', { name: '候选 1 用例描述' })).toHaveValue('本批候选的后续编辑')
   ctx.failCandidateCreate()
   await page.getByRole('button', { name: '采纳并保存候选 (1 条)' }).click()
   await expect.poll(() => ctx.candidateCreates.length).toBe(1)
@@ -869,7 +1060,7 @@ test('旧保存请求不含本批候选时保留审核列表，重试后才清�
   await page.getByRole('button', { name: '采纳并保存候选 (1 条)' }).click()
   await ctx.held.save.fulfill({ json: { items: ctx.saves[0].cases, revision: ctx.sets[0].revision, checks: [] } })
   await expect(page.getByRole('button', { name: '重试保存候选' })).toBeVisible()
-  await expect(page.getByRole('textbox', { name: '候选 1 名称' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: '候选 1 用例描述' })).toBeVisible()
   expect(ctx.saves).toHaveLength(1)
   ctx.holds.delete('save')
   await page.getByRole('button', { name: '重试保存候选' }).click()

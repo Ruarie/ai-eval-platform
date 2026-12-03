@@ -58,7 +58,9 @@ STRATEGY_NAMES = {
     "scenario": "场景",
 }
 
-# 优先级六档（PRD 用例模板）：核心/非核心/边界问题/异常/中断/遍历
+# 新生成用例使用五种分类；priority 键不变，旧 ZD 仍可被解析和保留。
+CASE_CLASSIFICATION_VALUES = ("HX", "FHX", "BJ", "BL", "YC")
+# 历史六档仅用于兼容解析，不能据此把退役分类重新加入新建选项。
 PRIORITY_VALUES = ("HX", "FHX", "BJ", "YC", "ZD", "BL")
 PRIORITY_LABELS = {
     "HX": "核心",
@@ -440,7 +442,7 @@ def build_prompts(
     """
     weights = validate_strategy_weights(weights)
     ratio_desc = "、".join(f"{STRATEGY_NAMES[key]} {value}%" for key, value in weights.items())
-    priority_desc = "、".join(f"{value}（{PRIORITY_LABELS[value]}）" for value in PRIORITY_VALUES)
+    classification_desc = "、".join(f"{value}（{PRIORITY_LABELS[value]}）" for value in CASE_CLASSIFICATION_VALUES)
     selected = [STRATEGY_NAMES[key] for key, value in weights.items() if value > 0]
     risk_weight = weights.get("negative", 0) + weights.get("boundary", 0)
     # 所选策略优先于默认风险配比，小批次不能同时满足六类时不提出不可达要求。
@@ -476,9 +478,9 @@ def build_prompts(
         "不要输出 id、case_set_id、mapped、pending_complete、extras、sort_order。"
         "需求未给出确定预期时不要编造；expected 留空，并在 test_type 标记“待澄清”。"
         "每条用例必须包含 strategy（策略，取值限于 正向/反向/边界/等价类/状态迁移/场景）、"
-        f"priority（优先级，取值限于 {priority_desc}）、"
-        "module（模块）、submodule（子模块）、feature_point（功能点）、"
-        "name（测试点/用例名称）、expected（预期结果）、precondition（前置条件）、"
+        f"priority（用例分类，取值限于 {classification_desc}；分类不是测试策略）、"
+        "module（模块）、submodule（子模块）、feature_point（测试点描述，写明待验证的需求规则）、"
+        "name（用例描述，写明本条用例验证的具体测试分支）、expected（预期结果）、precondition（前提条件）、"
         "steps（可执行操作步骤）、test_type（测试类型，如 核心业务/异常处理/兼容性）。"
         "输出格式示例（仅示意结构与字段名，取值必须按当前需求重写，禁止照抄）："
         '[{"strategy":"正向","priority":"HX","module":"登录","submodule":"短信验证码",'

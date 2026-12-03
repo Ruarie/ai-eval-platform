@@ -1,8 +1,8 @@
 <template>
   <div class="cases-workbench" @keydown="onWorkbenchKeydown">
-    <div class="nordic-layout" :style="{ '--tree-w': treeWidth + 'px' }">
+    <div class="nordic-layout" :class="{ 'tree-collapsed': caseTreeCollapsed }" :style="{ '--tree-w': treeWidth + 'px' }">
       <!-- ─── 左侧：用例集资源树侧边栏 ─── -->
-      <aside class="nordic-sidebar">
+      <aside v-show="!caseTreeCollapsed" id="case-set-resources" class="nordic-sidebar">
         <div class="sidebar-header">
           <div class="sidebar-title-row">
             <div class="sidebar-title">
@@ -114,6 +114,9 @@
         <!-- 1. 顶栏：层级分明的操作区与检索 -->
         <div class="main-toolbar">
           <div class="toolbar-default">
+            <button class="btn btn-secondary btn-md btn-icon-only" :aria-label="caseTreeCollapsed ? '展开用例集资源' : '收起用例集资源'" :title="caseTreeCollapsed ? '展开用例集资源' : '收起用例集资源，留出更多阅读空间'" :aria-expanded="!caseTreeCollapsed" aria-controls="case-set-resources" @click="caseTreeCollapsed = !caseTreeCollapsed">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></svg>
+            </button>
             <div class="toolbar-title-group">
               <div class="title-row">
                 <span class="main-dataset-title">{{ currentSet.name }}</span>
@@ -299,35 +302,54 @@
           <span v-if="aiReviewStatus" class="review-check" :class="aiReviewNeedsWork ? 'check-error' : 'review-clear'">{{ aiReviewStatus }}</span>
         </div>
 
+        <div class="table-view-bar" aria-label="用例表格显示设置">
+          <span>横向滚动查看全部字段 · 双击用例或点击详情查看完整内容</span>
+          <button class="btn btn-ghost-subtle btn-sm" :aria-pressed="expandCaseText" @click="expandCaseText = !expandCaseText">{{ expandCaseText ? '收起长文本' : '展开长文本' }}</button>
+        </div>
+
         <!-- 3. 用例表格：分页网格 + 居中自定义多选框 -->
         <div ref="tableContainerRef" class="table-container custom-scroll" tabindex="0">
-          <table class="nordic-table">
+          <table class="nordic-table" :class="{ 'show-full-text': expandCaseText, 'table-readonly': !canEditCases }" aria-label="测试用例业务字段">
+            <!-- 八个业务字段保持固定阅读顺序；编号与选择属于辅助操作列。 -->
+            <colgroup>
+              <col class="col-check" />
+              <col class="col-code" />
+              <col class="col-module" />
+              <col class="col-submodule" />
+              <col class="col-feature" />
+              <col class="col-name" />
+              <col class="col-precondition" />
+              <col class="col-steps" />
+              <col class="col-expected" />
+              <col class="col-classification" />
+              <col v-for="col in customCols" :key="col.key" class="col-extra" />
+              <col class="col-actions" />
+            </colgroup>
             <thead>
               <tr>
-                <th class="th-chk" style="width: 48px" title="全选当前页用例" @click.stop="toggleCurrentPageCasesDirect">
+                <th class="th-chk sticky-check" scope="col" title="全选当前页用例" @click.stop="toggleCurrentPageCasesDirect">
                   <div class="clean-chk-box" :class="{ checked: isCurrentPageAllChecked }" role="checkbox" :aria-checked="isCurrentPageAllChecked">
                     <svg v-if="isCurrentPageAllChecked" class="chk-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
                       <polyline points="20 6 9 17 4 12" />
                     </svg>
                   </div>
                 </th>
-                <th style="width: 64px">#</th>
-                <th style="width: 100px">用例编码</th>
-                <th style="min-width: 220px">用例名称 <span class="req-star">*</span></th>
-                <th style="width: 120px">所属模块</th>
-                <th style="min-width: 140px">功能点</th>
-                <th style="width: 90px">测试策略</th>
-                <th style="width: 80px">优先级</th>
-                <th style="min-width: 220px">前置条件</th>
-                <th style="min-width: 220px">执行步骤</th>
-                <th style="min-width: 240px">预期结果 <span class="req-star">*</span></th>
-                <th v-for="col in customCols" :key="col.key" class="custom-th" style="min-width: 120px">
+                <th class="sticky-code" scope="col">用例编号</th>
+                <th scope="col" data-case-field="module">模块</th>
+                <th scope="col" data-case-field="submodule">子模块</th>
+                <th scope="col" data-case-field="feature_point">测试点描述</th>
+                <th scope="col" data-case-field="name">用例描述 <span class="req-star">*</span></th>
+                <th scope="col" data-case-field="precondition">前提条件</th>
+                <th scope="col" data-case-field="steps">操作步骤</th>
+                <th scope="col" data-case-field="expected">预期结果 <span class="req-star">*</span></th>
+                <th scope="col" data-case-field="priority">用例分类</th>
+                <th v-for="col in customCols" :key="col.key" class="custom-th" scope="col">
                   <div class="th-flex">
                     <span>{{ col.name }}</span>
                     <button class="th-del-btn" :disabled="!canEditCases" title="删除该列" :aria-label="`删除扩展列 ${col.name}`" @click.stop="removeCustomCol(col.key)">✕</button>
                   </div>
                 </th>
-                <th style="width: 80px; text-align: right">操作</th>
+                <th scope="col" style="text-align: right">操作</th>
               </tr>
             </thead>
 
@@ -346,7 +368,7 @@
                 @dblclick="openCaseEditModal(getOriginalCaseIndex(c))"
               >
                 <!-- 居中自定义多选框列 (支持直击与 Shift 连选) -->
-                <td class="td-chk" :class="{ 'cell-cursor': isCellCursor(c, 'chk') }" @click.stop="handleCaseCheckClick(c, $event)">
+                <td class="td-chk sticky-check" :class="{ 'cell-cursor': isCellCursor(c, 'chk') }" @click.stop="handleCaseCheckClick(c, $event)">
                   <div class="clean-chk-box" :class="{ checked: isCaseChecked(c) }" :title="`勾选用例 ${c.code}（支持 Shift 连选）`" role="checkbox" :aria-checked="isCaseChecked(c)">
                     <svg v-if="isCaseChecked(c)" class="chk-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
                       <polyline points="20 6 9 17 4 12" />
@@ -354,141 +376,146 @@
                   </div>
                 </td>
 
-                <!-- 行号 -->
-                <td class="mono td-num" :class="{ 'cell-cursor': isCellCursor(c, 'row_no') }" @click="setCellCursor(c, 'row_no')">
-                  {{ (page - 1) * pageSize + pageIdx + 1 }}
+                <!-- 合并行号与编码，横向滚动时仍能辨认当前用例。 -->
+                <td class="sticky-code" :class="{ 'cell-cursor': isCellCursor(c, 'code') }" @click="setCellCursor(c, 'code')">
+                  <span class="case-row-number mono">#{{ (page - 1) * pageSize + pageIdx + 1 }}</span>
+                  <button class="case-code-link mono-bold" :aria-label="`查看用例 ${c.code} 详情`" @click.stop="openCaseEditModal(getOriginalCaseIndex(c))">{{ c.code }}</button>
                 </td>
 
-                <!-- 用例编码 (Mono) -->
-                <td class="mono-bold" :class="{ 'cell-cursor': isCellCursor(c, 'code') }" @click="setCellCursor(c, 'code')">
-                  {{ c.code }}
-                </td>
-
-                <!-- 用例名称 / 问句 (14px 舒适字阶) -->
-                <td class="cell-edit" :class="{ 'cell-invalid': !c.name.trim(), 'cell-cursor': isCellCursor(c, 'name') }" @click="handleCellClick(c, 'name')">
-                  <input
-                    v-if="editingCell?.row === c && editingCell?.field === 'name'"
-                    v-model="c.name"
-                    class="inline-input"
-                    placeholder="输入用例名称..."
-                    :aria-label="`编辑用例 ${c.code} 名称`"
-                    autofocus
-                    @blur="finishEditing"
-                    @keyup.enter="finishEditing"
-                    @keyup.esc="cancelEditing"
-                  />
-                  <!-- eslint-disable-next-line vue/no-v-html -- highlightText 逐段转义后只插入 <mark> -->
-                  <div v-else class="cell-content primary-text" :class="{ empty: !c.name.trim() }" v-html="highlightMatch(c.name || '（空用例名称 · 点击录入）')"></div>
-                </td>
-
-                <!-- 所属模块 -->
-                <td class="cell-edit" :class="{ 'cell-cursor': isCellCursor(c, 'module') }" @click="handleCellClick(c, 'module')">
+                <!-- 模块 -->
+                <td class="cell-edit" data-case-field="module" :class="{ 'cell-cursor': isCellCursor(c, 'module') }" @click="handleCellClick(c, 'module')">
                   <input
                     v-if="editingCell?.row === c && editingCell?.field === 'module'"
                     v-model="c.module"
                     class="inline-input"
-                    placeholder="所属模块..."
+                    placeholder="输入模块..."
+                    maxlength="100"
                     :aria-label="`编辑用例 ${c.code} 模块`"
                     autofocus
                     @blur="finishEditing"
-                    @keyup.enter="finishEditing"
+                    @keydown.enter.stop.prevent="finishEditing"
                     @keyup.esc="cancelEditing"
                   />
                   <!-- eslint-disable-next-line vue/no-v-html -- highlightText 逐段转义后只插入 <mark> -->
                   <div v-else class="cell-content" v-html="highlightMatch(c.module || '通用')"></div>
                 </td>
 
-                <!-- 功能点 -->
-                <td class="cell-edit" :class="{ 'cell-cursor': isCellCursor(c, 'feature_point') }" @click="handleCellClick(c, 'feature_point')">
+                <!-- 子模块独立编辑，不再藏在原始数据中。 -->
+                <td class="cell-edit" data-case-field="submodule" :class="{ 'cell-cursor': isCellCursor(c, 'submodule') }" @click="handleCellClick(c, 'submodule')">
+                  <input
+                    v-if="editingCell?.row === c && editingCell?.field === 'submodule'"
+                    v-model="c.submodule"
+                    class="inline-input"
+                    placeholder="输入子模块..."
+                    maxlength="100"
+                    :aria-label="`编辑用例 ${c.code} 子模块`"
+                    autofocus
+                    @blur="finishEditing"
+                    @keydown.enter.stop.prevent="finishEditing"
+                    @keyup.esc="cancelEditing"
+                  />
+                  <!-- eslint-disable-next-line vue/no-v-html -- highlightText 逐段转义后只插入 <mark> -->
+                  <div v-else class="cell-content" :class="{ placeholder: !c.submodule }" v-html="highlightMatch(c.submodule || '—')"></div>
+                </td>
+
+                <!-- 测试点描述沿用 feature_point 契约字段。 -->
+                <td class="cell-edit" data-case-field="feature_point" :class="{ 'cell-cursor': isCellCursor(c, 'feature_point') }" @click="handleCellClick(c, 'feature_point')">
                   <input
                     v-if="editingCell?.row === c && editingCell?.field === 'feature_point'"
                     v-model="c.feature_point"
                     class="inline-input"
-                    :aria-label="`编辑用例 ${c.code} 功能点`"
+                    maxlength="100"
+                    :aria-label="`编辑用例 ${c.code} 测试点描述`"
                     autofocus
                     @blur="finishEditing"
-                    @keyup.enter="finishEditing"
+                    @keydown.enter.stop.prevent="finishEditing"
                     @keyup.esc="cancelEditing"
                   />
                   <!-- eslint-disable-next-line vue/no-v-html -- highlightText 逐段转义后只插入 <mark> -->
-                  <div v-else class="cell-content" :class="{ placeholder: !c.feature_point }" v-html="highlightMatch(c.feature_point || '—')"></div>
+                  <div v-else class="cell-content cell-multiline" :class="{ placeholder: !c.feature_point }" :title="c.feature_point" v-html="highlightMatch(c.feature_point || '—')"></div>
                 </td>
 
-                <!-- 测试策略徽标 -->
-                <td class="cell-edit" :class="{ 'cell-cursor': isCellCursor(c, 'strategy') }" @click="handleCellClick(c, 'strategy')">
-                  <select
-                    v-if="editingCell?.row === c && editingCell?.field === 'strategy'"
-                    v-model="c.strategy"
-                    class="inline-select"
-                    :aria-label="`选择用例 ${c.code} 策略`"
+                <!-- 用例描述保持多行编辑，Enter 不再截断输入。 -->
+                <td class="cell-edit" data-case-field="name" :class="{ 'cell-invalid': !c.name.trim(), 'cell-cursor': isCellCursor(c, 'name') }" @click="handleCellClick(c, 'name')">
+                  <textarea
+                    v-if="editingCell?.row === c && editingCell?.field === 'name'"
+                    v-model="c.name"
+                    class="inline-input inline-textarea"
+                    rows="3"
+                    maxlength="200"
+                    placeholder="输入用例描述..."
+                    :aria-label="`编辑用例 ${c.code} 用例描述`"
                     autofocus
                     @blur="finishEditing"
-                    @change="finishEditing"
+                    @keydown.ctrl.enter.stop.prevent="finishEditing"
+                    @keydown.meta.enter.stop.prevent="finishEditing"
                     @keyup.esc="cancelEditing"
-                  >
-                    <option v-for="s in STRATEGIES" :key="s" :value="s">{{ s }}</option>
-                  </select>
-                  <div v-else class="cell-content">
-                    <span class="strategy-badge" :class="`badge-${c.strategy}`">{{ c.strategy }}</span>
-                  </div>
+                  ></textarea>
+                  <!-- eslint-disable-next-line vue/no-v-html -- highlightText 逐段转义后只插入 <mark> -->
+                  <div v-else class="cell-content cell-multiline primary-text" :class="{ empty: !c.name.trim() }" :title="c.name" v-html="highlightMatch(c.name || '（空用例描述 · 点击录入）')"></div>
                 </td>
 
-                <!-- 优先级 -->
-                <td class="cell-edit" :class="{ 'cell-cursor': isCellCursor(c, 'priority') }" @click="handleCellClick(c, 'priority')">
-                  <select
-                    v-if="editingCell?.row === c && editingCell?.field === 'priority'"
-                    v-model="c.priority"
-                    class="inline-select"
-                    :aria-label="`选择用例 ${c.code} 优先级`"
-                    autofocus
-                    @blur="finishEditing"
-                    @change="finishEditing"
-                    @keyup.esc="cancelEditing"
-                  >
-                    <option v-for="p in PRIORITIES" :key="p" :value="p">{{ p }}</option>
-                  </select>
-                  <div v-else class="cell-content">
-                    <span class="priority-badge" :class="`prio-${c.priority}`">{{ c.priority }}</span>
-                  </div>
-                </td>
-
-                <!-- 前置条件 / 输入数据 -->
-                <td class="cell-edit" :class="{ 'cell-cursor': isCellCursor(c, 'preconditions') }" @click="handleCellClick(c, 'preconditions')">
-                  <input
+                <!-- 前提条件与输入数据保留原始换行。 -->
+                <td class="cell-edit" data-case-field="precondition" :class="{ 'cell-cursor': isCellCursor(c, 'preconditions') }" @click="handleCellClick(c, 'preconditions')">
+                  <textarea
                     v-if="editingCell?.row === c && editingCell?.field === 'preconditions'"
                     v-model="c.preconditions"
-                    class="inline-input"
-                    placeholder="输入前置条件..."
-                    :aria-label="`编辑用例 ${c.code} 前置条件`"
+                    class="inline-input inline-textarea"
+                    rows="3"
+                    placeholder="输入前提条件..."
+                    :aria-label="`编辑用例 ${c.code} 前提条件`"
                     autofocus
                     @blur="finishEditing"
-                    @keyup.enter="finishEditing"
+                    @keydown.ctrl.enter.stop.prevent="finishEditing"
+                    @keydown.meta.enter.stop.prevent="finishEditing"
                     @keyup.esc="cancelEditing"
-                  />
+                  ></textarea>
                   <!-- eslint-disable-next-line vue/no-v-html -- highlightText 逐段转义后只插入 <mark> -->
-                  <div v-else class="cell-content mono-sm" :class="{ placeholder: !c.preconditions }" v-html="highlightMatch(c.preconditions || '—')"></div>
+                  <div v-else class="cell-content cell-multiline" :class="{ placeholder: !c.preconditions }" :title="c.preconditions" v-html="highlightMatch(c.preconditions || '—')"></div>
                 </td>
 
-                <!-- 步骤使用详细编辑弹窗，避免在表格内压缩多行内容。 -->
-                <td class="cell-edit" @click="openCaseEditModal(getOriginalCaseIndex(c))">
-                  <div class="cell-content" :class="{ placeholder: !c.steps?.length }">{{ c.steps?.join('；') || '—' }}</div>
+                <!-- 步骤按原始行显示，点击或键盘 Enter 打开完整编辑。 -->
+                <td class="cell-edit cell-steps" data-case-field="steps" :class="{ 'cell-cursor': isCellCursor(c, 'steps') }" @click="handleCellClick(c, 'steps')">
+                  <!-- eslint-disable-next-line vue/no-v-html -- highlightText 逐段转义后只插入 <mark> -->
+                  <div class="cell-content cell-multiline" :class="{ placeholder: !c.steps?.some(step => step.trim()) }" :title="c.steps?.join('\n')" v-html="highlightMatch(c.steps?.join('\n') || '—')"></div>
                 </td>
 
                 <!-- 预期结果 -->
-                <td class="cell-edit" :class="{ 'cell-invalid': !c.expected_result.trim(), 'cell-cursor': isCellCursor(c, 'expected_result') }" @click="handleCellClick(c, 'expected_result')">
-                  <input
+                <td class="cell-edit" data-case-field="expected" :class="{ 'cell-invalid': !c.expected_result.trim(), 'cell-cursor': isCellCursor(c, 'expected_result') }" @click="handleCellClick(c, 'expected_result')">
+                  <textarea
                     v-if="editingCell?.row === c && editingCell?.field === 'expected_result'"
                     v-model="c.expected_result"
-                    class="inline-input"
+                    class="inline-input inline-textarea"
+                    rows="3"
                     placeholder="输入预期结果..."
                     :aria-label="`编辑用例 ${c.code} 预期结果`"
                     autofocus
                     @blur="finishEditing"
-                    @keyup.enter="finishEditing"
+                    @keydown.ctrl.enter.stop.prevent="finishEditing"
+                    @keydown.meta.enter.stop.prevent="finishEditing"
                     @keyup.esc="cancelEditing"
-                  />
+                  ></textarea>
                   <!-- eslint-disable-next-line vue/no-v-html -- highlightText 逐段转义后只插入 <mark> -->
-                  <div v-else class="cell-content" :class="{ empty: !c.expected_result.trim() }" v-html="highlightMatch(c.expected_result || '（空预期结果 · 点击录入）')"></div>
+                  <div v-else class="cell-content cell-multiline" :class="{ empty: !c.expected_result.trim() }" :title="c.expected_result" v-html="highlightMatch(c.expected_result || '（空预期结果 · 点击录入）')"></div>
+                </td>
+
+                <!-- 五种业务分类沿用 priority；旧 ZD 只读保留，不自动换类。 -->
+                <td class="cell-edit" data-case-field="priority" :class="{ 'cell-cursor': isCellCursor(c, 'priority') }" @click="handleCellClick(c, 'priority')">
+                  <select
+                    v-if="editingCell?.row === c && editingCell?.field === 'priority'"
+                    v-model="c.priority"
+                    class="inline-select"
+                    :aria-label="`选择用例 ${c.code} 用例分类`"
+                    autofocus
+                    @blur="finishEditing"
+                    @change="finishEditing"
+                    @keyup.esc="cancelEditing"
+                  >
+                    <option v-for="option in caseClassificationOptions(c.priority)" :key="option.value" :value="option.value" :disabled="option.disabled">{{ option.label }}</option>
+                  </select>
+                  <div v-else class="cell-content">
+                    <span class="priority-badge" :class="`prio-${c.priority}`" :title="caseClassificationLabel(c.priority)">{{ c.priority }}{{ c.priority === 'ZD' ? '（历史）' : '' }}</span>
+                  </div>
                 </td>
 
                 <!-- 自定义扩展列 -->
@@ -501,7 +528,7 @@
                     :aria-label="`编辑用例 ${c.code} ${col.name}`"
                     autofocus
                     @blur="finishEditing"
-                    @keyup.enter="finishEditing"
+                    @keydown.enter.stop.prevent="finishEditing"
                     @keyup.esc="cancelEditing"
                   />
                   <div v-else class="cell-content" :class="{ placeholder: !getCaseExtra(c, col.key) }">
@@ -512,7 +539,7 @@
                 <!-- 操作区 -->
                 <td class="td-actions">
                   <div class="action-links">
-                    <button class="icon-link" :disabled="!canEditCases" title="详细编辑" :aria-label="`详细编辑用例 ${c.code}`" @click.stop="openCaseEditModal(getOriginalCaseIndex(c))">
+                    <button class="icon-link" :title="canEditCases ? '详细编辑' : '查看详情'" :aria-label="canEditCases ? `详细编辑用例 ${c.code}` : `查看用例 ${c.code} 完整内容`" @click.stop="openCaseEditModal(getOriginalCaseIndex(c))">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>
                     </button>
                     <button class="icon-link danger" :disabled="!canEditCases" title="删除用例" :aria-label="`删除用例 ${c.code}`" @click.stop="deleteCase(getOriginalCaseIndex(c))">
@@ -794,14 +821,18 @@
                 <button class="link-btn danger" :disabled="aiGen.applying || !!aiGen.appliedToSetId" @click="aiGen.candidates.splice(ci, 1)">移除</button>
               </div>
               <fieldset class="candidate-fields" :disabled="aiGen.applying || !!aiGen.appliedToSetId">
-                <div class="field"><label class="field-label">用例名称</label><n-input v-model:value="cand.name" :input-props="{ 'aria-label': `候选 ${ci + 1} 名称` }" /></div>
-                <div class="field"><label class="field-label">所属模块</label><n-input v-model:value="cand.module" :input-props="{ 'aria-label': `候选 ${ci + 1} 模块` }" /></div>
-                <div class="field"><label class="field-label">功能点</label><n-input v-model:value="cand.feature_point" :input-props="{ 'aria-label': `候选 ${ci + 1} 功能点` }" /></div>
-                <div class="field"><label class="field-label">测试策略</label><n-select v-model:value="cand.strategy" :disabled="aiGen.applying || !!aiGen.appliedToSetId" :options="STRATEGIES.map(s => ({ label: s, value: s }))" :aria-label="`候选 ${ci + 1} 策略`" /></div>
-                <div class="field"><label class="field-label">优先级</label><n-select v-model:value="cand.priority" :disabled="aiGen.applying || !!aiGen.appliedToSetId" :options="PRIORITIES.map(p => ({ label: p, value: p }))" :aria-label="`候选 ${ci + 1} 优先级`" /></div>
-                <div class="field candidate-wide"><label class="field-label">前置条件</label><n-input v-model:value="cand.preconditions" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 前置条件` }" /></div>
-                <div class="field candidate-wide"><label class="field-label">执行步骤（每行一步）</label><n-input v-model:value="cand.stepsText" type="textarea" :autosize="{ minRows: 3, maxRows: 8 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 执行步骤` }" /></div>
+                <div class="field"><label class="field-label">模块</label><n-input v-model:value="cand.module" :maxlength="100" :input-props="{ 'aria-label': `候选 ${ci + 1} 模块` }" /></div>
+                <div class="field"><label class="field-label">子模块</label><n-input v-model:value="cand.submodule" :maxlength="100" :input-props="{ 'aria-label': `候选 ${ci + 1} 子模块` }" /></div>
+                <div class="field candidate-wide"><label class="field-label">测试点描述</label><n-input v-model:value="cand.feature_point" type="textarea" :maxlength="100" :autosize="{ minRows: 2, maxRows: 4 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 测试点描述` }" /></div>
+                <div class="field candidate-wide"><label class="field-label">用例描述</label><n-input v-model:value="cand.name" type="textarea" :maxlength="200" :autosize="{ minRows: 2, maxRows: 4 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 用例描述` }" /></div>
+                <div class="field candidate-wide"><label class="field-label">前提条件</label><n-input v-model:value="cand.preconditions" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 前提条件` }" /></div>
+                <div class="field candidate-wide"><label class="field-label">操作步骤（每行一步）</label><n-input v-model:value="cand.stepsText" type="textarea" :autosize="{ minRows: 3, maxRows: 8 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 操作步骤` }" /></div>
                 <div class="field candidate-wide"><label class="field-label">预期结果</label><n-input v-model:value="cand.expected_result" type="textarea" :autosize="{ minRows: 2, maxRows: 5 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 预期结果` }" /></div>
+                <div class="field candidate-wide"><label class="field-label">用例分类</label><n-select v-model:value="cand.priority" :disabled="aiGen.applying || !!aiGen.appliedToSetId" :options="caseClassificationOptions(cand.priority)" :aria-label="`候选 ${ci + 1} 用例分类`" /></div>
+                <details class="case-advanced candidate-wide">
+                  <summary>高级信息：测试策略</summary>
+                  <div class="field"><label class="field-label">测试策略（用于生成配比与质量检查）</label><n-select v-model:value="cand.strategy" :disabled="aiGen.applying || !!aiGen.appliedToSetId" :options="STRATEGIES.map(s => ({ label: s, value: s }))" :aria-label="`候选 ${ci + 1} 策略`" /></div>
+                </details>
               </fieldset>
             </article>
           </div>
@@ -839,51 +870,53 @@
       @clickoutside="closeCtxMenu"
     />
 
-    <n-modal v-model:show="caseEdit.show" preset="card" :title="`编辑用例 ${caseEdit.code}`" class="center-dialog-card" style="width: 660px; max-width: calc(100vw - 32px)">
+    <n-modal v-model:show="caseEdit.show" preset="card" :title="`${isCaseEditReadonly ? '用例详情' : '编辑用例'} ${caseEdit.code}`" class="center-dialog-card case-edit-dialog" style="width: 800px; max-width: calc(100vw - 32px)" :content-style="{ maxHeight: 'calc(100dvh - 180px)', overflowY: 'auto' }">
+      <p class="case-edit-meta">用例编号 {{ caseEdit.code }}<span v-if="isCaseEditReadonly"> · 当前版本只读</span></p>
       <div class="form-row">
         <div class="field">
-          <label class="field-label">用例编码</label>
-          <n-input v-model:value="caseEdit.code" class="mono" readonly />
+          <label class="field-label">模块</label>
+          <n-input v-model:value="caseEdit.module" :readonly="isCaseEditReadonly" :maxlength="100" :input-props="{ 'aria-label': '编辑模块' }" placeholder="所属业务模块" />
         </div>
         <div class="field">
-          <label class="field-label">所属模块</label>
-          <n-input v-model:value="caseEdit.module" placeholder="所属业务模块" />
+          <label class="field-label">子模块</label>
+          <n-input v-model:value="caseEdit.submodule" :readonly="isCaseEditReadonly" :maxlength="100" :input-props="{ 'aria-label': '编辑子模块' }" placeholder="模块内的具体功能" />
         </div>
       </div>
       <div class="field">
-        <label class="field-label">用例名称 <span class="req">*</span></label>
-        <n-input v-model:value="caseEdit.name" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" placeholder="输入用例名称..." />
+        <label class="field-label">测试点描述</label>
+        <n-input v-model:value="caseEdit.feature_point" :readonly="isCaseEditReadonly" type="textarea" :maxlength="100" :autosize="{ minRows: 2, maxRows: 4 }" :input-props="{ 'aria-label': '编辑测试点描述' }" placeholder="输入需要验证的功能或需求规则" />
       </div>
       <div class="field">
-        <label class="field-label">功能点</label>
-        <n-input v-model:value="caseEdit.feature_point" :input-props="{ 'aria-label': '编辑功能点' }" placeholder="输入对应功能点" />
-      </div>
-      <div class="form-row">
-        <div class="field">
-          <label class="field-label">测试策略</label>
-          <n-select v-model:value="caseEdit.strategy" :options="STRATEGIES.map(s => ({ label: s, value: s }))" />
-        </div>
-        <div class="field">
-          <label class="field-label">优先级</label>
-          <n-select v-model:value="caseEdit.priority" :options="PRIORITIES.map(p => ({ label: p, value: p }))" />
-        </div>
+        <label class="field-label">用例描述 <span class="req">*</span></label>
+        <n-input v-model:value="caseEdit.name" :readonly="isCaseEditReadonly" type="textarea" :maxlength="200" :autosize="{ minRows: 2, maxRows: 4 }" :input-props="{ 'aria-label': '编辑用例描述' }" placeholder="输入用例描述..." />
       </div>
       <div class="field">
-        <label class="field-label">前置条件 / 输入数据</label>
-        <n-input v-model:value="caseEdit.preconditions" class="mono" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" placeholder="可选输入测试前置条件或变量注入..." />
+        <label class="field-label">前提条件</label>
+        <n-input v-model:value="caseEdit.preconditions" :readonly="isCaseEditReadonly" type="textarea" :autosize="{ minRows: 2, maxRows: 6 }" :input-props="{ 'aria-label': '编辑前提条件' }" placeholder="输入执行用例所需的状态、账号或测试数据..." />
       </div>
       <div class="field">
-        <label class="field-label">执行步骤（每行一步）</label>
-        <n-input v-model:value="caseEdit.stepsText" type="textarea" :autosize="{ minRows: 3, maxRows: 8 }" :input-props="{ 'aria-label': '编辑执行步骤' }" placeholder="每行输入一个执行步骤" />
+        <label class="field-label">操作步骤（每行一步）</label>
+        <n-input v-model:value="caseEdit.stepsText" :readonly="isCaseEditReadonly" type="textarea" :autosize="{ minRows: 3, maxRows: 12 }" :input-props="{ 'aria-label': '编辑操作步骤' }" placeholder="每行输入一个操作步骤" />
       </div>
       <div class="field">
         <label class="field-label">预期结果 <span class="req">*</span></label>
-        <n-input v-model:value="caseEdit.expected_result" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" placeholder="输入预期结果..." />
+        <n-input v-model:value="caseEdit.expected_result" :readonly="isCaseEditReadonly" type="textarea" :autosize="{ minRows: 2, maxRows: 8 }" :input-props="{ 'aria-label': '编辑预期结果' }" placeholder="输入可观察、可判定的预期结果..." />
       </div>
+      <div class="field">
+        <label class="field-label">用例分类</label>
+        <n-select v-model:value="caseEdit.priority" :disabled="isCaseEditReadonly" :options="caseClassificationOptions(caseEdit.priority)" aria-label="编辑用例分类" />
+      </div>
+      <details class="case-advanced">
+        <summary>高级信息：测试策略</summary>
+        <div class="field">
+          <label class="field-label">测试策略（用于生成配比与质量检查）</label>
+          <n-select v-model:value="caseEdit.strategy" :disabled="isCaseEditReadonly" :options="STRATEGIES.map(s => ({ label: s, value: s }))" aria-label="编辑测试策略" />
+        </div>
+      </details>
       <template #footer>
         <div style="display: flex; justify-content: flex-end; gap: 8px">
-          <n-button @click="caseEdit.show = false">取消</n-button>
-          <n-button type="primary" @click="saveCaseEdit">保存修改</n-button>
+          <n-button @click="caseEdit.show = false">{{ isCaseEditReadonly ? '关闭' : '取消' }}</n-button>
+          <n-button v-if="!isCaseEditReadonly" type="primary" @click="saveCaseEdit">保存修改</n-button>
         </div>
       </template>
     </n-modal>
@@ -947,9 +980,11 @@ import CaseReviewFlowDrawer from '../components/drawers/CaseReviewFlowDrawer.vue
 import RequirementCoverageDrawer from '../components/drawers/RequirementCoverageDrawer.vue'
 import ImportCasesExcelModal from '../components/modals/ImportCasesExcelModal.vue'
 import { getErrorMessage, getErrorStatus, getErrorFields } from '../utils/error'
+import { caseClassificationLabel, caseClassificationOptions, type CaseClassification } from '../utils/caseClassification'
 
+/** 六策略仅用于测试设计与质量检查，业务分类沿用 priority 存储键。 */
 type CaseStrategy = '正向' | '反向' | '边界' | '状态迁移' | '场景' | '等价类'
-type CasePriority = 'HX' | 'FHX' | 'BJ' | 'YC' | 'ZD' | 'BL'
+type CasePriority = CaseClassification
 
 /** 页面编辑字段与服务端原始行并存，保存时保留未直接展示的固定字段。 */
 interface ExtendedTestCase {
@@ -958,6 +993,7 @@ interface ExtendedTestCase {
   code: string
   name: string
   module: string
+  submodule: string
   feature_point: string
   strategy: CaseStrategy
   priority: CasePriority
@@ -976,7 +1012,6 @@ type CustomColumn = ColumnSchemaItem
 type CtxMenuType = 'file' | 'folder' | 'row'
 
 const STRATEGIES: CaseStrategy[] = ['正向', '反向', '边界', '等价类', '状态迁移', '场景']
-const PRIORITIES: CasePriority[] = ['HX', 'FHX', 'BJ', 'YC', 'ZD', 'BL']
 const STRATEGY_OPTIONS = [
   { label: '正向', key: 'positive', weight: 40 },
   { label: '反向', key: 'negative', weight: 25 },
@@ -993,6 +1028,8 @@ const route = useRoute()
 
 const treeSearch = ref('')
 const gridSearch = ref('')
+const caseTreeCollapsed = ref(false)
+const expandCaseText = ref(false)
 const caseSets = ref<CaseSet[]>([])
 const activeSetId = ref('')
 const cases = ref<ExtendedTestCase[]>([])
@@ -1182,9 +1219,12 @@ const displayedCases = computed(() => {
       c.code.toLowerCase().includes(q) ||
       c.name.toLowerCase().includes(q) ||
       c.module.toLowerCase().includes(q) ||
+      c.submodule.toLowerCase().includes(q) ||
+      c.feature_point.toLowerCase().includes(q) ||
       c.strategy.toLowerCase().includes(q) ||
       c.priority.toLowerCase().includes(q) ||
       c.preconditions.toLowerCase().includes(q) ||
+      (c.steps || []).some(step => step.toLowerCase().includes(q)) ||
       c.expected_result.toLowerCase().includes(q) ||
       (c.extras && Object.values(c.extras).some(v => String(v).toLowerCase().includes(q))),
     )
@@ -1228,7 +1268,8 @@ function highlightMatch(text: string): string {
 
 // ─── 键盘流网格导航 (Keyboard Flow) ───
 const NAV_FIELDS = computed(() => {
-  const base = ['chk', 'row_no', 'code', 'name', 'module', 'feature_point', 'strategy', 'priority', 'preconditions', 'expected_result']
+  // 导航与八个业务字段的实际表头顺序一致，步骤在完整编辑窗口中处理。
+  const base = ['chk', 'code', 'module', 'submodule', 'feature_point', 'name', 'preconditions', 'steps', 'expected_result', 'priority']
   const extras = customCols.value.map(c => c.key)
   return [...base, ...extras]
 })
@@ -1272,6 +1313,9 @@ function onWorkbenchKeydown(e: KeyboardEvent) {
   // 只读（已入库）用例集不参与网格键盘流，保留 ⌘F 搜索能力。
   if (!canEditCases.value) return
 
+  // 网格导航只接管网格本身的按键，不吞掉搜索输入或详情按钮的默认行为。
+  if (e.target !== tableContainerRef.value) return
+
   if (!focusedCell.value) {
     if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key) && displayedCases.value.length) {
       focusedCell.value = { rowIdx: 0, field: 'name' }
@@ -1291,7 +1335,6 @@ function onWorkbenchKeydown(e: KeyboardEvent) {
         focusedCell.value = { rowIdx: nextIdx, field }
         const targetPage = Math.floor(nextIdx / pageSize.value) + 1
         if (targetPage !== page.value) page.value = targetPage
-        scrollToFocusedRow(nextIdx)
         e.preventDefault()
       }
       break
@@ -1301,7 +1344,6 @@ function onWorkbenchKeydown(e: KeyboardEvent) {
         focusedCell.value = { rowIdx: nextIdx, field }
         const targetPage = Math.floor(nextIdx / pageSize.value) + 1
         if (targetPage !== page.value) page.value = targetPage
-        scrollToFocusedRow(nextIdx)
         e.preventDefault()
       }
       break
@@ -1352,17 +1394,27 @@ function onWorkbenchKeydown(e: KeyboardEvent) {
   }
 }
 
-function scrollToFocusedRow(idx: number) {
+/** 多行用例高度不固定，按真实单元格位置滚动，不再假设每行只有 48px。 */
+async function scrollToFocusedRow(idx: number) {
+  await nextTick()
   const container = tableContainerRef.value
-  if (!container) return
-  const rowInPage = idx % pageSize.value
-  const targetTop = rowInPage * 48
-  if (targetTop < container.scrollTop) {
-    container.scrollTop = targetTop
-  } else if (targetTop + 48 > container.scrollTop + container.clientHeight) {
-    container.scrollTop = targetTop - container.clientHeight + 48 + 20
+  const cursor = container?.querySelector<HTMLElement>('.cell-cursor')
+  if (!container || !cursor || focusedCell.value?.rowIdx !== idx) return
+  const bounds = container.getBoundingClientRect()
+  const cellBounds = cursor.getBoundingClientRect()
+  const headerHeight = container.querySelector('thead')?.getBoundingClientRect().height || 0
+  if (cellBounds.top < bounds.top + headerHeight) container.scrollTop += cellBounds.top - bounds.top - headerHeight
+  else if (cellBounds.bottom > bounds.bottom) container.scrollTop += cellBounds.bottom - bounds.bottom
+  // 左侧辅助列固定；业务单元格应滚到固定列之后，避免光标被编号盖住。
+  const pinnedWidth = (container.querySelector('.sticky-check')?.getBoundingClientRect().width || 0)
+    + (container.querySelector('.sticky-code')?.getBoundingClientRect().width || 0)
+  if (!['chk', 'code'].includes(focusedCell.value.field)) {
+    if (cellBounds.left < bounds.left + pinnedWidth) container.scrollLeft += cellBounds.left - bounds.left - pinnedWidth
+    else if (cellBounds.right > bounds.right) container.scrollLeft += cellBounds.right - bounds.right
   }
 }
+
+watch(focusedCell, cell => { if (cell) void scrollToFocusedRow(cell.rowIdx) })
 
 const filteredFolders = computed(() => {
   const keyword = treeSearch.value.trim().toLowerCase()
@@ -1461,15 +1513,23 @@ function batchDeleteCases() {
 
 // 单元格即时编辑
 function editCell(row: ExtendedTestCase, field: string) {
+  // 步骤是多行数组，不能走单值恢复逻辑；只读版本也允许查看完整步骤。
+  if (field === 'steps') {
+    openCaseEditModal(getOriginalCaseIndex(row))
+    return
+  }
   if (!canEditCases.value) return
   const original = String((row as any)[field] ?? (row.extras ? row.extras[field] : '') ?? '')
   editingCell.value = { row, field, original }
+  void nextTick(() => tableContainerRef.value?.querySelector<HTMLElement>('.inline-input, .inline-select')?.focus())
 }
 
-function finishEditing() {
+/** 键盘结束编辑后回到网格；失焦提交不抢走其他表单或新单元格的焦点。 */
+function finishEditing(event?: Event) {
   if (!editingCell.value) return
   editingCell.value = null
   hasUnsavedChanges.value = true
+  if (event instanceof KeyboardEvent) void nextTick(() => tableContainerRef.value?.focus({ preventScroll: true }))
 }
 
 function cancelEditing() {
@@ -1482,6 +1542,10 @@ function cancelEditing() {
     }
   }
   editingCell.value = null
+  void nextTick(() => {
+    // 取消会卸载当前编辑器，只在未跳到其他控件时恢复键盘流。
+    if (document.activeElement === document.body) tableContainerRef.value?.focus({ preventScroll: true })
+  })
 }
 
 async function selectCaseSet(id: string) {
@@ -1558,11 +1622,12 @@ function buildEmptyCase(): ExtendedTestCase {
     code,
     name: '',
     module: '通用',
+    submodule: '',
     feature_point: '',
     strategy: '正向',
     priority: 'HX',
     preconditions: '',
-    steps: ['1. 执行标准输入'],
+    steps: [],
     expected_result: '',
     target_dataset_id: undefined,
     extras: {},
@@ -1602,6 +1667,7 @@ function casePayload(c: ExtendedTestCase): TestCaseInput {
     code: c.code,
     name: c.name,
     module: c.module,
+    submodule: c.submodule,
     feature_point: c.feature_point,
     strategy: c.strategy,
     priority: c.priority,
@@ -1755,12 +1821,13 @@ function editableCase(c: TestCase, setId: string, index: number): ExtendedTestCa
     code: c.code || `TC-${String(index + 1).padStart(3, '0')}`,
     name: c.name || '',
     module: c.module || '通用',
+    submodule: c.submodule || '',
     feature_point: c.feature_point || '',
     strategy: normalizeCaseStrategy(c.strategy),
     priority: c.priority || 'HX',
     preconditions: c.precondition || '',
     expected_result: c.expected || '',
-    steps: typeof c.steps === 'string' ? c.steps.split('\n') : [],
+    steps: Array.isArray(c.steps) ? c.steps.filter((step): step is string => typeof step === 'string') : typeof c.steps === 'string' ? c.steps.split('\n') : [],
     target_dataset_id: typeof c.target_dataset_id === 'string' ? c.target_dataset_id : undefined,
     extras: Object.fromEntries(Object.entries(c).filter(([key]) => !fixed.has(key))),
     source: { ...c },
@@ -2085,6 +2152,7 @@ async function confirmNameDialog() {
 }
 
 // 用例结构化编辑弹窗
+/** 完整编辑与只读详情共用八字段，保存时仍复核集合与原行身份。 */
 const caseEdit = ref<{
   show: boolean
   setId: string
@@ -2092,6 +2160,7 @@ const caseEdit = ref<{
   code: string
   name: string
   module: string
+  submodule: string
   feature_point: string
   strategy: CaseStrategy
   priority: CasePriority
@@ -2105,6 +2174,7 @@ const caseEdit = ref<{
   code: '',
   name: '',
   module: '',
+  submodule: '',
   feature_point: '',
   strategy: '正向',
   priority: 'HX',
@@ -2113,8 +2183,12 @@ const caseEdit = ref<{
   expected_result: '',
 })
 
+const isCaseEditReadonly = computed(() => !canEditCases.value || caseEdit.value.setId !== activeSetId.value
+  || !caseEdit.value.row || !cases.value.includes(caseEdit.value.row))
+
+/** 已入库用例也能查看全文，所有写控件与保存入口仍为只读。 */
 function openCaseEditModal(idx: number) {
-  if (!canEditCases.value) return
+  if (loadingCases.value || loadedSetId.value !== activeSetId.value) return
   const c = cases.value[idx]
   if (!c) return
   caseEdit.value = {
@@ -2124,6 +2198,7 @@ function openCaseEditModal(idx: number) {
     code: c.code,
     name: c.name,
     module: c.module || '通用',
+    submodule: c.submodule,
     feature_point: c.feature_point || '',
     strategy: c.strategy || '正向',
     priority: c.priority || 'HX',
@@ -2134,7 +2209,7 @@ function openCaseEditModal(idx: number) {
 }
 
 function saveCaseEdit() {
-  if (!canEditCases.value) return
+  if (isCaseEditReadonly.value) return
   const c = caseEdit.value.row
   if (caseEdit.value.setId !== activeSetId.value || !c || !cases.value.includes(c)) {
     message.warning('原用例已切换或重新加载，请返回原草稿后重新打开编辑')
@@ -2142,6 +2217,7 @@ function saveCaseEdit() {
   }
   c.name = caseEdit.value.name.trim()
   c.module = caseEdit.value.module.trim()
+  c.submodule = caseEdit.value.submodule.trim()
   c.feature_point = caseEdit.value.feature_point.trim()
   c.strategy = caseEdit.value.strategy
   c.priority = caseEdit.value.priority
@@ -2209,11 +2285,13 @@ const PRD_PRESETS = [
   { name: '全额退款与售后逆向', desc: '未发货订单申请全额退款原路退回；已发货订单需商家收货质检无误后 1-3 工作日释放资金。' },
 ]
 
+/** 候选审核与用例表共用八个业务字段，原始扩展数据另外保留。 */
 interface AiCaseCandidate {
   selected: boolean
   code: string
   name: string
   module: string
+  submodule: string
   feature_point: string
   strategy: CaseStrategy
   priority: CasePriority
@@ -2338,6 +2416,7 @@ function candidatePayload(c: AiCaseCandidate): TestCaseInput {
     code: c.code,
     name: c.name.trim(),
     module: c.module.trim(),
+    submodule: c.submodule.trim(),
     feature_point: c.feature_point.trim(),
     strategy: c.strategy,
     priority: c.priority,
@@ -2370,6 +2449,7 @@ function casesToCandidates(items: TestCase[]): AiCaseCandidate[] {
       code: item.code || `TC-${String(index + 1).padStart(3, '0')}`,
       name: item.name || raw.question || '',
       module: item.module || '通用',
+      submodule: item.submodule || '',
       feature_point: item.feature_point || '',
       strategy: normalizeCaseStrategy(item.strategy),
       priority: (item.priority as CasePriority) || 'HX',
@@ -2497,6 +2577,7 @@ async function runAiGenerateCases(replaceExisting = false) {
         code: `TC-${String(i + 1).padStart(3, '0')}`,
         name: `验证跨境交易场景下的测试用例 #${i + 1}`,
         module: '收银支付',
+        submodule: '跨境收银',
         feature_point: '跨境支付',
         strategy: strats[i % strats.length],
         priority: (i === 0 ? 'HX' : i % 2 === 0 ? 'FHX' : 'BJ') as CasePriority,
@@ -2584,6 +2665,7 @@ function syncAppliedCandidateRows() {
     if (!row) return
     candidate.name = row.name
     candidate.module = row.module
+    candidate.submodule = row.submodule
     candidate.feature_point = row.feature_point
     candidate.strategy = row.strategy
     candidate.priority = row.priority
@@ -2679,6 +2761,7 @@ async function commitAiCandidates() {
           code: `TC-${String(++baseNum).padStart(3, '0')}`,
           name: cand.name,
           module: cand.module,
+          submodule: cand.submodule,
           feature_point: cand.feature_point,
           strategy: cand.strategy,
           priority: cand.priority,

@@ -2,11 +2,11 @@
 
 > ⚠️ **文档维护提示（2026-09-11）**：本文部分章节含历史实现引用（`agent/react.py`、`plan_solve.py`、`reflect.py`、`clarify.py` 等模块已删除，ReAct / Plan-Solve 图已由 AgentLoop v2 取代）；当前实现与契约以 `AGENTS.md` 状态地图及本文最新修订为准。
 
-> 版本：V1.7.19
+> 版本：V1.7.20
 > 状态：新建会话统一使用 AgentLoop v2；历史 legacy 行仅保留审计与显式回放路径。此前骨架化与混合引擎说明属于 legacy 路径及其历史阶段，不能据此认定新路径仍为纯对话。前端输入栏按每回合协议档选择模型和思考强度，完整真实供应商/Linux Runner 联调验收仍未结束。
-> 审查日期：2026-12-02
-> 对应需求：`AI测试与评估平台-PRD.md` V1.74
-> 对应接口：`AI测试与评估平台-API.md` V2.79
+> 审查日期：2026-12-03
+> 对应需求：`AI测试与评估平台-PRD.md` V1.75
+> 对应接口：`AI测试与评估平台-API.md` V2.80
 
 ## 1. legacy 骨架化运行链路（历史基线）
 
@@ -767,3 +767,17 @@ AgentLoop 装配先按主/子运行和专家白名单确定工具视野，只有
 - `frontend/src/agent/skillLabels.ts`、`api/http.ts`、`components/admin/AgentSkillsPanel.vue`、`components/modals/AgentSkillFileModal.vue`、`views/Dispatch.vue`：唯一技能目录/Mock/标签/星图节点及下回合生效说明；历史任务类型和标识色保留。
 - `backend/api/tests/test_harness_skills.py`、`test_agent_skill_admin.py`、`test_agent_experts.py`、`test_loop_wiring.py`、`test_hybrid_h0_foundation.py`、`test_hybrid_h2_workflow.py`、`test_hybrid_h3_taor.py`：删除/读取拒绝、默认升级与定制保留、真实请求/回合快照、用量与角色回归。
 - `frontend/tests/skillLabels.test.mjs`、`agent-skills-fixture.html`、`e2e/agentSkills.spec.ts`、`e2e/dispatchIntegration.spec.ts`：唯一目录与星图、按需预览、修订保存/刷新与冲突保留草稿；夹具只存浏览器内存。
+
+## V1.7.20 共享生成字段与用例工作台（2026-12-03）
+
+Worker 与用例页共用的 `shared.casegen.build_prompts` 明确字段语义：`module/submodule` 为模块/子模块，`feature_point` 为测试点描述（需求规则），`name` 为用例描述（具体测试分支），`precondition/steps/expected` 为前提条件/操作步骤/预期结果。`priority` 继续作为分类存储键，新生成提示只列 HX/FHX/BJ/BL/YC；既有 ZD 与别名解析不删除，六策略 `strategy` 仍独立参与配比、自检和精确业务去重。
+
+用例主表、候选审核和完整详情同序展示八字段，子模块贯通保存、追加及改存草稿，已入库版本可只读查看全文。此轮未修改运行时 Skill 正文、AgentLoop 工具目录、权限、回合快照、来源解析、模型接线或入库质量门禁；不新增 REST/WS/数据库字段或迁移。测试与本地布局截图不代表真实模型评分或生产部署完成。
+
+### 修改代码文件与作用清单
+
+- `backend/shared/casegen.py`、`backend/api/tests/test_casegen.py`：五分类提示、八字段语义与历史解析/六策略回归。
+- `frontend/src/views/Cases.vue`、`styles/views/cases.css`、`utils/caseClassification.ts`、`api/types.ts`：字段映射、候选子模块链路、只读全文与分类兼容。
+- `backend/api/app/case_excel.py`、`app/services/case_io.py`、`tests/test_case_excel.py`：新旧模板别名、字段顺序、元信息和正文往返。
+- 前端 `caseClassification.test.mjs`、`e2e/casesAudit.spec.ts`、`casesFieldsLayout.spec.ts`、`typography.spec.ts`、`typography-fixture.html`：隔离页面编辑/保存、旧分类、候选重试、键盘及明暗响应式回归。
+- `docs/AI测试与评估平台-API.md`、`AI测试与评估平台-PRD.md`、`AI测试与评估平台-设计规范.md`、`AGENTS.md`：同步字段契约与本轮边界。

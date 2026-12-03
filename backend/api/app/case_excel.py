@@ -2,7 +2,7 @@
 
 支持三种表头，按列名别名识别，不要求列顺序与平台导出完全一致：
 
-1. ``platform``：平台导出列（策略 / 优先级 / 模块 / 用例名称 / 前置条件 / 步骤 / 预期结果 / 测试类型）
+1. ``platform``：八个业务字段在前，策略、编号与运行态作为兼容元信息保留
 2. ``standard``：testcase-tools 标准列（用例编号 / 所属模块 / 用例标题 / 优先级 / 用例类型 / 前置条件 / 测试步骤 / 预期结果）
 3. ``simple``：简化列（模块 / 名称 / 步骤 / 预期）
 
@@ -29,16 +29,16 @@ IMPORT_MAX_BYTES = 10 * 1024 * 1024
 
 # 平台导出/模板的固定列：字段名 -> 中文列名；导入时亦按别名识别
 EXPORT_FIXED_COLUMNS: list[tuple[str, str]] = [
-    ("id", "用例编号"),
-    ("strategy", "策略"),
-    ("priority", "优先级"),
     ("module", "模块"),
     ("submodule", "子模块"),
-    ("feature_point", "功能点"),
-    ("name", "用例名称"),
-    ("precondition", "前置条件"),
-    ("steps", "步骤"),
+    ("feature_point", "测试点描述"),
+    ("name", "用例描述"),
+    ("precondition", "前提条件"),
+    ("steps", "操作步骤"),
     ("expected", "预期结果"),
+    ("priority", "用例分类"),
+    ("id", "用例编号"),
+    ("strategy", "策略"),
     ("test_type", "测试类型"),
     ("mapped", "已映射"),
     ("pending_complete", "待补全"),
@@ -59,6 +59,7 @@ _HEADER_ALIASES: dict[str, str] = {
     "用例策略": "strategy",
     "strategy": "strategy",
     "优先级": "priority",
+    "用例分类": "priority",
     "级别": "priority",
     "priority": "priority",
     "模块": "module",
@@ -68,15 +69,18 @@ _HEADER_ALIASES: dict[str, str] = {
     "子模块": "submodule",
     "submodule": "submodule",
     "功能点": "feature_point",
+    "测试点描述": "feature_point",
     "feature_point": "feature_point",
     "测试点": "name",
     "用例名称": "name",
+    "用例描述": "name",
     "用例标题": "name",
     "名称": "name",
     "标题": "name",
     "name": "name",
     "title": "name",
     "前置条件": "precondition",
+    "前提条件": "precondition",
     "前置": "precondition",
     "precondition": "precondition",
     "步骤": "steps",
@@ -315,7 +319,8 @@ def build_import_template() -> bytes:
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "用例集"
-    headers = [title for _field, title in EXPORT_FIXED_COLUMNS if _field not in _SKIP_FIELDS]
+    columns = [(field, title) for field, title in EXPORT_FIXED_COLUMNS if field not in _SKIP_FIELDS]
+    headers = [title for _field, title in columns]
     header_font = Font(bold=True, color="FFFFFF")
     header_fill = PatternFill("solid", fgColor="1F4E79")
     sheet.append(headers)
@@ -323,41 +328,40 @@ def build_import_template() -> bytes:
         cell.font = header_font
         cell.fill = header_fill
         cell.alignment = Alignment(horizontal="center")
-    sheet.append(
-        [
-            "",
-            "正向",
-            "HX",
-            "登录",
-            "认证",
-            "账密登录",
-            "账密正确登录",
-            "已注册账号处于正常状态",
-            "1. 打开登录页\n2. 输入正确账密并提交",
-            "进入工作台首页",
-            "核心业务",
-        ]
-    )
-    sheet.column_dimensions["A"].width = 16
-    sheet.column_dimensions["B"].width = 12
-    sheet.column_dimensions["C"].width = 10
-    sheet.column_dimensions["D"].width = 14
-    sheet.column_dimensions["E"].width = 28
-    sheet.column_dimensions["F"].width = 28
-    sheet.column_dimensions["G"].width = 36
-    sheet.column_dimensions["H"].width = 28
-    sheet.column_dimensions["I"].width = 14
+    # 示例按字段键投影，调整显示顺序时不会把分类或步骤写到错误列。
+    example = {
+        "module": "登录",
+        "submodule": "认证",
+        "feature_point": "有效账号可用账密登录",
+        "name": "账密正确时登录并进入工作台",
+        "precondition": "已注册账号处于正常状态",
+        "steps": "1. 打开登录页\n2. 输入正确账密并提交",
+        "expected": "进入工作台首页，显示当前用户名称",
+        "priority": "HX",
+        "id": "",
+        "strategy": "正向",
+        "test_type": "核心业务",
+    }
+    sheet.append([example[field] for field, _title in columns])
+    for index, (field, _title) in enumerate(columns, start=1):
+        cell = sheet.cell(2, index)
+        cell.alignment = Alignment(vertical="top", wrap_text=True)
+        sheet.column_dimensions[cell.column_letter].width = (
+            40 if field in {"feature_point", "name", "precondition", "steps", "expected"} else 18
+        )
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
 
     help_sheet = workbook.create_sheet(_INSTRUCTION_SHEET)
     help_sheet["A1"] = "用例 Excel 导入说明"
     help_sheet["A1"].font = Font(bold=True, size=14)
     help_lines = [
         "1. 请使用「用例集」工作表填写数据；本说明表导入时会被忽略。",
-        "2. 平台标准列：用例编号、策略、优先级、模块、子模块、功能点、用例名称、前置条件、步骤、预期结果、测试类型。",
+        "2. 业务列依次为：模块、子模块、测试点描述、用例描述、前提条件、操作步骤、预期结果、用例分类；编号、策略、测试类型作为元信息保留。",
         "3. 亦支持 testcase-tools 标准列：用例编号、所属模块、用例标题、优先级、用例类型、前置条件、测试步骤、预期结果。",
-        "4. 简化列只需：模块、名称、步骤、预期；缺策略时默认「正向」，缺优先级时默认 FHX。",
-        "5. 用例名称必填；空行跳过。表头可出现在前 20 行（允许首行写标题）。",
-        "6. 策略取值：正向 / 反向 / 边界 / 等价类 / 状态迁移 / 场景；优先级 HX/FHX/BJ/YC/ZD/BL（HX核心、FHX非核心、BJ边界问题、YC异常、ZD中断、BL遍历）。",
+        "4. 简化列只需：模块、名称、步骤、预期；缺策略时默认「正向」，缺分类时默认 FHX；旧表头「功能点/用例名称/前置条件/优先级」继续可导入。",
+        "5. 用例描述必填；空行跳过。表头可出现在前 20 行（允许首行写标题）。",
+        "6. 用例分类：HX核心 / FHX非核心 / BJ边界问题 / BL遍历 / YC异常；历史 ZD中断可导入并原样保留。测试策略另取 正向 / 反向 / 边界 / 等价类 / 状态迁移 / 场景，不与分类混用。",
         "7. 未识别的额外列会写入用例扩展字段。已映射、待补全列为导出快照，导入时忽略。",
         "8. 请另存为 .xlsx；旧版 .xls 需先转换。单文件不超过 10MB、有效用例不超过 2000 条。",
     ]

@@ -38,7 +38,7 @@
       <div class="field">
         <label class="field-label">Excel 文件 (.xlsx) <span class="req">*</span></label>
         <div class="field-hint">
-          支持平台导出列、testcase-tools 标准列（用例编号/所属模块/用例标题/…），以及简化列「模块 / 名称 / 步骤 / 预期」。表头可出现在前 20 行。
+          推荐列：模块、子模块、测试点描述、用例描述、前提条件、操作步骤、预期结果、用例分类（HX/FHX/BJ/BL/YC）。兼容旧平台表头、testcase-tools 标准列及简化列「模块 / 名称 / 步骤 / 预期」，表头可出现在前 20 行。
         </div>
         <n-upload
           ref="uploadRef"
