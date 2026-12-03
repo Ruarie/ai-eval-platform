@@ -27,7 +27,7 @@
           :key="row.id"
           class="gantt-row"
           :class="{ child: row.isChild }"
-          :title="`${row.label}\n${props.statusLabel(row.status)} · ${props.fmtTime(row.start)} → ${props.fmtTime(row.end)}\n点击前往任务中心查看详情`"
+          :title="`${row.label}\n${props.statusLabel(row.status)} · ${props.fmtTime(row.start)} → ${props.fmtTime(row.end)}\n点击前往生成记录查看详情`"
           @click="emit('open-task', row.id)"
         >
           <div class="gantt-name">

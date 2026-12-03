@@ -6,13 +6,13 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V2.80 |
-| 本轮审查日期 | 2026-12-03（用例页八字段布局、五分类与 Excel 兼容表头） |
+| 文档版本 | V2.81 |
+| 本轮审查日期 | 2026-12-03（用例页内嵌生成记录，统一任务与页面 AI 作业查询） |
 | 上一轮审查 | 2026-12-01（V2.75 同步调用模型接口与远程命令并发上限） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
-| 对应 PRD | V1.75（功能唯一权威） |
-| 对应设计规范 | V1.17（可读字阶、用例字段布局与完整详情） |
-| 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.20（AgentLoop 单入口；JSON 仍以本文为准） |
+| 对应 PRD | V1.76（功能唯一权威） |
+| 对应设计规范 | V1.18（可读字阶、用例字段与生成记录侧面板） |
+| 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.21（AgentLoop 单入口；JSON 仍以本文为准） |
 | 对应前端计划 | AgentLoop 前端计划 V0.5 |
 | 对应后端计划 | V1.5 |
 | 撰写日期 | 2026-08-18 |
@@ -288,7 +288,7 @@ WS `error` 事件 payload 与上表同一套 `code` + `message`（可带 `fields
 | **登录 (login.html)** | 账号登录 / 自助修改密码 | `/api/auth/login`, `/api/auth/change-password` | POST | 免登录 / 成员 |
 | **智能体 (agent.html)** | 会话列表 / 意图识别 / TaskSpec 下单 / 迷你拓扑坞 / 斜杠面板 / 上下文仪表 | `/api/sessions`, `/api/sessions/{id}/messages`, `/api/agent/prefs`, `/api/slash-commands`, `/ws/agent`, `/api/profiles`, `/api/datasets`, `/api/kb`, `/api/tasks`, `/api/dispatch/overview` | GET/POST/DELETE/WS | 成员 · 全员同权 |
 | **调度中心 (dispatch.html)** | 调度大盘 / Worker 节点池 / 策略治理 / 分配日志流 | `/api/dispatch/overview`, `/api/dispatch/workers`, `/api/dispatch/workers/{id}`, `/api/dispatch/events`, `/api/dispatch/config`, `/api/tasks?status=queued` | GET/POST/PUT | 成员 · 全员同权 |
-| **任务中心 (tasks.html)** | 24h 状态趋势 / 六态过滤表格 / 抽屉详情 / 取消与重跑 | `/api/tasks`, `/api/tasks/summary`, `/api/tasks/{id}`, `/api/tasks/{id}/cancel`, `/api/tasks/{id}/rerun` | GET/POST | 成员 · 全员同权 |
+| **用例生成记录（`/cases` 内嵌）** | 服务端统一筛选分页 / 真实进度与安全失败原因 / 详情 / 候选恢复 / 确认后重试 / 停用历史只读 | `/api/case-sets/generation-records`, `/api/case-sets/ai-jobs/{id}`, `/api/case-sets/ai-jobs/{id}/retry`, `/api/tasks`, `/api/tasks/{id}`, `/api/tasks/{id}/cancel`, `/api/tasks/{id}/rerun` | GET/POST | testcase 任务全员可读、操作限创建者；页面 AI 作业仅本人 |
 | **报告中心 (report.html)** | 历史评测与压测报告只读查询、Markdown 导出；既有分享链接继续可读 | `/api/reports`, `/api/reports/{id}`, `/api/reports/{id}/samples` | GET | 成员 · 全员同权 |
 | **数据集工作台 (datasets.html)** | 数据集目录树 / 行内即点即改网格 / 自定义列扩展 / AI 数据集生成 / 已发布版本对比 | `/api/dataset-folders`, `/api/datasets`, `/api/datasets/{id}`, `/api/datasets/{id}/rows`, `/api/datasets/{id}/versions`, `/api/datasets/{id}/versions/diff`, `/api/datasets/ai-generate`, `/api/kb` | GET/POST/PUT/DELETE | 成员 · 全员同权 |
 | **用例工作台 (cases.html)** | 6 大策略分布、自检、草稿编辑与审核、72h 倒计时、Excel 导入导出及 AI PRD 用例抽取；旧评测映射入口停用 | `/api/case-folders`, `/api/case-sets`, `/api/case-sets/from-candidates`, `/api/case-sets/{id}`, `/api/case-sets/{id}/cases`, `/api/case-sets/{id}/confirm`, `/api/case-sets/{id}/cancel`, `/api/case-sets/ai-generate`, `/api/case-sets/ai-compare`, `/api/case-sets/import-template`, `/api/case-sets/{id}/import`, `/api/case-sets/{id}/export` | GET/POST/PUT/DELETE | 成员 · 全员同权 |
@@ -1319,6 +1319,20 @@ JSON body 必须传读取时的整数 `expected_revision`，可附 `reason`。�
 
 旧评测数据集映射已停用；任何请求均返回 `VALIDATION`，不写入基准数据集或黄金 QA。历史映射行只读保留。
 
+#### 用例生成记录（V2.81）
+
+`GET /api/case-sets/generation-records?kind=&status=&q=&offset=&limit=` 是只读聚合入口：读取 `tasks.kind=testcase` 的全员可见记录，以及 `case_ai_jobs.user_id=当前成员` 的生成、对比、评审作业，按 `created_at DESC, source, id` 稳定排序、在服务端统一分页，不在浏览器拼接两页数据。默认 `limit=50`，上限 100；`offset>=0`；`kind` 为 `generate/compare/review`；`status` 为现有六态；`q` 最长 100 字，匹配 ID、创建者账号或关联用例集名称。非法参数统一 `VALIDATION`。
+
+响应 `{items,total}`。item 字段：`id,source,kind,status,created_at,started_at,finished_at,creator_id,creator_name,case_set_id,case_set_name,case_set_status,progress,error,can_cancel,can_retry,has_result`。`source` 为 `task/case_ai`；智能体或 REST 建立的 testcase 任务映射为 `kind=generate`。`progress` 仅承载真实的 `percent/done/total/message`，页面作业没有细分进度时为 null，不估算百分比。`error` 为安全的 `{code,message}` 或 null。列表不回传来源正文、候选正文、提示词、连接或凭据；缺失结果/关联集合为 null 或 false，不制造占位结果。用例集已软删除时不提供可用结果链接。`can_cancel` 只对创建者的非终态 `tasks` 为 true，页面 AI 作业的四态和现有数据库约束不变，不新增取消能力。
+
+`GET /api/case-sets/ai-jobs/{job_id}` 仍仅属主可读（越权统一 NOT_FOUND），新增安全的 `request` 投影：仅 `source_text,source_truncated,strategy_weights,max_count,profile_ids,case_set_id,revision` 中实际存在的键；不回显其它载荷字段或凭据。成功作业仍通过 `result` 取回原候选/对比/评审结果，支持重新打开页面后人工恢复候选。来源只保留原来已裁剪到 20000 字的真实快照，截断提示继续保留。
+
+`POST /api/case-sets/ai-jobs/{job_id}/retry` 仅属主可调用，要求旧作业为 `succeeded/failed`，创建新的 `202 {job_id,status:"queued"}`，不复活旧行，也不在 API 内等待模型。生成和对比按原来源快照、条数、策略重试，并复查参数与当前对比模型可用权限；缺少原来源、条数或策略快照时返回 `VALIDATION`，不静默套用默认值。评审通过既有评审入队逻辑复查存在且未删除的用例集，使用当前 revision，不复制旧评审修订。拒绝不产生新作业。前端必须二次确认；重试不自动采纳候选、不确认入库，也不自动切换模型或借用其它成员的凭据。
+
+`POST /api/case-sets/from-candidates` 与 `PUT /api/case-sets/{id}/cases` 可选增加长度 1–64 的 `source_job_id`。仅接受本人已成功的 generate/compare 作业，和用例保存同一事务、持锁校验，失败不留下空草稿或结果关联。人工采纳保存成功后只在该作业已有 result JSON 中记录 `saved_case_set_id`（最后一次成功采纳的集合），供记录定位；不写入新表、不改变任务状态机、候选内容、现有来源/质量/修订门禁或评审证据。旧客户端省略该字段时行为不变。
+
+前端 `/tasks` 跳转 `/cases?view=records`，旧 `id/task_id` 映射为 `record_task_id`，直接读取当前分页以外的任务详情；不复用用例集定位的 `task_id` 参数，不清空已有工作台。`/api/tasks` 列表/详情/取消/重跑、停用类型历史任务和历史报告接口保留。成功作业仅表示处理完成，不等于评审通过或已确认入库。
+
 #### `POST /api/case-sets/ai-generate`
 
 根据 PRD / OpenAPI / Excel 文档，按用户指定的六大策略整数百分比智能生成候选用例；未指定时使用正向 40% / 反向 25% / 边界 15% / 等价类 10% / 状态迁移 5% / 场景 5% 的默认配比。
@@ -1647,7 +1661,7 @@ JSON body 必须传读取时的整数 `expected_revision`，可附 `reason`。�
 
 #### `GET /api/tasks/summary?from=&to=`
 
-任务中心 24h 趋势、六态计数与可追溯诊断摘要。`from/to` 均为 ISO 8601；未传时返回最近 24h。服务端从 `tasks/task_events` 聚合，前端不得自行合成趋势或“AI 诊断”。
+兼容保留的任务统计接口：24h 趋势、六态计数与可追溯诊断摘要。独立任务页已收敛为用例页的生成记录，不再为该统计单设工作台。`from/to` 均为 ISO 8601；未传时返回最近 24h。服务端从 `tasks/task_events` 聚合，前端不得自行合成趋势或“AI 诊断”。
 
 ```json
 {
@@ -2766,7 +2780,7 @@ MCP 浏览器不调：与 PRD 3.1、前端计划「禁止把 MCP 当 REST」一�
 | 项 | 冻结处理 | 后端配合 |
 | --- | --- | --- |
 | 任务重跑 | `tasks.rerun(id)` → `POST /api/tasks/{id}/rerun`；不得在浏览器拼造旧任务配置 | 后端从旧任务快照复制并生成新 ID |
-| 会话删除 | owner 调 `DELETE /api/sessions/{id}`，成功 204；只软删除 | 有生成、待确认卡或非终态任务时返回 `VALIDATION`，历史任务/报告仍在任务中心保留 |
+| 会话删除 | owner 调 `DELETE /api/sessions/{id}`，成功 204；只软删除 | 有生成、待确认卡或非终态任务时返回 `VALIDATION`，历史任务/报告仍在用例页生成记录的只读历史入口保留 |
 | 上传 | `FormData` 不设置 JSON Content-Type；数据集走 `/datasets/{id}/upload`，KB 走 `/kb/{id}/documents` | 返回文件/版本/异步处理状态，不能只返回 `{ok:true}` |
 | WS | 从 REST 短票换取连接；支持 `session_id` 与 `last_event_id` | 不接受长期 token；按 §4 补发事件 |
 | 缓存 | `AE.DB` 只是一页内响应缓存，实时模式初始为空 | 写操作成功后返回资源或前端重新拉取；禁止依赖原型样本 ID |
@@ -5369,4 +5383,19 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - `frontend/tests/caseClassification.test.mjs`、`tests/e2e/casesAudit.spec.ts`、`casesFieldsLayout.spec.ts`、`typography.spec.ts`、`tests/typography-fixture.html`：分类、字段保存/重载、候选与只读、键盘流及明暗/桌面/手机隔离布局回归。
 
 本轮不改生产配置与业务数据；本地隔离测试与布局截图不代表生产页面已更新或真实模型质量通过。发布状态以远端提交、流水线与线上版本核验为准。
+
+## V2.81 用例页生成记录与作业恢复（2026-12-03）
+
+增量契约见 §3.8：只读统一记录查询、属主作业安全需求快照、已结束作业重试和可选 `source_job_id` 采纳关联。执行仍分属 `tasks` / `case_ai_jobs` 两条现有队列；列表不读取或回传候选/来源正文，详情才按需加载。重试不复活旧行，采纳关联只作最后一次保存入口，不构成来源真实性、质量通过或入库证据。`/api/tasks` 与历史报告接口不删除，无 WS 事件或数据库增量/迁移。
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/services/generation_records.py`：统一 SQL 分页和安全投影，个人 AI 作业属主过滤、任务集合去重关联、软删集合排除及同事务采纳行锁。
+- `backend/api/app/routers/cases.py`、`schemas/cases.py`：固定记录路由、作业快照/重试、评审当前 revision 复核与候选保存关联；不在 API 请求中等待模型。
+- `backend/api/tests/test_generation_records.py`：34 项服务/真实 ORM/HTTP 回归，包含越权、缺失快照、重试参数/权限、历史评审并发和采纳失败回滚。
+- `frontend/src/api/http.ts`、`api/types.ts`、`views/Cases.vue`、`components/drawers/GenerationRecordsDrawer.vue`：统一查询与按需详情、job_id 保留和候选人工采纳关联，关闭后不继续请求，旧响应不覆盖当前状态。
+- 路由、导航、任务/模型对比/调度/搜索入口及 `TaskDetailDrawer.vue`：旧链接兼容、停用历史只读、真实进度和错误；删除独立 `Tasks.vue`，不删除历史表或业务数据。
+- 前端生成记录单测、`generationRecords.spec.ts`、`tasksIntegration.spec.ts` 和纯内存夹具：分页/筛选、候选恢复与保存失败、二次确认重试、历史报告、轮询/乱序和明暗响应式回归。
+
+实际隔离门禁：API 2838 passed/92 skipped（新增专项 34/34），Worker 89 passed/1 skipped，API/shared ruff 通过；前端 typecheck/build、195 项单测、238 项 E2E 通过，lint 0 error / 65 条存量 warning。迁移链唯一 head 不变。发布状态以远端提交、流水线与线上版本核验为准，未调用真实模型；本地验收不作为生产或模型质量证据。
 

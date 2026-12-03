@@ -519,6 +519,60 @@ export interface Task {
   need_approval?: boolean
 }
 
+/** 生成记录只聚合执行事实，两条后台队列及各自权限保持独立。 */
+export type GenerationRecordKind = 'generate' | 'compare' | 'review'
+export interface GenerationRecord {
+  id: string
+  source: 'task' | 'case_ai'
+  kind: GenerationRecordKind
+  status: TaskStatus
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+  creator_id: string
+  creator_name: string | null
+  case_set_id: string | null
+  case_set_name: string | null
+  case_set_status: string | null
+  progress: Partial<TaskProgress> | null
+  error: { code: string; message: string } | null
+  can_cancel: boolean
+  can_retry: boolean
+  has_result: boolean
+}
+
+/** 只允许从作业详情恢复已声明的来源参数，不接收任意连接配置。 */
+export interface CaseAiJobDetail {
+  job_id: string
+  kind: GenerationRecordKind
+  status: 'queued' | 'running' | 'succeeded' | 'failed'
+  request: {
+    source_text?: string
+    source_truncated?: boolean
+    strategy_weights?: Record<string, number>
+    max_count?: number
+    profile_ids?: string[]
+    case_set_id?: string
+    revision?: number
+  }
+  error?: { code: string; message: string }
+  result?: {
+    items?: TestCase[]
+    checks?: TestCaseCheck[]
+    source_truncated?: boolean
+    dropped?: CaseGenerateResult['dropped']
+    runs?: CaseCompareRun[]
+    comparison?: CaseCompareResult['comparison']
+    saved_case_set_id?: string
+    score?: number
+    verdict?: string
+    revision?: number
+    case_count?: number
+    summary?: string
+    issues?: Array<{ case?: string; type?: string; detail?: string; fix?: string }>
+  }
+}
+
 // 数据集
 export type DatasetMetric = 'contain' | 'exact' | 'regex' | 'rouge_l' | 'bleu'
 
@@ -610,6 +664,8 @@ export interface CaseGenerateInput {
 
 /** AI 候选生成结果：items 为未落库候选，附带自检与裁剪信息。 */
 export interface CaseGenerateResult {
+  /** 入队 ID 仅供人工采纳后关联记录，同步兼容响应可省略。 */
+  jobId?: string
   items: TestCase[]
   checks: TestCaseCheck[]
   /** 需求超过 20000 字符时被截断，后端只用了前 20000 字符。 */
@@ -651,6 +707,8 @@ export interface CaseCompareRun {
 }
 
 export interface CaseCompareResult {
+  /** 两侧候选归属同一对比作业，不将它当成用例集身份。 */
+  jobId?: string
   sourceTruncated: boolean
   runs: CaseCompareRun[]
   comparison: {

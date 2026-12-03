@@ -12,13 +12,17 @@
 }
 
 /* ─── 布局骨架 ─── */
+.cases-pagebar { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; font-size: var(--font-size-lg); font-weight: 600; }
+.pagebar-hint { margin-left: 10px; color: var(--text-secondary); font-size: var(--font-size-sm); font-weight: 400; }
+@media (max-width: 680px) { .pagebar-hint { display: none; } }
 .nordic-layout {
   display: grid;
   grid-template-columns: var(--tree-w, 280px) minmax(0, 1fr);
   /* 不约束行高时 grid 行会被内容撑开，子级的 height:100% 失效，
      表格因此溢出到工作台外被 overflow:hidden 裁掉。 */
   grid-template-rows: minmax(0, 1fr);
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   min-width: 0;
   background: var(--bg-main);
   border-radius: 12px;

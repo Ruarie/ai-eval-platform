@@ -203,12 +203,6 @@ const IconDispatch = () =>
     h('path', { d: 'M6.4 6.4 10 10M13.9 10.1l3.7-3.7M6.4 17.6 10 14M13.9 13.9l3.7 3.7' }),
   ])
 
-const IconTasks = () =>
-  h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }, [
-    h('rect', { x: '4', y: '4', width: '16', height: '16', rx: '3' }),
-    h('path', { d: 'M8 9h8M8 13h5' }),
-  ])
-
 const IconReports = () =>
   h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }, [
     h('path', { d: 'M5 20V10M12 20V4M19 20v-7' }),
@@ -319,7 +313,6 @@ const navGroups = [
       { path: '/cases', label: '用例', icon: IconCases, t: 'var(--t-cases)', c: 'var(--c-cases)' },
       { path: '/case-quality', label: '用例质量', icon: IconQuality, t: 'var(--t-cases)', c: 'var(--c-cases)' },
       { path: '/usage', label: '用量中心', icon: IconUsage, t: 'var(--t-tasks)', c: 'var(--c-tasks)' },
-      { path: '/tasks', label: '任务中心', icon: IconTasks, t: 'var(--t-tasks)', c: 'var(--c-tasks)' },
       { path: '/dispatch', label: '调度中心', icon: IconDispatch, t: 'var(--t-dispatch)', c: 'var(--c-dispatch)' },
     ],
   },

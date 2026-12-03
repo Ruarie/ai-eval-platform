@@ -185,7 +185,7 @@ define('layout-01', '框架', '侧栏四组导航与全部业务入口齐全', a
   for (const group of ['工作台', '资产与历史', '协作', '管理']) {
     must(text.includes(group), `侧栏缺少分组「${group}」`)
   }
-  for (const entry of ['智能体', '用例', '用例质量', '用量中心', '任务中心', '调度中心', '用例资产', '历史数据集', '知识库', '历史报告', '模型对比', '我的工作区', '我的记忆', '我的模型', '平台概览', '审计日志', 'MCP 中心', '模型管理', '账号']) {
+  for (const entry of ['智能体', '用例', '用例质量', '用量中心', '调度中心', '用例资产', '历史数据集', '知识库', '历史报告', '模型对比', '我的工作区', '我的记忆', '我的模型', '平台概览', '审计日志', 'MCP 中心', '模型管理', '账号']) {
     must(text.includes(entry), `侧栏缺少入口「${entry}」`)
   }
 })
@@ -461,23 +461,23 @@ define('compare-01', '资产', '模型对比页加载并可跳历史报告', asy
 })
 
 /* --------------------------- F. 任务 / 调度 / 质量 --------------------------- */
-define('tasks-01', '任务', '任务列表加载与状态筛选', async page => {
+define('tasks-01', '任务', '旧任务链接兼容生成记录与状态筛选', async page => {
   await open(page, '/tasks')
   const body = await page.locator('body').innerText()
-  must(/任务 ID/.test(body), '任务表格表头缺失')
-  const rows = await rowCount(page, 'table tbody tr')
-  must(rows > 0, '任务列表为空')
-  await page.locator('.filter-status-select').click()
+  must(/生成记录/.test(body), '生成记录入口缺失')
+  const rows = await page.locator('.records-list .record-card').count()
+  must(rows > 0, '生成记录列表为空')
+  await page.locator('.records-filters .n-select').last().click()
   await page.waitForTimeout(600)
-  await page.getByText('已失败 (failed)', { exact: true }).click()
+  await page.getByText('处理失败', { exact: true }).last().click()
   await page.waitForTimeout(1200)
-  const statusText = await page.locator('table tbody tr').first().innerText()
+  const statusText = await page.locator('.records-list .record-card').first().innerText()
   must(/失败|failed/.test(statusText), `状态筛选未生效：${statusText.replace(/\s+/g, ' ').slice(0, 80)}`)
 })
 
 define('tasks-02', '任务', '任务详情抽屉可打开', async page => {
   await open(page, '/tasks')
-  const detail = page.getByRole('button', { name: '详情' }).first()
+  const detail = page.getByRole('button', { name: '查看详情', exact: true }).first()
   if (!(await detail.count())) return
   await detail.click()
   await page.waitForTimeout(1500)

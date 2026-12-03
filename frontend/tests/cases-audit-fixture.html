@@ -1,21 +1,32 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8"><title>用例工作台回归夹具</title></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>用例工作台回归夹具</title></head>
 <body>
   <div id="app" style="height: 95vh"></div>
   <script type="module">
-    import { createApp, h } from 'vue'
+    import { createApp, h, ref } from 'vue'
     import { createRouter, createMemoryHistory } from 'vue-router'
-    import naive, { NMessageProvider, NDialogProvider } from 'naive-ui'
+    import naive, { NConfigProvider, NMessageProvider, NDialogProvider, darkTheme } from 'naive-ui'
+    import { darkThemeOverrides, themeOverrides } from '../src/naive-theme'
     import Cases from '../src/views/Cases.vue'
     import '../src/styles/tokens.css'
     import '../src/styles/base.css'
     // 挂载生产页面及 HTTP 层，业务请求由 Playwright 隔离拦截。
-    const router = createRouter({ history: createMemoryHistory(), routes: [] })
+    const router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/:pathMatch(.*)*', component: { render: () => null } },
+    ] })
     window.__casesRouter = router
-    createApp({ render: () => h(NMessageProvider, {}, {
-      default: () => h(NDialogProvider, {}, { default: () => h(Cases) }),
+    // 与生产 App 同时切换 CSS 令牌和 Naive 主题，避免只测到深色卡片、浅色弹窗。
+    const dark = ref(document.documentElement.dataset.theme === 'dark')
+    const observer = new MutationObserver(() => { dark.value = document.documentElement.dataset.theme === 'dark' })
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    createApp({ render: () => h(NConfigProvider, { theme: dark.value ? darkTheme : null,
+      themeOverrides: dark.value ? darkThemeOverrides : themeOverrides }, {
+      default: () => h(NMessageProvider, {}, {
+        default: () => h(NDialogProvider, {}, { default: () => h(Cases) }),
+      }),
     }) }).use(router).use(naive).mount('#app')
+    window.addEventListener('beforeunload', () => observer.disconnect())
   </script>
 </body>
 </html>

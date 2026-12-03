@@ -110,6 +110,22 @@
     }
 
     // 整个夹具只使用内存响应；未登记请求和所有写请求直接拒绝，不接触生产 API 或模型。
+    // 生成记录视觉样例仅在显式参数下出现；整个夹具没有网络或写入适配器。
+    const generationRecords = query.get('generation_records') === '1' ? [
+      { id: 'demo-task', source: 'task', kind: 'generate', status: 'awaiting_case_confirm',
+        creator_name: '布局验收成员', case_set_id: caseSet.id, case_set_name: caseSet.name,
+        case_set_status: caseSet.status, has_result: true },
+      { id: 'demo-generate', source: 'case_ai', kind: 'generate', status: 'succeeded',
+        creator_name: user.username, case_set_id: caseSet.id, case_set_name: caseSet.name,
+        case_set_status: caseSet.status, has_result: true },
+      { id: 'demo-review', source: 'case_ai', kind: 'review', status: 'succeeded',
+        creator_name: user.username, case_set_id: caseSet.id, case_set_name: caseSet.name,
+        case_set_status: caseSet.status, has_result: true },
+      { id: 'demo-failed', source: 'case_ai', kind: 'generate', status: 'failed', creator_name: user.username,
+        case_set_id: null, case_set_name: null, case_set_status: null, has_result: false,
+        error: { code: 'TIMEOUT', message: '布局样例：模型响应超时，可在真实记录中确认后重试。' } },
+    ].map(record => ({ ...record, creator_id: user.id, created_at: '2026-12-03T08:00:00Z',
+      started_at: null, finished_at: null, progress: null, error: record.error || null, can_cancel: false, can_retry: false })) : []
     const requests = []
     http.defaults.adapter = async config => {
       const pathname = new URL(config.url, location.origin).pathname
@@ -121,6 +137,21 @@
       else if (pathname === '/api/sessions' || pathname === '/api/workspaces' || pathname === '/api/profiles/reasoning-templates') data = []
       else if (pathname === '/api/profiles') data = [profile]
       else if (pathname === '/api/case-sets') data = { items: [caseSet] }
+      else if (pathname === '/api/case-sets/generation-records') {
+        const params = config.params || {}
+        const rows = generationRecords.filter(record => (!params.kind || record.kind === params.kind)
+          && (!params.status || record.status === params.status)
+          && (!params.q || `${record.id} ${record.creator_name} ${record.case_set_name}`.includes(params.q)))
+        data = { items: rows.slice(params.offset || 0, (params.offset || 0) + (params.limit || 50)), total: rows.length }
+      }
+      else if (pathname === '/api/case-sets/ai-jobs/demo-review') data = { job_id: 'demo-review', kind: 'review', status: 'succeeded',
+        request: { case_set_id: caseSet.id, revision: caseSet.revision }, result: { revision: caseSet.revision,
+          case_count: cases.length, score: 78, verdict: 'needs_fix', summary: '纯内存样例：仍需核对需求分支，不代表真实模型评测。', issues: [] } }
+      else if (pathname === '/api/case-sets/ai-jobs/demo-generate') data = { job_id: 'demo-generate', kind: 'generate', status: 'succeeded',
+        request: { source_text: '布局样例：订单最多支付一次，余额不足时保留原订单。', max_count: cases.length,
+          strategy_weights: { positive: 40, negative: 25, boundary: 15, equivalence: 10, state: 5, scenario: 5 } },
+        result: { items: cases, source_truncated: false, checks: [] } }
+      else if (pathname === '/api/tasks') data = { items: [], total: 0 }
       else if (pathname === '/api/case-sets/typography-set') data = { ...caseSet, cases }
       else if (pathname === '/api/datasets') data = { items: [dataset] }
       else if (pathname === '/api/datasets/typography-dataset') data = dataset

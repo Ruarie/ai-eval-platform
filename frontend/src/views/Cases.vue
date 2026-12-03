@@ -1,5 +1,12 @@
 <template>
   <div class="cases-workbench" @keydown="onWorkbenchKeydown">
+    <div class="cases-pagebar">
+      <span>用例库 <span class="pagebar-hint">生成、审核与入库</span></span>
+      <button class="btn btn-secondary btn-md" aria-label="打开生成记录" :aria-expanded="recordsOpen" @click="setRecordsOpen(true)">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></svg>
+        生成记录
+      </button>
+    </div>
     <div class="nordic-layout" :class="{ 'tree-collapsed': caseTreeCollapsed }" :style="{ '--tree-w': treeWidth + 'px' }">
       <!-- ─── 左侧：用例集资源树侧边栏 ─── -->
       <aside v-show="!caseTreeCollapsed" id="case-set-resources" class="nordic-sidebar">
@@ -745,6 +752,7 @@
           <p class="field-hint">同一需求、同一策略配比并行生成。分数只说明这一轮候选的完整度和可执行性，不是长期排名。</p>
           <p v-if="compareProfileOptions.length < 2" class="field-hint">至少需要两个已启用 agent 用途的协议档。</p>
           <div v-if="aiGen.comparison" class="candidate-notices" role="status" aria-live="polite">
+            <p v-if="aiGen.sourceTruncated" class="candidate-notice check-warning">来源已裁剪到前 20000 字符，不能据此认为需求被完整覆盖。</p>
             <p class="candidate-notice">{{ aiGen.comparison.comparison.summary }}</p>
             <article v-for="(run, index) in aiGen.comparison.runs" :key="run.profile_id || index" class="candidate-card">
               <div class="candidate-card-head">
@@ -768,7 +776,7 @@
               需求超过 20000 字符，仅前 20000 字符参与生成；建议拆分需求后分别生成，避免后半段未被覆盖。
             </p>
             <p v-if="aiDroppedTotal" class="candidate-notice check-warning">
-              按所选策略整理：<template v-if="aiGen.droppedDuplicate">同名去重 {{ aiGen.droppedDuplicate }} 条，</template>策略不匹配丢弃 {{ aiGen.droppedUnknown }} 条，超出配额丢弃 {{ aiGen.droppedOverQuota }} 条。
+              按所选策略整理：<template v-if="aiGen.droppedDuplicate">完全相同用例去重 {{ aiGen.droppedDuplicate }} 条，</template>策略不匹配丢弃 {{ aiGen.droppedUnknown }} 条，超出配额丢弃 {{ aiGen.droppedOverQuota }} 条。
             </p>
             <p v-for="check in aiGen.checks" :key="check.code" class="candidate-notice" :class="`check-${check.level}`">{{ check.message }}</p>
           </div>
@@ -951,6 +959,8 @@
       </template>
     </n-modal>
 
+    <GenerationRecordsDrawer :show="recordsOpen" :task-id="recordTaskId" :initial-history="route.query.history === '1'" @update:show="setRecordsOpen" @resume="resumeRecordedJob" @open-set="openRecordedSet" />
+
     <n-modal v-model:show="p0Waiver.show" preset="card" title="P0 未覆盖，确认前需说明" class="center-dialog-card" style="width: 480px; max-width: calc(100vw - 32px)">
       <p class="field-hint">这些 P0 编号还没有对应用例：{{ p0Waiver.missing }}。可以补用例后再确认，或写下至少 4 个字的豁免原因。</p>
       <div class="field" style="margin-top: 12px">
@@ -970,15 +980,16 @@
 <script setup lang="ts">
 import { copyText } from '../utils/clipboard'
 import { ref, computed, reactive, onMounted, onUnmounted, watch, nextTick } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useMessage, useDialog, type DropdownOption } from 'naive-ui'
 import { api } from '../api/http'
-import type { CaseSet, TestCase, TestCaseInput, TestCaseCheck, CaseCompareResult, CaseCoverageResult, ColumnSchemaItem, Profile, TaskStatus } from '../api/types'
+import type { CaseSet, TestCase, TestCaseInput, TestCaseCheck, CaseAiJobDetail, CaseCompareResult, CaseCoverageResult, ColumnSchemaItem, Profile, TaskStatus } from '../api/types'
 import { highlightText, renderIcon } from '../utils/render'
 import CaseReviewDrawer from '../components/drawers/CaseReviewDrawer.vue'
 import CaseReviewFlowDrawer from '../components/drawers/CaseReviewFlowDrawer.vue'
 import RequirementCoverageDrawer from '../components/drawers/RequirementCoverageDrawer.vue'
 import ImportCasesExcelModal from '../components/modals/ImportCasesExcelModal.vue'
+import GenerationRecordsDrawer from '../components/drawers/GenerationRecordsDrawer.vue'
 import { getErrorMessage, getErrorStatus, getErrorFields } from '../utils/error'
 import { caseClassificationLabel, caseClassificationOptions, type CaseClassification } from '../utils/caseClassification'
 
@@ -1025,6 +1036,27 @@ const STRATEGY_OPTIONS = [
 const message = useMessage()
 const dialog = useDialog()
 const route = useRoute()
+const router = useRouter()
+const recordsOpen = ref(route.query.view === 'records')
+let recordSetRequest = 0
+const recordTaskId = computed(() => typeof route.query.record_task_id === 'string' ? route.query.record_task_id : undefined)
+
+/** 记录深链与集合选择参数分开；关闭面板不会重新加载或清空当前草稿。 */
+function setRecordsOpen(show: boolean) {
+  recordsOpen.value = show
+  const query = { ...route.query }
+  if (show) query.view = 'records'
+  else {
+    ++recordSetRequest
+    if (query.view === 'records') delete query.view
+    delete query.record_task_id
+    delete query.history
+  }
+  void router.replace({ path: route.path, query, hash: route.hash }).catch(err => {
+    message.warning(getErrorMessage(err, '生成记录地址同步失败，当前用例修改仍保留'))
+  })
+}
+watch(() => route.query.view, value => { recordsOpen.value = value === 'records' })
 
 const treeSearch = ref('')
 const gridSearch = ref('')
@@ -1144,7 +1176,7 @@ const missingTaskTitle = computed(() => {
 })
 const missingTaskDescription = computed(() => {
   const id = pendingTaskId.value
-  if (missingTaskStatus.value === 'failed') return `任务 ${id} 已失败，请在任务中心查看原因或重新生成。`
+  if (missingTaskStatus.value === 'failed') return `任务 ${id} 已失败，请打开生成记录查看原因或重新生成。`
   if (missingTaskStatus.value === 'cancelled') return `任务 ${id} 已取消，不会再生成用例集。`
   if (missingTaskStatus.value === 'unavailable') return `暂时无法读取任务 ${id}，请稍后刷新。`
   if (missingTaskStatus.value === 'missing') return `未找到任务 ${id}，请检查任务链接。`
@@ -1689,11 +1721,13 @@ async function persistCases(): Promise<boolean> {
   const submittedIds = new Set(rows.map(row => row.id))
   const snapshot = JSON.stringify(rows.map(casePayload))
   const columns = JSON.stringify(customCols.value)
+  const sourceJobId = aiGen.value.appliedToSetId === set.id && aiGen.value.appliedCaseIds.length > 0
+    && aiGen.value.appliedCaseIds.every(id => submittedIds.has(id)) ? aiGen.value.sourceJobId : ''
   saveConflict.value = false
   savingCases.value = true
   saveRequest = (async () => {
     try {
-      const saved = await api.cases.saveCases(set.id, JSON.parse(snapshot), expectedRevision, JSON.parse(columns))
+      const saved = await api.cases.saveCases(set.id, JSON.parse(snapshot), expectedRevision, JSON.parse(columns), sourceJobId || undefined)
       set.revision = saved.revision
       set.column_schema = JSON.parse(columns)
       if (saved.checks) set.checks = saved.checks
@@ -1717,6 +1751,7 @@ async function persistCases(): Promise<boolean> {
         aiGen.value.appliedCaseIds = []
         aiGen.value.appliedBaseSnapshot = ''
         aiGen.value.candidates = []
+        aiGen.value.sourceJobId = ''
       }
       justSaved.value = unchanged
       setTimeout(() => { justSaved.value = false }, 1800)
@@ -2322,6 +2357,7 @@ const aiGen = ref({
   appliedCaseIds: [] as string[],
   appliedBaseSnapshot: '',
   appliedBaseUnsaved: false,
+  sourceJobId: '',
   candidates: [] as AiCaseCandidate[],
   // 候选阶段的自检与裁剪信息：保存前就能看到缺项，而不是入库后才发现
   checks: [] as TestCaseCheck[],
@@ -2373,6 +2409,87 @@ function openAiGenDrawer() {
   if (aiGen.value.appliedToSetId) aiGen.value.target = aiGen.value.rehomePending ? 'new' : 'current'
   else if (!hasCandidates) aiGen.value.target = 'new'
   if (!aiGen.value.newSetName) aiGen.value.newSetName = `需求用例-${new Date().toISOString().slice(0, 10)}`
+}
+
+/** 从记录查看结果时走原有草稿切换保护；不存在的集合不留下虚假入口。 */
+async function openRecordedSet(id: string) {
+  if (savingCases.value || loadingCases.value || confirmingSet.value || aiBusy.value || caseEdit.value.show) {
+    message.warning('请先完成当前编辑或保存操作')
+    return
+  }
+  const request = ++recordSetRequest
+  try {
+    const set = await api.cases.getSet(id)
+    if (request !== recordSetRequest || !recordsOpen.value) return
+    if (savingCases.value || loadingCases.value || confirmingSet.value || aiBusy.value || caseEdit.value.show) return
+    const index = caseSets.value.findIndex(item => item.id === id)
+    if (index < 0) caseSets.value.unshift(set)
+    else if (id !== activeSetId.value || !hasUnsavedChanges.value) caseSets.value[index] = set
+    const root = folders.value.find(folder => folder.id === 'cases')
+    if (root) root.items = caseSets.value
+    if (id === activeSetId.value && !hasUnsavedChanges.value) {
+      await selectCaseSet(id)
+      if (request === recordSetRequest) setRecordsOpen(false)
+    } else requestSelectCaseSet(id, () => setRecordsOpen(false))
+  } catch (err) { message.error(getErrorMessage(err, '结果用例集不存在或无法读取')) }
+}
+
+/** 恢复使用作业的真实需求快照，只进入原候选向导，不改当前草稿或历史质量证据。 */
+function resumeRecordedJob(job: CaseAiJobDetail) {
+  if (aiBusy.value || aiGen.value.sourceUploading || savingCases.value || caseEdit.value.show) {
+    message.warning('请先完成当前候选操作或编辑')
+    return
+  }
+  if (aiGen.value.appliedToSetId) {
+    message.warning('当前候选已追加但尚未保存，请先保存该草稿或将这批候选改存新草稿')
+    return
+  }
+  const request = job.request
+  const result = job.result
+  const weights = Object.fromEntries(STRATEGY_OPTIONS.map(({ key }) => [key, request?.strategy_weights?.[key] ?? 0])) as typeof aiGen.value.strategyWeights
+  const validWeights = Object.values(weights).every(value => Number.isInteger(value) && value >= 0 && value <= 100)
+    && Object.values(weights).reduce((sum, value) => sum + value, 0) === 100
+  if (job.status !== 'succeeded' || job.kind === 'review' || !result || !request?.source_text?.trim()
+    || !Number.isInteger(request.max_count) || request.max_count! < 1 || request.max_count! > 80 || !validWeights
+    || (job.kind === 'generate' ? !result.items?.length : !result.runs?.some(run => run.ok && run.items.length) || !result.comparison)) {
+    message.warning('该记录没有可恢复的候选或完整来源参数，请先查看详情核对')
+    return
+  }
+  const restore = () => {
+    aiGen.value.sourceMode = 'text'
+    aiGen.value.sourceDocId = ''
+    aiGen.value.sourceFileName = ''
+    aiGen.value.preset = null
+    aiGen.value.prdText = request.source_text!
+    aiGen.value.count = request.max_count!
+    aiGen.value.strategyWeights = weights
+    aiGen.value.sourceJobId = job.job_id
+    aiGen.value.sourceTruncated = Boolean(request.source_truncated || result.source_truncated)
+    aiGen.value.target = 'new'
+    aiGen.value.newSetName = `需求用例-${new Date().toISOString().slice(0, 10)}`
+    aiGen.value.rehomePending = false
+    aiGen.value.appliedCaseIds = []
+    aiGen.value.appliedBaseSnapshot = ''
+    aiGen.value.coverage = null
+    aiGen.value.checks = result.checks || []
+    aiGen.value.droppedUnknown = result.dropped?.dropped_unknown_strategy || 0
+    aiGen.value.droppedOverQuota = result.dropped?.dropped_over_quota || 0
+    aiGen.value.droppedDuplicate = result.dropped?.dropped_duplicate || 0
+    aiGen.value.candidates = job.kind === 'generate' ? casesToCandidates(result.items!) : []
+    aiGen.value.comparison = job.kind === 'compare'
+      ? { jobId: job.job_id, sourceTruncated: aiGen.value.sourceTruncated, runs: result.runs!, comparison: result.comparison! }
+      : null
+    aiGen.value.compareLeft = request.profile_ids?.[0] || null
+    aiGen.value.compareRight = request.profile_ids?.[1] || null
+    candidateVersion += 1
+    setRecordsOpen(false)
+    openAiGenDrawer()
+    message.info('已恢复原需求与候选；当前用例草稿保持不变，请审核后再保存')
+  }
+  if (aiGen.value.candidates.length || aiGen.value.comparison || aiGen.value.prdText.trim() || aiGen.value.sourceDocId) {
+    dialog.warning({ title: '替换当前候选与来源？', content: '当前向导中的来源和候选会被该记录替换；用例表的未保存修改不会改变。',
+      positiveText: '确认恢复该记录', negativeText: '保留当前候选', onPositiveClick: restore })
+  } else restore()
 }
 function onPresetChange(val: string) {
   aiGen.value.prdText = val
@@ -2499,12 +2616,21 @@ function ensureSourceReady(): boolean {
 }
 
 /** 采用某一侧候选进入现有审核，不另开入库路径。 */
-function adoptCompareRun(index: number) {
+function adoptCompareRun(index: number, replaceExisting = false) {
   const run = aiGen.value.comparison?.runs[index]
   if (!run?.ok || aiBusy.value) return
+  if (aiGen.value.appliedToSetId) {
+    message.warning('请先保存已追加的候选，再采用其它结果')
+    return
+  }
   const candidates = casesToCandidates(run.items)
   if (!candidates.length) {
     message.warning('这一侧没有可审核的候选')
+    return
+  }
+  if (aiGen.value.candidates.length && !replaceExisting) {
+    dialog.warning({ title: '替换已编辑的候选？', content: '当前候选会被这一侧模型结果替换，用例表保持不变。',
+      positiveText: '确认采用这组候选', negativeText: '保留当前候选', onPositiveClick: () => adoptCompareRun(index, true) })
     return
   }
   aiGen.value.checks = run.checks || []
@@ -2513,6 +2639,7 @@ function adoptCompareRun(index: number) {
   aiGen.value.droppedDuplicate = run.dropped?.dropped_duplicate || 0
   aiGen.value.coverage = null
   aiGen.value.candidates = candidates
+  aiGen.value.sourceJobId = aiGen.value.comparison?.jobId || ''
   candidateVersion += 1
   aiGen.value.appliedToSetId = ''
   aiGen.value.target = 'new'
@@ -2523,6 +2650,7 @@ function adoptCompareRun(index: number) {
 /** 两个协议档并行生成同一需求，结果留在第一步供人工选择。 */
 async function runAiCompare() {
   if (aiBusy.value) return
+  if (aiGen.value.appliedToSetId) { message.warning('请先保存已追加的候选，再发起模型对比'); return }
   if (!ensureSourceReady()) return
   if (!canCompareModels.value || !aiGen.value.compareLeft || !aiGen.value.compareRight) {
     message.warning('请选择两个不同的协议档')
@@ -2547,6 +2675,7 @@ async function runAiCompare() {
 /** 仅在新候选成功生成后替换旧候选，失败时保留人工编辑。 */
 async function runAiGenerateCases(replaceExisting = false) {
   if (aiBusy.value) return
+  if (aiGen.value.appliedToSetId) { message.warning('请先保存已追加的候选，再重新生成'); return }
   if (!ensureSourceReady()) return
   if (aiGen.value.candidates.length && !replaceExisting) {
     dialog.warning({
@@ -2559,16 +2688,11 @@ async function runAiGenerateCases(replaceExisting = false) {
     return
   }
   aiGen.value.generating = true
-  aiGen.value.checks = []
-  aiGen.value.sourceTruncated = false
-  aiGen.value.droppedUnknown = 0
-  aiGen.value.droppedOverQuota = 0
-  aiGen.value.droppedDuplicate = 0
-  aiGen.value.coverage = null
   const count = aiGen.value.count
   const weights = { ...aiGen.value.strategyWeights }
   try {
     let candidates: AiCaseCandidate[] = []
+    let generatedResult: Awaited<ReturnType<typeof api.cases.generateCases>> | null = null
     if (api.isMock()) {
       await new Promise(resolve => setTimeout(resolve, 500))
       const strats = STRATEGY_OPTIONS.filter(({ key }) => weights[key] > 0).map(({ label }) => label)
@@ -2587,11 +2711,7 @@ async function runAiGenerateCases(replaceExisting = false) {
       }))
     } else {
       const generated = await api.cases.generateCases(sourcePayload())
-      aiGen.value.checks = generated.checks
-      aiGen.value.sourceTruncated = generated.sourceTruncated
-      aiGen.value.droppedUnknown = generated.dropped.dropped_unknown_strategy
-      aiGen.value.droppedOverQuota = generated.dropped.dropped_over_quota
-      aiGen.value.droppedDuplicate = generated.dropped.dropped_duplicate || 0
+      generatedResult = generated
       candidates = casesToCandidates(generated.items)
     }
     if (!candidates.length) {
@@ -2599,6 +2719,14 @@ async function runAiGenerateCases(replaceExisting = false) {
       return
     }
     aiGen.value.candidates = candidates
+    aiGen.value.sourceJobId = generatedResult?.jobId || ''
+    aiGen.value.checks = generatedResult?.checks || []
+    aiGen.value.sourceTruncated = generatedResult?.sourceTruncated || false
+    aiGen.value.droppedUnknown = generatedResult?.dropped.dropped_unknown_strategy || 0
+    aiGen.value.droppedOverQuota = generatedResult?.dropped.dropped_over_quota || 0
+    aiGen.value.droppedDuplicate = generatedResult?.dropped.dropped_duplicate || 0
+    aiGen.value.coverage = null
+    aiGen.value.comparison = null
     candidateVersion += 1
     aiGen.value.appliedToSetId = ''
     aiGen.value.target = 'new'
@@ -2729,13 +2857,15 @@ async function commitAiCandidates() {
         }
         syncAppliedCandidateRows()
       }
-      const created = await api.cases.createSetFromCandidates({ name, cases: selected.map(candidatePayload) })
+      const created = await api.cases.createSetFromCandidates({ name, cases: selected.map(candidatePayload),
+        ...(aiGen.value.sourceJobId ? { source_job_id: aiGen.value.sourceJobId } : {}) })
       if (aiGen.value.rehomePending) finishCandidateRehome()
       caseSets.value.unshift(created)
       const root = folders.value.find(folder => folder.id === 'cases')
       if (root) root.items = caseSets.value
       if (batch === candidateVersion) {
         aiGen.value.candidates = []
+        aiGen.value.sourceJobId = ''
         aiGen.value.show = false
       }
       message.success(`已保存 ${selected.length} 条候选到新草稿「${name}」，审核后再确认入库`)
