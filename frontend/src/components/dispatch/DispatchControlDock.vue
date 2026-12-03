@@ -65,8 +65,8 @@
         </div>
         <div class="field" style="margin: 6px 0 0">
           <div class="row-between">
-            <span class="field-label" style="margin: 0; font-size: 11px">并发容量</span>
-            <b class="num font-bold" style="color: var(--accent-ai); font-size: 13px">{{ overviewReady ? capacity : '—' }}</b>
+            <span class="field-label" style="margin: 0; font-size: var(--font-size-xs)">并发容量</span>
+            <b class="num font-bold" style="color: var(--accent-ai); font-size: var(--font-size-md)">{{ overviewReady ? capacity : '—' }}</b>
           </div>
           <input
             :value="capacity"
@@ -120,7 +120,7 @@
       <div class="dock-card ai-dock-card">
         <div class="dock-card-title">
           <span class="ai-badge"><i class="ai-dot"></i>AI 调度优化建议</span>
-          <button class="link-btn" style="font-size: 11px" @click="emit('next-advice')">换一条</button>
+          <button class="link-btn" style="font-size: var(--font-size-xs)" @click="emit('next-advice')">换一条</button>
         </div>
         <div class="small" style="line-height: 1.45; color: var(--text-secondary); margin-top: 4px">
           {{ advice }}
@@ -208,7 +208,7 @@ void props
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-primary);
 }
 .dock-ico {
@@ -227,7 +227,7 @@ void props
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   margin-bottom: 6px;
 }
@@ -282,10 +282,10 @@ void props
   gap: 2px;
 }
 .k-label {
-  font-size: 9.5px;
+  font-size: var(--font-size-xs);
 }
 .k-val {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
 }
 .worker-card-list {
   display: flex;
@@ -326,12 +326,12 @@ void props
 .wrc-dot.busy { background: var(--accent-ai); animation: dot-breathe 1.4s ease-in-out infinite; }
 .wrc-dot.draining { background: var(--accent-warning); }
 .wrc-name {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-primary);
 }
 .wrc-state-tag {
   margin-left: auto;
-  font-size: 9px;
+  font-size: var(--font-size-xs);
   padding: 0 4px;
   border-radius: 3px;
   background: var(--bg-main);
@@ -352,7 +352,7 @@ void props
   flex-wrap: wrap;
 }
 .cap-tag {
-  font-size: 8.5px;
+  font-size: var(--font-size-xs);
   font-family: var(--font-mono);
   background: var(--bg-main);
   border: 1px solid var(--border-subtle);
@@ -367,7 +367,7 @@ void props
   flex-shrink: 0;
 }
 .wrc-load-text {
-  font-size: 9.5px;
+  font-size: var(--font-size-xs);
   color: var(--text-secondary);
 }
 .wrc-load-bar {

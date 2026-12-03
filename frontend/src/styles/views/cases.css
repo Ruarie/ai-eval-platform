@@ -7,7 +7,7 @@
   display: flex;
   flex-direction: column;
   outline: none;
-  font-size: 13.5px;
+  font-size: var(--font-size-base);
   color: var(--text-primary);
 }
 
@@ -55,7 +55,7 @@
   gap: 6px;
   white-space: nowrap;
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
   color: var(--text-primary);
 }
 .title-icon {
@@ -70,7 +70,7 @@
 .btn-xs {
   min-height: 24px;
   padding: 2px 7px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   border-radius: 4px;
 }
 .btn-ghost-subtle {
@@ -99,7 +99,7 @@
   height: 30px;
   padding-left: 28px;
   padding-right: 24px;
-  font-size: 12.5px;
+  font-size: var(--font-size-base);
   border-radius: 6px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-main);
@@ -117,7 +117,7 @@
   background: none;
   border: none;
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
   padding: 2px;
 }
@@ -140,7 +140,7 @@
   gap: 7px;
   padding: 6px 10px;
   border-radius: 6px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   cursor: pointer;
   color: var(--text-secondary);
   transition: background-color 0.12s ease, color 0.12s ease;
@@ -159,7 +159,7 @@
 .folder-node {
   font-weight: 600;
   color: var(--text-primary);
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
 }
 .folder-children {
   padding-left: 16px;
@@ -197,7 +197,7 @@
 }
 .version-badge {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   padding: 1px 5px;
   border-radius: 3px;
   background: var(--bg-elevated);
@@ -222,7 +222,7 @@
 .node-badge {
   margin-left: auto;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
 }
 
@@ -230,7 +230,7 @@
   padding: 36px 16px;
   text-align: center;
   color: var(--text-tertiary);
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
 }
 
 .sidebar-resizer {
@@ -303,7 +303,7 @@
   min-width: 0;
 }
 .main-dataset-title {
-  font-size: 16.5px;
+  font-size: var(--font-size-chat);
   font-weight: 600;
   color: var(--text-primary);
   /* 超长用例集名以省略号收尾，不换行、不参与压缩。 */
@@ -313,7 +313,7 @@
   min-width: 0;
 }
 .status-badge {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   font-weight: 500;
   padding: 1px 7px;
   border-radius: 4px;
@@ -324,7 +324,7 @@
 .status-generated { background: var(--t-profiles); color: var(--c-profiles); border: 1px solid rgba(217, 119, 6, 0.2); }
 
 .status-badge-amber {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   padding: 1px 7px;
   border-radius: 4px;
   background: var(--t-profiles);
@@ -332,7 +332,7 @@
 }
 
 .breadcrumb-row {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-tertiary);
   display: flex;
   align-items: center;
@@ -368,7 +368,7 @@
   height: 28px;
   padding-left: 26px;
   padding-right: 50px;
-  font-size: 12.5px;
+  font-size: var(--font-size-base);
   border-radius: 6px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
@@ -385,7 +385,7 @@
 .grid-search-count {
   position: absolute;
   right: 18px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
 }
 
@@ -413,7 +413,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 500;
   border-radius: 6px;
   cursor: pointer;
@@ -427,7 +427,7 @@
 .btn-sm {
   min-height: 26px;
   padding: 3px 10px;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
 }
 .btn-primary {
   background: var(--accent-solid);
@@ -497,7 +497,7 @@
   font-weight: 700;
 }
 .shortcut-key {
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   font-family: var(--font-mono);
   padding: 0 4px;
   border-radius: 2px;
@@ -516,7 +516,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   /* 筛选胶囊与右侧快捷键提示可分两行，不再互相挤压。 */
   flex-wrap: wrap;
   row-gap: 6px;
@@ -550,7 +550,7 @@
   align-items: center;
   gap: 5px;
   padding: 2px 9px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   border-radius: 14px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-main);
@@ -578,7 +578,7 @@
 
 .pill-num {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .status-indicator-warning {
@@ -603,7 +603,7 @@
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
   background: var(--bg-elevated);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
 }
 .candidate-notice {
@@ -625,7 +625,7 @@
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
   background: var(--bg-elevated);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
 }
 .coverage-ok { margin: 0; color: var(--accent-success); }
@@ -641,7 +641,7 @@
   gap: 8px;
   padding: 8px 18px;
   border-bottom: 1px solid var(--border-subtle);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 .review-count, .review-check, .review-clear {
   border-radius: 4px;
@@ -656,7 +656,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
   /* 提示整体不收缩、不换行，避免被挤成「移 / 动」两行单字；折行时仍靠右。 */
   flex: 0 0 auto;
@@ -671,7 +671,7 @@
 }
 .kbd-hint kbd {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   padding: 1px 4px;
   border-radius: 3px;
   background: var(--bg-main);
@@ -687,7 +687,7 @@
   gap: 6px;
   flex: 0 0 auto;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
@@ -716,7 +716,7 @@
   z-index: 5;
   background: var(--bg-elevated);
   padding: 10px 12px;
-  font-size: 12px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--text-secondary);
   text-align: left;
@@ -725,7 +725,7 @@
 }
 .nordic-table td {
   padding: 8px 12px;
-  font-size: 13.5px;
+  font-size: var(--font-size-base);
   color: var(--text-primary);
   vertical-align: middle;
   border-bottom: 1px solid var(--border-subtle);
@@ -798,13 +798,13 @@
 }
 
 .td-num {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-tertiary);
 }
 .mono-bold {
   font-family: var(--font-mono);
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   color: var(--text-primary);
 }
 
@@ -825,7 +825,7 @@
   align-items: center;
   word-break: break-word;
   line-height: 1.5;
-  font-size: 13.5px;
+  font-size: var(--font-size-base);
 }
 .cell-content.primary-text {
   font-weight: 500;
@@ -834,14 +834,14 @@
 .cell-content.empty {
   color: var(--accent-warning);
   font-style: italic;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
 }
 .cell-content.placeholder {
   color: var(--text-tertiary);
 }
 .cell-content.mono-sm {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 :deep(.highlight-match) {
@@ -856,7 +856,7 @@
   width: 100%;
   padding: 4px 7px;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--font-size-base);
   background: var(--bg-main);
   border: 1.5px solid var(--accent-ai);
   border-radius: 4px;
@@ -865,8 +865,8 @@
   box-shadow: var(--focus-ring);
 }
 .inline-select {
-  height: 28px;
-  font-size: 12.5px;
+  min-height: 32px;
+  font-size: var(--font-size-base);
   padding: 1px 6px;
   border-radius: 4px;
   border: 1px solid var(--accent-ai);
@@ -882,7 +882,7 @@
   display: inline-block;
   padding: 2px 7px;
   border-radius: 4px;
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   font-weight: 500;
 }
 .badge-正向 { background: var(--t-cases); color: var(--c-cases); }
@@ -897,7 +897,7 @@
   padding: 1px 6px;
   border-radius: 3px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 .prio-HX { background: var(--t-stress); color: var(--c-stress); }
@@ -908,12 +908,12 @@
 .prio-BL { background: var(--bg-elevated); color: var(--text-tertiary); }
 
 .status-tag-green {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--accent-success);
   font-weight: 500;
 }
 .status-tag-clean {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-tertiary);
 }
 
@@ -955,7 +955,7 @@
   color: var(--text-tertiary);
 }
 .empty-message {
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 /* 用例表空态：脱离 1700px 宽表格，按容器宽度居中，横向滚动不会把它切掉 */
 .cases-empty {
@@ -991,12 +991,12 @@
   place-items: center;
 }
 .empty-box h3 {
-  font-size: 17px;
+  font-size: var(--font-size-chat);
   font-weight: 600;
   color: var(--text-primary);
 }
 .empty-box p {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   color: var(--text-secondary);
   line-height: 1.5;
 }
@@ -1021,7 +1021,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
   color: var(--text-tertiary);
 }
 .step-badge.active {
@@ -1038,7 +1038,7 @@
   background: var(--bg-elevated);
   display: grid;
   place-items: center;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-family: var(--font-mono);
 }
 .step-badge.active .step-idx {
@@ -1062,7 +1062,7 @@
 }
 
 .divider-title {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: #71717A;
   margin: 8px 0 3px;
@@ -1077,7 +1077,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 .strategy-weight-grid {
   display: grid;
@@ -1088,7 +1088,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 .strategy-weight-field span:first-child { min-width: 58px; }
 .strategy-weight-field input {
@@ -1167,7 +1167,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary);
   flex-wrap: wrap;
 }
@@ -1176,11 +1176,11 @@
 }
 .pagination-pages {
   color: var(--text-tertiary);
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   margin-left: 4px;
 }
 .pagination-filter-tag {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   color: var(--accent-ai);
   background: color-mix(in srgb, var(--accent-ai) 10%, transparent);
   padding: 1px 7px;
@@ -1188,7 +1188,7 @@
   border: 1px solid color-mix(in srgb, var(--accent-ai) 22%, transparent);
 }
 .pagination-selection-tag {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   color: var(--c-cases);
   background: var(--t-cases);
   padding: 1px 7px;
@@ -1227,13 +1227,13 @@
   background: var(--accent-ai);
   color: #FFFFFF;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   padding: 1px 8px;
   border-radius: 12px;
 }
 .batch-dock-text {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: rgba(255, 255, 255, 0.85);
 }
 .batch-dock-actions {

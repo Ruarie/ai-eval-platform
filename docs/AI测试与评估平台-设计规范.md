@@ -2,11 +2,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V1.15 |
+| 文档版本 | V1.16 |
 | 对应 PRD | V1.21（唯一产品权威） |
 | 对应开发计划 | V1.5 |
 | 撰写日期 | 2026-08-17 |
-| 本轮修订 | 2026-09-14：Agent 技能页新增专家提示词分区，按专家角色展示内置/已定制状态；有专属提示词的专家可预览、编辑并恢复内置基线，默认角色仅说明其无额外人格层。 |
+| 审查日期 | 2026-12-03 |
+| 本轮修订 | 2026-12-03：统一可读字阶，正文与表格 16px、对话正文 17px、辅助文字 14–15px、元信息至少 13px；原生样式与 Naive UI 共用 rem 令牌，手机不降正文大小。修复低高度导航项压缩、模型页标题换行与轨迹泳道文字间距。 |
 | 图片预览修订 | 2026-09-14：生成图片与图片附件复用工作区图片查看器；支持 1%–500% 缩放、滚轮、拖动、原始像素 1:1、按容器适配及旋转，关闭后重开自动适配。 |
 | 最近修订 | 2026-08-30：协议档新增 xAI Grok 快捷配置、供应商自动归类与本地内联图标；2026-08-26：ToolCard 在 ToolCall 后立即显示执行加载态，ToolResult 的安全投影按帧渐显，并加入卡片弹出与展开动画；动效遵从系统减少动态效果设置。2026-08-26：ToolCard 原生工具收起态统一显示 ToolCall，不回显文件路径、命令和写入内容；展开区继续展示详细参数与行号内容；2026-08-26：ToolCard 原生工具改用英文工具名，展开区统一使用 ToolCall/输出分区，文件、命令和代码/文档结果使用行号展示；2026-08-23：Agent 对话助手消息增加供应商 Logo、模型名、协议档名和时间；2026-08-23：Agent 输入框模型选择器增加供应商 Logo；2026-08-23：协议档供应商卡片改用本地品牌标识并补充 Gemini 归类；2026-08-23：对齐 LangGraph 单轮 Agent、WS 基础事件和 Harness 冻结边界；2026-08-21：协议档增加 Embedding / Reranker 独立 URL、模型 ID、Key 配置，仍按 profile 环境文件隔离持久化 |
 | 技术栈（PRD） | Vue3 + Naive UI、Python FastAPI、PostgreSQL、WebSocket、Docker Compose、go-stress-testing |
@@ -361,7 +362,21 @@ nav-item: 高 44px，圆角 16px
 
 Agent 导航状态点（可选）：任务 `running` 蓝呼吸 / `succeeded` 绿 / `failed` 红 / `cancelled` 或断线 橙。语义对齐本产品任务状态，不要用原型的「生成中」冒充评测 running。
 
-字体：Inter + Noto Sans SC + Noto Serif SC + JetBrains Mono。欢迎句可用衬线大标题，文案必须是本产品名，禁止「TestPilot」。
+字体使用 `styles/tokens.css` 的系统回退栈：正文优先 Segoe UI / 苹方 / 微软雅黑 / Noto Sans CJK，等宽内容优先 Cascadia Mono / JetBrains Mono / Sarasa Mono SC。无需下载网络字体。文案必须是本产品名，禁止「TestPilot」。
+
+字号唯一来源为 `styles/tokens.css`，组件与页面引用下表令牌；像素值以浏览器默认根字号 16px 为例，使用 rem 保留用户放大字体的能力。
+
+| 令牌 | 默认字号 | 用途 |
+| --- | --- | --- |
+| `--font-size-xs` | 13px | 时间、版本、记录序号等次要元信息 |
+| `--font-size-sm` | 14px | 辅助说明、状态、紧凑操作 |
+| `--font-size-md` | 15px | 标签、小号控件、表头 |
+| `--font-size-base` | 16px | 正文、导航、表格单元格、输入框 |
+| `--font-size-chat` | 17px | 用户消息与智能体 Markdown 正文 |
+| `--font-size-lg` | 18px | 分区标题 |
+| `--font-size-xl` | 20px | 页面标题 |
+
+移动端通过换行、内层滚动和减少间距适配，不将正文、表格或输入框降为 11–13px。低高度导航保持 44px 行高，超出时滚动，不压扁文字。图标、供应商品牌字形、图表坐标与折叠态的 `font-size: 0` 不受正文下限约束；不使用全局 `zoom`、`transform: scale()` 或强制覆盖所有元素字号。
 
 ### 8.4 Naive UI 主题
 
@@ -375,9 +390,13 @@ Agent 导航状态点（可选）：任务 `running` 蓝呼吸 / `succeeded` 绿
 | `bodyColor` / `cardColor` | `--bg-main` / `--bg-elevated` |
 | `borderColor` | `--border-subtle` |
 | `borderRadius` | 10px（卡片 16px 单独覆盖） |
-| `fontFamily` / `fontFamilyMono` | Inter / JetBrains Mono |
+| `fontFamily` / `fontFamilyMono` | 与 `--font-body` / `--font-mono` 相同的系统回退栈 |
+| `fontSize` / `fontSizeMedium` | `--font-size-base`（16px） |
+| `fontSizeMini` / `fontSizeTiny` | `--font-size-sm`（14px） |
+| `fontSizeSmall` | `--font-size-md`（15px） |
+| `fontSizeLarge` / `fontSizeHuge` | `--font-size-lg` / `--font-size-xl`（18px / 20px） |
 
-`n-data-table` 表头 11px 大写、行悬停 `--row-hover`。不要引入 Tailwind / UnoCSS / Element Plus。
+表头 15–16px、正文 16px；`n-data-table` 使用主题字阶，原生工作台表格同步对齐。长表在工作台内部横向滚动，行悬停仍用 `--row-hover`。明暗两套主题共用同一字号配置。不要引入 Tailwind / UnoCSS / Element Plus。
 
 图表用 Chart.js，颜色取令牌；压测三曲线（QPS/RT/错误率）须能与 Grafana 用同一 `task_id` 对上（M4）。不要 ECharts。
 
@@ -583,9 +602,9 @@ AgentView
 
 ### 15.3 消息组件规格
 
-**用户气泡**：右对齐；背景 `--accent-ai`，白字；圆角 20px，右下 6px。字号 15px，`--font-chat`。附件以文件名芯片挂在气泡下。
+**用户气泡**：右对齐；背景 `--accent-ai`，白字；圆角 20px，右下 6px。字号使用 `--font-size-chat`（17px），字体 `--font-chat`，手机不缩小。附件以文件名芯片挂在气泡下。
 
-**Agent 文本**：左对齐，无大色块也可；字号 16px / 行高 1.9。Markdown 可用（报告摘要）。
+**Agent 文本**：左对齐，无大色块也可；正文、段落与列表统一 `--font-size-chat`（17px），行高 1.8–1.9；代码与技术字段可使用 14–16px 等宽字阶。输入框 16px，时间与运行统计至少 13px。Markdown 可用（报告摘要）。
 
 **思考卡**（`thought`）：参考原型 ThinkCard。标题「思考」；流式追加短文本；结束后 800ms 收起 `opacity:.55`。不是系统提示词，用户不能编辑。
 
@@ -790,3 +809,20 @@ Agent 页允许的 Dialog **只有**：取消当前长任务、退出登录。�
 ## V1.15 修改代码文件与作用清单（2026-09-14）
 
 `frontend/src/components/workspace/WorkspaceImageViewer.vue`：真实像素比例、容器适配、旋转适配、指针拖动及边界校正、键盘缩放、加载失败提示和响应式工具栏。`components/agent/ImagePreviewModal.vue`：共用图片弹窗，保留焦点管理与 Esc 关闭；`MediaPreview.vue` / `AttachmentPreview.vue`：图片入口接入共用弹窗，PDF/文本预览保持不变。`utils/imageViewport.ts` / `tests/imageViewport.test.mjs`：缩放和拖动几何边界回归；`tests/image-preview-fixture.html` / `tests/e2e/imagePreview.spec.ts`：无外部依赖的真实组件浏览器测试。未改变 REST/WS 契约。
+
+## V1.16 修改代码文件与作用清单（2026-12-03）
+
+| 文件 | 作用 |
+| --- | --- |
+| `frontend/src/styles/tokens.css`、`styles/base.css`、`naive-theme.ts` | 新增 13/14/15/16/17/18/20px 对应的 rem 字阶，原生表单/表格/按钮与 Naive UI 明暗主题统一引用；移除移动端正文降字号。 |
+| `frontend/src/layouts/MainLayout.vue` | 导航、分组、账号与顶栏辅助文字放大；导航项和固定区不参与压缩，低高度窗口通过导航内部滚动保持文字完整。 |
+| `frontend/src/styles/views/cases.css`、`views/Cases.vue`、`views/Datasets.vue`、`components/datasets/*.vue` | 工作台表头、正文、搜索框与单元格编辑字号对齐；编辑选择框增加最小高度，保留长表内部滚动。 |
+| `frontend/src/components/agent/MarkdownView.vue`、`components/agent/loop/*.vue`、`AttachmentPreview.vue`、`MediaPreview.vue`、`StructuredDataView.vue` | 对话段落/列表与用户正文 17px、输入 16px；工具、思考、任务、交互、运行统计和轨迹辅助字阶放大，调整思考控件高度与轨迹泳道间距；保留图标及业务行为。 |
+| `frontend/src/views/MyModels.vue` | 模型管理文字放大；标题和按钮可换行，模型长表只在面板内部滚动。 |
+| `frontend/src/views/{Login,Agent,AdminAudit,AdminOverview,AdminProfiles,AdminUsers,CaseAssets,CasegenQuality,Dispatch,Kb,McpCenter,ModelCompare,NotFound,NotificationCenter,Report,Tasks,UsageCenter,UserMemories,UserWorkspaces}.vue` | 将页面内硬编码小字号局部迁至共享字阶，不修改数据、事件、路由或业务逻辑。 |
+| `frontend/src/components/{admin,common,dispatch,drawers,modals,notifications,search,workspace}/`、`styles/components/skeleton.css` | 对齐管理面板、提示、弹窗、历史报告、工作区和加载态的可见文字，保留品牌标识与图形尺寸。 |
+| `frontend/tests/typography-fixture.html`、`tests/e2e/typography.spec.ts` | 真实组件 + 纯内存 HTTP/回放夹具，验证主题、桌面/手机、表格、弹窗、短窗口导航及浏览器字体放大；不连接生产 API、WebSocket 或供应商。 |
+
+本地门禁：`npm run typecheck`、`npm run build` 通过；`npm run lint` 为 0 error / 65 条存量 warning；单测 189/189、`CI=1 npm run test:e2e` 199/199（含新增字号回归 11 项），强化真实主题与输入元素断言后单独复跑字号回归 11/11；`git diff --check` 通过。浏览器实测桌面与手机、明暗主题，确认低高度导航内部滚动、手机模型弹窗和对话文字无裁切；使用隔离内存夹具，未访问生产 API 或调用真实模型。
+
+本轮仅调整前端文字与必要的排布，无 REST/WS/数据库增量，未改生产配置与业务数据。本地验收通过不等同于推送或生产部署成功；发布状态以远端提交、流水线和线上版本核验为准。

@@ -267,7 +267,7 @@
             <span>🔒 HAR-NFR-07 安全执行保障</span>
           </div>
           <div class="guardrail-box">
-            <div class="guardrail-desc" style="font-size: 11.5px; line-height: 1.6">
+            <div class="guardrail-desc" style="font-size: var(--font-size-xs); line-height: 1.6">
               • <strong>长短任务分离</strong>：耗时评测与压测绝不直接在此执行，统一通过 <code>task.create</code> 入队排队由异步 Worker 消费。<br>
               • <strong>防幻觉复核</strong>：自动提取关联的任务 ID、数据集 ID 与模型 ID，供 G3 门禁防幻觉核对。<br>
               • <strong>原子操作</strong>：文件修改（write/edit）严格保证原子性，支持回滚与修复提示。
@@ -322,7 +322,7 @@
       <div v-else class="tab-pane">
         <div class="live-test-header row-between">
           <div>
-            <span style="font-weight: 700; font-size: 13.5px">⚡ 真实接口在线自检</span>
+            <span style="font-weight: 700; font-size: var(--font-size-md)">⚡ 真实接口在线自检</span>
             <div class="small tertiary">
               {{ tool.transport === 'native' ? '检查 NativeToolExecutor 注册状态与参数 Schema 连通' : '检查内部 MCP Server 目录索引与接口健康' }}
             </div>
@@ -721,19 +721,19 @@ async function handleRunLiveToolCall() {
   border-color: rgba(22, 151, 122, 0.22);
 }
 .tool-name {
-  font-size: 16px;
+  font-size: var(--font-size-base);
   font-weight: 700;
   color: var(--text-primary, #111827);
 }
 .tool-id-tag {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary, #9ca3af);
   background: rgba(15, 23, 42, 0.05);
   padding: 1px 6px;
   border-radius: 4px;
 }
 .channel-pill {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 6px;
@@ -750,7 +750,7 @@ async function handleRunLiveToolCall() {
   border-color: color-mix(in srgb, var(--accent-ai, #1f5947) 25%, transparent);
 }
 .perm-badge {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   padding: 2px 8px;
   border-radius: 6px;
   font-weight: 600;
@@ -776,14 +776,14 @@ async function handleRunLiveToolCall() {
   border: 1px solid rgba(245, 158, 11, 0.4);
 }
 .host-pill {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   padding: 2px 8px;
   border-radius: 5px;
   background: rgba(15, 23, 42, 0.06);
   color: var(--text-secondary, #6b7280);
 }
 .tool-desc {
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary, #6b7280);
   margin-top: 4px;
   line-height: 1.5;
@@ -801,7 +801,7 @@ async function handleRunLiveToolCall() {
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary, #6b7280);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   border-radius: 6px;
   cursor: pointer;
@@ -838,11 +838,11 @@ async function handleRunLiveToolCall() {
   background: var(--bg-main, #ffffff);
 }
 .spec-label {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary, #9ca3af);
 }
 .spec-value {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-primary, #111827);
 }
 .text-success { color: var(--accent-success, #10b981); }
@@ -859,12 +859,12 @@ async function handleRunLiveToolCall() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--text-primary, #111827);
 }
 .param-count-badge {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary, #9ca3af);
   background: rgba(15, 23, 42, 0.05);
   padding: 1px 6px;
@@ -879,7 +879,7 @@ async function handleRunLiveToolCall() {
 .params-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 .params-table th {
   background: var(--bg-elevated, #f4f8f8);
@@ -901,7 +901,7 @@ async function handleRunLiveToolCall() {
   background: rgba(15, 23, 42, 0.06);
   padding: 1px 5px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--accent-ai, #1f5947);
 }
 .empty-params {
@@ -928,7 +928,7 @@ async function handleRunLiveToolCall() {
   gap: 4px;
 }
 .code-label {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--text-secondary, #6b7280);
 }
@@ -939,7 +939,7 @@ async function handleRunLiveToolCall() {
   color: #38bdf8;
   border-radius: 8px;
   font-family: var(--font-mono, monospace);
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.45;
   max-height: 170px;
   overflow: auto;
@@ -956,13 +956,13 @@ async function handleRunLiveToolCall() {
   padding: 10px 12px;
 }
 .guardrail-title {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   color: var(--accent-ai, #1f5947);
   margin-bottom: 4px;
 }
 .guardrail-desc {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary, #6b7280);
   line-height: 1.5;
 }
@@ -973,7 +973,7 @@ async function handleRunLiveToolCall() {
   padding: 6px 10px;
   background: var(--bg-elevated, #f4f8f8);
   border-radius: 6px;
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
 }
 .code-meta-item {
   display: flex;
@@ -1012,17 +1012,17 @@ async function handleRunLiveToolCall() {
   font-size: 14px;
 }
 .pipe-title {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--text-primary, #111827);
 }
 .pipe-body {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   color: var(--text-primary, #111827);
 }
 .pipe-hint {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary, #9ca3af);
   line-height: 1.4;
 }
@@ -1047,7 +1047,7 @@ async function handleRunLiveToolCall() {
   border-radius: 50%;
   background: var(--accent-ai, #1f5947);
   color: #ffffff;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -1056,12 +1056,12 @@ async function handleRunLiveToolCall() {
   margin-top: 1px;
 }
 .step-title {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--text-primary, #111827);
 }
 .step-desc {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-secondary, #6b7280);
   line-height: 1.4;
   margin-top: 1px;
@@ -1080,7 +1080,7 @@ async function handleRunLiveToolCall() {
   align-items: center;
   padding: 8px 12px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   margin-top: 6px;
 }
 .test-status-bar.ok {
@@ -1094,7 +1094,7 @@ async function handleRunLiveToolCall() {
   border: 1px solid rgba(239, 68, 68, 0.25);
 }
 .status-indicator {
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 .live-code-block {
   max-height: 220px;

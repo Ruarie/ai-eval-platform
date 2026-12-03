@@ -54,8 +54,8 @@
 
         <div class="switch-row" style="margin-top: 14px">
           <div>
-            <div style="font-weight: 500; font-size: 13px">质量成功后自动压测 (先评后压)</div>
-            <div style="font-size: 12px; color: var(--text-tertiary)">评测 succeeded 后派生共享发压任务</div>
+            <div style="font-weight: 500; font-size: var(--font-size-md)">质量成功后自动压测 (先评后压)</div>
+            <div style="font-size: var(--font-size-sm); color: var(--text-tertiary)">评测 succeeded 后派生共享发压任务</div>
           </div>
           <n-switch v-model:value="spec.with_stress" />
         </div>
@@ -202,7 +202,7 @@ watch(
   gap: 6px;
 }
 .field-label {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 500;
   color: var(--text-secondary);
 }
@@ -210,7 +210,7 @@ watch(
   color: var(--accent-error);
 }
 .field-error {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--accent-error);
 }
 .form-row {

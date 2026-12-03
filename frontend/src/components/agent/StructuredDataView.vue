@@ -162,7 +162,7 @@ async function copyValue(): Promise<void> {
   border-radius: 10px;
   background: rgba(15, 23, 42, 0.52);
   color: var(--text-primary, #e2e8f0);
-  font-size: 13px;
+  font-size: var(--font-size-md);
   line-height: 1.55;
 }
 
@@ -173,7 +173,7 @@ async function copyValue(): Promise<void> {
 }
 
 .structured-data.compact {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .structured-head {
@@ -188,7 +188,7 @@ async function copyValue(): Promise<void> {
 
 .structured-title {
   color: var(--text-secondary, #94a3b8);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 650;
 }
 
@@ -198,7 +198,7 @@ async function copyValue(): Promise<void> {
   background: transparent;
   color: var(--accent-ai, #34d399);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 
@@ -211,7 +211,7 @@ async function copyValue(): Promise<void> {
   margin: 0;
   padding: 10px;
   color: var(--text-tertiary, #64748b);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .structured-field {
@@ -240,11 +240,11 @@ async function copyValue(): Promise<void> {
 .structured-table { width: 100%; border-collapse: collapse; text-align: left; }
 .structured-table th,
 .structured-table td { padding: 8px 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.1); vertical-align: top; overflow-wrap: anywhere; }
-.structured-table th { position: sticky; top: 0; background: rgba(15, 23, 42, 0.76); color: var(--text-secondary, #94a3b8); font-size: 12px; font-weight: 650; white-space: nowrap; }
+.structured-table th { position: sticky; top: 0; background: rgba(15, 23, 42, 0.76); color: var(--text-secondary, #94a3b8); font-size: var(--font-size-sm); font-weight: 650; white-space: nowrap; }
 .structured-table tr:last-child td { border-bottom: 0; }
 
 .structured-depth,
-.structured-omitted { color: var(--text-tertiary, #64748b); font-size: 12px; }
+.structured-omitted { color: var(--text-tertiary, #64748b); font-size: var(--font-size-sm); }
 .structured-omitted { margin: 0; padding: 8px 10px; }
 .structured-scalar { display: block; padding: 8px 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
 

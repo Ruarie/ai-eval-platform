@@ -40,7 +40,7 @@
       <div class="kb-col panel">
         <div class="row-between mb8">
           <span class="rail-label" style="margin: 0">知识文档（{{ docs.length }}）</span>
-          <button class="link-btn" style="font-size: 11px" @click="showUploadDocModal = true">+ 添加</button>
+          <button class="link-btn" style="font-size: var(--font-size-xs)" @click="showUploadDocModal = true">+ 添加</button>
         </div>
 
         <!-- 库无文档空态：对齐原型，不再渲染下方的切块预览区。 -->
@@ -79,12 +79,12 @@
         </div>
 
         <div class="row mb12" style="gap: 8px">
-          <select v-model="chunkSize" class="select" style="height: 30px; padding: 3px 24px 3px 10px; font-size: 12px; flex: 1">
+          <select v-model="chunkSize" class="select" style="height: 30px; padding: 3px 24px 3px 10px; font-size: var(--font-size-sm); flex: 1">
             <option :value="256">chunk 256</option>
             <option :value="512">chunk 512</option>
             <option :value="1024">chunk 1024</option>
           </select>
-          <select v-model="overlap" class="select" style="height: 30px; padding: 3px 24px 3px 10px; font-size: 12px; flex: 1">
+          <select v-model="overlap" class="select" style="height: 30px; padding: 3px 24px 3px 10px; font-size: var(--font-size-sm); flex: 1">
             <option :value="0">overlap 0</option>
             <option :value="64">overlap 64</option>
             <option :value="128">overlap 128</option>
@@ -137,7 +137,7 @@
           <input
             v-model="queryText"
             class="input mono"
-            style="font-size: 13px"
+            style="font-size: var(--font-size-md)"
             placeholder="输入测试 Query 问句..."
             @keyup.enter="handleQuery"
           />
@@ -146,7 +146,7 @@
           </button>
         </div>
 
-        <div class="row wrap mb12" style="gap: 6px; font-size: 12px">
+        <div class="row wrap mb12" style="gap: 6px; font-size: var(--font-size-sm)">
           <span class="tertiary">快速填充:</span>
           <span
             v-for="q in ['退款多久到账？', '如何修改默认结算账户？', '发票开具申请入口在哪里？', '连续输错支付密码怎么办？']"
@@ -226,7 +226,7 @@
               <span class="sim-track"><i :style="{ width: r.sim === null ? '0' : `${Math.round(r.sim * 100)}%` }"></i></span>
               <span class="mono small" style="width: 42px; text-align: right">{{ r.sim === null ? '—' : r.sim.toFixed(2) }}</span>
             </div>
-            <div class="ck-text" style="margin-top: 6px; font-size: 12px">{{ r.text }}</div>
+            <div class="ck-text" style="margin-top: 6px; font-size: var(--font-size-sm)">{{ r.text }}</div>
           </div>
         </div>
 
@@ -307,7 +307,7 @@
             style="padding: 12px 14px; border-radius: 10px"
           >
             <div class="row-between">
-              <span style="font-size: 13px; font-weight: 600">{{ g.name }}</span>
+              <span style="font-size: var(--font-size-md); font-weight: 600">{{ g.name }}</span>
               <span class="tag-soft" style="color: var(--c-kb)">v{{ g.version }}</span>
             </div>
             <div class="small tertiary mt8">
@@ -1053,7 +1053,7 @@ watch(() => route.query.kb_id, (value) => {
 .doc-item .d-name {
   display: block;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1063,13 +1063,13 @@ watch(() => route.query.kb_id, (value) => {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
   white-space: nowrap;
 }
 .doc-del {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
 }
 /* 快速填充 pill 悬停时染主色，对齐原型 quick-q-pill 交互。 */

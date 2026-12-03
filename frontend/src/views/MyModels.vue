@@ -10,7 +10,7 @@
       <div class="panel-title">
         <div class="row">
           <span>我的私有模型</span>
-          <span class="mono" style="font-size: 12px; color: var(--text-tertiary)">({{ personalProfiles.length }} 个)</span>
+          <span class="mono" style="font-size: var(--font-size-sm); color: var(--text-tertiary)">({{ personalProfiles.length }} 个)</span>
         </div>
         <div class="row">
           <button class="btn btn-primary btn-sm" @click="openCreate">
@@ -57,14 +57,14 @@
                 <span v-if="p.usages?.includes('agent')" class="tag-soft">可用于对话</span>
               </div>
             </td>
-            <td><span class="mono" style="font-size: 12px">{{ p.protocol }}</span></td>
-            <td><span class="mono" style="font-size: 12px">{{ p.model }}</span></td>
+            <td><span class="mono" style="font-size: var(--font-size-sm)">{{ p.protocol }}</span></td>
+            <td><span class="mono" style="font-size: var(--font-size-sm)">{{ p.model }}</span></td>
             <td>
               <span class="tag-soft" :class="p.has_api_key ? 'key-ok' : 'key-none'">
                 {{ p.has_api_key ? '已配置' : '未配置' }}
               </span>
             </td>
-            <td class="mono" style="font-size: 12px; color: var(--text-tertiary)">{{ formatTime(p.updated_at || p.created_at) }}</td>
+            <td class="mono" style="font-size: var(--font-size-sm); color: var(--text-tertiary)">{{ formatTime(p.updated_at || p.created_at) }}</td>
             <td style="text-align: right">
               <div class="row" style="justify-content: flex-end; gap: 8px">
                 <button class="link-btn" @click="openEdit(p)">编辑</button>
@@ -80,7 +80,7 @@
       <div class="panel-title">
         <div class="row">
           <span>平台公共模型</span>
-          <span class="mono" style="font-size: 12px; color: var(--text-tertiary)">({{ platformProfiles.length }} 个，只读)</span>
+          <span class="mono" style="font-size: var(--font-size-sm); color: var(--text-tertiary)">({{ platformProfiles.length }} 个，只读)</span>
         </div>
       </div>
       <p v-if="!profiles.some(p => p.is_builtin && p.has_api_key && p.base_url && p.model)" class="small tertiary">平台内置模型尚未配置，请联系管理员在服务器设置模型环境变量。旧平台模型仍可继续使用。</p>
@@ -102,8 +102,8 @@
                 <span v-if="p.is_builtin" class="tag-soft">内置 · 服务器配置</span>
               </div>
             </td>
-            <td><span class="mono" style="font-size: 12px">{{ p.protocol }}</span></td>
-            <td><span class="mono" style="font-size: 12px">{{ p.model }}</span></td>
+            <td><span class="mono" style="font-size: var(--font-size-sm)">{{ p.protocol }}</span></td>
+            <td><span class="mono" style="font-size: var(--font-size-sm)">{{ p.model }}</span></td>
             <td>
               <div class="row wrap" style="gap: 4px">
                 <span v-if="p.usages?.includes('agent')" class="kind-tag kind-rag">Agent</span>
@@ -212,12 +212,24 @@ onMounted(loadProfiles)
   max-width: 100%;
   box-sizing: border-box;
 }
+/* 大字号下标题和操作分行排列，宽表仅在面板内滚动。 */
+.my-models-page .panel {
+  min-width: 0;
+  overflow-x: auto;
+}
+.my-models-page .panel-title,
+.my-models-page .panel-title > .row {
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+}
 .model-name-cell {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
 }
 .key-ok {
   color: var(--accent-success, #10b981);

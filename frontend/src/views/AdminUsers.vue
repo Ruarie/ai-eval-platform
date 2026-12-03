@@ -33,7 +33,7 @@
         <div class="panel-title users-panel-title">
           <div class="row">
             <span>平台成员账号列表</span>
-            <span class="mono" style="font-size: 12px; color: var(--text-tertiary)">({{ filteredUsers.length }} / {{ users.length }} 个成员)</span>
+            <span class="mono" style="font-size: var(--font-size-sm); color: var(--text-tertiary)">({{ filteredUsers.length }} / {{ users.length }} 个成员)</span>
           </div>
 
           <div class="row">
@@ -106,7 +106,7 @@
                 <!-- 契约无 last_login_at/last_login_ip 字段，无数据显 — -->
                 {{ lastLoginText(u) }}
               </td>
-              <td class="mono" style="font-size: 12px; color: var(--text-tertiary)">
+              <td class="mono" style="font-size: var(--font-size-sm); color: var(--text-tertiary)">
                 {{ formatDate(u.created_at) }}
               </td>
               <td style="text-align: right">
@@ -449,7 +449,7 @@ onMounted(loadPage)
   background: color-mix(in srgb, var(--c-users) 20%, var(--bg-main));
   color: var(--c-users);
   font-weight: 700;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -468,11 +468,11 @@ onMounted(loadPage)
 }
 .user-uname {
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: var(--text-primary);
 }
 .user-dname {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-secondary);
 }
 /* 操作列：按钮不换行、不被压缩，避免「重置密码」被拆成单字堆叠 */

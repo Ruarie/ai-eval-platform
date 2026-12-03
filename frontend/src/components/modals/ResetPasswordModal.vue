@@ -114,7 +114,7 @@ async function handleReset() {
   gap: 6px;
 }
 .field-label {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 500;
   color: var(--text-secondary);
 }

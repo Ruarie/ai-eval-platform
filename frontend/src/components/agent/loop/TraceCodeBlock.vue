@@ -35,6 +35,6 @@ const tokens = computed(() => tokenize(source(props.value)))
 </script>
 
 <style scoped>
-.trace-code-block { max-height: 460px; overflow: auto; margin: 0; border: 1px solid #dfe5ee; border-radius: 8px; background: #fbfcff; padding: 14px 16px; color: #3c4d65; font: 14px/1.75 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+.trace-code-block { max-height: 460px; overflow: auto; margin: 0; border: 1px solid #dfe5ee; border-radius: 8px; background: #fbfcff; padding: 14px 16px; color: #3c4d65; font: var(--font-size-base)/1.75 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
 .trace-code-token.is-key { color: #7756ad; } .trace-code-token.is-string { color: #a24d4a; } .trace-code-token.is-number { color: #1d7c61; } .trace-code-token.is-literal { color: #2d69a5; } .trace-code-token.is-punctuation { color: #65758b; }
 </style>

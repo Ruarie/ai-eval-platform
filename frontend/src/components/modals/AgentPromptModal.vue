@@ -132,13 +132,13 @@ watch(
   gap: 14px;
 }
 .prompt-label {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 700;
   color: var(--text-primary, #111827);
 }
 .prompt-text :deep(textarea) {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: var(--font-size-base);
   line-height: 1.65;
 }
 .prompt-state {

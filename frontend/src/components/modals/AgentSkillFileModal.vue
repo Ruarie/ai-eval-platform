@@ -165,11 +165,11 @@ watch(
   border-radius: 8px;
   background: var(--bg-elevated, #f4f8f8);
   color: var(--text-primary, #111827);
-  font: 12px/1.65 var(--font-mono, ui-monospace, monospace);
+  font: var(--font-size-sm)/1.65 var(--font-mono, ui-monospace, monospace);
 }
 .skill-file-editor :deep(textarea) {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: var(--font-size-base);
   line-height: 1.65;
 }
 .skill-file-state {

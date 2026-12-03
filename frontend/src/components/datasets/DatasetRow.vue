@@ -208,7 +208,7 @@ function onSelectChange(field: string, event: Event) {
 /* 行内容样式：父视图 scoped 样式不作用于子组件，随组件携带一份。 */
 td {
   padding: 8px 12px;
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
   color: var(--text-primary);
   vertical-align: middle;
   border-bottom: 1px solid var(--border-subtle);
@@ -276,7 +276,7 @@ td {
 }
 
 .td-num {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-tertiary);
 }
 
@@ -297,7 +297,7 @@ td {
   align-items: center;
   word-break: break-word;
   line-height: 1.5;
-  font-size: 13.5px;
+  font-size: var(--font-size-base);
 }
 .cell-content.primary-text {
   font-weight: 500;
@@ -306,14 +306,14 @@ td {
 .cell-content.empty {
   color: var(--accent-warning);
   font-style: italic;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
 }
 .cell-content.placeholder {
   color: var(--text-tertiary);
 }
 .cell-content.mono-sm {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 :deep(.highlight-match) {
@@ -328,7 +328,7 @@ td {
   width: 100%;
   padding: 4px 7px;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--font-size-base);
   background: var(--bg-main);
   border: 1.5px solid var(--accent-ai);
   border-radius: 4px;
@@ -337,8 +337,8 @@ td {
   box-shadow: var(--focus-ring);
 }
 .inline-select {
-  height: 28px;
-  font-size: 12.5px;
+  min-height: 32px;
+  font-size: var(--font-size-base);
   padding: 1px 6px;
   border-radius: 4px;
   border: 1px solid var(--accent-ai);
@@ -357,13 +357,13 @@ td {
   background: var(--bg-elevated);
   color: var(--text-secondary);
   border: 1px solid var(--border-subtle);
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
 }
 .diff-badge {
   display: inline-block;
   padding: 1px 6px;
   border-radius: 4px;
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   font-weight: 500;
 }
 .diff-简单 { background: var(--t-cases); color: var(--c-cases); }
@@ -372,12 +372,12 @@ td {
 
 .status-tag-green {
   color: var(--c-cases, #047857);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--accent-success);
   font-weight: 500;
 }
 .status-tag-amber {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--accent-warning);
   font-weight: 500;
 }
@@ -387,7 +387,7 @@ td {
   border-radius: 4px;
   background: var(--t-cases);
   color: var(--c-cases);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
 }
 

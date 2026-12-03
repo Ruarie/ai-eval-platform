@@ -327,7 +327,7 @@
     </n-modal>
 
     <n-modal v-model:show="aiFill.show" preset="card" :title="`自动补全缺失字段 (${pendingCount} 行)`" class="center-dialog-card" style="width: 540px; max-width: calc(100vw - 32px)">
-      <p class="small" style="margin: 0 0 12px; color: var(--text-secondary); font-size: 13px">
+      <p class="small" style="margin: 0 0 12px; color: var(--text-secondary); font-size: var(--font-size-md)">
         系统将结合已有上下文及同数据集样本规律自动推导补全缺失的问句或标准答案。
       </p>
       <div class="field">
@@ -337,7 +337,7 @@
       <div class="form-row">
         <div class="field">
           <label class="field-label">补全范围</label>
-          <div class="row" style="gap: 14px; font-size: 13.5px; margin-top: 4px">
+          <div class="row" style="gap: 14px; font-size: var(--font-size-md); margin-top: 4px">
             <n-checkbox v-model:checked="aiFill.scopeQ">填补缺失问句</n-checkbox>
             <n-checkbox v-model:checked="aiFill.scopeR">填补缺失答案</n-checkbox>
           </div>
@@ -1821,7 +1821,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   outline: none;
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
   color: var(--text-primary);
 }
 
@@ -1854,7 +1854,7 @@ onUnmounted(() => {
   color: var(--text-primary);
 }
 .mode-context-panel p {
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
   color: var(--text-secondary);
   line-height: 1.6;
 }
@@ -1920,7 +1920,7 @@ onUnmounted(() => {
   min-width: 0;
 }
 .main-dataset-title {
-  font-size: 16.5px;
+  font-size: var(--font-size-chat);
   font-weight: 600;
   color: var(--text-primary);
   /* 超长数据集名以省略号收尾，不换行、不参与压缩。 */
@@ -1931,7 +1931,7 @@ onUnmounted(() => {
 }
 .version-tag {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   font-weight: 500;
   padding: 1px 7px;
   border-radius: 4px;
@@ -1941,7 +1941,7 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 .asset-type-badge {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   font-weight: 500;
   padding: 1px 7px;
   border-radius: 4px;
@@ -1951,7 +1951,7 @@ onUnmounted(() => {
 .type-gold { background: var(--t-profiles); color: var(--c-profiles); }
 
 .status-badge-amber {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   padding: 1px 7px;
   border-radius: 4px;
   background: var(--t-profiles);
@@ -1960,7 +1960,7 @@ onUnmounted(() => {
 }
 
 .breadcrumb-row {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-tertiary);
   display: flex;
   align-items: center;
@@ -1988,7 +1988,7 @@ onUnmounted(() => {
   height: 28px;
   padding-left: 26px;
   padding-right: 50px;
-  font-size: 12.5px;
+  font-size: var(--font-size-base);
   border-radius: 6px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
@@ -2005,7 +2005,7 @@ onUnmounted(() => {
 .grid-search-count {
   position: absolute;
   right: 18px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
 }
 
@@ -2026,7 +2026,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 500;
   border-radius: 6px;
   cursor: pointer;
@@ -2040,7 +2040,7 @@ onUnmounted(() => {
 .btn-sm {
   min-height: 26px;
   padding: 3px 10px;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
 }
 .btn-primary {
   background: var(--accent-solid);
@@ -2105,7 +2105,7 @@ onUnmounted(() => {
   font-weight: 700;
 }
 .shortcut-key {
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   font-family: var(--font-mono);
   padding: 0 4px;
   border-radius: 2px;
@@ -2142,7 +2142,7 @@ onUnmounted(() => {
   z-index: 5;
   background: var(--bg-elevated);
   padding: 10px 12px;
-  font-size: 12px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--text-secondary);
   text-align: left;
@@ -2151,7 +2151,7 @@ onUnmounted(() => {
 }
 .nordic-table td {
   padding: 8px 12px;
-  font-size: 13.5px;
+  font-size: var(--font-size-base);
   color: var(--text-primary);
   vertical-align: middle;
   border-bottom: 1px solid var(--border-subtle);
@@ -2170,7 +2170,7 @@ onUnmounted(() => {
   color: var(--text-tertiary);
 }
 .empty-message {
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
 }
 
 /* ─── 底部固定分页工具栏 (Table Pagination Bar) ─── */
@@ -2198,12 +2198,12 @@ onUnmounted(() => {
   place-items: center;
 }
 .empty-box h3 {
-  font-size: 17px;
+  font-size: var(--font-size-chat);
   font-weight: 600;
   color: var(--text-primary);
 }
 .empty-desc {
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
   color: var(--text-secondary);
   line-height: 1.6;
 }
@@ -2228,7 +2228,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: var(--text-tertiary);
 }
 .step-badge.active {
@@ -2246,7 +2246,7 @@ onUnmounted(() => {
   border: 1px solid var(--border-subtle);
   display: grid;
   place-items: center;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-family: var(--font-mono);
 }
 .step-badge.active .step-idx {
@@ -2282,7 +2282,7 @@ onUnmounted(() => {
 .tab-pill {
   flex: 1;
   padding: 5px 10px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   border: none;
   background: transparent;
   color: var(--text-secondary);
@@ -2298,7 +2298,7 @@ onUnmounted(() => {
 }
 
 .divider-title {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--text-secondary);
   margin: 8px 0 3px;
@@ -2318,7 +2318,7 @@ onUnmounted(() => {
   padding: 3px 6px;
   border: 1px solid transparent;
   background: transparent;
-  font-size: 13px;
+  font-size: var(--font-size-base);
   color: var(--text-primary);
 }
 .inline-input-clean:focus {

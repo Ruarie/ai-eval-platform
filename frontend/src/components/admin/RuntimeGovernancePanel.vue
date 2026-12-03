@@ -30,7 +30,7 @@
       </div>
       <label class="row" style="gap: 10px; align-items: center; cursor: pointer">
         <n-switch v-model:value="runtimeForm.strict_session_slot" />
-        <span style="font-weight: 600; font-size: 13.5px">严格会话占槽互斥：压测等长任务执行期间保持槽位独占</span>
+        <span style="font-weight: 600; font-size: var(--font-size-md)">严格会话占槽互斥：压测等长任务执行期间保持槽位独占</span>
       </label>
     </div>
 
@@ -153,12 +153,12 @@ onMounted(loadRuntimeSettings)
   gap: 4px;
 }
 .runtime-field .field-label {
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--text-primary, #111827);
 }
 .runtime-field .field-hint {
-  font-size: 11px;
+  font-size: var(--font-size-sm);
   color: var(--text-tertiary, #9ca3af);
   margin-top: 2px;
 }
@@ -186,12 +186,12 @@ onMounted(loadRuntimeSettings)
 }
 
 .btn-xs {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   padding: 3px 8px;
   border-radius: 5px;
 }
 .link-btn.small {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 /* 间距工具类：父视图 scoped 样式不作用到子组件，随组件携带。 */

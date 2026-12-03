@@ -783,7 +783,7 @@
             <n-input v-if="aiGen.target === 'new'" v-model:value="aiGen.newSetName" :input-props="{ 'aria-label': '新草稿名称' }" placeholder="输入新草稿名称" />
           </div>
           <div class="row-between mb8">
-            <span class="bold" style="font-size: 13.5px">候选用例列表 (共 {{ aiGen.candidates.length }} 条)</span>
+            <span class="bold" style="font-size: var(--font-size-md)">候选用例列表 (共 {{ aiGen.candidates.length }} 条)</span>
             <button class="link-btn" :disabled="aiGen.applying || !!aiGen.appliedToSetId" @click="toggleAllCandidates">全选 / 全不选</button>
           </div>
           <div class="candidate-list custom-scroll">

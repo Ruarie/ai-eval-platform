@@ -148,7 +148,7 @@ watch(
   padding: 12px 6px 12px 0;
   text-align: right;
   font-family: var(--font-mono, 'Fira Code', Consolas, Monaco, monospace);
-  font-size: 13px;
+  font-size: var(--font-size-md);
   line-height: 1.6;
   color: var(--text-tertiary, #9ca3af);
   background: var(--bg-elevated, #f4f8f8);
@@ -173,7 +173,7 @@ watch(
   background: var(--bg-main, #ffffff);
   color: var(--text-primary, #111827);
   font-family: var(--font-mono, 'Fira Code', Consolas, Monaco, monospace);
-  font-size: 13px;
+  font-size: var(--font-size-base);
   line-height: 1.6;
   tab-size: 4;
   white-space: pre;
@@ -193,7 +193,7 @@ watch(
   padding: 4px 14px;
   background: var(--bg-elevated, #f4f8f8);
   border-top: 1px solid var(--border-subtle, #e5e7eb);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary, #4b5563);
   font-family: var(--font-mono, monospace);
   user-select: none;
@@ -215,7 +215,7 @@ watch(
   background: var(--bg-main, #ffffff);
   border: 1px solid var(--border-subtle, #e5e7eb);
   border-radius: 4px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-secondary, #4b5563);
 }
 
@@ -225,7 +225,7 @@ watch(
   background: #e6f1ec;
   color: #1f5947;
   font-weight: 500;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 [data-theme='dark'] .status-lang {

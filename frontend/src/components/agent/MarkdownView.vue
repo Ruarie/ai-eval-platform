@@ -745,7 +745,7 @@ function handleContainerClick(e: MouseEvent): void {
 
 <style scoped>
 .markdown-view {
-  font-size: 15.5px;
+  font-size: var(--font-size-chat);
   line-height: 1.8;
   color: var(--text-primary, #111827);
   word-break: break-word;
@@ -766,7 +766,7 @@ function handleContainerClick(e: MouseEvent): void {
   color: #1f5947;
   font-weight: 700;
   margin-left: 3px;
-  font-size: 15px;
+  font-size: var(--font-size-base);
   vertical-align: baseline;
   animation: md-cursor-blink 0.8s infinite ease-in-out;
 }
@@ -783,7 +783,7 @@ function handleContainerClick(e: MouseEvent): void {
 /* 段落与文本排版 */
 :deep(.md-p) {
   margin: 0 0 14px;
-  font-size: 15.5px;
+  font-size: var(--font-size-chat);
   line-height: 1.8;
   letter-spacing: 0.01em;
 }
@@ -826,12 +826,12 @@ function handleContainerClick(e: MouseEvent): void {
   margin: 15px 0 8px;
 }
 :deep(.md-h4) {
-  font-size: 16px;
+  font-size: var(--font-size-base);
   margin: 12px 0 6px;
 }
 :deep(.md-h5),
 :deep(.md-h6) {
-  font-size: 15px;
+  font-size: var(--font-size-base);
   margin: 10px 0 6px;
   color: var(--text-secondary, #4b5563);
 }
@@ -856,7 +856,7 @@ function handleContainerClick(e: MouseEvent): void {
   background: #f0f6f3;
   border-radius: 0 8px 8px 0;
   color: #263d33;
-  font-size: 15px;
+  font-size: var(--font-size-base);
   line-height: 1.75;
 }
 [data-theme='dark'] :deep(.md-quote) {
@@ -868,7 +868,7 @@ function handleContainerClick(e: MouseEvent): void {
 /* 行内代码 */
 :deep(.md-inline-code) {
   font-family: var(--font-mono, "JetBrains Mono", "Fira Code", monospace);
-  font-size: 14px;
+  font-size: var(--font-size-base);
   background: #edf5f1;
   color: #1f5947;
   padding: 2.5px 7px;
@@ -901,7 +901,7 @@ function handleContainerClick(e: MouseEvent): void {
   color: #6ee7b7;
 }
 :deep(.link-arrow) {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   opacity: 0.8;
 }
 
@@ -913,7 +913,7 @@ function handleContainerClick(e: MouseEvent): void {
 :deep(.md-li-bullet) {
   list-style-type: disc;
   margin-bottom: 8px;
-  font-size: 15.5px;
+  font-size: var(--font-size-chat);
   line-height: 1.8;
 }
 :deep(.md-li-bullet::marker) {
@@ -925,7 +925,7 @@ function handleContainerClick(e: MouseEvent): void {
 :deep(.md-li-num) {
   list-style-type: decimal;
   margin-bottom: 8px;
-  font-size: 15.5px;
+  font-size: var(--font-size-chat);
   line-height: 1.8;
 }
 :deep(.md-li-num::marker) {
@@ -981,7 +981,7 @@ function handleContainerClick(e: MouseEvent): void {
 }
 :deep(.md-code-lang) {
   font-family: var(--font-mono, monospace);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: #1f5947;
   letter-spacing: 0.04em;
@@ -999,7 +999,7 @@ function handleContainerClick(e: MouseEvent): void {
   color: #4b5563;
   border-radius: 5px;
   padding: 3px 9px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
   transition: all 0.18s ease;
 }
@@ -1033,7 +1033,7 @@ function handleContainerClick(e: MouseEvent): void {
   margin: 0;
   padding: 12px 16px;
   font-family: var(--font-mono, "JetBrains Mono", "Fira Code", monospace);
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
   line-height: 1.65;
   color: #1e293b;
   overflow-x: auto;
@@ -1069,7 +1069,7 @@ function handleContainerClick(e: MouseEvent): void {
   color: #4b5563;
   border-radius: 5px;
   padding: 2.5px 8px;
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -1121,12 +1121,12 @@ function handleContainerClick(e: MouseEvent): void {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: var(--text-tertiary, #64748b);
   padding: 12px;
 }
 :deep(.md-mermaid-error-hint) {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: #d97706;
   padding: 12px;
 }
@@ -1157,7 +1157,7 @@ function handleContainerClick(e: MouseEvent): void {
 :deep(.md-table) {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: var(--font-size-base);
   line-height: 1.6;
   text-align: left;
 }
@@ -1168,7 +1168,7 @@ function handleContainerClick(e: MouseEvent): void {
   padding: 11px 16px;
   border-bottom: 2px solid #a3c2b5;
   white-space: nowrap;
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
 }
 [data-theme='dark'] :deep(.md-th) {
   background: rgba(22, 151, 122, 0.15);
@@ -1180,7 +1180,7 @@ function handleContainerClick(e: MouseEvent): void {
   padding: 10px 16px;
   border-bottom: 1px solid #e5e7eb;
   color: #1e293b;
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
 }
 [data-theme='dark'] :deep(.md-td) {
   color: #cbd5e1;
@@ -1213,7 +1213,7 @@ function handleContainerClick(e: MouseEvent): void {
   border: 1px solid #d8e2de;
   border-radius: 8px;
   color: #1e332a;
-  font-size: 14.5px;
+  font-size: var(--font-size-base);
 }
 [data-theme='dark'] :deep(.md-math-block) {
   background: rgba(255, 255, 255, 0.03);
@@ -1226,7 +1226,7 @@ function handleContainerClick(e: MouseEvent): void {
   background: #edf5f1;
   border-radius: 4px;
   color: #1f5947;
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
 }
 [data-theme='dark'] :deep(.md-inline-math) {
   background: rgba(22, 151, 122, 0.15);

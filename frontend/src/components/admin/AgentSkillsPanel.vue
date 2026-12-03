@@ -123,8 +123,8 @@
           <tbody>
             <tr v-for="s in filteredSkills" :key="s.id">
               <td>
-                <div style="font-weight: 600; font-size: 13px">{{ s.name }}</div>
-                <div class="mono small tertiary" style="font-size: 10px">{{ s.id }}</div>
+                <div style="font-weight: 600; font-size: var(--font-size-md)">{{ s.name }}</div>
+                <div class="mono small tertiary" style="font-size: var(--font-size-xs)">{{ s.id }}</div>
               </td>
               <td><span class="tag-soft">{{ skillKindLabel(s.kind) }}</span></td>
               <td class="small" style="color: var(--text-primary)">{{ s.summary }}</td>
@@ -416,17 +416,17 @@ onMounted(() => {
   flex: 1;
 }
 .skill-card-name {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 700;
   color: var(--text-primary, #111827);
 }
 .skill-scenario-tag {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary, #9ca3af);
   margin-top: 2px;
 }
 .skill-card-desc {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary, #4b5563);
   line-height: 1.5;
   min-height: 36px;
@@ -448,7 +448,7 @@ onMounted(() => {
   padding: 2px 6px;
   background: var(--bg-elevated, #f3f4f6);
   border-radius: 4px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
 }
 .tuning-k {
   color: var(--text-tertiary, #9ca3af);
@@ -462,7 +462,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 .cmd-label,
 .tools-label {
@@ -552,7 +552,7 @@ onMounted(() => {
   border: none;
   background: transparent;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
   border-radius: 6px;
   cursor: pointer;

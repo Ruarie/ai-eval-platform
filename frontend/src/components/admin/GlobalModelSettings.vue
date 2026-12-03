@@ -393,16 +393,16 @@ onMounted(loadRagModels)
   border-bottom: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
 }
 .rag-type-pill {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 700;
   color: var(--text-primary, #111827);
 }
 .rag-model-sub {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary, #9ca3af);
 }
 .key-status-badge {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   padding: 2px 8px;
   border-radius: 6px;
   font-weight: 500;
@@ -426,7 +426,7 @@ onMounted(loadRagModels)
   border-top: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
 }
 .rag-check-feedback {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
 }
 .rag-check-feedback.success {
   color: var(--accent-success, #10b981);

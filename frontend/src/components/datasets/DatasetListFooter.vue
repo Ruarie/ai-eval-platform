@@ -103,7 +103,7 @@ const totalPages = computed(() =>
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary);
   flex-wrap: wrap;
 }
@@ -112,11 +112,11 @@ const totalPages = computed(() =>
 }
 .pagination-pages {
   color: var(--text-tertiary);
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   margin-left: 4px;
 }
 .pagination-filter-tag {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   color: var(--accent-ai);
   background: color-mix(in srgb, var(--accent-ai) 10%, transparent);
   padding: 1px 7px;
@@ -124,7 +124,7 @@ const totalPages = computed(() =>
   border: 1px solid color-mix(in srgb, var(--accent-ai) 22%, transparent);
 }
 .pagination-selection-tag {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   color: var(--c-datasets);
   background: var(--t-datasets);
   padding: 1px 7px;
@@ -163,13 +163,13 @@ const totalPages = computed(() =>
   background: var(--accent-ai);
   color: #FFFFFF;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   padding: 1px 8px;
   border-radius: 12px;
 }
 .batch-dock-text {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: rgba(255, 255, 255, 0.85);
 }
 .batch-dock-actions {

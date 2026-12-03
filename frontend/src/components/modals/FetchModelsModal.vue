@@ -189,14 +189,14 @@ function handleBatchAdd() {
   gap: 2px;
 }
 .model-id-text {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--text-primary, #111827);
 }
 .model-sub-text {
   display: flex;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 .tag-owned {
   background: rgba(100, 116, 139, 0.12);
@@ -211,7 +211,7 @@ function handleBatchAdd() {
   padding: 32px;
   text-align: center;
   color: var(--text-tertiary, #94a3b8);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 .modal-footer-row {
   display: flex;
@@ -220,7 +220,7 @@ function handleBatchAdd() {
   width: 100%;
 }
 .btn-xs {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   padding: 3px 8px;
   border-radius: 4px;
 }

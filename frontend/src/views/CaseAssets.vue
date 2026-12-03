@@ -410,7 +410,7 @@ onMounted(load)
 .page-sub {
   margin: 6px 0 0;
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .page-actions {
@@ -442,7 +442,7 @@ onMounted(load)
 }
 
 .stat-card span {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary);
 }
 
@@ -487,7 +487,7 @@ onMounted(load)
 }
 
 .asset-name {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -500,7 +500,7 @@ onMounted(load)
   display: inline-flex;
   border-radius: 999px;
   padding: 1px 7px;
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   background: var(--bg-elevated);
   color: var(--text-secondary);
 }
@@ -522,7 +522,7 @@ onMounted(load)
   padding: 36px 12px;
   text-align: center;
   color: var(--text-tertiary);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .asset-detail-head {
@@ -536,7 +536,7 @@ onMounted(load)
 
 .asset-detail-head h3 {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--font-size-chat);
 }
 
 .asset-detail-tags {
@@ -555,7 +555,7 @@ onMounted(load)
   grid-template-columns: 88px minmax(0, 1fr);
   gap: 8px 12px;
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
 }
 
 .asset-kv dt {
@@ -611,7 +611,7 @@ onMounted(load)
 }
 
 .similar-main b {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -620,7 +620,7 @@ onMounted(load)
 .similar-score {
   flex-shrink: 0;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-tertiary);
 }
 

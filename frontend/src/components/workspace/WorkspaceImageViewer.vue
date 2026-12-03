@@ -253,7 +253,7 @@ function download(): void {
   padding: 8px 14px;
   background: var(--bg-elevated, #f4f8f8);
   border-bottom: 1px solid var(--border-subtle, #e5e7eb);
-  font-size: 13px;
+  font-size: var(--font-size-md);
   user-select: none;
   flex-wrap: wrap;
   gap: 8px;
@@ -277,7 +277,7 @@ function download(): void {
   border: 1px solid var(--border-subtle, #e5e7eb);
   background: var(--bg-main, #ffffff);
   color: var(--text-primary, #111827);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -304,7 +304,7 @@ function download(): void {
   text-align: center;
   font-family: var(--font-mono, monospace);
   color: var(--text-secondary, #4b5563);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
 }
 
@@ -313,7 +313,7 @@ function download(): void {
   align-items: center;
   gap: 8px;
   color: var(--text-secondary, #4b5563);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .meta-sep {

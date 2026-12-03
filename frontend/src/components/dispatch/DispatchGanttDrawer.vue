@@ -6,10 +6,10 @@
         <span class="dock-title-text font-bold">先评后压全链路编排甘特图</span>
         <span class="dock-subtitle tertiary small">（多阶段流转与父子派生闭环）</span>
       </div>
-      <div class="row" style="gap: 8px; font-size: 11px; margin-left: auto; margin-right: 12px">
+      <div class="row" style="gap: 8px; font-size: var(--font-size-xs); margin-left: auto; margin-right: 12px">
         <span v-for="lg in legend" :key="lg.label" class="row" style="gap: 4px; align-items: center">
           <i class="gantt-dot" :style="{ background: lg.color }"></i>
-          <span class="tertiary" style="font-size: 10px">{{ lg.label }}</span>
+          <span class="tertiary" style="font-size: var(--font-size-xs)">{{ lg.label }}</span>
         </span>
       </div>
       <button class="dock-toggle-btn" :title="collapsed ? '展开甘特抽屉' : '收折甘特抽屉'">
@@ -31,9 +31,9 @@
           @click="emit('open-task', row.id)"
         >
           <div class="gantt-name">
-            <span v-if="row.isChild" class="tertiary" style="font-size: 10px">↳ 派生压测</span>
+            <span v-if="row.isChild" class="tertiary" style="font-size: var(--font-size-xs)">↳ 派生压测</span>
             <KindTag :kind="row.kind" />
-            <span class="mono gantt-tid" style="font-size: 10.5px">{{ row.shortId }}</span>
+            <span class="mono gantt-tid" style="font-size: var(--font-size-xs)">{{ row.shortId }}</span>
           </div>
           <div class="gantt-track">
             <div
@@ -124,7 +124,7 @@ void props
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-primary);
 }
 .dock-ico {
@@ -232,7 +232,7 @@ void props
 .gantt-axis {
   display: flex;
   justify-content: space-between;
-  font-size: 9.5px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
   padding: 0 4px 2px 160px;
 }
@@ -282,7 +282,7 @@ void props
   transition: left 0.6s ease, width 0.6s ease;
 }
 .gantt-bar-text {
-  font-size: 8.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: #fff;
   white-space: nowrap;

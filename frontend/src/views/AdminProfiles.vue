@@ -148,7 +148,7 @@ function switchTab(key: TabKey) {
   border: none;
   background: transparent;
   color: var(--text-secondary, #6b7280);
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
   font-weight: 500;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -180,13 +180,13 @@ function switchTab(key: TabKey) {
   min-width: 0;
 }
 .panel-title-text {
-  font-size: 15px;
+  font-size: var(--font-size-lg);
   font-weight: 700;
   color: var(--text-primary, #111827);
   letter-spacing: -0.01em;
 }
 .panel-count-pill {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   font-family: var(--font-mono);
   color: var(--text-tertiary, #9ca3af);
   background: var(--bg-elevated, #f3f4f6);
@@ -213,7 +213,7 @@ function switchTab(key: TabKey) {
   border: none;
   background: transparent;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
   border-radius: 6px;
   cursor: pointer;
@@ -253,16 +253,16 @@ function switchTab(key: TabKey) {
   border-bottom: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
 }
 .rag-type-pill {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 700;
   color: var(--text-primary, #111827);
 }
 .rag-model-sub {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary, #9ca3af);
 }
 .key-status-badge {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   padding: 2px 8px;
   border-radius: 6px;
   font-weight: 500;
@@ -286,7 +286,7 @@ function switchTab(key: TabKey) {
   border-top: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
 }
 .rag-check-feedback {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
 }
 .rag-check-feedback.success {
   color: var(--accent-success, #10b981);
@@ -312,18 +312,18 @@ function switchTab(key: TabKey) {
    Tab 5：运行时治理（面板已拆分，保留其它 Tab 复用的规则）
    ═══════════════════════════════════════════════════════════════ */
 .panel-section-title {
-  font-size: 14.5px;
+  font-size: var(--font-size-base);
   font-weight: 700;
   color: var(--text-primary, #111827);
   margin-bottom: 4px;
 }
 .runtime-field .field-label {
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--text-primary, #111827);
 }
 .runtime-field .field-hint {
-  font-size: 11px;
+  font-size: var(--font-size-sm);
   color: var(--text-tertiary, #9ca3af);
   margin-top: 2px;
 }
@@ -343,11 +343,11 @@ function switchTab(key: TabKey) {
   width: 100%;
 }
 .btn-xs {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   padding: 3px 8px;
   border-radius: 5px;
 }
 .link-btn.small {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 </style>

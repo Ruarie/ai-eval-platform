@@ -20,8 +20,8 @@
         <div v-if="task.progress" class="panel" style="margin-top: 14px">
           <div class="panel-title">当前进度</div>
           <div class="row-between mb8">
-            <span class="mono" style="font-size: 13px">{{ task.progress.done }}/{{ task.progress.total }}</span>
-            <span style="font-size: 12px; color: var(--text-secondary)">{{ task.progress.message }}</span>
+            <span class="mono" style="font-size: var(--font-size-md)">{{ task.progress.done }}/{{ task.progress.total }}</span>
+            <span style="font-size: var(--font-size-sm); color: var(--text-secondary)">{{ task.progress.message }}</span>
           </div>
           <div class="progress-bar">
             <i :style="{ width: `${progressPercent}%` }"></i>
@@ -32,9 +32,9 @@
         <div class="panel" style="margin-top: 14px">
           <div class="panel-title" @click="showConfig = !showConfig" style="cursor: pointer">
             <span>配置快照</span>
-            <span style="font-size: 12px; color: var(--text-tertiary)">{{ showConfig ? '折叠' : '展开' }}</span>
+            <span style="font-size: var(--font-size-sm); color: var(--text-tertiary)">{{ showConfig ? '折叠' : '展开' }}</span>
           </div>
-          <pre v-if="showConfig" class="code" style="max-height: 200px; font-size: 11px">{{ JSON.stringify(task.config || {}, null, 2) }}</pre>
+          <pre v-if="showConfig" class="code" style="max-height: 200px; font-size: var(--font-size-xs)">{{ JSON.stringify(task.config || {}, null, 2) }}</pre>
         </div>
 
         <!-- 事件时间线 -->
@@ -48,10 +48,10 @@
               :class="ev.level === 'error' ? 'err' : ev.level === 'ok' || ev.event === 'finish' ? 'ok' : 'info'"
             >
               <div class="tl-time">{{ ev.ts }}</div>
-              <div style="font-weight: 500; font-size: 13px">{{ ev.message }}</div>
+              <div style="font-weight: 500; font-size: var(--font-size-md)">{{ ev.message }}</div>
             </div>
           </div>
-          <div v-else style="font-size: 12px; color: var(--text-tertiary); text-align: center; padding: 12px">
+          <div v-else style="font-size: var(--font-size-sm); color: var(--text-tertiary); text-align: center; padding: 12px">
             暂无事件记录
           </div>
         </div>
@@ -166,12 +166,12 @@ watch(() => props.show, (val) => {
   border-bottom: 1px solid var(--border-subtle);
 }
 .td-meta {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
   margin-top: 6px;
 }
 .td-parent {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--c-tasks);
   margin-top: 4px;
 }
@@ -195,7 +195,7 @@ watch(() => props.show, (val) => {
 }
 .tl-item {
   position: relative;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 .tl-item::before {
   content: '';
@@ -219,7 +219,7 @@ watch(() => props.show, (val) => {
 }
 .tl-time {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
   margin-bottom: 2px;
 }

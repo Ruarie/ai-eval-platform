@@ -69,15 +69,15 @@ async function copy() {
 </script>
 
 <style scoped>
-.json-tree { position: relative; color: #42536a; font: 14px/1.72 var(--font-mono); }
+.json-tree { position: relative; color: #42536a; font: var(--font-size-base)/1.72 var(--font-mono); }
 .json-row { display: flex; min-width: max-content; align-items: baseline; padding: 1px 0; white-space: pre; }
 .json-root-indent { display: inline-block; width: 18px; flex: 0 0 18px; }
-.json-toggle { display: inline-flex; width: 20px; height: 22px; flex: 0 0 20px; align-items: center; justify-content: center; border: 0; border-radius: 4px; background: transparent; padding: 0; color: #6d7b90; font-size: 11px; cursor: pointer; }
+.json-toggle { display: inline-flex; width: 20px; height: 22px; flex: 0 0 20px; align-items: center; justify-content: center; border: 0; border-radius: 4px; background: transparent; padding: 0; color: #6d7b90; font-size: var(--font-size-xs); cursor: pointer; }
 .json-toggle:hover, .json-toggle:focus-visible { background: #e8edfb; color: #4e58b8; outline: 0; }
 .json-children { margin-left: 9px; border-left: 1px solid #dce4ee; padding-left: 6px; }
 .json-closing { min-width: max-content; padding-left: 20px; }
 .json-key { color: #7756ad; } .json-punctuation { color: #65758b; } .json-value.is-string { color: #a24d4a; } .json-value.is-number { color: #1d7c61; } .json-value.is-boolean { color: #2d69a5; } .json-value.is-null { color: #8a629b; }
 .json-collapsed { color: #7d8999; }
-.json-copy { position: absolute; top: 0; right: 0; border: 0; border-radius: 5px; background: #f4f6fb; padding: 3px 7px; color: #5564a6; font: 12px/1.45 inherit; cursor: pointer; }
+.json-copy { position: absolute; top: 0; right: 0; border: 0; border-radius: 5px; background: #f4f6fb; padding: 3px 7px; color: #5564a6; font: var(--font-size-sm)/1.45 inherit; cursor: pointer; }
 .json-copy:hover { background: #e9edff; }
 </style>

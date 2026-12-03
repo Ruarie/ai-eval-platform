@@ -67,7 +67,7 @@ function goBack() {
 
 .not-found-desc {
   margin: 0 0 24px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   line-height: 1.7;
   color: var(--text-secondary);
 }

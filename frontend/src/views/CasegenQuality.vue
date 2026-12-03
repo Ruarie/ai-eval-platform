@@ -327,7 +327,7 @@ onMounted(load)
 .page-sub {
   margin: 6px 0 0;
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .page-actions {
@@ -350,7 +350,7 @@ onMounted(load)
   color: var(--text-secondary);
   padding: 5px 10px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 
@@ -385,13 +385,13 @@ onMounted(load)
 
 .kpi-label {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary);
 }
 
 .kpi-hint {
   margin-top: 3px;
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
 }
 
@@ -413,7 +413,7 @@ onMounted(load)
 
 .panel-head h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 
 .panel-head p {
@@ -424,13 +424,13 @@ onMounted(load)
   padding: 48px 20px;
   text-align: center;
   color: var(--text-tertiary);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .empty-inline {
   padding: 18px 4px;
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .trend {
@@ -473,7 +473,7 @@ onMounted(load)
 }
 
 .trend-label {
-  font-size: 9px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
   white-space: nowrap;
   transform: rotate(-45deg);
@@ -487,7 +487,7 @@ onMounted(load)
 }
 
 .model-name {
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
 }
 
@@ -505,7 +505,7 @@ onMounted(load)
   padding: 5px 8px;
   border-radius: 6px;
   background: var(--bg-elevated);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .status-count {
@@ -521,7 +521,7 @@ onMounted(load)
   grid-template-columns: 100px minmax(0, 1fr) 36px;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   margin-bottom: 5px;
 }
 
@@ -556,7 +556,7 @@ onMounted(load)
   display: inline-flex;
   border-radius: 999px;
   padding: 1px 7px;
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   background: var(--bg-elevated);
   color: var(--text-secondary);
 }
@@ -572,7 +572,7 @@ onMounted(load)
 
 .link {
   color: var(--accent-ai);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 @media (max-width: 1100px) {

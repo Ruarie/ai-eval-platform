@@ -138,7 +138,7 @@ function clearFieldError(key: string) {
   gap: 6px;
 }
 .field-label {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 500;
   color: var(--text-secondary);
 }
@@ -146,7 +146,7 @@ function clearFieldError(key: string) {
   color: var(--accent-error);
 }
 .field-error {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--accent-error);
 }
 </style>

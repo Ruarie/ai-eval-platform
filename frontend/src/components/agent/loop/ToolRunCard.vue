@@ -23,15 +23,15 @@ const emit = defineEmits<{ respond: [InteractionRecord, Data] }>()
 .tool-run{border:1px solid var(--border);border-radius:10px;background:var(--bg-card);margin:10px 0;font-family:var(--font-body)}
 .tool-run>summary{display:flex;align-items:center;gap:10px;padding:12px;cursor:pointer;list-style:none}
 .tool-run>summary:after{content:'⌄';color:var(--text-tertiary)}
-.tool-title{flex:1;min-width:0;font-size:13px;font-weight:620}
+.tool-title{flex:1;min-width:0;font-size:var(--font-size-md);font-weight:620}
 .tool-title small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-secondary)}
-.tool-state{font-size:11px;color:var(--c-agent)}
+.tool-state{font-size:var(--font-size-xs);color:var(--c-agent)}
 .failed .tool-state,.outcome_unknown .tool-state{color:var(--c-profiles)}
 .tool-body{padding:0 16px 14px}
-.tool-body h4{font-size:12px;color:var(--text-secondary);margin:10px 0 5px}
-.tool-body pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto;border:1px solid var(--border-subtle);background:var(--bg-elevated);padding:10px;border-radius:6px;color:var(--text-primary);font:12px/1.65 var(--font-mono);font-variant-numeric:tabular-nums}
+.tool-body h4{font-size:var(--font-size-sm);color:var(--text-secondary);margin:10px 0 5px}
+.tool-body pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto;border:1px solid var(--border-subtle);background:var(--bg-elevated);padding:10px;border-radius:6px;color:var(--text-primary);font:var(--font-size-sm)/1.65 var(--font-mono);font-variant-numeric:tabular-nums}
 .tool-body section:first-child pre{color:var(--text-primary);background:var(--bg-elevated)}
-.tool-body p{font-size:12px;color:var(--text-secondary)}
+.tool-body p{font-size:var(--font-size-sm);color:var(--text-secondary)}
 .raw-result{margin-top:8px}
-.raw-result>summary{cursor:pointer;color:var(--text-tertiary);font-size:12px}
+.raw-result>summary{cursor:pointer;color:var(--text-tertiary);font-size:var(--font-size-sm)}
 </style>

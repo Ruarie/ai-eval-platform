@@ -90,7 +90,7 @@
 
             <div class="field">
               <label class="field-label">生成字段目标</label>
-              <div class="row wrap" style="gap: 16px; font-size: 13.5px">
+              <div class="row wrap" style="gap: 16px; font-size: var(--font-size-md)">
                 <n-checkbox v-model:checked="aiGen.genRef">标准答案 Reference</n-checkbox>
                 <n-checkbox v-model:checked="aiGen.genCtx">注入上下文 Context</n-checkbox>
                 <n-checkbox v-model:checked="aiGen.genTags">业务标签 Tags</n-checkbox>
@@ -100,7 +100,7 @@
 
           <div v-show="aiGen.step === 2" class="drawer-body">
             <div class="row-between mb8">
-              <span class="bold" style="font-size: 13.5px">候选项列表 (共 {{ aiGen.candidates.length }} 条，可就地微调)</span>
+              <span class="bold" style="font-size: var(--font-size-md)">候选项列表 (共 {{ aiGen.candidates.length }} 条，可就地微调)</span>
               <button class="link-btn" @click="toggleAllCandidates">全选 / 全不选</button>
             </div>
             <div class="preview-box custom-scroll">

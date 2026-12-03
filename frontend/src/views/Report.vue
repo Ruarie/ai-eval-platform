@@ -50,7 +50,7 @@
             <KindTag :kind="report.kind" />
             <span style="font-size: 18px; font-weight: 700">{{ report.title || '评测报告' }}</span>
           </div>
-          <div class="mono mt8" style="font-size: 11.5px; color: var(--text-tertiary)">
+          <div class="mono mt8" style="font-size: var(--font-size-xs); color: var(--text-tertiary)">
             报告 ID: {{ report.id }} · 关联任务: {{ report.task_id }} · 生成时间: {{ formatDateTime(report.created_at) }}
           </div>
         </div>
@@ -79,7 +79,7 @@
       <div v-if="report.child_stress_report_id" class="cascade-banner">
         <div class="row">
           <span class="kind-tag kind-stress">先评后压</span>
-          <span style="font-size: 13.5px; font-weight: 500">
+          <span style="font-size: var(--font-size-md); font-weight: 500">
             该质量评测成功后已自动派生发压任务（任务 ID: {{ report.child_stress_task_id }}）
           </span>
         </div>
@@ -92,7 +92,7 @@
       <div v-if="report.kind === 'stress' && report.parent_report_id" class="cascade-banner">
         <div class="row">
           <span class="badge badge-succeeded">继承自质量评测</span>
-          <span style="font-size: 13.5px; font-weight: 500">
+          <span style="font-size: var(--font-size-md); font-weight: 500">
             本压测报告继承自质量评测（父报告 ID: {{ report.parent_report_id }}<template v-if="report.parent_task_id"> · 任务 ID: {{ report.parent_task_id }}</template>）
           </span>
         </div>
@@ -110,7 +110,7 @@
             <thead>
               <tr>
                 <th style="width: 160px">评估维度 / 指标</th>
-                <th v-for="s in normalizedScores" :key="s.profile" class="mono" style="font-size: 13px; font-weight: 600">
+                <th v-for="s in normalizedScores" :key="s.profile" class="mono" style="font-size: var(--font-size-md); font-weight: 600">
                   {{ s.profile_name || s.profile }}
                 </th>
               </tr>
@@ -124,31 +124,31 @@
               </tr>
               <tr>
                 <td style="font-weight: 500">全等率 (Exact Match)</td>
-                <td v-for="s in normalizedScores" :key="s.profile" class="mono" style="font-size: 14px">
+                <td v-for="s in normalizedScores" :key="s.profile" class="mono" style="font-size: var(--font-size-base)">
                   {{ s.exact !== undefined ? s.exact.toFixed(2) : '—' }}
                 </td>
               </tr>
               <tr>
                 <td style="font-weight: 500">ROUGE-L 相似度</td>
-                <td v-for="s in normalizedScores" :key="s.profile" class="mono" style="font-size: 14px">
+                <td v-for="s in normalizedScores" :key="s.profile" class="mono" style="font-size: var(--font-size-base)">
                   {{ s.rouge_l !== undefined ? s.rouge_l.toFixed(2) : '—' }}
                 </td>
               </tr>
               <tr>
                 <td style="font-weight: 500">请求失败率</td>
-                <td v-for="s in normalizedScores" :key="s.profile" class="mono" style="font-size: 14px" :style="(s.fail_rate ?? 0) > 0.05 ? 'color: var(--accent-error)' : ''">
+                <td v-for="s in normalizedScores" :key="s.profile" class="mono" style="font-size: var(--font-size-base)" :style="(s.fail_rate ?? 0) > 0.05 ? 'color: var(--accent-error)' : ''">
                   {{ s.fail_rate !== undefined ? (s.fail_rate * 100).toFixed(1) + '%' : '—' }}
                 </td>
               </tr>
               <tr>
                 <td style="font-weight: 500">平均端到端延迟</td>
-                <td v-for="s in normalizedScores" :key="s.profile" class="mono" style="font-size: 14px">
+                <td v-for="s in normalizedScores" :key="s.profile" class="mono" style="font-size: var(--font-size-base)">
                   {{ s.latency ?? '—' }}
                 </td>
               </tr>
               <tr v-if="report.scores?.some((s) => s.judge !== undefined)">
                 <td style="font-weight: 600">大模型裁判打分 (Judge)</td>
-                <td v-for="s in normalizedScores" :key="s.profile" class="mono" style="font-size: 16px; font-weight: 700; color: var(--c-agent)">
+                <td v-for="s in normalizedScores" :key="s.profile" class="mono" style="font-size: var(--font-size-base); font-weight: 700; color: var(--c-agent)">
                   {{ s.judge !== undefined ? s.judge + ' 分' : '—' }}
                 </td>
               </tr>
@@ -158,12 +158,12 @@
           <!-- 基线对比横幅 -->
           <div v-if="report.baseline" class="baseline-banner mt16">
             <div class="row">
-              <span style="font-size: 13px; font-weight: 500">基线对比：{{ report.baseline.name || `任务 #${report.baseline.task_id}` }}</span>
+              <span style="font-size: var(--font-size-md); font-weight: 500">基线对比：{{ report.baseline.name || `任务 #${report.baseline.task_id}` }}</span>
               <span class="delta-badge" :class="report.baseline.delta >= 0 ? 'pos' : 'neg'">
                 Δ {{ report.baseline.delta > 0 ? '+' : '' }}{{ (report.baseline.delta * 100).toFixed(1) }}%
               </span>
             </div>
-            <span style="font-size: 12px; color: var(--text-secondary)">
+            <span style="font-size: var(--font-size-sm); color: var(--text-secondary)">
               {{ report.baseline.delta >= 0
                 ? `主指标 contain 相对基线提升 ${(report.baseline.delta * 100).toFixed(1)}pp。`
                 : `主指标 contain 相对基线退化 ${Math.abs(report.baseline.delta * 100).toFixed(1)}pp，建议排查分歧样本。` }}
@@ -185,16 +185,16 @@
             </div>
             <span v-if="hasJudgeScores" class="badge badge-succeeded">Judge 开启</span>
           </div>
-          <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 12px">
+          <div style="font-size: var(--font-size-md); color: var(--text-secondary); margin-bottom: 12px">
             打分准则：{{ report.judge_info.criteria }}
           </div>
-          <div class="info-strip" style="line-height: 1.6; font-size: 13px; margin-bottom: 14px">
+          <div class="info-strip" style="line-height: 1.6; font-size: var(--font-size-md); margin-bottom: 14px">
             <b>综合诊断结论：</b> {{ report.judge_info.reasoning_summary }}
           </div>
 
           <div class="judge-breakdown-grid">
             <div v-for="s in report.scores" :key="s.profile" class="judge-col">
-              <div style="font-weight: 600; font-size: 13px; margin-bottom: 8px">{{ s.profile_name || s.profile }}</div>
+              <div style="font-weight: 600; font-size: var(--font-size-md); margin-bottom: 8px">{{ s.profile_name || s.profile }}</div>
               <div class="judge-dim-row">
                 <div class="judge-dim-card">
                   <div class="judge-dim-val">{{ s.judge_breakdown?.accuracy ?? '—' }}</div>
@@ -242,9 +242,9 @@
               <div class="sample-models-grid">
                 <div class="model-pred-box" :class="{ err: item.p1?.err_code }">
                   <div class="row-between mb8">
-                    <span class="mono" style="font-weight: 600; font-size: 12px">{{ report.scores?.[0]?.profile_name || 'Model 1' }}</span>
+                    <span class="mono" style="font-weight: 600; font-size: var(--font-size-sm)">{{ report.scores?.[0]?.profile_name || 'Model 1' }}</span>
                     <div class="row" style="gap: 6px">
-                      <span class="mono" style="font-size: 11px; color: var(--text-tertiary)">{{ item.p1?.lat }}</span>
+                      <span class="mono" style="font-size: var(--font-size-xs); color: var(--text-tertiary)">{{ item.p1?.lat }}</span>
                       <span v-if="item.p1?.err_code" class="status-tag-err">{{ item.p1.err_code }}</span>
                       <span class="badge" :class="item.p1?.score === 1.0 ? 'badge-succeeded' : 'badge-failed'">{{ item.p1?.score === 1.0 ? '✓ 包含' : '✕ 未包含' }}</span>
                     </div>
@@ -254,9 +254,9 @@
 
                 <div v-if="item.p2" class="model-pred-box" :class="{ err: item.p2?.err_code }">
                   <div class="row-between mb8">
-                    <span class="mono" style="font-weight: 600; font-size: 12px">{{ report.scores?.[1]?.profile_name || 'Model 2' }}</span>
+                    <span class="mono" style="font-weight: 600; font-size: var(--font-size-sm)">{{ report.scores?.[1]?.profile_name || 'Model 2' }}</span>
                     <div class="row" style="gap: 6px">
-                      <span class="mono" style="font-size: 11px; color: var(--text-tertiary)">{{ item.p2?.lat }}</span>
+                      <span class="mono" style="font-size: var(--font-size-xs); color: var(--text-tertiary)">{{ item.p2?.lat }}</span>
                       <span v-if="item.p2?.err_code" class="status-tag-err">{{ item.p2.err_code }}</span>
                       <span class="badge" :class="item.p2?.score === 1.0 ? 'badge-succeeded' : 'badge-failed'">{{ item.p2?.score === 1.0 ? '✓ 包含' : '✕ 未包含' }}</span>
                     </div>
@@ -269,9 +269,9 @@
               <div v-if="hasRawPayload(item)" style="margin-top: 10px">
                 <button class="link-btn" @click="toggleRaw(item.row)">{{ isRawExpanded(item.row) ? '收起 raw' : '展开 raw' }}</button>
                 <div v-if="isRawExpanded(item.row)">
-                  <div class="mono mt8" style="font-size: 11px; color: var(--text-tertiary)">Judge 裁判推理归因：</div>
-                  <div style="font-size: 12.5px; color: var(--text-secondary); margin: 4px 0 8px">{{ item.judge_reason || '—' }}</div>
-                  <div class="mono" style="font-size: 11px; color: var(--text-tertiary)">HTTP Raw Request / Response Inspector:</div>
+                  <div class="mono mt8" style="font-size: var(--font-size-xs); color: var(--text-tertiary)">Judge 裁判推理归因：</div>
+                  <div style="font-size: var(--font-size-sm); color: var(--text-secondary); margin: 4px 0 8px">{{ item.judge_reason || '—' }}</div>
+                  <div class="mono" style="font-size: var(--font-size-xs); color: var(--text-tertiary)">HTTP Raw Request / Response Inspector:</div>
                   <pre class="raw-box">{{ sampleRawJson(item) }}</pre>
                 </div>
               </div>
@@ -359,7 +359,7 @@
             </div>
           </div>
 
-          <div class="mt8" style="font-size: 12px; color: var(--text-tertiary)">
+          <div class="mt8" style="font-size: var(--font-size-sm); color: var(--text-tertiary)">
             {{ report.hit_note || '注：样本中未配置 expected_doc_ids 的行未计入 Hit Rate@K 命中率分母。' }}
           </div>
         </div>
@@ -392,14 +392,14 @@
             </div>
           </div>
 
-          <div v-if="report.sla_p99_ms" class="panel" style="background: var(--bg-elevated); font-size: 13px">
+          <div v-if="report.sla_p99_ms" class="panel" style="background: var(--bg-elevated); font-size: var(--font-size-md)">
             <div class="row-between mb8">
               <span>SLA 阈值判定 (P99 ≤ {{ report.sla_p99_ms }}ms):</span>
               <span class="badge" :class="report.sla_met ? 'badge-succeeded' : 'badge-failed'">
                 {{ report.sla_met ? '✓ SLA 达标' : '✕ 未达标' }}
               </span>
             </div>
-            <div v-if="report.knee" style="font-size: 12px; color: var(--text-secondary)">
+            <div v-if="report.knee" style="font-size: var(--font-size-sm); color: var(--text-secondary)">
               拐点分析: {{ report.knee }}
             </div>
           </div>
@@ -414,8 +414,8 @@
 
       <!-- 配置快照页脚 -->
       <div class="panel" style="background: var(--bg-elevated)">
-        <div class="panel-title" style="font-size: 13px; margin-bottom: 8px">运行参数快照 (Config Snapshot)</div>
-        <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.6">
+        <div class="panel-title" style="font-size: var(--font-size-md); margin-bottom: 8px">运行参数快照 (Config Snapshot)</div>
+        <div style="font-size: var(--font-size-sm); color: var(--text-secondary); line-height: 1.6">
           <span class="mono">{{ report.snapshot ? JSON.stringify(report.snapshot) : '—' }}</span>
         </div>
       </div>
@@ -423,7 +423,7 @@
 
     <!-- 加载中与加载失败空态（不保留任何默认报告对象） -->
     <div v-else-if="loading" class="empty" style="min-height: 320px">
-      <div style="font-size: 13px; color: var(--text-tertiary)">报告加载中…</div>
+      <div style="font-size: var(--font-size-md); color: var(--text-tertiary)">报告加载中…</div>
     </div>
     <EmptyState
       v-else
@@ -736,7 +736,7 @@ watch(reportId, () => loadReport())
 .delta-badge {
   font-family: var(--font-mono);
   font-weight: 700;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   padding: 2px 8px;
   border-radius: 6px;
 }
@@ -774,12 +774,12 @@ watch(reportId, () => loadReport())
 }
 .judge-dim-val {
   font-family: var(--font-mono);
-  font-size: 16px;
+  font-size: var(--font-size-base);
   font-weight: 700;
   color: var(--c-agent);
 }
 .judge-dim-label {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-secondary);
   margin-top: 2px;
 }
@@ -795,7 +795,7 @@ watch(reportId, () => loadReport())
   border: 0;
   background: transparent;
   padding: 4px 12px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   border-radius: 6px;
   cursor: pointer;
   color: var(--text-secondary);
@@ -824,18 +824,18 @@ watch(reportId, () => loadReport())
   margin-bottom: 8px;
 }
 .sample-no {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   color: var(--c-datasets);
 }
 .sample-q {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 600;
   flex: 1;
 }
 
 .sample-ref {
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary);
   margin-bottom: 12px;
   background: var(--bg-elevated);
@@ -864,7 +864,7 @@ watch(reportId, () => loadReport())
   background: rgba(239, 68, 68, 0.04);
 }
 .pred-text {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   line-height: 1.5;
   color: var(--text-primary);
 }
@@ -876,7 +876,7 @@ watch(reportId, () => loadReport())
   gap: 4px;
   padding: 2px 6px;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   font-family: var(--font-mono);
   background: rgba(239, 68, 68, 0.12);
@@ -891,7 +891,7 @@ watch(reportId, () => loadReport())
   border-radius: 8px;
   padding: 10px 12px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.6;
   max-height: 180px;
   overflow-y: auto;

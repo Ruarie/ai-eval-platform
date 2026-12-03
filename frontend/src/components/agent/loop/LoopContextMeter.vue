@@ -215,7 +215,7 @@ function formatTokens(value: number): string {
   justify-content: space-between;
   gap: 12px;
   color: #303a48;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 20px;
 }
 .meter-header strong:last-child {
@@ -248,7 +248,7 @@ function formatTokens(value: number): string {
   align-items: center;
   column-gap: 6px;
   color: #667385;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 16px;
 }
 .meter-dot,
@@ -276,13 +276,13 @@ function formatTokens(value: number): string {
   display: block;
   margin-top: 9px;
   color: #8994a1;
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
 }
 .meter-detail > p {
   margin: 0;
   color: #6f7b89;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 @media (max-width: 560px) {
   .meter-detail {

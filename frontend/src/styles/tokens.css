@@ -1,6 +1,6 @@
 /* ============================================================
    AI 测试与评估平台 — 唯一设计令牌来源 (tokens.css)
-   来源：设计规范 V1.2 §8；布局：规范 §8.3 + 原型方案 §1
+   来源：设计规范 V1.16 §8；布局：规范 §8.3 + 原型方案 §1
 
    约定：本文件是全站 CSS 变量的**唯一**定义处（此前 base.css 重复定义并
    覆盖本文件，导致两套值互相打架）。新增/调整颜色、字体、间距、圆角一律
@@ -71,6 +71,15 @@
   --font-mono: 'Cascadia Mono', 'JetBrains Mono', 'Sarasa Mono SC', 'Microsoft YaHei UI',
     ui-monospace, monospace;
   --font-chat: var(--font-body);
+
+  /* 统一字阶：rem 跟随浏览器默认字号；手机只调整排布，不缩小可读文字。 */
+  --font-size-xs: 0.8125rem;   /* 13px：时间、版本与次要元信息 */
+  --font-size-sm: 0.875rem;    /* 14px：说明、状态与紧凑辅助文字 */
+  --font-size-md: 0.9375rem;   /* 15px：标签、导航与小号控件 */
+  --font-size-base: 1rem;     /* 16px：正文、表格与输入框 */
+  --font-size-chat: 1.0625rem; /* 17px：智能体与用户对话正文 */
+  --font-size-lg: 1.125rem;   /* 18px：分区标题 */
+  --font-size-xl: 1.25rem;    /* 20px：页面标题 */
 
   /* ── 间距 / 圆角（新增页面优先使用，逐步替换硬编码 px） ─ */
   --space-1: 4px;

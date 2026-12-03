@@ -189,33 +189,33 @@ onMounted(load)
 .usage-page { display: flex; flex-direction: column; gap: 16px; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .page-head h1 { margin: 0; font-size: 22px; }
-.page-sub { margin: 6px 0 0; color: var(--text-tertiary); font-size: 12px; }
+.page-sub { margin: 6px 0 0; color: var(--text-tertiary); font-size: var(--font-size-sm); }
 .page-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .range-switch { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elevated); }
-.range-btn { border: none; background: transparent; color: var(--text-secondary); padding: 5px 10px; border-radius: 6px; font-size: 12px; cursor: pointer; }
+.range-btn { border: none; background: transparent; color: var(--text-secondary); padding: 5px 10px; border-radius: 6px; font-size: var(--font-size-sm); cursor: pointer; }
 .range-btn.active { background: var(--bg-main); color: var(--accent-ai); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08); }
 .kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
 .kpi { border: 1px solid var(--border); border-radius: 10px; background: var(--bg-main); padding: 12px 14px; display: flex; flex-direction: column; gap: 3px; }
 .kpi b { font-size: 22px; line-height: 1.1; }
-.kpi span { font-size: 12px; color: var(--text-secondary); }
+.kpi span { font-size: var(--font-size-sm); color: var(--text-secondary); }
 .panel { border: 1px solid var(--border); border-radius: 12px; background: var(--bg-main); padding: 14px 16px; }
 .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-.panel-head h3 { margin: 0; font-size: 14px; }
+.panel-head h3 { margin: 0; font-size: var(--font-size-base); }
 .panel-head p { margin: 4px 0 0; }
-.usage-state { padding: 48px 20px; text-align: center; color: var(--text-tertiary); font-size: 13px; }
-.empty-inline { padding: 18px 4px; color: var(--text-tertiary); font-size: 12px; }
+.usage-state { padding: 48px 20px; text-align: center; color: var(--text-tertiary); font-size: var(--font-size-md); }
+.empty-inline { padding: 18px 4px; color: var(--text-tertiary); font-size: var(--font-size-sm); }
 .trend { display: flex; align-items: flex-end; gap: 4px; height: 160px; padding-top: 8px; overflow-x: auto; }
 .trend-col { flex: 1; min-width: 8px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 5px; }
 .trend-bar { width: 100%; max-width: 26px; min-height: 2px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--accent-ai) 70%, transparent); }
-.trend-label { font-size: 9px; color: var(--text-tertiary); white-space: nowrap; transform: rotate(-45deg); transform-origin: center; }
+.trend-label { font-size: var(--font-size-xs); color: var(--text-tertiary); white-space: nowrap; transform: rotate(-45deg); transform-origin: center; }
 .two-col { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; }
-.model-name { font-size: 12.5px; font-weight: 600; }
-.user-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) 130px; gap: 8px; align-items: center; padding: 6px 2px; border-bottom: 1px solid var(--border-subtle); font-size: 12px; }
+.model-name { font-size: var(--font-size-sm); font-weight: 600; }
+.user-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) 130px; gap: 8px; align-items: center; padding: 6px 2px; border-bottom: 1px solid var(--border-subtle); font-size: var(--font-size-sm); }
 .user-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.user-meta { color: var(--text-tertiary); font-size: 11px; }
+.user-meta { color: var(--text-tertiary); font-size: var(--font-size-xs); }
 .user-bar { height: 6px; border-radius: 999px; background: var(--bg-elevated); overflow: hidden; }
 .user-bar i { display: block; height: 100%; border-radius: 999px; background: color-mix(in srgb, var(--accent-ai) 70%, transparent); }
-.link { color: var(--accent-ai); font-size: 12px; }
+.link { color: var(--accent-ai); font-size: var(--font-size-sm); }
 @media (max-width: 1100px) { .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .two-col { grid-template-columns: 1fr; } }
 @media (max-width: 700px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .trend { height: 130px; } .trend-label { display: none; } }
 </style>

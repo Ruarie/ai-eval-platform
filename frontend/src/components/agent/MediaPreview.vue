@@ -59,7 +59,7 @@ const open = ref(false)
   position: absolute;
   right: 8px;
   bottom: 8px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: #e2e8f0;
   background: rgba(15, 23, 42, 0.72);
   padding: 2px 8px;
@@ -73,7 +73,7 @@ const open = ref(false)
   padding: 0 2px;
 }
 .media-name {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -81,7 +81,7 @@ const open = ref(false)
 }
 .media-download {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--accent-ai, #10b981);
   text-decoration: none;
 }

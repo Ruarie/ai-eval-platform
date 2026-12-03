@@ -1752,7 +1752,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   gap: 6px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 500;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -1841,7 +1841,7 @@ onBeforeUnmount(() => {
 }
 
 .selector-label {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 500;
   color: var(--text-secondary, #4b5563);
 }
@@ -1852,7 +1852,7 @@ onBeforeUnmount(() => {
   background: var(--bg-elevated, #f4f8f8);
   border: 1px solid var(--border-subtle, #e5e7eb);
   color: var(--text-primary, #111827);
-  font-size: 13px;
+  font-size: var(--font-size-base);
   font-weight: 500;
   outline: none;
   cursor: pointer;
@@ -1872,7 +1872,7 @@ onBeforeUnmount(() => {
 .status-pill {
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 
@@ -1899,7 +1899,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .meter-title {
@@ -1913,7 +1913,7 @@ onBeforeUnmount(() => {
 
 .meter-count {
   color: var(--text-tertiary, #9ca3af);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .meter-track {
@@ -1984,7 +1984,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--text-primary, #111827);
   white-space: nowrap;
@@ -2005,12 +2005,12 @@ onBeforeUnmount(() => {
 }
 
 .form-hint {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
 }
 .readonly-pill {
   margin-left: 6px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   padding: 1px 6px;
   border-radius: 5px;
   border: 1px solid var(--border-subtle);
@@ -2066,7 +2066,7 @@ onBeforeUnmount(() => {
   background: var(--bg-main, #ffffff);
   border: 1px solid var(--border-subtle, #e5e7eb);
   color: var(--text-primary, #111827);
-  font-size: 12.5px;
+  font-size: var(--font-size-base);
   outline: none;
   box-sizing: border-box;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
@@ -2091,7 +2091,7 @@ onBeforeUnmount(() => {
   right: 20px;
   top: 13px;
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-tertiary, #9ca3af);
 }
 
@@ -2121,7 +2121,7 @@ onBeforeUnmount(() => {
   padding: 32px 16px;
   text-align: center;
   color: var(--text-tertiary, #9ca3af);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .tree-node-row {
@@ -2129,7 +2129,7 @@ onBeforeUnmount(() => {
   align-items: center;
   height: 30px;
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: var(--text-secondary, #4b5563);
   user-select: none;
   position: relative;
@@ -2160,7 +2160,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 9px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary, #9ca3af);
   transition: transform 0.15s ease;
 }
@@ -2184,7 +2184,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   font-family: var(--font-mono, monospace);
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
 }
 
 .node-hover-actions {
@@ -2202,7 +2202,7 @@ onBeforeUnmount(() => {
   background: transparent;
   border: none;
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   padding: 2px 4px;
   border-radius: 4px;
   opacity: 0.75;
@@ -2271,7 +2271,7 @@ onBeforeUnmount(() => {
 .hero-desc {
   margin: 0;
   color: var(--text-secondary, #4b5563);
-  font-size: 14px;
+  font-size: var(--font-size-base);
   line-height: 1.6;
 }
 
@@ -2305,7 +2305,7 @@ onBeforeUnmount(() => {
 
 .shortcut-key {
   font-family: var(--font-mono, monospace);
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: #1f5947;
 }
@@ -2315,7 +2315,7 @@ onBeforeUnmount(() => {
 }
 
 .shortcut-desc {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary, #4b5563);
 }
 
@@ -2327,7 +2327,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 .quick-create-hint {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-tertiary);
 }
 
@@ -2362,7 +2362,7 @@ onBeforeUnmount(() => {
 }
 
 .file-top-path {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: var(--text-primary, #111827);
   font-weight: 600;
   overflow: hidden;
@@ -2372,14 +2372,14 @@ onBeforeUnmount(() => {
 
 .dirty-badge {
   color: var(--accent-warning, #f59e0b);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   margin-left: 4px;
   white-space: nowrap;
 }
 
 .media-badge {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: #10b981;
   background: rgba(16, 185, 129, 0.12);
@@ -2390,7 +2390,7 @@ onBeforeUnmount(() => {
 }
 
 .file-size-tag {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-secondary, #4b5563);
   padding: 1px 6px;
   background: var(--bg-main, #ffffff);
@@ -2418,7 +2418,7 @@ onBeforeUnmount(() => {
   border: none;
   background: transparent;
   color: var(--text-secondary, #4b5563);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   border-radius: 4px;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -2450,7 +2450,7 @@ onBeforeUnmount(() => {
   color: var(--text-tertiary, #9ca3af);
   border-radius: 6px;
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   transition: all 0.15s ease;
 }
 
@@ -2477,7 +2477,7 @@ onBeforeUnmount(() => {
   background: rgba(255, 255, 255, 0.75);
   backdrop-filter: blur(2px);
   color: var(--text-secondary, #4b5563);
-  font-size: 13px;
+  font-size: var(--font-size-md);
   z-index: 10;
 }
 
@@ -2554,7 +2554,7 @@ onBeforeUnmount(() => {
 
 .binary-tip {
   color: var(--text-secondary, #4b5563);
-  font-size: 14px;
+  font-size: var(--font-size-base);
   max-width: 400px;
   margin: 0;
 }
@@ -2562,7 +2562,7 @@ onBeforeUnmount(() => {
 .binary-meta {
   display: flex;
   gap: 16px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-tertiary, #9ca3af);
 }
 
@@ -2603,14 +2603,14 @@ onBeforeUnmount(() => {
 
 .modal-title {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--font-size-base);
   color: var(--text-primary, #111827);
   font-weight: 600;
 }
 
 .modal-subtitle {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: var(--text-secondary, #4b5563);
   line-height: 1.5;
 }
@@ -2622,7 +2622,7 @@ onBeforeUnmount(() => {
 }
 
 .form-group label {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
   color: var(--text-secondary, #4b5563);
 }
@@ -2644,7 +2644,7 @@ onBeforeUnmount(() => {
   border: 0;
   border-bottom: 1px solid var(--border, #e5e7eb);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: inherit;
 }
 
@@ -2653,7 +2653,7 @@ onBeforeUnmount(() => {
 }
 
 .exec-hint {
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   color: var(--text-tertiary);
   line-height: 1.6;
   margin: 6px 0 10px;
@@ -2661,7 +2661,7 @@ onBeforeUnmount(() => {
 
 .exec-preview p {
   margin: 4px 0;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .exec-code {
@@ -2670,7 +2670,7 @@ onBeforeUnmount(() => {
   background: rgba(15, 23, 42, 0.05);
   border-radius: 8px;
   padding: 10px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-all;
@@ -2683,7 +2683,7 @@ onBeforeUnmount(() => {
   background: var(--bg-main, #ffffff);
   border: 1px solid var(--border-subtle, #e5e7eb);
   color: var(--text-primary, #111827);
-  font-size: 13px;
+  font-size: var(--font-size-base);
   outline: none;
   box-sizing: border-box;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;

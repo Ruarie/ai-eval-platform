@@ -607,7 +607,7 @@ async function handleSave() {
 </script>
 
 <style scoped>
-.url-mode{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary)}
+.url-mode{display:flex;align-items:center;gap:8px;font-size:var(--font-size-sm);color:var(--text-secondary)}
 .advanced-toggle { align-self: flex-start; }
 .advanced-settings { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border-color); }
 
@@ -628,7 +628,7 @@ async function handleSave() {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 500;
   color: var(--text-secondary);
 }
@@ -671,15 +671,15 @@ async function handleSave() {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary);
 }
 .tab-intro-text b {
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 .key-status-badge {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   padding: 1px 6px;
   border-radius: 4px;
 }

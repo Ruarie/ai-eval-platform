@@ -235,7 +235,7 @@
         </thead>
         <tbody>
           <tr v-for="p in filteredProfiles" :key="p.id">
-            <td style="font-weight: 600; font-size: 13.5px">
+            <td style="font-weight: 600; font-size: var(--font-size-md)">
               <span class="row" style="gap: 8px; align-items: center">
                 <span>{{ p.name }}</span>
                 <span v-if="p.id === selectedAgentProfileId" class="tag-soft agent-core-tag">核心驱动</span>
@@ -252,7 +252,7 @@
               </span>
             </td>
             <td>
-              <span class="mono" style="font-size: 12px">{{ p.protocol }}</span>
+              <span class="mono" style="font-size: var(--font-size-sm)">{{ p.protocol }}</span>
             </td>
             <td>
               <span class="row model-id-cell">
@@ -264,7 +264,7 @@
               <span class="mono window-tag">{{ formatContextWindow(p.context_window) }}</span>
             </td>
             <td>
-              <span class="mono" style="font-size: 11.5px; color: var(--text-secondary)">{{ p.base_url }}</span>
+              <span class="mono" style="font-size: var(--font-size-xs); color: var(--text-secondary)">{{ p.base_url }}</span>
               <span v-if="p.full_url" class="url-mode-tag">完整 URL</span>
             </td>
             <td>
@@ -614,7 +614,7 @@ onMounted(loadProfiles)
   flex: 1 1 320px;
 }
 .agent-default-badge {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   color: var(--c-profiles, #1f5947);
   background: var(--t-profiles, rgba(22, 151, 122, 0.1));
@@ -632,16 +632,16 @@ onMounted(loadProfiles)
 }
 .agent-default-content.empty {
   color: var(--text-tertiary, #9ca3af);
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
 }
 .agent-default-name {
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--text-primary, #111827);
   white-space: nowrap;
 }
 .agent-default-model {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary, #4b5563);
   background: var(--bg-elevated, #f3f4f6);
   padding: 2px 7px;
@@ -649,7 +649,7 @@ onMounted(loadProfiles)
   white-space: nowrap;
 }
 .agent-default-url-tag {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary, #9ca3af);
 }
 .agent-default-controls {
@@ -731,7 +731,7 @@ onMounted(loadProfiles)
   flex-wrap: wrap;
 }
 .vendor-name {
-  font-size: 14.5px;
+  font-size: var(--font-size-base);
   font-weight: 700;
   color: var(--text-primary, #111827);
   overflow: hidden;
@@ -739,7 +739,7 @@ onMounted(loadProfiles)
   white-space: nowrap;
 }
 .vendor-count-badge {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   background: var(--t-profiles, #fef3c7);
   color: var(--c-profiles, #b45309);
   padding: 1.5px 7px;
@@ -748,7 +748,7 @@ onMounted(loadProfiles)
   border: 1px solid rgba(180, 83, 9, 0.15);
 }
 .vendor-url {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary, #9ca3af);
   margin-top: 2px;
   overflow: hidden;
@@ -820,7 +820,7 @@ onMounted(loadProfiles)
   flex: 0 0 auto;
 }
 .model-chip-name {
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--text-primary, #111827);
   overflow: hidden;
@@ -830,7 +830,7 @@ onMounted(loadProfiles)
 .provider-cell-name {
   overflow: hidden;
   color: var(--text-secondary, #4b5563);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -842,7 +842,7 @@ onMounted(loadProfiles)
 .model-id-cell .mono {
   min-width: 0;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -853,7 +853,7 @@ onMounted(loadProfiles)
   border: 1px solid var(--c-profiles);
   border-radius: 999px;
   padding: 1.5px 8px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -864,7 +864,7 @@ onMounted(loadProfiles)
   border: 1px solid rgba(56, 132, 255, 0.28);
   border-radius: 999px;
   padding: 1.5px 8px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
 }
 .scope-personal-tag {
@@ -873,14 +873,14 @@ onMounted(loadProfiles)
   border: 1px solid rgba(150, 106, 255, 0.3);
   border-radius: 999px;
   padding: 1.5px 8px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   white-space: nowrap;
 }
 .model-chip-meta {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   flex-wrap: wrap;
 }
 .model-id-tag {
@@ -911,7 +911,7 @@ onMounted(loadProfiles)
   background: var(--t-profiles, rgba(22, 151, 122, 0.1));
   color: var(--c-profiles, #1f5947);
   padding: 1px 5px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-family: var(--font-mono);
 }
 .window-tag {
@@ -919,7 +919,7 @@ onMounted(loadProfiles)
   background: var(--bg-elevated, #f3f4f6);
   color: var(--text-secondary, #4b5563);
   border-radius: 4px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 .model-chip-card.is-agent-core .window-tag {
   background: var(--bg-main);
@@ -940,7 +940,7 @@ onMounted(loadProfiles)
 }
 .model-chip-bottom .link-btn {
   color: var(--c-agent);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
   transition: color 0.15s ease;
 }
@@ -960,7 +960,7 @@ onMounted(loadProfiles)
   align-items: center;
   gap: 4px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   padding: 2px 7px;
   border-radius: 5px;
   cursor: pointer;
@@ -1001,7 +1001,7 @@ onMounted(loadProfiles)
 
 
 .panel-count-pill {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   font-family: var(--font-mono);
   color: var(--text-tertiary, #9ca3af);
   background: var(--bg-elevated, #f3f4f6);
@@ -1015,7 +1015,7 @@ onMounted(loadProfiles)
   border: none;
   background: transparent;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
   border-radius: 6px;
   cursor: pointer;

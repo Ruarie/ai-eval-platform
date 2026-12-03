@@ -33,7 +33,7 @@
             <button class="zoom-btn mono" title="重置视图（双击画布同效）" @click="resetView">{{ Math.round(view.k * 100) }}%</button>
             <button class="zoom-btn" title="放大" @click="zoomBy(1.18)">+</button>
           </span>
-          <button class="btn btn-secondary btn-sm" style="font-size: 11px" @click="resetView">⊡ 居中</button>
+          <button class="btn btn-secondary btn-sm" style="font-size: var(--font-size-xs)" @click="resetView">⊡ 居中</button>
         </div>
       </div>
 
@@ -117,7 +117,7 @@
       </div>
 
       <!-- 图例 -->
-      <div class="row mt12" style="gap: 14px; font-size: 11px; flex-wrap: wrap">
+      <div class="row mt12" style="gap: 14px; font-size: var(--font-size-xs); flex-wrap: wrap">
         <span class="row" style="gap: 5px; align-items: center"><i class="legend-line" style="background: repeating-linear-gradient(90deg, var(--text-tertiary) 0 3px, transparent 3px 7px)"></i><span class="tertiary">内核编排链路</span></span>
         <span class="row" style="gap: 5px; align-items: center"><i class="legend-line" style="background: var(--accent-ai)"></i><span class="tertiary">执行分发链路</span></span>
         <span class="row" style="gap: 5px; align-items: center"><i class="legend-dot" style="background: var(--accent-ai)"></i><span class="tertiary">数据流粒子</span></span>
@@ -1406,7 +1406,7 @@ onBeforeUnmount(() => {
   border-radius: 5px;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
   transition: background .12s ease, color .12s ease;
 }
@@ -1449,7 +1449,7 @@ onBeforeUnmount(() => {
     border-radius: 10px;
   }
   .panel-title {
-    font-size: 14px;
+    font-size: var(--font-size-lg);
   }
   .panel-title .small {
     display: none;
