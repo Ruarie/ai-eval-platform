@@ -1,6 +1,8 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
+> 版本：V2.62 ｜ 审查日期：2026-12-03（任务中心收敛为用例页生成记录：移除独立页面与导航，旧 `/tasks` 及任务 ID 深链映射至 `/cases?view=records&record_task_id=`，不误触发集合定位。服务端统一分页查询全员 testcase 任务与本人页面生成/对比/评审作业，未知进度不估算、错误安全投影；停用任务与报告只读保留。候选恢复复用原需求/策略快照与审核向导，保护未保存草稿和候选；重试二次确认、新建作业并复查当前权限/评审修订。人工采纳同事务以可选 `source_job_id` 关联最后一次保存的集合，仅作导航，不作来源或质量证据。契约见 API V2.81、PRD V1.76、设计规范 V1.18、Agent 文档 V1.7.21；无 WS/数据库增量或迁移，不改 Agent 工具、Skill 正文、Worker 模型接线和入库门禁。隔离门禁：API 2838 passed/92 skipped，Worker 89 passed/1 skipped，API/shared ruff 通过；前端 typecheck/build 通过、lint 0 error（65 条存量 warning）、单测 195/195、CI=1 E2E 238/238；生成记录后端专项 34/34、分页等待专项连续 3 次通过，迁移链唯一 head `f1a2b3c4d5e6`。本地真实组件明暗与手机预览不访问生产或真实模型；发布状态以远端提交、流水线与线上版本核验为准，不改生产配置/业务数据。）
+>
 > 版本：V2.61 ｜ 审查日期：2026-12-03（用例页八字段与五分类：主表、详情、AI 候选和 Excel 前八业务列统一为模块、子模块、测试点描述、用例描述、前提条件、操作步骤、预期结果、用例分类，复用既有 module/submodule/feature_point/name/precondition/steps/expected/priority。新建选项与新生成提示只列 HX/FHX/BJ/BL/YC，旧 ZD 及早期分类原值保留，不自动重分类；六策略独立用于生成、自检与去重。子模块贯通行内/详情编辑、保存、候选追加与改存草稿；编号固定、内部横向滚动、资源树可收起，长正文四行预览/全文展开及只读详情，不缩小正文字阶。Excel 新表头同序且兼容旧别名，编号/策略/测试类型/运行态与扩展数据保留，示例按字段投影。修复键盘 Enter 开始编辑后被 keyup 立即结束的问题，网格按键不接管搜索/按钮。契约见 API V2.80、PRD V1.75、设计规范 V1.17、Agent 文档 V1.7.20；无 REST/WS/数据库增量或迁移，不改运行时 Skill 正文、模型接线、精确去重及入库质量门禁。发布前验证结果见文末，发布状态以流水线与线上版本核验为准；不改生产配置/业务数据。）
 >
 > 版本：V2.60 ｜ 审查日期：2026-12-02（停用 Skill 清理与用例生成技能优化：删除基准评测、知识库评测、压测三个模板及注册/选择/前端引用，知识库检索与历史任务/报告保留。唯一 `skill-testcase` 升级 2.0，强化真实来源、分段阅读、需求/测试分支、可执行步骤/可判定预期、确认入队与审核证据边界；具备 `task.create` 的主 AgentLoop 每回合实际注入一次不可变正文/修订快照，只读专家/子专家不加载，管理员编辑下回合生效，真实 Skill 用量与记忆分开归因。仅完整匹配首次发布或上一版的旧默认模板才升级，定制副本保留；升级/编辑/审计恢复共用线程与 Linux 旁路文件写锁，锁内复查指纹，禁止并发覆盖。契约见 API V2.79、PRD V1.74、Agent 文档 V1.7.19，无 REST/WS/数据库增量或迁移。门禁：API 2788 passed/99 skipped，Worker 89 passed/1 skipped，API/shared ruff 通过；前端 typecheck/build 通过、lint 0 error（65 条存量 warning）、单测 189/189、CI=1 e2e 188/188；技能相关回归 90/90 含跨进程互斥和两个历史默认版本，git diff --check 通过。上述为发布前隔离回归，尚未据此声明真实模型质量通过或生产部署成功；未改生产配置/业务数据。）
@@ -210,6 +212,7 @@
 | 需求基线与覆盖 | MVP 已交付：编号抽取、基线确认、用例绑定、覆盖率与自动关联候选；不改用例正文与 revision | `backend/shared/requirements.py`、`backend/api/app/routers/requirements.py` |
 | 用例评审与版本 | MVP 已交付：人工评审请求/结论/评论、AI 历史、版本快照/diff/回滚新草稿；评审状态独立于 status | `backend/api/app/routers/case_reviews.py`、`backend/shared/case_review.py` |
 | 用例质量看板 | MVP 已交付：运行/生成/确认/采纳率/成功率/AI 均分与按天/模型/状态/模块分布；只读聚合 | `backend/api/app/routers/metrics.py`、`frontend/src/views/CasegenQuality.vue` |
+| 用例生成记录 | 用例页侧面板统一查询全员 testcase 任务和本人的页面生成/对比/评审，服务端筛选分页；真实结果恢复、二次确认重试、停用历史只读与旧链接兼容；不合并执行队列、不自动采纳或入库 | `backend/api/app/services/generation_records.py`、`frontend/src/components/drawers/GenerationRecordsDrawer.vue` |
 | 需求变更分析 | MVP 已交付：基线版本链、版本 diff、受影响用例集/用例；只读分析，不自动改用例 | `backend/api/app/requirement_change_service.py`、`frontend/src/components/drawers/RequirementCoverageDrawer.vue` |
 | 用例资产库 | MVP 已交付：确认物化、跨集合检索、标签、文本查重、历史回填；不做自动合并/复制 | `backend/api/app/case_asset_service.py`、`frontend/src/views/CaseAssets.vue` |
 | 站内通知 | MVP 已交付：任务生成/失败、评审指派/结论通知；顶栏未读与通知页；无外发渠道 | `backend/api/app/notification_service.py`、`frontend/src/components/notifications/NotificationBell.vue` |
@@ -509,3 +512,17 @@ except AppError as exc:
 - `docs/AI测试与评估平台-API.md`、`AI测试与评估平台-PRD.md`、`AI测试与评估平台-设计规范.md`、`AI测试与评估平台-Agent开发文档.md`：对应字段键、布局、生成与兼容边界。
 
 发布前验证：API 全量 2804 passed/92 skipped，Worker 89 passed/1 skipped，API/shared ruff 通过；前端 typecheck/build 通过，lint 0 error（65 条存量 warning），单测 193/193、CI=1 E2E 217/217（包含最终多行测试点详情复跑）；部署单测 39/39，迁移链唯一 head `f1a2b3c4d5e6`，`git diff --check` 通过。开发验收时生产地址的浏览器直访被环境拦截，视觉验收使用本地隔离样例；不把本地测试和截图当作真实模型质量或生产部署证据。发布状态以远端提交、流水线与线上版本核验为准，不改生产配置/业务数据。
+
+## V2.62 修改代码文件与作用清单（2026-12-03）
+
+- `backend/api/app/services/generation_records.py`：两类记录 SQL UNION 后统一排序/计数/筛选分页，私有作业隔离、软删集合裁剪、安全进度/错误/需求快照和采纳关联行锁。
+- `backend/api/app/routers/cases.py`、`schemas/cases.py`：固定记录查询、作业详情快照、重试入队、评审当前 revision 共用校验与可选 `source_job_id` 同事务采纳关联。
+- `frontend/src/components/drawers/GenerationRecordsDrawer.vue`、`utils/generationRecords.ts`、`api/http.ts`、`api/types.ts`：真实状态/进度、按页刷新、乱序保护、按需详情/恢复、二次确认重试/取消及只读历史。
+- `frontend/src/views/Cases.vue`、`styles/views/cases.css`：全状态入口、旧深链隔离、候选快照恢复与新草稿默认采纳，保护已有编辑、未保存批次和在途保存；保持表格内部滚动与可读字阶。
+- `frontend/src/router/index.ts`、`layouts/MainLayout.vue`、`components/search/GlobalSearch.vue`、`components/agent/loop/AgentWorkspace.vue`、`views/Dispatch.vue`、`views/ModelCompare.vue`、`components/dispatch/{DispatchOverlays,DispatchGanttDrawer}.vue`：移除任务导航、兼容旧路由、更新真实任务/集合链接；删除无调用的 `views/Tasks.vue`，历史数据未删除。
+- `frontend/src/components/drawers/TaskDetailDrawer.vue`：历史强制只读、详情乱序/错误提示与未知进度，不制造时间线占位事件。
+- `backend/api/tests/test_generation_records.py`：34 项归属、参数、SQL/HTTP、事务失败、修订并发、软删除和重试回归。
+- `frontend/tests/generationRecords.test.mjs`、`e2e/{generationRecords,tasksIntegration}.spec.ts`、`cases-audit-fixture.html`、`typography-fixture.html`、`ui-full/run.mjs`：进度/旧链接、记录筛选分页、恢复/采纳/失败保护、重试/历史只读、轮询/乱序与 1440/1280/390px 明暗布局；夹具不调用生产或真实模型。
+- 四份产品/API/设计/Agent 文档：同步当前入口、增量契约、权限、实际清单与验收边界。
+
+最终隔离验证：API 全量 2838 passed/92 skipped，Worker 89 passed/1 skipped，API/shared ruff 通过；前端 typecheck/build 通过、lint 0 error（65 条存量 warning）、单测 195/195、`CI=1 npm run test:e2e` 238/238。原分页断言早于请求发出，修正为等待实际请求和第二页条目后连续 3 次通过，并纳入最终全量。迁移链仍唯一 head `f1a2b3c4d5e6`，本轮无新增迁移。浏览器使用真实组件的纯内存样例验收明暗/手机布局与候选恢复，16px 正文、无页面横向溢出，关闭浏览器释放预览会话；不据此宣称真实模型质量或生产部署通过。发布状态以远端提交、流水线与线上版本核验为准；不改生产配置、密钥或业务数据。

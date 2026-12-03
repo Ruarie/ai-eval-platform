@@ -26,7 +26,7 @@
       <div v-if="pinnedTask.parentId" class="tt-line"><span class="tertiary">派生自</span><span class="tt-val mono">{{ pinnedTask.parentId.substring(0, 8) }}</span></div>
     </div>
     <div class="row" style="gap: 6px; margin-top: 8px">
-      <button class="btn btn-secondary btn-sm grow" @click="emit('open-task', pinnedTask.id)">在任务中心查看 ↗</button>
+      <button class="btn btn-secondary btn-sm grow" @click="emit('open-task', pinnedTask.id)">在生成记录查看 ↗</button>
       <button v-if="pinnedTask.status === 'succeeded'" class="btn btn-ai btn-sm" @click="emit('open-report', pinnedTask.id)">查看报告 📊</button>
     </div>
   </div>

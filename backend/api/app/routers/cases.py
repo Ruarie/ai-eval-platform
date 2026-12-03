@@ -100,6 +100,13 @@ from ..services.case_io import (
 from ..services.case_io import (
     case_to_item as _case_to_item,
 )
+from ..services.generation_records import (
+    list_generation_records,
+    lock_adoption_job,
+    public_error,
+    public_job_request,
+    record_adoption,
+)
 from ..task_policy import require_owned_source_file
 from ._common import assert_folder_exists, client_ip, get_folder_or_404
 
@@ -514,7 +521,21 @@ def execute_generate_cases(
     return result
 
 
-# 固定路径必须声明在 /{set_id} 之前，避免被路径参数吞掉
+# 固定路径必须声明在 /{set_id} 之前，避免被路径参数吞掉。
+@router.get("/generation-records")
+def get_generation_records(
+    kind: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=100),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """在用例页统一查看生成记录，执行与权限仍由原有两条队列负责。"""
+    return list_generation_records(db, user.id, kind=kind, status=status, q=q, offset=offset, limit=limit)
+
+
 @router.post("/ai-generate", status_code=202)
 def ai_generate_cases(
     body: CaseAiGenerateIn,
@@ -541,15 +562,56 @@ def get_case_ai_job(
     job = db.get(CaseAiJob, job_id)
     if job is None or job.user_id != user.id:
         raise AppError(ErrorCode.NOT_FOUND, "AI 任务不存在")
-    body: dict[str, Any] = {"job_id": job.id, "kind": job.kind, "status": job.status}
+    body: dict[str, Any] = {"job_id": job.id, "kind": job.kind, "status": job.status,
+                            "request": public_job_request(job.payload)}
     if job.status == "succeeded":
         body["result"] = job.result or {}
     if job.status == "failed":
-        body["error"] = {
-            "code": job.error_code or ErrorCode.INTERNAL.value,
-            "message": job.error_message or "AI 任务失败",
-        }
+        body["error"] = public_error(job.error_code, job.error_message or "AI 任务失败")
     return body
+
+
+@router.post("/ai-jobs/{job_id}/retry", status_code=202)
+def retry_case_ai_job(
+    job_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, str]:
+    """明确确认后的重试创建新作业，复查原参数和当前权限，不等待模型或复活旧行。"""
+    job = db.query(CaseAiJob).filter(CaseAiJob.id == job_id, CaseAiJob.user_id == user.id).first()
+    if job is None:
+        raise AppError(ErrorCode.NOT_FOUND, "AI 作业不存在")
+    if job.status not in {"succeeded", "failed"}:
+        raise AppError(ErrorCode.VALIDATION, "只能重试已结束的 AI 作业")
+    payload = deepcopy(job.payload) if isinstance(job.payload, dict) else {}
+    if not isinstance(payload.get("source_text"), str):
+        raise AppError(ErrorCode.VALIDATION, "原作业缺少需求快照，请重新发起")
+    if job.kind == "review":
+        try:
+            body = CaseAiReviewIn(source_text=payload.get("source_text"))
+        except ValidationError as exc:
+            raise AppError(ErrorCode.VALIDATION, "原评审来源无效，请重新发起") from exc
+        prepared = _prepare_review_payload(str(payload.get("case_set_id") or ""), body, db, user)
+        prepared["source_truncated"] = prepared["source_truncated"] or bool(payload.get("source_truncated"))
+        return _enqueue_case_ai(db, user, "review", prepared)
+    if job.kind not in {"generate", "compare"}:
+        raise AppError(ErrorCode.VALIDATION, "作业类型不支持重试")
+    if "max_count" not in payload or "strategy_weights" not in payload:
+        raise AppError(ErrorCode.VALIDATION, "原作业缺少条数或策略快照，请重新发起")
+    try:
+        spec_type = CaseAiCompareIn if job.kind == "compare" else CaseAiGenerateIn
+        values = {key: payload[key] for key in ("source_text", "strategy_weights", "max_count", "profile_ids")
+                  if key in payload and (key != "profile_ids" or job.kind == "compare")}
+        spec = spec_type.model_validate(values)
+    except ValidationError as exc:
+        raise AppError(ErrorCode.VALIDATION, "原生成参数无效，请重新发起") from exc
+    source, truncated, weights, count = _load_generation_request(spec, db, user)
+    prepared = {"source_text": source, "source_truncated": truncated or bool(payload.get("source_truncated")),
+                "strategy_weights": weights, "max_count": count}
+    if job.kind == "compare":
+        _load_compare_profiles(db, spec.profile_ids, user)
+        prepared["profile_ids"] = list(spec.profile_ids)
+    return _enqueue_case_ai(db, user, job.kind, prepared)
 
 
 def _load_compare_profiles(
@@ -668,6 +730,7 @@ def create_case_set_from_candidates(
     if not name:
         raise AppError(ErrorCode.VALIDATION, "用例集名称不能为空")
     try:
+        source_job = lock_adoption_job(db, body.source_job_id, user.id)
         if body.folder_id:
             assert_folder_exists(db, CaseFolder, body.folder_id)
         case_set = CaseSet(name=name, folder_id=body.folder_id, created_by=user.id, revision=1)
@@ -682,6 +745,7 @@ def create_case_set_from_candidates(
         items = [_case_to_item(case) for case in _list_cases(db, case_set)]
         case_set.generated_count = len(items)
         case_set.checks = _selfcheck_items(items)
+        record_adoption(source_job, case_set.id)
         db.add(AuditLog(
             user_id=user.id, action="case_set_create", target_type="case_set",
             target_id=case_set.id,
@@ -903,6 +967,7 @@ def save_cases(
     case_set, _task = _lock_editable_case_set(db, set_id)
     if case_set.revision != body.expected_revision:
         raise AppError(ErrorCode.CONCURRENCY, "用例已由其他操作更新，请刷新后再保存")
+    source_job = lock_adoption_job(db, body.source_job_id, user.id)
     if body.column_schema is not None:
         case_set.column_schema = [column.model_dump() for column in body.column_schema]
     existing = {
@@ -930,19 +995,19 @@ def save_cases(
     cases = _list_cases(db, case_set)
     case_set.checks = _refresh_case_checks(db, case_set, [_case_to_item(case) for case in cases])
     case_set.revision += 1
+    record_adoption(source_job, case_set.id)
     db.commit()
     return {"items": [_case_to_item(case) for case in cases], "total": len(cases),
             "checks": case_set.checks, "revision": case_set.revision}
 
 
-@router.post("/{set_id}/ai-review", status_code=202)
-def ai_review_case_set(
+def _prepare_review_payload(
     set_id: str,
     body: CaseAiReviewIn,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    db: Session,
+    user: User,
 ) -> dict[str, Any]:
-    """登记 AI 评审。打分和历史写入由 Worker 完成，本请求只做来源与空集校验。"""
+    """首次评审与记录重试共用存在性、来源、非空和当前修订校验。"""
     case_set = _get_case_set_or_404(db, set_id, lock=True)
     has_items = (
         db.query(CaseItem.id).filter(CaseItem.case_set_id == set_id).first() is not None
@@ -963,13 +1028,24 @@ def ai_review_case_set(
         source_truncated = source_truncated or truncated
     task = db.query(Task).filter(Task.id == case_set.task_id).first() if case_set.task_id else None
     weights, _target = _generation_strategy(task)
-    return _enqueue_case_ai(db, user, "review", {
+    return {
         "case_set_id": set_id,
         "revision": case_set.revision,
         "source_text": source_text,
         "source_truncated": source_truncated,
         "strategy_weights": weights,
-    })
+    }
+
+
+@router.post("/{set_id}/ai-review", status_code=202)
+def ai_review_case_set(
+    set_id: str,
+    body: CaseAiReviewIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """只登记评审；打分及版本证据仍由 Worker 执行，不在请求线程等待模型。"""
+    return _enqueue_case_ai(db, user, "review", _prepare_review_payload(set_id, body, db, user))
 
 
 @router.post("/{set_id}/confirm", response_model=CaseSetOut)

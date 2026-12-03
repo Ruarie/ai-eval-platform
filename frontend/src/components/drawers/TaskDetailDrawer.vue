@@ -20,10 +20,10 @@
         <div v-if="task.progress" class="panel" style="margin-top: 14px">
           <div class="panel-title">当前进度</div>
           <div class="row-between mb8">
-            <span class="mono" style="font-size: var(--font-size-md)">{{ task.progress.done }}/{{ task.progress.total }}</span>
+            <span v-if="task.progress.done !== undefined && task.progress.total !== undefined" class="mono" style="font-size: var(--font-size-md)">{{ task.progress.done }}/{{ task.progress.total }}</span>
             <span style="font-size: var(--font-size-sm); color: var(--text-secondary)">{{ task.progress.message }}</span>
           </div>
-          <div class="progress-bar">
+          <div v-if="progressPercent !== null" class="progress-bar">
             <i :style="{ width: `${progressPercent}%` }"></i>
           </div>
         </div>
@@ -51,6 +51,7 @@
               <div style="font-weight: 500; font-size: var(--font-size-md)">{{ ev.message }}</div>
             </div>
           </div>
+          <div v-else-if="detailError" class="small danger-text" role="alert">{{ detailError }}</div>
           <div v-else style="font-size: var(--font-size-sm); color: var(--text-tertiary); text-align: center; padding: 12px">
             暂无事件记录
           </div>
@@ -59,6 +60,7 @@
 
       <template #footer>
         <div style="display: flex; gap: 8px; justify-content: flex-end">
+          <span v-if="readonly" class="small tertiary">历史任务只读，评测与压测已停用</span>
           <router-link
             v-if="task?.report_id"
             :to="`/reports/${task.report_id}`"
@@ -67,28 +69,28 @@
             查看报告
           </router-link>
           <button
-            v-if="task && canCancel"
+            v-if="task && canCancel && !readonly"
             class="btn btn-secondary btn-sm danger-text"
             @click="$emit('cancel', task)"
           >
             取消任务
           </button>
           <span
-            v-else-if="task && ['queued', 'running', 'awaiting_case_confirm'].includes(task.status)"
+            v-else-if="task && !readonly && ['queued', 'running', 'awaiting_case_confirm'].includes(task.status)"
             class="small tertiary"
             title="任务取消仅限创建者本人"
           >
             仅创建者可取消
           </span>
           <button
-            v-if="task && canRerun"
+            v-if="task && canRerun && !readonly"
             class="btn btn-secondary btn-sm"
             @click="$emit('rerun', task)"
           >
             复制为新任务
           </button>
           <span
-            v-else-if="task && ['succeeded', 'failed', 'cancelled'].includes(task.status)"
+            v-else-if="task && !readonly && ['succeeded', 'failed', 'cancelled'].includes(task.status)"
             class="small tertiary"
             title="任务重跑仅限创建者本人"
           >
@@ -101,12 +103,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import type { Task, TaskEvent } from '../../api/types'
 import { api } from '../../api/http'
 import StatusBadge from '../common/StatusBadge.vue'
 import KindTag from '../common/KindTag.vue'
 import { creatorDisplayName, formatDateTime } from '../../utils/format'
+import { generationProgress } from '../../utils/generationRecords'
+import { getErrorMessage } from '../../utils/error'
 
 const props = defineProps<{
   show: boolean
@@ -115,6 +119,8 @@ const props = defineProps<{
   canCancel?: boolean
   /** 重跑同样属于任务写操作，需与服务端创建者权限一致。 */
   canRerun?: boolean
+  /** 已停用类型仅保留历史过程和报告，不能给出可写操作提示。 */
+  readonly?: boolean
 }>()
 
 defineEmits<{
@@ -125,6 +131,8 @@ defineEmits<{
 
 const showConfig = ref(false)
 const events = ref<TaskEvent[]>([])
+const detailError = ref('')
+let detailRequest = 0
 
 /** 移动端自适应抽屉宽度 */
 const drawerWidth = computed(() => {
@@ -134,30 +142,24 @@ const drawerWidth = computed(() => {
   return 520
 })
 
-const progressPercent = computed(() => {
-  if (!props.task?.progress) return 0
-  if (props.task.progress.percent !== undefined) return props.task.progress.percent
-  if (props.task.progress.total > 0) {
-    return Math.round((props.task.progress.done / props.task.progress.total) * 100)
-  }
-  return 0
-})
+const progressPercent = computed(() => generationProgress({ progress: props.task?.progress || null }))
 
 async function loadDetail() {
-  if (!props.task?.id) return
+  const request = ++detailRequest
+  events.value = props.task?.events || []
+  detailError.value = ''
+  if (!props.show || !props.task?.id) return
+  const id = props.task.id
   try {
-    const full = await api.tasks.get(props.task.id)
-    events.value = full.events || props.task.events || [
-      { id: 0, task_id: props.task.id, event: 'queued', level: 'info', message: '任务入队', payload: {}, ts: props.task.created_at },
-    ]
-  } catch {
-    events.value = props.task.events || []
+    const full = await api.tasks.get(id)
+    if (request === detailRequest && props.show && props.task?.id === id) events.value = full.events || props.task.events || []
+  } catch (err) {
+    if (request === detailRequest && props.show) detailError.value = getErrorMessage(err, '执行时间线加载失败，请重新打开详情')
   }
 }
 
-watch(() => props.show, (val) => {
-  if (val) loadDetail()
-})
+watch(() => [props.show, props.task?.id], () => { void loadDetail() }, { immediate: true })
+onUnmounted(() => { ++detailRequest })
 </script>
 
 <style scoped>

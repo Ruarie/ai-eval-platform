@@ -10,6 +10,11 @@ const tasks = Array.from({ length: 60 }, (_, index) => ({
   config: { kind: 'testcase' },
   events: [],
 }))
+const records = tasks.map(task => ({
+  ...task, source: 'task', kind: 'generate', creator_id: 'u', creator_name: 'tester',
+  started_at: null, finished_at: null, case_set_id: null, case_set_name: null,
+  case_set_status: null, progress: null, error: null, can_cancel: false, can_retry: true, has_result: false,
+}))
 
 test.beforeEach(async ({ page }) => {
   page.on('pageerror', error => console.log('页面异常：', error.message))
@@ -20,10 +25,12 @@ test.beforeEach(async ({ page }) => {
     if (!url.pathname.startsWith('/api/')) { await route.continue(); return }
     if (url.pathname === '/api/auth/me') {
       await route.fulfill({ json: { id: 'u', username: 'tester', role: 'admin' } })
-    } else if (url.pathname === '/api/tasks') {
+    } else if (url.pathname === '/api/case-sets/generation-records') {
       const offset = Number(url.searchParams.get('offset') || 0)
       const limit = Number(url.searchParams.get('limit') || 50)
-      await route.fulfill({ json: { items: tasks.slice(offset, offset + limit), total: tasks.length } })
+      await route.fulfill({ json: { items: records.slice(offset, offset + limit), total: records.length } })
+    } else if (url.pathname === '/api/case-sets') {
+      await route.fulfill({ json: { items: [] } })
     } else if (url.pathname.startsWith('/api/tasks/')) {
       const id = url.pathname.split('/')[3]
       const task = tasks.find(item => item.id === id)
@@ -34,8 +41,10 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
-test('任务列表按服务端分页显示历史任务，不展示虚构巡检数据', async ({ page }) => {
+test('旧任务页跳转用例生成记录，按服务端分页且不展示虚构巡检数据', async ({ page }) => {
   await page.goto('/tasks')
+  await expect(page).toHaveURL(/\/cases\?view=records/)
+  await expect(page.locator('.sidebar').getByText('任务中心', { exact: true })).toHaveCount(0)
   await expect(page.getByText('第 1 页 · 共 60 项')).toBeVisible()
   await expect(page.getByText('task-060', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: '下一页' }).click()
@@ -48,5 +57,14 @@ test('任务列表按服务端分页显示历史任务，不展示虚构巡检�
 test('不在当前分页的任务深链仍可直读详情', async ({ page }) => {
   await page.goto('/tasks?id=task-060')
   await expect(page.getByText('第 1 页 · 共 60 项')).toBeVisible()
+  await expect(page.getByText('ID: task-060', { exact: false })).toBeVisible()
+  await expect(page).toHaveURL(/record_task_id=task-060/)
+})
+
+test('旧 task_id 参数不会误触发集合定位或清空已有工作台', async ({ page }) => {
+  await page.goto('/tasks?task_id=task-060')
+  await expect(page).toHaveURL(/record_task_id=task-060/)
+  const url = new URL(page.url())
+  expect(url.searchParams.has('task_id')).toBe(false)
   await expect(page.getByText('ID: task-060', { exact: false })).toBeVisible()
 })

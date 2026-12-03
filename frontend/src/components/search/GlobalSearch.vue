@@ -108,7 +108,7 @@ let searchSeq = 0
 const quickLinks = [
   { label: '智能体', url: '/agent' },
   { label: '用例', url: '/cases' },
-  { label: '任务中心', url: '/tasks' },
+  { label: '生成记录', url: '/cases?view=records' },
   { label: '历史报告', url: '/reports' },
 ]
 

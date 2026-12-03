@@ -51,6 +51,8 @@ import {
   type TestCaseInput,
   type CaseGenerateInput,
   type CaseGenerateResult,
+  type GenerationRecord,
+  type CaseAiJobDetail,
   type CaseCompareResult,
   type CaseCoverageResult,
   type DispatchOverview,
@@ -933,9 +935,9 @@ export const api = {
         return [{
           row_no: Number(payload.row_no) || Date.now(),
           question: 'AI 候选：如何查看任务执行进度？',
-          reference: '在任务中心选择对应任务，即可查看实时进度与事件。',
+          reference: '在用例页生成记录中选择对应任务，即可查看实时进度与事件。',
           context: '平台操作',
-          tags: '任务中心,AI候选',
+          tags: '生成记录,AI候选',
           difficulty: '简单',
         }]
       }
@@ -970,6 +972,37 @@ export const api = {
 
   // 7. 用例工作台
   cases: {
+    /** 统一记录由服务端筛选、排序和分页，实时失败不回退演示数据。 */
+    async generationRecords(params: { kind?: string; status?: string; q?: string; offset?: number; limit?: number } = {}): Promise<{ items: GenerationRecord[]; total: number }> {
+      if (getDataMode() === 'mock') {
+        const rows: GenerationRecord[] = mockStore.tasks.filter(task => task.kind === 'testcase').map<GenerationRecord>(task => ({
+          id: task.id, source: 'task', kind: 'generate', status: task.status,
+          created_at: task.created_at, started_at: null, finished_at: null,
+          creator_id: task.creator_id || task.created_by || '', creator_name: task.creator_name || task.creator || null,
+          case_set_id: mockStore.caseSets.find(set => set.task_id === task.id)?.id || null,
+          case_set_name: mockStore.caseSets.find(set => set.task_id === task.id)?.name || null,
+          case_set_status: mockStore.caseSets.find(set => set.task_id === task.id)?.status || null,
+          progress: task.progress || null,
+          error: task.status === 'failed' ? { code: task.result?.error_code || 'INTERNAL', message: task.result?.error_message || '示例生成失败' } : null,
+          can_cancel: false, can_retry: false, has_result: mockStore.caseSets.some(set => set.task_id === task.id),
+        })).filter(row => (!params.kind || row.kind === params.kind) && (!params.status || row.status === params.status)
+          && (!params.q || `${row.id} ${row.creator_name || ''} ${row.case_set_name || ''}`.toLowerCase().includes(params.q.toLowerCase())))
+          .sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id))
+        return { items: rows.slice(params.offset || 0, (params.offset || 0) + (params.limit || 50)), total: rows.length }
+      }
+      const { data } = await http.get('/api/case-sets/generation-records', { params })
+      return data
+    },
+    /** 作业详情仅对本人公开，成功结果可恢复候选但不自动保存。 */
+    async getAiJob(jobId: string): Promise<CaseAiJobDetail> {
+      const { data } = await http.get(`/api/case-sets/ai-jobs/${encodeURIComponent(jobId)}`)
+      return data
+    },
+    /** 仅在用户二次确认后调用，创建新作业而不修改历史行。 */
+    async retryAiJob(jobId: string): Promise<{ job_id: string; status: 'queued' }> {
+      const { data } = await http.post(`/api/case-sets/ai-jobs/${encodeURIComponent(jobId)}/retry`)
+      return data
+    },
     async listSets(): Promise<CaseSet[]> {
       if (getDataMode() === 'mock') return mockStore.caseSets
       try {
@@ -1013,7 +1046,7 @@ export const api = {
       return data
     },
     /** 将已审核候选一次性保存为草稿；创建失败时服务端不留下空用例集。 */
-    async createSetFromCandidates(payload: { name: string; folder_id?: string | null; cases: TestCaseInput[] }): Promise<CaseSet & { cases: TestCase[] }> {
+    async createSetFromCandidates(payload: { name: string; folder_id?: string | null; cases: TestCaseInput[]; source_job_id?: string }): Promise<CaseSet & { cases: TestCase[] }> {
       if (getDataMode() === 'mock') {
         const created = await this.createSet({ name: payload.name, folder_id: payload.folder_id })
         const cases = payload.cases.map((item, index) => ({ ...item, id: `c-${Date.now()}-${index}` })) as TestCase[]
@@ -1041,7 +1074,7 @@ export const api = {
       return data
     },
     // 批量保存用例编辑结果，后端负责已确认用例集的不可编辑校验。
-    async saveCases(id: string, cases: TestCaseInput[], expectedRevision: number, columnSchema: ColumnSchemaItem[]): Promise<{ items: TestCase[]; revision: number; checks?: CaseSet['checks'] }> {
+    async saveCases(id: string, cases: TestCaseInput[], expectedRevision: number, columnSchema: ColumnSchemaItem[], sourceJobId?: string): Promise<{ items: TestCase[]; revision: number; checks?: CaseSet['checks'] }> {
       if (getDataMode() === 'mock') {
         const cs = mockStore.caseSets.find((x) => x.id === id)
         if (!cs) throw new ApiError('用例集不存在', ErrorCode.NOT_FOUND, 404)
@@ -1052,7 +1085,7 @@ export const api = {
         cs.revision++
         return { items: saved, revision: cs.revision, checks: cs.checks }
       }
-      const { data } = await http.put(`/api/case-sets/${id}/cases`, { cases, expected_revision: expectedRevision, column_schema: columnSchema })
+      const { data } = await http.put(`/api/case-sets/${id}/cases`, { cases, expected_revision: expectedRevision, column_schema: columnSchema, ...(sourceJobId ? { source_job_id: sourceJobId } : {}) })
       return { items: data.items, revision: data.revision, checks: data.checks }
     },
     // 仅生成未落库候选；调用方需要创建用例集并保存候选后才可显示创建成功。
@@ -1079,6 +1112,7 @@ export const api = {
       const items: TestCase[] = Array.isArray(data) ? data : data.items || []
       return {
         items,
+        jobId: isQueuedCaseAiJob(posted.data) ? posted.data.job_id : undefined,
         checks: Array.isArray(data?.checks) ? data.checks : [],
         sourceTruncated: Boolean(data?.source_truncated),
         dropped: data?.dropped || { dropped_unknown_strategy: 0, dropped_over_quota: 0 },
@@ -1129,6 +1163,7 @@ export const api = {
       const posted = await http.post('/api/case-sets/ai-compare', payload, { timeout: 20000 })
       const data = isQueuedCaseAiJob(posted.data) ? await waitCaseAiJob(posted.data.job_id, CASE_AI_WAIT_MS) : posted.data
       return {
+        jobId: isQueuedCaseAiJob(posted.data) ? posted.data.job_id : undefined,
         sourceTruncated: Boolean(data?.source_truncated),
         runs: Array.isArray(data?.runs) ? data.runs : [],
         comparison: data?.comparison || { winner: null, summary: '', scores: [], shared_points: [], only_a: [], only_b: [] },

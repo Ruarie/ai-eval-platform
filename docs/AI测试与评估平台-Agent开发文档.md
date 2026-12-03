@@ -2,11 +2,11 @@
 
 > ⚠️ **文档维护提示（2026-09-11）**：本文部分章节含历史实现引用（`agent/react.py`、`plan_solve.py`、`reflect.py`、`clarify.py` 等模块已删除，ReAct / Plan-Solve 图已由 AgentLoop v2 取代）；当前实现与契约以 `AGENTS.md` 状态地图及本文最新修订为准。
 
-> 版本：V1.7.20
+> 版本：V1.7.21
 > 状态：新建会话统一使用 AgentLoop v2；历史 legacy 行仅保留审计与显式回放路径。此前骨架化与混合引擎说明属于 legacy 路径及其历史阶段，不能据此认定新路径仍为纯对话。前端输入栏按每回合协议档选择模型和思考强度，完整真实供应商/Linux Runner 联调验收仍未结束。
 > 审查日期：2026-12-03
-> 对应需求：`AI测试与评估平台-PRD.md` V1.75
-> 对应接口：`AI测试与评估平台-API.md` V2.80
+> 对应需求：`AI测试与评估平台-PRD.md` V1.76
+> 对应接口：`AI测试与评估平台-API.md` V2.81
 
 ## 1. legacy 骨架化运行链路（历史基线）
 
@@ -781,3 +781,21 @@ Worker 与用例页共用的 `shared.casegen.build_prompts` 明确字段语义�
 - `backend/api/app/case_excel.py`、`app/services/case_io.py`、`tests/test_case_excel.py`：新旧模板别名、字段顺序、元信息和正文往返。
 - 前端 `caseClassification.test.mjs`、`e2e/casesAudit.spec.ts`、`casesFieldsLayout.spec.ts`、`typography.spec.ts`、`typography-fixture.html`：隔离页面编辑/保存、旧分类、候选重试、键盘及明暗响应式回归。
 - `docs/AI测试与评估平台-API.md`、`AI测试与评估平台-PRD.md`、`AI测试与评估平台-设计规范.md`、`AGENTS.md`：同步字段契约与本轮边界。
+
+## V1.7.21 生成记录展示收敛与任务深链（2026-12-03）
+
+独立任务中心收敛为 `/cases` 内嵌“生成记录”，Agent 任务卡用真实 `task.correlation.task_id` 打开 `/cases?view=records&record_task_id=`；不猜工具 key，也不复用用例集定位的 `task_id`。已有工具结果或历史消息中的 `/tasks?id=` 仍由兼容路由处理。用例任务全员可读、创建者控制，页面 `case_ai_jobs` 仅属主可读；不扩大管理员对个人 AI 作业的读取范围。
+
+服务端只读聚合不合并执行队列，不增加 Agent 工具或 Skill。Agent 的确认入队、回合快照、只读查询、Worker 生成提示/模型接线与人工入库门禁均未修改。恢复页面生成/对比只读原来源和候选后进入原向导，用户审核再保存；不能把作业成功、最近采纳集合或旧 AI 评审当成当前质量证据。
+
+页面作业重试新建后台记录，不在 API 或 WS 回合等待模型；生成/对比复核原参数与当前模型权限，评审通过共用校验读取当前集合 revision，旧结果保留。历史 benchmark/rag/stress 仍只读，不恢复停用技能或执行器。本轮无 WS 事件、数据库变更或迁移，未调用真实模型或改生产配置。
+
+### 修改代码文件与作用清单
+
+- `frontend/src/components/agent/loop/AgentWorkspace.vue`、`router/index.ts`、`utils/generationRecords.ts`：真实任务 ID 链接与旧路由兼容。
+- `frontend/src/components/drawers/GenerationRecordsDrawer.vue`、`TaskDetailDrawer.vue`、`views/Cases.vue`：安全元信息/详情、候选恢复/草稿保护与停用历史只读，不触发自动评审或确认。
+- `backend/api/app/services/generation_records.py`、`routers/cases.py`、`schemas/cases.py`：统一记录与属主快照，后台重试复核、评审当前修订和人工采纳导航关联。
+- `backend/api/tests/test_generation_records.py`、前端生成记录/任务链接回归与内存夹具：归属、修订并发、事务失败、旧深链与页面恢复，未修改运行时 Skill 或专家提示词。
+- 产品/API/设计文档和 `AGENTS.md`：当前入口、权限与验证边界。
+
+隔离门禁：API 2838 passed/92 skipped、Worker 89 passed/1 skipped，API/shared ruff 通过；前端 typecheck/build、195 项单测、238 项 E2E 通过，lint 无新增错误或 warning（65 条存量 warning）。验收针对接口和交互，不是生产部署或真实模型业务质量的通过证据。发布状态以远端提交、流水线与线上版本核验为准。

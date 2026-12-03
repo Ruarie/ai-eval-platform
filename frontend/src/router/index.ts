@@ -4,6 +4,7 @@
  */
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
+import { legacyTasksLocation } from '../utils/generationRecords'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -31,7 +32,8 @@ const routes: RouteRecordRaw[] = [
       { path: 'agent', component: () => import('../views/Agent.vue'), meta: { title: '智能体' } },
       { path: 'dispatch', component: () => import('../views/Dispatch.vue'), meta: { title: '调度中心' } },
       { path: 'model-compare', component: () => import('../views/ModelCompare.vue'), meta: { title: '模型对比' } },
-      { path: 'tasks', component: () => import('../views/Tasks.vue'), meta: { title: '任务中心' } },
+      // 保留历史通知与书签；任务详情参数不再触发用例集 task_id 选择。
+      { path: 'tasks', redirect: to => legacyTasksLocation(to.query, to.hash) },
       { path: 'case-quality', component: () => import('../views/CasegenQuality.vue'), meta: { title: '用例质量' } },
       { path: 'notifications', component: () => import('../views/NotificationCenter.vue'), meta: { title: '通知中心' } },
       { path: 'usage', component: () => import('../views/UsageCenter.vue'), meta: { title: '用量中心' } },

@@ -250,6 +250,7 @@ import DispatchAuditDock from '../components/dispatch/DispatchAuditDock.vue'
 import DispatchStarMap from '../components/dispatch/DispatchStarMap.vue'
 import type { DispatchOverview, DispatchWorker, Task, TaskKind, TaskStatus } from '../api/types'
 import { getErrorMessage } from '../utils/error'
+import { taskRecordLocation } from '../utils/generationRecords'
 
 const message = useMessage()
 const router = useRouter()
@@ -743,13 +744,9 @@ function flashTask(tid: string) {
   flashTimer = window.setTimeout(() => { flashTaskId.value = '' }, 1600)
 }
 
-/** 前往任务中心并自动打开指定任务详情抽屉 */
+/** 前往用例生成记录并打开指定任务详情，历史任务仍可只读查看。 */
 function goToTaskDetail(taskId?: string) {
-  if (taskId) {
-    router.push({ path: '/tasks', query: { id: taskId } })
-  } else {
-    router.push('/tasks')
-  }
+  router.push(taskRecordLocation(taskId))
 }
 
 /** 前往报告中心查看评测结果 */
@@ -763,11 +760,11 @@ function goToReport(taskId?: string) {
     router.push(`/reports/${fullTask.report_id}`)
   } else {
     // 若尚未生成 report_id，先前往任务详情抽屉查看实时进展
-    router.push({ path: '/tasks', query: { id: taskId } })
+    router.push(taskRecordLocation(taskId))
   }
 }
 
-/** 处理从外部（如任务中心）传入的任务高亮聚焦参数 */
+/** 处理从记录或通知传入的任务高亮聚焦参数。 */
 function handleRouteTaskFocus() {
   const tid = (route.query.task_id || route.query.highlight_task) as string | undefined
   if (tid) {
@@ -1313,7 +1310,7 @@ function onVisibilityChange() {
   if (liveMode) void liveTick()
 }
 
-// 监听路由参数变化（如由任务中心跳转过来时）
+// 监听路由参数变化（如由生成记录跳转过来时）
 watch(() => route.query.task_id || route.query.highlight_task, () => {
   handleRouteTaskFocus()
 })

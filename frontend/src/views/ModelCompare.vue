@@ -18,18 +18,18 @@
           <div class="cg-title">输入历史基准评测任务 ID 开始对比</div>
           <p class="cg-desc">
             模型对比只读历史 benchmark 任务的逐样本结果（该能力已停止新建），页面本身不创建任务。
-            任务 ID 可在「历史报告」列表或「任务中心」详情中复制。
+            任务 ID 可在「历史报告」列表或用例页「生成记录」的历史任务详情中复制。
           </p>
         </div>
       </div>
       <ol class="cg-steps">
         <li><b>打开「历史报告」</b>，找到一条模型对比评测报告，复制它关联的任务 ID。</li>
-        <li><b>粘贴到上方输入框</b>，点「查询」；非 benchmark 任务会提示改去任务中心查看。</li>
+        <li><b>粘贴到上方输入框</b>，点「查询」；非 benchmark 任务可在生成记录中查看。</li>
         <li><b>查看双模型对比</b>：准确率、平均延迟、token 用量与逐样本判定差异。</li>
       </ol>
       <div class="cg-actions">
         <router-link class="btn btn-primary btn-sm" to="/reports">去历史报告找任务 ID</router-link>
-        <router-link class="btn btn-secondary btn-sm" to="/tasks">打开任务中心</router-link>
+        <router-link class="btn btn-secondary btn-sm" to="/cases?view=records&amp;history=1">查看历史任务</router-link>
       </div>
     </div>
 
@@ -401,7 +401,7 @@ async function openHistoricalTask() {
   try {
     const existing = await api.tasks.get(id)
     if (existing.kind !== 'benchmark') {
-      message.warning('该任务不是模型对比评测，请在任务中心查看')
+      message.warning('该任务不是模型对比评测，请在用例页的生成记录中查看')
       return
     }
     task.value = existing
