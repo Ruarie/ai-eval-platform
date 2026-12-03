@@ -11,7 +11,7 @@ const compareRun = (id: string): CaseCompareRun => ({ profile_id: id, profile_na
   dropped: { dropped_unknown_strategy: 0, dropped_over_quota: 0 }, usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 } })
 
 /** 生产页面与 HTTP 客户端使用纯内存夹具，不调用模型、不修改生产配置或业务数据。 */
-async function setup(page: Page, options: { empty?: boolean; confirmed?: boolean } = {}) {
+async function setup(page: Page, options: { empty?: boolean; confirmed?: boolean; createDelayMs?: number } = {}) {
   const sets: CaseSet[] = options.empty ? [] : ['a', 'b'].map(id => ({ id, name: `用例集${id.toUpperCase()}`,
     status: options.confirmed ? 'confirmed' : 'generated', revision: 2, generated_count: 1, confirmed_count: 0,
     checks: [], cases: [{ ...candidate(`原始用例${id.toUpperCase()}`), id: `row-${id}` }], column_schema: [] }))
@@ -70,6 +70,8 @@ async function setup(page: Page, options: { empty?: boolean; confirmed?: boolean
       return route.fulfill({ status: jobs[id] ? 200 : 404, json: jobs[id] || { code: 'NOT_FOUND', message: '作业不存在' } })
     }
     if (path === '/api/case-sets/from-candidates') {
+      // 模拟异步保存请求较慢到达，断言必须等待真实请求与保存结果，不能依赖点击返回。
+      if (options.createDelayMs) await new Promise(resolve => setTimeout(resolve, options.createDelayMs))
       const body = route.request().postDataJSON()
       state.creates.push(body)
       if (state.failCreate) return route.fulfill({ status: 400, json: { code: 'VALIDATION', message: '候选保存失败' } })
@@ -201,26 +203,30 @@ test('恢复原候选及裁剪警告，保存失败保留人工编辑，成功�
 })
 
 test('恢复历史对比先选模型侧，保存沿用对比作业身份且不新调用模型', async ({ page }) => {
-  const ctx = await setup(page)
+  const ctx = await setup(page, { createDelayMs: 250 })
   await restore(page, 'cmp')
   await expect(page.getByText('历史对比结果，仅描述这一批候选')).toBeVisible()
   await expect(page.getByText('来源已裁剪到前 20000 字符，不能据此认为需求被完整覆盖。')).toBeVisible()
   await page.getByRole('button', { name: '采用这组候选', exact: true }).last().click()
   await expect(page.getByRole('textbox', { name: '候选 1 用例描述' })).toHaveValue('模型 b 的候选')
   await page.getByRole('button', { name: '采纳并保存候选 (1 条)', exact: true }).click()
-  expect(ctx.creates[0].source_job_id).toBe('cmp')
+  await expect.poll(() => ctx.creates[0]?.source_job_id).toBe('cmp')
+  await expect(page.locator('.main-dataset-title')).toContainText('需求用例-')
   expect(ctx.creates[0].cases[0].name).toBe('模型 b 的候选')
+  expect(ctx.jobs.cmp.result?.saved_case_set_id).toBe('new-1')
   expect(ctx.state.writes).toEqual([])
 })
 
 test('生成弹窗的新调用保留 job_id，人工保存时才关联生成记录', async ({ page }) => {
-  const ctx = await setup(page)
+  const ctx = await setup(page, { createDelayMs: 250 })
   await page.getByRole('button', { name: 'PRD 用例推导向导', exact: true }).click()
   await page.getByPlaceholder('粘贴需求文档段落、状态转移逻辑或 OpenAPI 规范...').fill('新的需求')
   await page.getByRole('button', { name: '推导候选用例 →', exact: true }).click()
   await expect(page.getByRole('textbox', { name: '候选 1 用例描述' })).toHaveValue('新调用的候选')
   await page.getByRole('button', { name: '采纳并保存候选 (1 条)', exact: true }).click()
-  expect(ctx.creates[0].source_job_id).toBe('fresh')
+  await expect.poll(() => ctx.creates[0]?.source_job_id).toBe('fresh')
+  await expect(page.locator('.main-dataset-title')).toContainText('需求用例-')
+  expect(ctx.jobs.fresh.result?.saved_case_set_id).toBe('new-1')
 })
 
 test('已有候选需要确认替换，取消恢复后人工编辑仍完整', async ({ page }) => {
