@@ -139,7 +139,7 @@
                   <span
                     v-if="t.with_stress || t.child_stress_task_id || t.config?.with_stress"
                     class="tag-soft"
-                    style="font-size: 11px; background: var(--t-stress); color: var(--c-stress); border-color: transparent"
+                    style="font-size: var(--font-size-xs); background: var(--t-stress); color: var(--c-stress); border-color: transparent"
                     title="已配置先评后压"
                   >
                     先评后压
@@ -149,14 +149,14 @@
               <td>
                 <div class="row">
                   <StatusBadge :status="t.status" />
-                  <span v-if="t.need_approval && t.status === 'queued'" style="font-size: 11px; color: var(--accent-warning)">
+                  <span v-if="t.need_approval && t.status === 'queued'" style="font-size: var(--font-size-xs); color: var(--accent-warning)">
                     等待会签
                   </span>
                 </div>
               </td>
               <td>
                 <div v-if="t.status === 'running' && t.progress" style="width: 140px">
-                  <div class="row-between" style="font-size: 11px; margin-bottom: 2px">
+                  <div class="row-between" style="font-size: var(--font-size-xs); margin-bottom: 2px">
                     <span class="mono">{{ t.progress.done }}/{{ t.progress.total }}</span>
                     <span style="color: var(--text-tertiary)">{{ t.progress.percent ? t.progress.percent + '%' : '' }}</span>
                   </div>
@@ -282,7 +282,7 @@
 
             <!-- 运行中进度条 -->
             <div v-if="t.status === 'running' && t.progress" class="tmc-progress-box">
-              <div class="row-between small" style="font-size: 11px; margin-bottom: 2px">
+              <div class="row-between small" style="font-size: var(--font-size-xs); margin-bottom: 2px">
                 <span class="mono">{{ t.progress.done }}/{{ t.progress.total }}</span>
                 <span class="tertiary">{{ t.progress.percent ? t.progress.percent + '%' : '' }}</span>
               </div>
@@ -684,7 +684,7 @@ onUnmounted(() => {
 .legend-pill {
   cursor: pointer;
   user-select: none;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -727,7 +727,7 @@ onUnmounted(() => {
     gap: 6px;
   }
   .legend-pill {
-    font-size: 11px;
+    font-size: var(--font-size-xs);
     padding: 2px 4px;
   }
   .filter-bar {
@@ -759,7 +759,7 @@ onUnmounted(() => {
   .filter-actions-row .btn {
     flex: 1;
     justify-content: center;
-    font-size: 12px;
+    font-size: var(--font-size-sm);
   }
 
   /* 切换为移动端精致卡片流 */
@@ -808,10 +808,10 @@ onUnmounted(() => {
   .tmc-id {
     font-weight: 700;
     color: var(--c-tasks);
-    font-size: 13px;
+    font-size: var(--font-size-md);
   }
   .tag-stress-mini {
-    font-size: 10px;
+    font-size: var(--font-size-xs);
     background: var(--t-stress);
     color: var(--c-stress);
     border-color: transparent;
@@ -823,7 +823,7 @@ onUnmounted(() => {
     gap: 6px;
   }
   .tmc-target {
-    font-size: 12px;
+    font-size: var(--font-size-sm);
     color: var(--text-secondary);
   }
   .text-task-color {
@@ -836,7 +836,7 @@ onUnmounted(() => {
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 11px;
+    font-size: var(--font-size-xs);
   }
   .tmc-footer {
     display: flex;

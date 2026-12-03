@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>前端字号与布局回归夹具</title>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module">
+    import { createApp, defineComponent, h, reactive, ref } from 'vue'
+    import { createPinia } from 'pinia'
+    import { createMemoryHistory, createRouter } from 'vue-router'
+    import naive, { NButton, NDataTable, NInput } from 'naive-ui'
+    import App from '../src/App.vue'
+    import MainLayout from '../src/layouts/MainLayout.vue'
+    import AgentWorkspace from '../src/components/agent/loop/AgentWorkspace.vue'
+    import MarkdownView from '../src/components/agent/MarkdownView.vue'
+    import Cases from '../src/views/Cases.vue'
+    import Datasets from '../src/views/Datasets.vue'
+    import MyModels from '../src/views/MyModels.vue'
+    import http from '../src/api/http'
+    import { useAuthStore } from '../src/stores/auth'
+    import { useThemeStore } from '../src/stores/theme'
+    import { createLoopStore } from '../src/agent/loop/store'
+    import { applyFrame } from '../src/agent/loop/reducer'
+    import '../src/styles/tokens.css'
+    import '../src/styles/base.css'
+    import '../src/styles/motion.css'
+
+    const query = new URLSearchParams(location.search)
+    localStorage.setItem('data-theme', query.get('theme') === 'dark' ? 'dark' : 'light')
+    localStorage.setItem('ae_data_mode', 'live')
+    const user = {
+      id: 'typography-user', username: '字号验证成员', display_name: '字号验证成员',
+      email: null, role: 'admin', disabled: false, must_change_password: false,
+      created_at: '2026-12-03T00:00:00Z', last_login_at: null, last_login_ip: null,
+    }
+    const profile = {
+      id: 'typography-model', name: '平台内置模型（隔离样例）', model: 'demo-chat',
+      protocol: 'openai_chat', visibility: 'platform', is_builtin: true,
+      owner_id: null, base_url: 'https://models.example.test/v1', has_api_key: true,
+      usages: ['agent'], context_window: 128000, max_output_tokens: 8192,
+      allowed_efforts: ['off', 'high'], default_effort: 'high',
+      created_at: '2026-12-03T00:00:00Z', updated_at: '2026-12-03T00:00:00Z',
+    }
+    const expert = { id: 'general', name: '通用助手', badge: '通用', description: '字号验证专家', default: true }
+    const ui = {
+      version: 1, enabled: true, profile, profiles: [profile], agent: expert.id, agents: [expert],
+      allowed_efforts: profile.allowed_efforts, default_effort: 'high',
+      permissions: { write: true, trace: true, reasoning: true, interactions: true, settings: true },
+      controller: { active: false, owned_by_actor: false },
+      attachments: {
+        upload_suffixes: ['.txt', '.docx', '.pdf'], inline_suffixes: ['.txt'], image_suffixes: [],
+        max_bytes: 20971520, max_image_bytes: 4194304, content_required: true,
+      },
+    }
+    const caseSet = {
+      id: 'typography-set', task_id: null, name: '订单支付与权限校验用例集', status: 'generated',
+      revision: 1, generated_count: 2, confirmed_count: 0, checks: [], column_schema: [],
+      folder_id: null, owner_id: user.id, created_at: '2026-12-03T00:00:00Z',
+    }
+    const cases = [
+      {
+        id: 'typography-case-1', code: 'TC-001', name: '余额充足时完成订单支付',
+        strategy: '正向', priority: 'HX', module: '收银台', submodule: '订单支付', feature_point: '正常支付',
+        precondition: '用户已登录，订单待支付且账户余额充足。',
+        steps: '1. 打开待支付订单。\n2. 选择余额支付并提交。',
+        expected: '订单状态变为已支付，余额扣减金额等于订单金额。',
+        test_type: '回归', mapped: true, pending_complete: false,
+      },
+      {
+        id: 'typography-case-2', code: 'TC-002', name: '余额不足时拒绝扣款并保留订单',
+        strategy: '反向', priority: 'HX', module: '收银台', submodule: '订单支付', feature_point: '余额不足',
+        precondition: '用户已登录，账户余额低于订单金额。',
+        steps: '1. 打开待支付订单。\n2. 选择余额支付并提交。',
+        expected: '显示余额不足；订单仍为待支付，账户余额没有变化。',
+        test_type: '回归', mapped: true, pending_complete: false,
+      },
+    ]
+    const dataset = {
+      id: 'typography-dataset', name: '登录与账号管理历史数据集', version: 3, row_count: 1,
+      pending_complete_count: 0, metric: 'contain', owner: '字号验证成员', column_schema: [],
+      folder_id: null, created_at: '2026-12-03T00:00:00Z',
+    }
+
+    // 整个夹具只使用内存响应；未登记请求和所有写请求直接拒绝，不接触生产 API 或模型。
+    const requests = []
+    http.defaults.adapter = async config => {
+      const pathname = new URL(config.url, location.origin).pathname
+      requests.push({ method: config.method, pathname })
+      if (config.method !== 'get') throw new Error('字体回归夹具不执行写操作')
+      let data
+      if (pathname === '/api/auth/me') data = user
+      else if (pathname.endsWith('/agent-ui')) data = ui
+      else if (pathname === '/api/sessions' || pathname === '/api/workspaces' || pathname === '/api/profiles/reasoning-templates') data = []
+      else if (pathname === '/api/profiles') data = [profile]
+      else if (pathname === '/api/case-sets') data = { items: [caseSet] }
+      else if (pathname === '/api/case-sets/typography-set') data = { ...caseSet, cases }
+      else if (pathname === '/api/datasets') data = { items: [dataset] }
+      else if (pathname === '/api/datasets/typography-dataset') data = dataset
+      else if (pathname === '/api/datasets/typography-dataset/rows') data = {
+        version: dataset.version,
+        items: [{ row_no: 1, question: '如何修改登录密码？', reference: '验证旧密码后保存新密码。', context: null }],
+      }
+      else if (pathname === '/api/case-folders' || pathname === '/api/dataset-folders') data = []
+      else if (pathname === '/api/notifications/unread-count') data = { unread: 0 }
+      else if (pathname === '/api/notifications') data = { items: [], total: 0, unread: 0 }
+      else if (pathname === '/api/kb') data = { items: [] }
+      else throw new Error(`未登记的隔离请求：${pathname}`)
+      return { data, status: 200, statusText: 'OK', headers: {}, config }
+    }
+
+    const markdown = '这是一份可执行的用例草稿。请检查每个需求分支、操作步骤与可判定的预期结果。\n\n'
+      + '1. 先核对需求来源与版本。\n2. 再检查正向、边界和异常场景。\n\n'
+      + '| 检查项 | 判定依据 |\n| --- | --- |\n| 支付状态 | 订单状态、余额与流水一致 |\n\n'
+      + '```json\n{ "status": "paid", "amount": 100 }\n```'
+    const sessionId = 'typography-session'
+    const frames = [
+      ['user.message', { client_message_id: 'typography-message', content: '请根据这份订单支付需求文档生成用例，并标明边界与异常场景。' }],
+      ['turn.start', {}],
+      ['assistant.start', { request_summary: { model: 'demo-chat', tools: [], max_output_tokens: 8192 } }],
+      ['assistant.message', { content: markdown, finish_reason: 'stop', usage: { prompt_tokens: 512, completion_tokens: 128 } }],
+      ['assistant.end', { status: 'completed' }],
+      ['turn.end', { reason: 'completed' }],
+    ].map(([type, data], index) => ({
+      protocol_version: 2, type, data, session_id: sessionId, cursor: index + 1,
+      durability: 'persistent', ts: '2026-12-03T08:00:00Z',
+      correlation: { turn: 1, turn_id: 'typography-turn', attempt_id: 'typography-attempt' },
+    }))
+    // 使用真实 reducer 与工作台组件，传输层只在内存中回放，不创建任何 WebSocket。
+    const loopStore = createLoopStore(() => {}, (id, options) => ({
+      async connect() {
+        if (options.state().cursor === 0) frames.forEach(frame => applyFrame(options.state(), frame))
+        options.state().connection = 'online'
+        options.state().ready = true
+        options.onFrame?.({ protocol_version: 2, type: 'replay.completed', durability: 'control', data: {}, correlation: {}, session_id: id })
+      },
+      command: (type, data = {}) => ({ protocol_version: 2, type, data, session_id: id, request_id: 'typography-only' }),
+      send: () => false, trace: () => {}, close: () => {},
+    }))
+    const AgentPreview = defineComponent({
+      setup: () => () => h(AgentWorkspace, {
+        sessionId, store: loopStore,
+        session: { id: sessionId, title: '订单支付用例验证', permission_tier: null },
+        createSession: async () => { throw new Error('字体夹具不创建会话') },
+      }),
+    })
+
+    // 组件库和原生控件同时验收，防止只改 body 却遗漏主题内部字号。
+    const Gallery = defineComponent({
+      setup() {
+        const value = ref('订单支付测试需求')
+        const columns = [{ title: '检查项', key: 'name' }, { title: '结果', key: 'result' }]
+        return () => h('div', { class: 'typography-gallery' }, [
+          h('section', { class: 'panel', 'data-testid': 'typography-controls' }, [
+            h('h2', { class: 'panel-title' }, '表单、按钮和辅助文字'),
+            h('p', { 'data-testid': 'body-copy' }, '默认正文应清晰可读，浏览器放大字体后仍可使用。'),
+            h('p', { class: 'field-hint' }, '辅助说明：请填写真实的需求来源和版本。'),
+            h('p', { class: 'session-time' }, '更新时间：2026-12-03 16:00'),
+            h('label', { class: 'field-label', for: 'native-input' }, '需求标题'),
+            h('input', { id: 'native-input', class: 'input', value: value.value }),
+            h(NInput, { value: value.value, 'onUpdate:value': text => { value.value = text }, placeholder: '组件库输入框' }),
+            h('div', { class: 'row wrap', style: 'margin-top: 12px' }, [
+              h(NButton, { size: 'tiny' }, { default: () => '微型操作' }),
+              h(NButton, { size: 'small' }, { default: () => '小号操作' }),
+              h(NButton, {}, { default: () => '默认操作' }),
+              h('button', { class: 'btn btn-primary btn-sm' }, '保存并继续'),
+            ]),
+          ]),
+          h('section', { class: 'panel', 'data-testid': 'typography-table' }, [
+            h('h2', { class: 'panel-title' }, '表格正文'),
+            h(NDataTable, { columns, data: [{ name: '支付状态与余额一致', result: '待人工核对' }], bordered: false }),
+          ]),
+          h('section', { class: 'panel', 'data-testid': 'typography-markdown' }, [
+            h('h2', { class: 'panel-title' }, '智能体正文'),
+            h(MarkdownView, { content: markdown }),
+          ]),
+        ])
+      },
+    })
+    const routes = [
+      { path: '/', component: MainLayout, children: [
+        { path: '', redirect: '/agent' },
+        { path: 'agent', component: AgentPreview, meta: { title: '智能体' } },
+        { path: 'typography', component: Gallery, meta: { title: '字号验收' } },
+        { path: 'cases', component: Cases, meta: { title: '用例' } },
+        { path: 'datasets', component: Datasets, meta: { title: '历史数据集' } },
+        { path: 'my-models', component: MyModels, meta: { title: '我的模型' } },
+      ] },
+    ]
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    const pinia = createPinia()
+    const app = createApp(App).use(pinia).use(naive).use(router)
+    useAuthStore(pinia).user = reactive(user)
+    // 与生产 main.ts 一样同时应用 CSS 主题和组件库主题。
+    useThemeStore(pinia).apply()
+    await router.isReady()
+    const views = { gallery: '/typography', agent: '/agent', cases: '/cases', datasets: '/datasets', models: '/my-models' }
+    await router.replace(views[query.get('view')] || '/agent')
+    app.mount('#app')
+    window.__typography = { requests, navigate: view => router.push(views[view] || '/agent') }
+    window.addEventListener('beforeunload', () => loopStore.close())
+  </script>
+  <style>
+    .typography-gallery { display: grid; gap: 18px; }
+    .typography-gallery .panel + .panel { margin-top: 0; }
+    .typography-gallery .input, .typography-gallery .n-input { margin-top: 8px; }
+  </style>
+</body>
+</html>

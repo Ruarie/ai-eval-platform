@@ -443,7 +443,7 @@ function respond(data: Data) {
 .interaction-kicker {
   display: inline-block;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -451,7 +451,7 @@ function respond(data: Data) {
 .head-heading {
   margin: 0;
   color: var(--text-primary);
-  font-size: 17px;
+  font-size: var(--font-size-chat);
   font-weight: 700;
   line-height: 1.35;
   white-space: nowrap;
@@ -466,7 +466,7 @@ function respond(data: Data) {
   background: rgba(59, 130, 246, 0.14);
   padding: 3px 9px;
   color: var(--accent-info);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 .interaction-state .state-dot {
@@ -501,7 +501,7 @@ function respond(data: Data) {
   border-radius: 7px;
   background: var(--bg-main);
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   cursor: pointer;
   transition: all 0.18s ease;
@@ -550,12 +550,12 @@ function respond(data: Data) {
   background: #2563eb;
   padding: 2px 6px;
   color: #ffffff;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 .collapsed-text {
   color: #1e293b;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -564,7 +564,7 @@ function respond(data: Data) {
 .collapsed-step {
   flex: 0 0 auto;
   color: #64748b;
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
 }
 .collapsed-trigger {
   display: inline-flex;
@@ -572,7 +572,7 @@ function respond(data: Data) {
   gap: 4px;
   flex: 0 0 auto;
   color: #2563eb;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
 }
 
@@ -583,7 +583,7 @@ function respond(data: Data) {
 .interaction-summary {
   margin: 12px 0 10px;
   color: #475569;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   line-height: 1.5;
 }
 
@@ -628,13 +628,13 @@ function respond(data: Data) {
 }
 .progress-title {
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
 }
 .type-pill {
   border-radius: 4px;
   padding: 1px 6px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 .type-pill.is-checkbox {
@@ -643,7 +643,7 @@ function respond(data: Data) {
 }
 .progress-tip {
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 /* 题目表单与翻页容器 */
@@ -684,7 +684,7 @@ function respond(data: Data) {
 }
 .question-title-text {
   color: var(--text-primary);
-  font-size: 15px;
+  font-size: var(--font-size-base);
   font-weight: 700;
   line-height: 1.6;
   flex: 1 1 240px;
@@ -694,7 +694,7 @@ function respond(data: Data) {
   align-items: center;
   border-radius: 999px;
   padding: 2px 9px;
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   flex: 0 0 auto;
 }
@@ -757,7 +757,7 @@ function respond(data: Data) {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 700;
   font-family: var(--font-mono, ui-monospace, Consolas, monospace);
   transition: all 0.2s ease;
@@ -782,7 +782,7 @@ function respond(data: Data) {
 .choice-label {
   display: block;
   color: #1e293b;
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
   font-weight: 500;
   line-height: 1.45;
   overflow-wrap: break-word;
@@ -795,7 +795,7 @@ function respond(data: Data) {
   display: block;
   margin-top: 3px;
   color: #64748b;
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.4;
 }
 
@@ -824,7 +824,7 @@ function respond(data: Data) {
   background: var(--bg-main);
   padding: 6px 12px;
   color: var(--text-primary);
-  font: 13px var(--font-body, inherit);
+  font: var(--font-size-base) var(--font-body, inherit);
   outline: none;
   transition: all 0.2s ease;
 }
@@ -865,7 +865,7 @@ function respond(data: Data) {
   background: transparent;
   padding: 4px 2px;
   color: var(--text-primary);
-  font: 14px/1.6 var(--font-body, inherit);
+  font: var(--font-size-base)/1.6 var(--font-body, inherit);
   outline: none;
 }
 .textarea-bar {
@@ -875,7 +875,7 @@ function respond(data: Data) {
   padding: 8px 2px 2px;
   border-top: 1px solid var(--border-subtle);
   color: var(--text-tertiary);
-  font-size: 11.5px;
+  font-size: var(--font-size-base);
 }
 
 /* 题目切换动画 */
@@ -923,7 +923,7 @@ function respond(data: Data) {
   background: #ffffff;
   padding: 6px 16px;
   color: #334155;
-  font: 600 13px var(--font-body, inherit);
+  font: 600 var(--font-size-md) var(--font-body, inherit);
   cursor: pointer;
   transition: all 0.18s ease;
   display: inline-flex;
@@ -969,7 +969,7 @@ function respond(data: Data) {
   gap: 6px;
   margin: 12px 0 0;
   color: #dc2626;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
   animation: shake-err 0.3s ease-in-out;
 }
@@ -982,13 +982,13 @@ function respond(data: Data) {
 .interaction-hint {
   margin: 14px 0 0;
   color: #64748b;
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.45;
 }
 .interaction-notice {
   margin: 14px 0 0;
   color: #b45309;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 /* 审批视图适配 */
@@ -998,7 +998,7 @@ function respond(data: Data) {
   gap: 5px 12px;
   margin: 0;
   color: #536c60;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 .approval-details dt { color: #7c9185; }
 .approval-details dd { margin: 0; overflow-wrap: anywhere; }
@@ -1011,7 +1011,7 @@ function respond(data: Data) {
   background: #f7fbf8;
   padding: 9px;
   color: #325847;
-  font: 11px/1.55 var(--font-mono, ui-monospace, Consolas, monospace);
+  font: var(--font-size-xs)/1.55 var(--font-mono, ui-monospace, Consolas, monospace);
   white-space: pre-wrap;
 }
 

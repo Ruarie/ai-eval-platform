@@ -171,7 +171,7 @@ watch(
 .trace-intro {
   margin: 0 0 12px;
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
 }
 
@@ -179,7 +179,7 @@ watch(
   padding: 40px 12px;
   text-align: center;
   color: var(--text-tertiary);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .trace-grid {
@@ -223,7 +223,7 @@ watch(
 .trace-status {
   border-radius: 999px;
   padding: 1px 7px;
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   background: var(--bg-elevated);
   color: var(--text-secondary);
 }
@@ -250,7 +250,7 @@ watch(
   border-radius: 9px;
   background: var(--bg-elevated);
   margin-bottom: 10px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .trace-event-list {
@@ -268,7 +268,7 @@ watch(
   align-items: baseline;
   padding: 7px 10px;
   border-bottom: 1px solid var(--border-subtle);
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
 }
 
 .trace-event:last-child {
@@ -278,13 +278,13 @@ watch(
 .trace-event-time {
   color: var(--text-tertiary);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--font-size-xs);
 }
 
 .trace-event-type {
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -299,7 +299,7 @@ watch(
 
 .trace-event-status {
   color: var(--text-tertiary);
-  font-size: 10px;
+  font-size: var(--font-size-xs);
 }
 
 .trace-event-status[data-status='failed'] { color: #b91c1c; }
@@ -308,7 +308,7 @@ watch(
 
 .trace-event-meta {
   color: var(--text-tertiary);
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   text-align: right;
 }
 

@@ -477,6 +477,7 @@ async function submitChangePassword() {
 
 .brand {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 12px;
   padding: 4px 8px 18px;
@@ -497,12 +498,12 @@ async function submitChangePassword() {
 }
 .brand-name {
   font-weight: 700;
-  font-size: 15px;
+  font-size: var(--font-size-base);
   letter-spacing: -0.01em;
 }
 .brand-sub {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   letter-spacing: 0.14em;
   color: var(--text-tertiary);
 }
@@ -512,15 +513,17 @@ async function submitChangePassword() {
 
 .nav {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
 .nav-group {
+  flex-shrink: 0;
   margin: 14px 10px 6px;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--font-size-sm);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--text-tertiary);
@@ -541,10 +544,12 @@ async function submitChangePassword() {
   align-items: center;
   gap: 12px;
   height: 44px;
+  /* 小视口让导航区域滚动，不压缩每项高度而裁掉放大后的文字。 */
+  flex-shrink: 0;
   padding: 0 12px;
   border-radius: 12px;
   color: var(--text-secondary);
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 500;
   transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
   overflow: hidden;
@@ -623,6 +628,7 @@ async function submitChangePassword() {
 }
 
 .sidebar-foot {
+  flex-shrink: 0;
   padding-top: 12px;
   border-top: 1px solid var(--border-subtle);
   display: flex;
@@ -640,7 +646,7 @@ async function submitChangePassword() {
   border-radius: 10px;
   background: var(--bg-elevated);
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
   transition: all 0.15s ease;
 }
@@ -688,7 +694,7 @@ async function submitChangePassword() {
   place-items: center;
   background: var(--accent-solid);
   color: #fff;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
 }
 .user-meta {
@@ -699,14 +705,14 @@ async function submitChangePassword() {
   display: none;
 }
 .user-name {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .user-role {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
 }
 .logout-btn {
@@ -748,7 +754,7 @@ async function submitChangePassword() {
   border-bottom: 1px solid var(--border-subtle);
 }
 .topbar-title {
-  font-size: 18px;
+  font-size: var(--font-size-xl);
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -770,7 +776,7 @@ async function submitChangePassword() {
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -786,7 +792,7 @@ async function submitChangePassword() {
   border-radius: 4px;
   background: var(--bg-main);
   color: var(--text-tertiary, var(--text-secondary));
-  font: 600 9px/1.5 var(--font-mono);
+  font: 600 var(--font-size-xs)/1.5 var(--font-mono);
 }
 
 .data-source-badge {
@@ -796,7 +802,7 @@ async function submitChangePassword() {
   padding: 0 8px;
   border-radius: 999px;
   border: 1px solid var(--border-subtle);
-  font: 600 11px/1 var(--font-mono);
+  font: 600 var(--font-size-xs)/1 var(--font-mono);
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
@@ -910,7 +916,7 @@ async function submitChangePassword() {
   .app.folded .nav-group {
     margin: 14px 10px 6px;
     text-align: left;
-    font-size: 10px;
+    font-size: var(--font-size-sm);
   }
   .app .nav-group::after,
   .app.folded .nav-group::after {

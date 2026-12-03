@@ -14,7 +14,7 @@
 
       <div class="field">
         <label class="field-label">QA 数据文件 (JSONL / CSV) <span class="req">*</span></label>
-        <div style="font-size: 12px; color: var(--text-tertiary); margin-bottom: 6px">
+        <div style="font-size: var(--font-size-sm); color: var(--text-tertiary); margin-bottom: 6px">
           必须包含 <code>question, reference</code> 列，可选包含 <code>expected_doc_ids</code>（期望召回的文档 ID 列表）。≤10,000 条。
         </div>
         <n-upload
@@ -32,12 +32,12 @@
                 <line x1="12" y1="3" x2="12" y2="15"></line>
               </svg>
             </div>
-            <div style="font-size: 13px; font-weight: 500">点击或将黄金 QA 文件拖拽至此处</div>
+            <div style="font-size: var(--font-size-md); font-weight: 500">点击或将黄金 QA 文件拖拽至此处</div>
           </n-upload-dragger>
         </n-upload>
       </div>
 
-      <div class="info-strip" style="font-size: 12px">
+      <div class="info-strip" style="font-size: var(--font-size-sm)">
         提示：样本中未填写 expected_doc_ids 的行将不参与 Hit Rate@K 命中率分母计算，仅参与答案质量评测。
       </div>
     </div>
@@ -128,7 +128,7 @@ async function handleUpload() {
   gap: 6px;
 }
 .field-label {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 500;
   color: var(--text-secondary);
 }

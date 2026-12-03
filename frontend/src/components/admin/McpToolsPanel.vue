@@ -321,8 +321,8 @@
                     <ToolIcon :name="t.name" :size="15" />
                   </div>
                   <div class="mcp-table-tool-info">
-                    <div style="font-weight: 600; font-size: 13px">{{ t.display_name || t.name }}</div>
-                    <div class="mono small tertiary" style="font-size: 10.5px">{{ t.name }}</div>
+                    <div style="font-weight: 600; font-size: var(--font-size-md)">{{ t.display_name || t.name }}</div>
+                    <div class="mono small tertiary" style="font-size: var(--font-size-xs)">{{ t.name }}</div>
                   </div>
                 </div>
               </td>
@@ -703,7 +703,7 @@ onMounted(handleRefreshMcpTools)
   border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.08));
   padding: 8px 14px;
   border-radius: 8px;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   flex: 1 1 200px;
 }
 .channel-chip.standby {
@@ -714,7 +714,7 @@ onMounted(handleRefreshMcpTools)
   color: var(--text-primary, #111827);
 }
 .channel-meta {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary, #9ca3af);
   margin-left: auto;
 }
@@ -777,7 +777,7 @@ onMounted(handleRefreshMcpTools)
   border: none;
   background: transparent;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
   border-radius: 6px;
   cursor: pointer;
@@ -943,7 +943,7 @@ onMounted(handleRefreshMcpTools)
   flex: 1;
 }
 .mcp-tool-title {
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--text-primary, #111827);
   overflow: hidden;
@@ -951,11 +951,11 @@ onMounted(handleRefreshMcpTools)
   white-space: nowrap;
 }
 .domain-tag {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary, #9ca3af);
 }
 .mcp-tool-desc {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary, #4b5563);
   line-height: 1.5;
   min-height: 36px;
@@ -972,7 +972,7 @@ onMounted(handleRefreshMcpTools)
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 .schema-brief-row {
   display: flex;
@@ -1033,13 +1033,13 @@ onMounted(handleRefreshMcpTools)
   flex-wrap: wrap;
 }
 .ext-title {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 700;
   color: var(--text-primary, #111827);
   margin-bottom: 4px;
 }
 .ext-desc {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary, #4b5563);
   line-height: 1.5;
   max-width: 800px;
@@ -1056,13 +1056,13 @@ onMounted(handleRefreshMcpTools)
   border-radius: 8px;
 }
 .ext-card-title {
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--text-primary, #111827);
   margin-bottom: 6px;
 }
 .ext-card-content {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   color: var(--text-secondary, #6b7280);
   line-height: 1.6;
 }
@@ -1094,7 +1094,7 @@ onMounted(handleRefreshMcpTools)
   border: none;
   background: transparent;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
   border-radius: 6px;
   cursor: pointer;
@@ -1134,7 +1134,7 @@ onMounted(handleRefreshMcpTools)
 }
 
 .btn-xs {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   padding: 3px 8px;
   border-radius: 5px;
 }

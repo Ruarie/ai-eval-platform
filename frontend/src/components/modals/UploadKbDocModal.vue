@@ -7,7 +7,7 @@
     @update:show="$emit('update:show', $event)"
   >
     <div class="upload-form">
-      <div style="font-size: 12px; color: var(--text-tertiary); margin-bottom: 8px">
+      <div style="font-size: var(--font-size-sm); color: var(--text-tertiary); margin-bottom: 8px">
         支持 PDF, Markdown, TXT, HTML 等文档，上传后 LightRAG 将自动切块并提取实体与图谱关系进行索引。
       </div>
 
@@ -27,7 +27,7 @@
               <line x1="9" y1="15" x2="15" y2="15"></line>
             </svg>
           </div>
-          <div style="font-size: 13px; font-weight: 500">点击或将知识库文档拖拽至此处</div>
+          <div style="font-size: var(--font-size-md); font-weight: 500">点击或将知识库文档拖拽至此处</div>
         </n-upload-dragger>
       </n-upload>
     </div>

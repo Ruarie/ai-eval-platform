@@ -547,19 +547,19 @@ onUnmounted(stopPolling)
   font-weight: 700;
 }
 .cg-title {
-  font-size: 15px;
+  font-size: var(--font-size-base);
   font-weight: 600;
 }
 .cg-desc {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   line-height: 1.7;
   color: var(--text-secondary);
 }
 .cg-steps {
   margin: 0;
   padding-left: 20px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   line-height: 1.9;
   color: var(--text-secondary);
 }
@@ -584,13 +584,13 @@ onUnmounted(stopPolling)
   gap: 6px;
 }
 .field-label {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--text-secondary);
 }
 .field-error {
   color: var(--accent-error);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 .compare-cards {
   display: grid;
@@ -605,7 +605,7 @@ onUnmounted(stopPolling)
 .cmp-metric-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 .cmp-metric-table td {
   padding: 8px 10px;
@@ -623,14 +623,14 @@ onUnmounted(stopPolling)
 .cmp-metric-table .delta {
   width: 60px;
   text-align: right;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
 }
 .compare-progress {
   padding: 8px 4px 4px;
 }
 .sample-q {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-primary);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -641,7 +641,7 @@ onUnmounted(stopPolling)
   margin-top: 4px;
 }
 .sample-out {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary);
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -661,7 +661,7 @@ onUnmounted(stopPolling)
   border-radius: 8px;
   padding: 6px 10px;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
 }
 .log-line {

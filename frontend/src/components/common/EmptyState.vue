@@ -8,8 +8,8 @@
         </svg>
       </slot>
     </div>
-    <div style="font-size: 14px; font-weight: 500; color: var(--text-secondary)">{{ title || '暂无数据' }}</div>
-    <div v-if="description" style="font-size: 12px; color: var(--text-tertiary); max-width: 320px">
+    <div style="font-size: var(--font-size-base); font-weight: 500; color: var(--text-secondary)">{{ title || '暂无数据' }}</div>
+    <div v-if="description" style="font-size: var(--font-size-sm); color: var(--text-tertiary); max-width: 320px">
       {{ description }}
     </div>
     <div v-if="$slots.action" style="margin-top: 10px">

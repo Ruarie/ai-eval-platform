@@ -201,7 +201,7 @@ onBeforeUnmount(() => stopResize?.())
   align-items: center;
   gap: 6px;
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
   color: var(--text-primary);
 }
 .title-icon {
@@ -215,7 +215,7 @@ onBeforeUnmount(() => stopResize?.())
 .btn-xs {
   min-height: 24px;
   padding: 2px 7px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   border-radius: 4px;
 }
 .btn-ghost-subtle {
@@ -244,7 +244,7 @@ onBeforeUnmount(() => stopResize?.())
   height: 30px;
   padding-left: 28px;
   padding-right: 24px;
-  font-size: 12.5px;
+  font-size: var(--font-size-base);
   border-radius: 6px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-main);
@@ -262,7 +262,7 @@ onBeforeUnmount(() => stopResize?.())
   background: none;
   border: none;
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
   padding: 2px;
 }
@@ -285,7 +285,7 @@ onBeforeUnmount(() => stopResize?.())
   gap: 7px;
   padding: 6px 10px;
   border-radius: 6px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   cursor: pointer;
   color: var(--text-secondary);
   transition: background-color 0.12s ease, color 0.12s ease;
@@ -304,7 +304,7 @@ onBeforeUnmount(() => stopResize?.())
 .folder-node {
   font-weight: 600;
   color: var(--text-primary);
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
 }
 .folder-children {
   padding-left: 16px;
@@ -343,7 +343,7 @@ onBeforeUnmount(() => stopResize?.())
 }
 .version-badge {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   padding: 1px 5px;
   border-radius: 3px;
   background: var(--bg-elevated);
@@ -364,7 +364,7 @@ onBeforeUnmount(() => stopResize?.())
 .node-badge {
   margin-left: auto;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
 }
 
@@ -372,7 +372,7 @@ onBeforeUnmount(() => stopResize?.())
   padding: 36px 16px;
   text-align: center;
   color: var(--text-tertiary);
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
 }
 
 .sidebar-resizer {

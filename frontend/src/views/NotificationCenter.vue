@@ -181,7 +181,7 @@ onMounted(load)
 .page-sub {
   margin: 6px 0 0;
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .page-actions {
@@ -205,7 +205,7 @@ onMounted(load)
   color: var(--text-secondary);
   padding: 5px 10px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 
@@ -226,7 +226,7 @@ onMounted(load)
   padding: 48px 12px;
   text-align: center;
   color: var(--text-tertiary);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .notif-row {
@@ -258,7 +258,7 @@ onMounted(load)
   margin-top: 1px;
   border-radius: 999px;
   padding: 1px 7px;
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   color: var(--text-secondary);
   background: var(--bg-elevated);
 }
@@ -278,13 +278,13 @@ onMounted(load)
 }
 
 .notif-title {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--text-primary);
 }
 
 .notif-body {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
   color: var(--text-secondary);
   white-space: pre-wrap;
@@ -293,7 +293,7 @@ onMounted(load)
 
 .notif-time {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
@@ -311,7 +311,7 @@ onMounted(load)
   border-radius: 999px;
   background: var(--accent-ai);
   color: #fff;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1.5;
 }

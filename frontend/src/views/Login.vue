@@ -721,7 +721,7 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: #059669;
   letter-spacing: 0.04em;
@@ -749,7 +749,7 @@ onUnmounted(() => {
 
 .status-text {
   font-family: var(--font-mono, monospace);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: #64748b;
 }
 
@@ -892,7 +892,7 @@ onUnmounted(() => {
 
 .brand-name {
   font-family: var(--font-mono, monospace);
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 700;
   letter-spacing: 0.12em;
   color: #0f172a;
@@ -902,7 +902,7 @@ onUnmounted(() => {
   display: inline-block;
   padding: 2px 8px;
   font-family: var(--font-mono, monospace);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: #059669;
   background: rgba(16, 185, 129, 0.1);
@@ -924,7 +924,7 @@ onUnmounted(() => {
 }
 
 .left-hero-desc {
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   color: #64748b;
   margin: 0 0 28px 0;
   line-height: 1.6;
@@ -972,14 +972,14 @@ onUnmounted(() => {
 }
 
 .feature-title {
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: #1e293b;
   margin: 0;
 }
 
 .feature-desc {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   color: #64748b;
   margin: 0;
   line-height: 1.5;
@@ -1084,7 +1084,7 @@ onUnmounted(() => {
 }
 
 .mobile-brand-desc {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   color: #64748b;
   margin: 0;
 }
@@ -1102,7 +1102,7 @@ onUnmounted(() => {
 }
 
 .right-subtitle {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: #64748b;
   margin: 0;
 }
@@ -1140,7 +1140,7 @@ onUnmounted(() => {
 }
 
 .field-label {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 500;
   color: #334155;
 }
@@ -1192,7 +1192,7 @@ onUnmounted(() => {
   border: none;
   outline: none;
   background: transparent;
-  font-size: 14px;
+  font-size: var(--font-size-base);
   color: #0f172a;
 }
 
@@ -1224,7 +1224,7 @@ onUnmounted(() => {
 }
 
 .field-error-text {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: #ef4444;
   animation: error-slip-in 160ms cubic-bezier(0, 0, 0.2, 1) both;
 }
@@ -1291,12 +1291,12 @@ onUnmounted(() => {
 }
 
 .checkbox-text {
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   color: #64748b;
 }
 
 .forgot-link-btn {
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   color: #10b981;
   background: transparent;
   border: none;
@@ -1316,7 +1316,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 6px;
   color: #ef4444;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   padding: 8px 12px;
   background: #fef2f2;
   border: 1px solid #fee2e2;
@@ -1328,7 +1328,7 @@ onUnmounted(() => {
 .login-submit-btn {
   width: 100%;
   height: 44px;
-  font-size: 14.5px;
+  font-size: var(--font-size-base);
   font-weight: 600;
   letter-spacing: 0.15em;
   margin-top: 4px;
@@ -1366,7 +1366,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   letter-spacing: normal;
-  font-size: 13.5px;
+  font-size: var(--font-size-md);
 }
 
 .spinner-icon {
@@ -1400,7 +1400,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   color: #64748b;
   margin-top: 20px;
 }
@@ -1422,7 +1422,7 @@ onUnmounted(() => {
 
 .login-page-footer {
   margin-top: 24px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: #64748b;
   text-align: center;
 }
@@ -1439,14 +1439,14 @@ onUnmounted(() => {
 }
 
 .dialog-p {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: #334155;
   margin: 0;
   line-height: 1.6;
 }
 
 .dialog-sub-tip {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: #94a3b8;
   margin: 0;
   line-height: 1.5;
@@ -1468,7 +1468,7 @@ onUnmounted(() => {
   border: 1px solid #e2e8f0;
   border-radius: 8px;
   font-family: var(--font-mono, monospace);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .pill-name {
@@ -1481,7 +1481,7 @@ onUnmounted(() => {
 }
 
 .pill-tag {
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   padding: 1px 5px;
   background: #e6f7f0;
   color: #059669;
@@ -1561,18 +1561,18 @@ onUnmounted(() => {
     height: 46px;
   }
   .native-input {
-    font-size: 15px;
+    font-size: var(--font-size-base);
   }
   .login-submit-btn {
     height: 46px;
-    font-size: 15px;
+    font-size: var(--font-size-base);
   }
   .register-prompt-row {
     margin-top: 16px;
   }
   .login-page-footer {
     margin-top: 18px;
-    font-size: 11px;
+    font-size: var(--font-size-xs);
   }
 }
 

@@ -448,7 +448,7 @@ watch(
   padding: 48px 20px;
   text-align: center;
   color: var(--text-tertiary);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .rf-error {
@@ -481,7 +481,7 @@ watch(
   align-items: center;
   border-radius: 999px;
   padding: 2px 9px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 
@@ -506,7 +506,7 @@ watch(
 
 .rf-section-head h4 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 
 .rf-card {
@@ -530,7 +530,7 @@ watch(
 }
 
 .rf-label {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary);
 }
 
@@ -541,7 +541,7 @@ watch(
   border-radius: 8px;
   background: var(--bg-main);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--font-size-base);
 }
 
 .rf-actions {
@@ -557,14 +557,14 @@ watch(
   border-radius: 8px;
   background: rgba(15, 23, 42, 0.04);
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
 }
 
 .rf-empty {
   padding: 14px 4px;
   color: var(--text-tertiary);
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
 }
 
 .rf-comment-form {
@@ -591,7 +591,7 @@ watch(
 
 .rf-comment-body {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
   color: var(--text-secondary);
   white-space: pre-wrap;
@@ -604,7 +604,7 @@ watch(
   background: var(--bg-elevated);
   color: var(--text-secondary);
   padding: 1px 7px;
-  font-size: 10px;
+  font-size: var(--font-size-xs);
 }
 
 .rf-run {
@@ -638,7 +638,7 @@ watch(
 
 .rf-details {
   margin-top: 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary);
 }
 
@@ -699,7 +699,7 @@ watch(
 }
 
 .rf-diff-row {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.8;
   color: var(--text-secondary);
   white-space: pre-wrap;

@@ -102,7 +102,7 @@ void props
   row-gap: 8px;
   /* 窄宽度下换行，避免「主评分指标」被压成逐字竖排 */
   flex-wrap: wrap;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
 }
 .strip-left {
   display: flex;
@@ -132,7 +132,7 @@ void props
   align-items: center;
   gap: 5px;
   padding: 2px 9px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   border-radius: 14px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-main);
@@ -162,7 +162,7 @@ void props
 }
 .pill-num {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 .status-indicator-warning {
   color: var(--c-profiles, #b45309);
@@ -177,12 +177,12 @@ void props
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
 }
 .kbd-hint kbd {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   padding: 1px 4px;
   border-radius: 3px;
   background: var(--bg-main);
@@ -198,12 +198,12 @@ void props
 }
 .metric-label {
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   white-space: nowrap;
 }
 .metric-select {
   height: 26px;
-  font-size: 12px;
+  font-size: var(--font-size-base);
   padding: 1px 6px;
   border-radius: 4px;
   border: 1px solid var(--border-subtle);

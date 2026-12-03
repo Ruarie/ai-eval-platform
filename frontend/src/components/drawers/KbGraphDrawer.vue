@@ -924,7 +924,7 @@ function docName(docId: string) {
   gap: 12px;
   padding: 56px 20px;
   color: var(--text-tertiary);
-  font-size: 13px;
+  font-size: var(--font-size-md);
   text-align: center;
 }
 
@@ -1007,7 +1007,7 @@ function docName(docId: string) {
 }
 
 .graph-label {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   fill: #3d4657;
   pointer-events: none;
   /* 白色描边做光晕：标签压在连线上也能读清。 */
@@ -1033,7 +1033,7 @@ function docName(docId: string) {
 
 .side-title {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--font-size-base);
   margin-bottom: 10px;
   word-break: break-all;
 }
@@ -1047,7 +1047,7 @@ function docName(docId: string) {
 }
 
 .graph-cluster-labels .cluster-label {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   letter-spacing: 0.3px;
   opacity: 0.85;
@@ -1079,7 +1079,7 @@ function docName(docId: string) {
 .rel-dir {
   flex: 0 0 auto;
   color: var(--text-quaternary, #9aa3b2);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.5;
 }
 
@@ -1088,13 +1088,13 @@ function docName(docId: string) {
 }
 
 .rel-other {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary, #4b5563);
   word-break: break-word;
 }
 
 .rel-desc {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary, #8b94a3);
   line-height: 1.5;
   margin-top: 2px;
@@ -1112,7 +1112,7 @@ function docName(docId: string) {
   border-radius: 8px;
   background: transparent;
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary, #4b5563);
   text-align: left;
 }
@@ -1142,7 +1142,7 @@ function docName(docId: string) {
 }
 
 .side-desc {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
   color: var(--text-secondary, #4b5563);
   margin: 0;
@@ -1185,7 +1185,7 @@ function docName(docId: string) {
   padding: 0 24px 0 10px;
   border: 1px solid var(--border, #e5e7eb);
   border-radius: 8px;
-  font-size: 12.5px;
+  font-size: var(--font-size-base);
   background: #fff;
   color: var(--text-primary, #1f2430);
 }
@@ -1202,7 +1202,7 @@ function docName(docId: string) {
   background: none;
   color: var(--text-quaternary, #9aa3b2);
   cursor: pointer;
-  font-size: 14px;
+  font-size: var(--font-size-base);
   line-height: 1;
 }
 
@@ -1252,13 +1252,13 @@ function docName(docId: string) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   color: var(--text-primary, #1f2430);
 }
 
 .graph-search-hit b {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 500;
   color: var(--text-quaternary, #9aa3b2);
 }
@@ -1275,7 +1275,7 @@ function docName(docId: string) {
 }
 
 .graph-edge-label {
-  font-size: 8.5px;
+  font-size: var(--font-size-xs);
   fill: #4a7dfc;
   paint-order: stroke;
   stroke: #ffffff;

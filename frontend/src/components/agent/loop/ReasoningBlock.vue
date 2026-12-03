@@ -140,7 +140,7 @@ function toggle(event: Event) {
   outline: none;
   padding: 4px 0;
   min-height: 24px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   line-height: 1.4;
   color: var(--text-secondary, #64748b);
   transition: color 0.15s ease;
@@ -193,7 +193,7 @@ function toggle(event: Event) {
 /* 状态标签 */
 .reasoning-label {
   flex-shrink: 0;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   letter-spacing: -0.01em;
   color: #1f5947;
@@ -215,7 +215,7 @@ function toggle(event: Event) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   color: var(--text-tertiary, #94a3b8);
   font-family: inherit;
   margin-left: 2px;
@@ -234,7 +234,7 @@ function toggle(event: Event) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   color: #1f5947;
   background: #e6f4ee;
@@ -289,7 +289,7 @@ function toggle(event: Event) {
   border: none;
   background: transparent;
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.65;
   color: var(--text-secondary, #475569);
   white-space: pre-wrap;

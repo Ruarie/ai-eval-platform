@@ -15,7 +15,7 @@
             <div class="row-between">
               <div class="row" style="gap: 8px; align-items: center; flex-wrap: wrap">
                 <span class="skill-name">{{ skill.name }}</span>
-                <span class="tag-soft mono" style="font-size: 11px">{{ skill.id }}</span>
+                <span class="tag-soft mono" style="font-size: var(--font-size-xs)">{{ skill.id }}</span>
               </div>
               <span :class="skill.enabled ? 'status-badge-active' : 'status-badge-off'">
                 {{ skill.enabled ? '已启用' : '已停用' }}
@@ -104,7 +104,7 @@ const kindLabel = computed(() => skillKindLabel(props.skill?.kind))
   line-height: 1;
 }
 .skill-name {
-  font-size: 16px;
+  font-size: var(--font-size-base);
   font-weight: 700;
   color: var(--text-primary, #111827);
 }
@@ -112,11 +112,11 @@ const kindLabel = computed(() => skillKindLabel(props.skill?.kind))
   background: color-mix(in srgb, var(--accent-ai, #1f5947) 10%, transparent);
   color: var(--accent-ai, #1f5947);
   border-color: color-mix(in srgb, var(--accent-ai, #1f5947) 20%, transparent);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 .status-badge-active,
 .status-badge-off {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-family: var(--font-mono, monospace);
   font-weight: 600;
   white-space: nowrap;
@@ -128,13 +128,13 @@ const kindLabel = computed(() => skillKindLabel(props.skill?.kind))
   color: var(--text-tertiary, #6b7280);
 }
 .skill-hint {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--c-agent, #10b981);
   margin-top: 6px;
   font-weight: 600;
 }
 .skill-desc {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: var(--text-secondary, #6b7280);
   margin-top: 6px;
   line-height: 1.5;
@@ -154,11 +154,11 @@ const kindLabel = computed(() => skillKindLabel(props.skill?.kind))
   background: var(--bg-main, #ffffff);
 }
 .spec-label {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary, #9ca3af);
 }
 .spec-value {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--text-primary, #111827);
 }
@@ -174,7 +174,7 @@ const kindLabel = computed(() => skillKindLabel(props.skill?.kind))
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--text-primary, #111827);
 }
@@ -189,7 +189,7 @@ const kindLabel = computed(() => skillKindLabel(props.skill?.kind))
   border-radius: 5px;
   background: #0f172a;
   color: #38bdf8;
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 .tools-grid {
@@ -207,14 +207,14 @@ const kindLabel = computed(() => skillKindLabel(props.skill?.kind))
   gap: 4px;
 }
 .tool-item-name {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   color: var(--c-profiles, #b45309);
 }
 .tool-item-desc {
   color: var(--text-secondary, #6b7280);
   line-height: 1.4;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 .pipeline-flow {
   display: flex;
@@ -234,7 +234,7 @@ const kindLabel = computed(() => skillKindLabel(props.skill?.kind))
   background: var(--bg-main, #ffffff);
   border: 1px solid var(--border-subtle, #e5e7eb);
   border-radius: 6px;
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   font-weight: 500;
 }
 .flow-step.highlight {
@@ -251,12 +251,12 @@ const kindLabel = computed(() => skillKindLabel(props.skill?.kind))
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
 }
 .flow-arrow {
   color: var(--text-tertiary, #9ca3af);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 .guardrail-box {
   background: color-mix(in srgb, var(--accent-ai, #1f5947) 5%, transparent);
@@ -265,13 +265,13 @@ const kindLabel = computed(() => skillKindLabel(props.skill?.kind))
   padding: 10px 12px;
 }
 .guardrail-title {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 700;
   color: var(--accent-ai, #1f5947);
   margin-bottom: 4px;
 }
 .guardrail-desc {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary, #6b7280);
   line-height: 1.5;
 }

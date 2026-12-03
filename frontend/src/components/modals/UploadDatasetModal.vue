@@ -30,7 +30,7 @@
 
       <div class="field">
         <label class="field-label">数据文件 (JSONL / CSV) <span class="req">*</span></label>
-        <div style="font-size: 12px; color: var(--text-tertiary); margin-bottom: 6px">
+        <div style="font-size: var(--font-size-sm); color: var(--text-tertiary); margin-bottom: 6px">
           支持 JSONL 与 CSV 格式，单文件 ≤50MB，≤20,000 行。列格式需包含 <code>question, reference, context?</code>
         </div>
         <n-upload
@@ -48,7 +48,7 @@
                 <line x1="12" y1="3" x2="12" y2="15"></line>
               </svg>
             </div>
-            <div style="font-size: 13px; font-weight: 500">点击或将数据集文件拖拽至此处</div>
+            <div style="font-size: var(--font-size-md); font-weight: 500">点击或将数据集文件拖拽至此处</div>
           </n-upload-dragger>
         </n-upload>
       </div>
@@ -165,7 +165,7 @@ async function handleUpload() {
   gap: 6px;
 }
 .field-label {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 500;
   color: var(--text-secondary);
 }

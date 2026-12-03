@@ -8,7 +8,7 @@
         <span class="dock-ico">📋</span>
         <span v-show="!collapsed" class="dock-title-text font-bold">调度事件审计流</span>
       </div>
-      <button v-show="!collapsed" class="link-btn" style="font-size: 10.5px; margin-left: auto" @click="emit('clear')">清空</button>
+      <button v-show="!collapsed" class="link-btn" style="font-size: var(--font-size-xs); margin-left: auto" @click="emit('clear')">清空</button>
     </div>
 
     <div v-show="!collapsed" class="dock-scroll-content">
@@ -113,7 +113,7 @@ void props
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-primary);
 }
 .dock-ico {
@@ -189,11 +189,11 @@ void props
   margin-bottom: 2px;
 }
 .lci-time {
-  font-size: 9.5px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
 }
 .lci-tag {
-  font-size: 9px;
+  font-size: var(--font-size-xs);
   padding: 0 4px;
   border-radius: 3px;
   font-weight: 600;
@@ -204,12 +204,12 @@ void props
 .lci-tag.error { color: var(--accent-error); border-color: color-mix(in srgb, var(--accent-error) 30%, transparent); }
 .lci-tag.node { color: var(--text-secondary); }
 .lci-tid {
-  font-size: 9px;
+  font-size: var(--font-size-xs);
   color: var(--accent-ai);
   margin-left: auto;
 }
 .lci-body {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.35;
   color: var(--text-primary);
 }

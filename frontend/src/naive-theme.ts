@@ -10,10 +10,14 @@ const fontFamilyMono =
 const typography: GlobalThemeOverrides['common'] = {
   fontFamily,
   fontFamilyMono,
-  fontSize: '14px',
-  fontSizeSmall: '13px',
-  fontSizeMedium: '14px',
-  fontSizeLarge: '16px',
+  // 与原生组件共用字阶；小号操作仍清晰可读，不再沿用组件库的 12–13px 默认值。
+  fontSize: 'var(--font-size-base)',
+  fontSizeMini: 'var(--font-size-sm)',
+  fontSizeTiny: 'var(--font-size-sm)',
+  fontSizeSmall: 'var(--font-size-md)',
+  fontSizeMedium: 'var(--font-size-base)',
+  fontSizeLarge: 'var(--font-size-lg)',
+  fontSizeHuge: 'var(--font-size-xl)',
   borderRadius: '6px',
   borderRadiusSmall: '4px',
 }

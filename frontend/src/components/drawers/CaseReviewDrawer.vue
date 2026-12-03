@@ -149,7 +149,7 @@ function typeLabel(type: string): string {
   padding: 48px 20px;
   text-align: center;
   color: var(--text-tertiary);
-  font-size: 13px;
+  font-size: var(--font-size-md);
   line-height: 1.7;
 }
 
@@ -184,7 +184,7 @@ function typeLabel(type: string): string {
 .score-reject { color: #c0504d; }
 
 .verdict {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   color: var(--text-secondary);
 }
 
@@ -195,7 +195,7 @@ function typeLabel(type: string): string {
 }
 
 .review-summary {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   line-height: 1.7;
   color: var(--text-secondary);
   background: rgba(15, 23, 42, 0.04);
@@ -252,7 +252,7 @@ function typeLabel(type: string): string {
 }
 
 .issue-title {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   margin-bottom: 10px;
 }
@@ -276,20 +276,20 @@ function typeLabel(type: string): string {
 }
 
 .issue-case {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 500;
   word-break: break-all;
 }
 
 .issue-detail {
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.65;
   color: var(--text-secondary);
   margin: 0 0 4px;
 }
 
 .issue-fix {
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.65;
   color: #2f6b52;
   margin: 0;

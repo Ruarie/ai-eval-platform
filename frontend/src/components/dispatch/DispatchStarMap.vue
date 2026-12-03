@@ -401,15 +401,15 @@ const emit = defineEmits<{
 }
 .tc-id {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   fill: var(--text-secondary);
 }
 .tc-status {
-  font-size: 9px;
+  font-size: var(--font-size-xs);
   fill: var(--text-tertiary);
 }
 .tc-label {
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 500;
   fill: var(--text-primary);
 }
@@ -439,12 +439,12 @@ const emit = defineEmits<{
   font-size: 17px;
 }
 .sn-name {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   fill: var(--text-primary);
 }
 .sn-count {
-  font-size: 9.5px;
+  font-size: var(--font-size-xs);
   fill: var(--text-tertiary);
   font-family: var(--font-mono);
 }
@@ -477,13 +477,13 @@ const emit = defineEmits<{
   stroke: var(--accent-ai);
 }
 .wn-pct {
-  font-size: 9.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   fill: var(--text-primary);
   font-family: var(--font-mono);
 }
 .wn-id {
-  font-size: 9.5px;
+  font-size: var(--font-size-xs);
   fill: var(--text-secondary);
   font-family: var(--font-mono);
 }
@@ -535,14 +535,14 @@ const emit = defineEmits<{
   font-size: 15px;
 }
 .core-status {
-  font-size: 8.5px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   letter-spacing: 0.12em;
   fill: var(--accent-ai);
   font-family: var(--font-mono);
 }
 .core-name {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   fill: var(--text-primary);
 }

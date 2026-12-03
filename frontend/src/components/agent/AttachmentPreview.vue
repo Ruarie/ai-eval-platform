@@ -190,7 +190,7 @@ async function openPreview() {
 }
 
 .attachment-preview-card.compact .attachment-name {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .attachment-visual {
@@ -239,21 +239,21 @@ async function openPreview() {
   background: var(--t-agent);
   color: var(--c-agent);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
 }
 
 .attachment-file-mark.large {
   min-width: 64px;
   height: 42px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .attachment-file-action {
   max-width: 70px;
   overflow: hidden;
   color: var(--text-tertiary);
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -264,7 +264,7 @@ async function openPreview() {
   border-radius: 999px;
   background: rgba(17, 24, 39, 0.72);
   color: #fff;
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   line-height: 18px;
 }
 
@@ -283,7 +283,7 @@ async function openPreview() {
 
 .attachment-name {
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -292,7 +292,7 @@ async function openPreview() {
 .attachment-size {
   color: var(--text-tertiary);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--font-size-xs);
 }
 
 .attachment-remove {
@@ -306,7 +306,7 @@ async function openPreview() {
   background: var(--bg-main);
   color: var(--text-tertiary);
   cursor: pointer;
-  font-size: 14px;
+  font-size: var(--font-size-base);
   line-height: 17px;
 }
 
@@ -348,7 +348,7 @@ async function openPreview() {
 .attachment-lightbox-title {
   min-width: 0;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -357,7 +357,7 @@ async function openPreview() {
 .attachment-lightbox-download {
   margin-left: auto;
   color: var(--accent-ai);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   text-decoration: none;
   white-space: nowrap;
 }
@@ -380,7 +380,7 @@ async function openPreview() {
   padding: 20px;
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.65;
   white-space: pre-wrap;
 }
@@ -389,12 +389,12 @@ async function openPreview() {
   flex: 1;
   gap: 12px;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .attachment-unsupported span:last-child {
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .attachment-close {

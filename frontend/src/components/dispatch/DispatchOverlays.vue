@@ -79,11 +79,11 @@ void props
   background: var(--bg-main);
   box-shadow: 0 8px 24px rgba(17, 24, 39, 0.14);
   pointer-events: none;
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
 }
 .tt-title {
   font-weight: 600;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   margin-bottom: 6px;
 }
 .tt-line {
@@ -105,7 +105,7 @@ void props
   border: 1px solid color-mix(in srgb, var(--accent-ai) 40%, var(--border-subtle));
   background: var(--bg-main);
   box-shadow: 0 10px 28px rgba(17, 24, 39, 0.18), 0 0 0 1px color-mix(in srgb, var(--accent-ai) 14%, transparent);
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   animation: pin-in 0.18s ease;
 }
 .pc-head {
@@ -121,13 +121,13 @@ void props
 }
 .pc-id {
   font-weight: 700;
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
 }
 .pc-close {
   border: none;
   background: transparent;
   color: var(--text-tertiary);
-  font-size: 14px;
+  font-size: var(--font-size-base);
   line-height: 1;
   cursor: pointer;
   padding: 2px 4px;

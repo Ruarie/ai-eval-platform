@@ -535,7 +535,7 @@ function handleInterpretReport(reportId: string) {
   border-radius: 999px;
   color: var(--c-agent);
   background: var(--t-agent);
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1;
   padding: 3px 6px;
@@ -543,7 +543,7 @@ function handleInterpretReport(reportId: string) {
 }
 
 .chat-team-badge {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 /* F3/G5：会话绑定工作区标识（列表 badge / 顶栏 chip / 草稿选择面板）。 */
@@ -557,7 +557,7 @@ function handleInterpretReport(reportId: string) {
   border-radius: 999px;
   color: var(--c-success, #188038);
   background: var(--t-success, rgba(24, 128, 56, 0.12));
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1;
   padding: 3px 6px;
@@ -571,7 +571,7 @@ function handleInterpretReport(reportId: string) {
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 500;
   line-height: 1;
   padding: 4px 8px;
@@ -603,7 +603,7 @@ function handleInterpretReport(reportId: string) {
     padding: 8px 10px;
   }
   .session-title {
-    font-size: 13.5px;
+    font-size: var(--font-size-md);
   }
 }
 </style>

@@ -55,7 +55,7 @@
                 <line x1="12" y1="3" x2="12" y2="15"></line>
               </svg>
             </div>
-            <div style="font-size: 13px; font-weight: 500">点击或将 .xlsx 拖拽至此处</div>
+            <div style="font-size: var(--font-size-md); font-weight: 500">点击或将 .xlsx 拖拽至此处</div>
           </n-upload-dragger>
         </n-upload>
       </div>
@@ -185,7 +185,7 @@ async function handleImport() {
   gap: 14px;
 }
 .field-hint {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-tertiary);
   margin-top: 6px;
   line-height: 1.6;

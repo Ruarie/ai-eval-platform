@@ -315,7 +315,7 @@ defineExpose({ open, close })
   outline: none;
   background: transparent;
   color: var(--text-primary);
-  font-size: 15px;
+  font-size: var(--font-size-base);
   line-height: 1.5;
 }
 
@@ -330,7 +330,7 @@ defineExpose({ open, close })
   border-radius: 5px;
   background: var(--bg-elevated);
   color: var(--text-secondary);
-  font: 600 10px/1.6 var(--font-mono);
+  font: 600 var(--font-size-xs)/1.6 var(--font-mono);
 }
 
 .gs-body {
@@ -346,7 +346,7 @@ defineExpose({ open, close })
 .gs-hint {
   margin: 0 0 12px;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 1.65;
 }
 
@@ -363,7 +363,7 @@ defineExpose({ open, close })
   background: var(--bg-elevated);
   color: var(--text-secondary);
   padding: 5px 11px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 
@@ -381,7 +381,7 @@ defineExpose({ open, close })
   display: block;
   margin-bottom: 8px;
   color: var(--text-tertiary, var(--text-secondary));
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .gs-state {
@@ -391,7 +391,7 @@ defineExpose({ open, close })
   gap: 10px;
   padding: 28px 16px;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .gs-error {
@@ -404,7 +404,7 @@ defineExpose({ open, close })
   background: transparent;
   color: inherit;
   padding: 3px 9px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
 }
 
@@ -418,7 +418,7 @@ defineExpose({ open, close })
   gap: 6px;
   padding: 6px 10px;
   color: var(--text-tertiary, var(--text-secondary));
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   letter-spacing: 0.04em;
 }
 
@@ -454,7 +454,7 @@ defineExpose({ open, close })
 
 .gs-item-title {
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 550;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -470,7 +470,7 @@ defineExpose({ open, close })
 
 .gs-item-sub {
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -482,13 +482,13 @@ defineExpose({ open, close })
   background: var(--bg-elevated);
   color: var(--text-secondary);
   padding: 2px 7px;
-  font-size: 10px;
+  font-size: var(--font-size-xs);
 }
 
 .gs-enter {
   flex-shrink: 0;
   color: var(--text-tertiary, var(--text-secondary));
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   opacity: 0;
 }
 
@@ -503,7 +503,7 @@ defineExpose({ open, close })
   padding: 8px 14px;
   border-top: 1px solid var(--border-subtle);
   color: var(--text-tertiary, var(--text-secondary));
-  font-size: 10px;
+  font-size: var(--font-size-xs);
 }
 
 .gs-foot-brand {

@@ -611,7 +611,7 @@ watch(
 <style scoped>
 .req-intro {
   margin: 0 0 14px;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
   color: var(--text-secondary);
 }
@@ -646,7 +646,7 @@ watch(
   padding: 40px 16px;
   text-align: center;
   color: var(--text-tertiary);
-  font-size: 13px;
+  font-size: var(--font-size-md);
   line-height: 1.7;
 }
 
@@ -664,7 +664,7 @@ watch(
 }
 
 .req-badge {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   padding: 2px 8px;
   border-radius: 999px;
   font-weight: 600;
@@ -681,7 +681,7 @@ watch(
 }
 
 .req-notice {
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.7;
   color: var(--text-secondary);
   margin: 0 0 10px;
@@ -712,7 +712,7 @@ watch(
 .req-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
 }
 
 .req-table th,
@@ -748,7 +748,7 @@ watch(
 }
 
 .req-card-label {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary);
 }
 
@@ -766,7 +766,7 @@ watch(
 }
 
 .req-section-title {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 600;
   margin-bottom: 8px;
 }
@@ -774,7 +774,7 @@ watch(
 .req-all-covered {
   margin-top: 14px;
   color: #2f6b52;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .req-modules {
@@ -848,7 +848,7 @@ watch(
   padding: 8px 10px;
   border-radius: 8px;
   background: var(--bg-elevated);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   margin: 8px 0;
 }
 
@@ -868,7 +868,7 @@ watch(
   flex-wrap: wrap;
   padding: 5px 2px;
   border-bottom: 1px solid var(--border-subtle, #f1f5f9);
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
 }
 

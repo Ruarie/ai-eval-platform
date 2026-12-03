@@ -180,7 +180,7 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   background: #dc2626;
   color: #fff;
-  font: 600 9px/16px var(--font-mono);
+  font: 600 var(--font-size-xs)/16px var(--font-mono);
   text-align: center;
 }
 
@@ -211,14 +211,14 @@ onBeforeUnmount(() => {
 
 .notif-head .link-btn {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .notif-state {
   padding: 26px 12px;
   text-align: center;
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .notif-list {
@@ -255,13 +255,13 @@ onBeforeUnmount(() => {
 }
 
 .notif-item-title {
-  font-size: 12.5px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--text-primary);
 }
 
 .notif-item-body {
-  font-size: 11.5px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
   color: var(--text-secondary);
   display: -webkit-box;
@@ -271,7 +271,7 @@ onBeforeUnmount(() => {
 }
 
 .notif-item-time {
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   color: var(--text-tertiary);
 }
 
@@ -289,7 +289,7 @@ onBeforeUnmount(() => {
   padding: 9px 12px;
   border-top: 1px solid var(--border-subtle);
   text-align: center;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--accent-ai);
 }
 

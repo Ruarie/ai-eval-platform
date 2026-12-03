@@ -713,7 +713,7 @@ function formatBytes(bytes: number): string {
   padding: 8px 16px;
   background: rgba(17, 24, 39, 0.95);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   z-index: 10;
   gap: 12px;
   flex-wrap: wrap;
@@ -727,7 +727,7 @@ function formatBytes(bytes: number): string {
 }
 
 .format-badge {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   background: #1f5947;
   color: #ffffff;
@@ -750,7 +750,7 @@ function formatBytes(bytes: number): string {
   align-items: center;
   gap: 6px;
   color: #9ca3af;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .meta-sep {
@@ -772,7 +772,7 @@ function formatBytes(bytes: number): string {
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 6px;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -859,7 +859,7 @@ function formatBytes(bytes: number): string {
 }
 
 .spinner-text {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: #d1d5db;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
 }
@@ -881,7 +881,7 @@ function formatBytes(bytes: number): string {
   color: #ffffff;
   padding: 8px 18px;
   border-radius: 20px;
-  font-size: 15px;
+  font-size: var(--font-size-base);
   font-weight: 600;
   pointer-events: none;
 }
@@ -914,14 +914,14 @@ function formatBytes(bytes: number): string {
 }
 
 .error-title {
-  font-size: 16px;
+  font-size: var(--font-size-base);
   font-weight: 600;
   color: #f9fafb;
   margin: 0 0 10px 0;
 }
 
 .error-desc {
-  font-size: 13px;
+  font-size: var(--font-size-md);
   line-height: 1.6;
   color: #9ca3af;
   margin: 0 0 20px 0;
@@ -1020,7 +1020,7 @@ function formatBytes(bytes: number): string {
   color: #ffffff;
   padding: 3px 7px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   pointer-events: none;
   white-space: nowrap;
 }
@@ -1063,7 +1063,7 @@ function formatBytes(bytes: number): string {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: #d1d5db;
   padding: 0 6px;
 }
@@ -1092,7 +1092,7 @@ function formatBytes(bytes: number): string {
 }
 
 .rate-btn {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   width: auto;
   padding: 0 8px;
@@ -1119,7 +1119,7 @@ function formatBytes(bytes: number): string {
   border: none;
   color: #d1d5db;
   padding: 4px 12px;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   border-radius: 4px;
   cursor: pointer;
   text-align: center;
@@ -1144,7 +1144,7 @@ function formatBytes(bytes: number): string {
   justify-content: center;
   gap: 6px;
   border-radius: 6px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
   font-weight: 500;
   cursor: pointer;
   transition: all 0.15s ease;
