@@ -6,13 +6,13 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V2.79 |
-| 本轮审查日期 | 2026-12-02（移除停用 Skill、优化用例生成流程并接入 AgentLoop 回合快照） |
+| 文档版本 | V2.80 |
+| 本轮审查日期 | 2026-12-03（用例页八字段布局、五分类与 Excel 兼容表头） |
 | 上一轮审查 | 2026-12-01（V2.75 同步调用模型接口与远程命令并发上限） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
-| 对应 PRD | V1.74（功能唯一权威） |
-| 对应设计规范 | V1.12（错误码文案、确认卡字段名、调度中心规范） |
-| 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.19（AgentLoop 单入口；JSON 仍以本文为准） |
+| 对应 PRD | V1.75（功能唯一权威） |
+| 对应设计规范 | V1.17（可读字阶、用例字段布局与完整详情） |
+| 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.20（AgentLoop 单入口；JSON 仍以本文为准） |
 | 对应前端计划 | AgentLoop 前端计划 V0.5 |
 | 对应后端计划 | V1.5 |
 | 撰写日期 | 2026-08-18 |
@@ -1252,7 +1252,20 @@ Worker 按 `FOR UPDATE SKIP LOCKED` 领取导入，写入独立 15 分钟 lease 
 
 `checks[].level` 语义：生成阶段（Worker / `ai-generate`）按**本次所选策略配比**判定，缺项为 `error`；编辑、导入或采纳候选后重算时拿不到生成配比，统一降级为 `warning`（提示而不阻断），避免用默认配比否定用户显式选择的策略。两种级别都不阻塞 `confirm`，确认只要求至少一条用例。
 
-case item 包含：`id, strategy, priority, module, name, precondition, steps, expected, test_type, mapped, pending_complete` 及自定义扩展列。
+case item 包含：`id, strategy, priority, module, submodule, feature_point, name, precondition, steps, expected, test_type, mapped, pending_complete` 及自定义扩展列。页面与 Excel 的前八个业务字段按以下顺序展示，不新增或重命名 JSON 键：
+
+| 展示名称 | JSON 键 | 含义 |
+| --- | --- | --- |
+| 模块 | `module` | 所属业务模块 |
+| 子模块 | `submodule` | 模块内的具体功能 |
+| 测试点描述 | `feature_point` | 待验证的需求规则 |
+| 用例描述 | `name` | 本条用例的具体测试分支 |
+| 前提条件 | `precondition` | 执行所需的账号、状态与测试数据 |
+| 操作步骤 | `steps` | 保留换行的操作正文 |
+| 预期结果 | `expected` | 可观察、可判定的结果正文 |
+| 用例分类 | `priority` | 页面新建选项为 HX 核心、FHX 非核心、BJ 边界问题、BL 遍历、YC 异常 |
+
+`strategy` 仍独立使用六策略，参与生成配比、自检和去重，放在详情/候选的高级信息与策略筛选中，不占主表业务列。已有 ZD 或早期 P0 等记录按原值显示与保存；历史分类只在当前记录的选择器中保留为禁用选项，不自动重分类。编号、测试类型、运行态与扩展列仍保留；已入库版本可查看完整八字段，但不可编辑。
 
 #### `POST /api/case-sets`
 
@@ -1275,7 +1288,7 @@ case item 包含：`id, strategy, priority, module, name, precondition, steps, e
   "expected_revision": 0,
   "column_schema": [{ "key": "owner", "name": "负责人", "type": "string", "sort_order": 1 }],
   "cases": [
-    { "id": "c-001", "strategy": "正向", "priority": "P0", "module": "登录", "name": "账密正确登录", "expected": "进入工作台", "precondition": "账号正常" }
+    { "id": "c-001", "module": "登录", "submodule": "账号认证", "feature_point": "有效账号可登录", "name": "账密正确时登录", "precondition": "账号正常", "steps": "1. 打开登录页\n2. 输入正确账密并提交", "expected": "进入工作台并显示当前用户名称", "priority": "HX", "strategy": "正向" }
   ]
 }
 ```
@@ -1330,7 +1343,7 @@ JSON body 必须传读取时的整数 `expected_revision`，可附 `reason`。�
 - `max_count` 为 1–80 的整数；超出上限返回 `VALIDATION`，不静默截成 80。未传时默认 45。规模只由该字段决定，不再接受不生效的 `complexity`。
 - 模型不能指定用例 `id / case_set_id / mapped / pending_complete` 等服务端身份或状态；这些字段不会作为模型扩展列透传。
 - 来源正文超过 20000 字符时**只使用前 20000 字符**，并返回 `source_truncated=true`；调用方必须提示用户拆分需求，不得当作完整覆盖。
-- 模型输出的 `strategy` / `priority` 别名（如 `positive`、`P0`）由服务端归一为六策略中文名与 `HX/FHX/BJ/YC/ZD/BL`；仍无法识别的策略按「不符合所选配比」裁剪，并计入 `dropped.dropped_unknown_strategy`。
+- 新生成提示中的 `priority` 为用例分类，仅列 HX/FHX/BJ/BL/YC，不把分类当成测试策略。模型输出的 `strategy` / `priority` 别名（如 `positive`、`P0`）沿用既有归一规则，历史 ZD 解析兼容保留；仍无法识别的策略按「不符合所选配比」裁剪，并计入 `dropped.dropped_unknown_strategy`。
 - 分批生成（V2.73）：按需求小节与条数拆成每批不超过 15 条，最多 3 批并发（对比时每侧 1 路），单批超时 180 秒，整单墙钟时限 270 秒（前端等待 290 秒）。Worker `testcase` 任务使用同一份分批计划，整单时限 300 秒。无标题需求的子批次各负责一部分需求条目，按长度切出的「第 N 段」不再被当作 `module` 强加给模型。
 - 输出预算按**每批**条数计算：`min(16384, max(8192, 2048 + 420 × 本批条数))`，15 条一批约 8.3K，不再出现 45/80 条单批顶到 16384、只够约 34 条的情况。
 - 上游终止原因 `length`（OpenAI）/ `max_tokens`（Anthropic）被识别为**截断**：该批先抬预算重试一次（剩余时间不足 30 秒时不重试）；仍截断时保留截断输出里已完整的用例对象，没有完整对象才记为该批 `BUDGET_EXCEEDED`。
@@ -1440,7 +1453,7 @@ JSON body 必须传读取时的整数 `expected_revision`，可附 `reason`。�
 
 #### `GET /api/case-sets/import-template`
 
-下载平台标准列 Excel 模板（`用例集` + `填写说明` 两个工作表）。响应文件流。登录后可用。
+下载平台标准列 Excel 模板（`用例集` + `填写说明` 两个工作表）。前八列与页面业务字段同名同序，后附用例编号、策略、测试类型供兼容往返；长正文自动换行并冻结表头。响应文件流。登录后可用。
 
 #### `POST /api/case-sets/import`
 
@@ -1456,9 +1469,11 @@ JSON body 必须传读取时的整数 `expected_revision`，可附 `reason`。�
 
 表头识别（列顺序不限，可出现在前 20 行）：
 
-1. **platform**：平台导出列（用例编号、策略、优先级、模块、用例名称、前置条件、步骤、预期结果、测试类型）
+1. **platform**：平台导出列（前八列为模块、子模块、测试点描述、用例描述、前提条件、操作步骤、预期结果、用例分类，后附编号、策略、测试类型及运行态）
 2. **standard**：testcase-tools 标准列（用例编号、所属模块、用例标题、优先级、用例类型、前置条件、测试步骤、预期结果）
-3. **simple**：简化列（模块、名称、步骤、预期）；缺策略默认「正向」，缺优先级默认 P1
+3. **simple**：简化列（模块、名称、步骤、预期）；缺策略默认「正向」，缺分类默认 FHX
+
+只有八业务列、没有策略列的文件也可导入；格式标签沿用现有检测规则，命中名称/步骤/分类时为 `standard`，不影响字段解析。旧表头「功能点 / 用例名称 / 前置条件 / 优先级」及英文键继续识别；旧「测试点」仍映射 `name`，新「测试点描述」才映射 `feature_point`，避免改变旧文件语义。分类与策略的历史别名归一规则不变，ZD 可导入并保留。
 
 无用例名称的数据行计入 `skipped_count`。「已映射」「待补全」列忽略。未识别的额外列写入扩展字段并并入 `column_schema`。
 
@@ -1477,7 +1492,7 @@ JSON body 必须传读取时的整数 `expected_revision`，可附 `reason`。�
 
 #### `GET /api/case-sets/{id}/export?fmt=xlsx|xmind`
 
-`fmt` 必填。响应文件流。Excel 8+。xlsx 固定列含用例编号，可再导入做往返。
+`fmt` 必填。响应文件流。Excel 8+。xlsx 前八列与页面同序，后附用例编号、策略、测试类型、运行态及扩展列，可再导入做往返；步骤与预期按原换行导出，不因页面四行预览而截断。
 
 ---
 
@@ -5338,4 +5353,20 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - `frontend/src/agent/skillLabels.ts`、`api/http.ts`、`components/admin/AgentSkillsPanel.vue`、`components/modals/AgentSkillFileModal.vue`、`views/Dispatch.vue`：唯一目录/星图与编辑生效提示，保留历史任务标识色。
 - 技能、管理接口、Loop 装配、legacy 规划与前端目录/编辑测试：唯一目录、旧 ID 拒绝、安全读取、回合刷新、定制保留及三协议用量归因回归。
 - `frontend/tests/skillLabels.test.mjs`、`agent-skills-fixture.html`、`e2e/agentSkills.spec.ts`、`e2e/dispatchIntegration.spec.ts`：纯内存管理页夹具、目录与修订编辑/冲突回归。
+
+## V2.80 用例八字段布局与五分类（2026-12-03）
+
+当前字段映射、模板/旧表头兼容见 §3.8。只调整展示、编辑链路和生成字段说明，不增加 REST/WS 路径或 JSON 字段，不改数据库与迁移。五分类与六策略独立，既有精确去重、修订控制、来源解析和入库质量门禁保持不变。页面长文本预览只影响显示，详情与导出保留全文。
+
+### 修改代码文件与作用清单
+
+- `frontend/src/views/Cases.vue`、`styles/views/cases.css`：八业务列、子模块编辑/保存/候选改存、固定编号、内部滚动、长正文展开、只读全文与键盘导航。
+- `frontend/src/utils/caseClassification.ts`、`api/types.ts`：五分类选项/标签及已有历史分类原值保留。
+- `frontend/src/components/modals/ImportCasesExcelModal.vue`：八字段导入说明与旧模板兼容提示。
+- `backend/api/app/case_excel.py`、`app/services/case_io.py`：新表头别名与顺序、示例按字段投影、换行/冻结表头及完整元信息导出。
+- `backend/shared/casegen.py`：共享生成提示明确八字段语义与五分类；不改变六策略和历史解析。
+- `backend/api/tests/test_case_excel.py`、`test_casegen.py`：八字段/五分类、模板与旧表头、导出往返和历史 ZD 回归。
+- `frontend/tests/caseClassification.test.mjs`、`tests/e2e/casesAudit.spec.ts`、`casesFieldsLayout.spec.ts`、`typography.spec.ts`、`tests/typography-fixture.html`：分类、字段保存/重载、候选与只读、键盘流及明暗/桌面/手机隔离布局回归。
+
+本轮不改生产配置与业务数据；本地隔离测试与布局截图不代表生产页面已更新或真实模型质量通过。发布状态以远端提交、流水线与线上版本核验为准。
 

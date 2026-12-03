@@ -578,7 +578,7 @@ export interface TestCaseInput {
   code?: string
   // 六策略使用服务端规范名；保留两种旧别名供历史数据读取兼容。
   strategy: '正向' | '反向' | '边界' | '状态迁移' | '场景' | '等价类' | '状态' | '等价'
-  // 优先级六档：HX 核心 / FHX 非核心 / BJ 边界问题 / YC 异常 / ZD 中断 / BL 遍历
+  // 用例分类沿用 priority 键：新建 HX/FHX/BJ/BL/YC；ZD 中断仅保留历史兼容。
   priority: 'HX' | 'FHX' | 'BJ' | 'YC' | 'ZD' | 'BL'
   module: string
   submodule?: string

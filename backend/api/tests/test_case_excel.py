@@ -3,14 +3,19 @@
 from io import BytesIO
 
 import pytest
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
 from app.case_excel import (
+    EXPORT_FIXED_COLUMNS,
     IMPORT_MAX_ROWS,
     build_import_template,
     parse_cases_xlsx,
 )
 from app.errors import AppError, ErrorCode
+from app.models import CaseItem, CaseSet
+from app.services.case_io import build_xlsx
+
+BUSINESS_HEADERS = ["模块", "子模块", "测试点描述", "用例描述", "前提条件", "操作步骤", "预期结果", "用例分类"]
 
 
 def _xlsx_from_rows(rows: list[list[object]], title: str = "用例集") -> bytes:
@@ -161,8 +166,82 @@ def test_template_round_trip():
     cases, fmt, skipped = parse_cases_xlsx(build_import_template())
     assert fmt == "platform"
     assert skipped == 0
-    assert cases[0]["name"] == "账密正确登录"
+    assert cases[0]["name"] == "账密正确时登录并进入工作台"
+    assert cases[0]["submodule"] == "认证"
+    assert cases[0]["feature_point"] == "有效账号可用账密登录"
+    assert cases[0]["priority"] == "HX"
     assert cases[0]["strategy"] == "正向"
+
+
+@pytest.mark.parametrize("classification", ["HX", "FHX", "BJ", "BL", "YC"])
+def test_parse_eight_business_headers(classification):
+    """八列表可以直接导入，测试点与用例描述不同源，多行正文完整保留。"""
+    raw = _xlsx_from_rows([
+        BUSINESS_HEADERS + ["负责人"],
+        ["收银台", "订单支付", "FR-101 支付后扣减一次余额", "验证重复提交不重复扣款",
+         "已登录\n存在待支付订单", "1. 提交支付\n2. 再次提交同一订单", "只生成一笔流水\n余额仅扣减一次", classification, "QA"],
+    ])
+    cases, fmt, skipped = parse_cases_xlsx(raw)
+    assert fmt == "standard"
+    assert skipped == 0
+    assert cases[0] == {
+        "module": "收银台", "submodule": "订单支付", "feature_point": "FR-101 支付后扣减一次余额",
+        "name": "验证重复提交不重复扣款", "precondition": "已登录\n存在待支付订单",
+        "steps": "1. 提交支付\n2. 再次提交同一订单", "expected": "只生成一笔流水\n余额仅扣减一次",
+        "priority": classification, "strategy": "正向", "test_type": "", "extras": {"负责人": "QA"},
+    }
+
+
+def test_new_template_orders_business_fields_before_compatible_metadata():
+    """模板与页面同序，按字段投影示例行，冻结表头并保留旧元信息。"""
+    workbook = load_workbook(BytesIO(build_import_template()))
+    try:
+        sheet = workbook.active
+        headers = [cell.value for cell in sheet[1]]
+        assert headers[:8] == BUSINESS_HEADERS
+        assert headers[8:] == ["用例编号", "策略", "测试类型"]
+        assert sheet.cell(2, 8).value == "HX"
+        assert "\n" in sheet.cell(2, 6).value
+        assert sheet.cell(2, 6).alignment.wrap_text is True
+        assert sheet.freeze_panes == "A2"
+    finally:
+        workbook.close()
+
+
+def test_export_round_trip_keeps_business_fields_strategy_and_legacy_classification():
+    """导出改列名/顺序不能改策略、旧 ZD、身份或扩展数据。"""
+    case_set = CaseSet(id="set-1", name="历史用例", column_schema=[{"key": "owner", "name": "负责人"}])
+    case = CaseItem(
+        id="case-1", case_set_id="set-1", module="订单", submodule="付款恢复",
+        feature_point="FR-101 中断后状态一致", name="支付中断后查询订单状态",
+        precondition="已登录\n存在待支付订单", steps="1. 发起付款\n2. 断开网络\n3. 恢复后查询",
+        expected="订单状态与支付流水一致\n未完成付款时不重复扣款", priority="ZD", strategy="状态迁移",
+        test_type="回归", mapped=True, pending_complete=False, extras={"owner": "QA"},
+    )
+    raw = build_xlsx(case_set, [case])
+    workbook = load_workbook(BytesIO(raw))
+    try:
+        sheet = workbook.active
+        assert [cell.value for cell in sheet[1]][:8] == BUSINESS_HEADERS
+        assert [cell.value for cell in sheet[1]][8:] == [title for _, title in EXPORT_FIXED_COLUMNS[8:]] + ["负责人"]
+        assert sheet.cell(2, 6).alignment.wrap_text is True
+    finally:
+        workbook.close()
+    cases, fmt, skipped = parse_cases_xlsx(raw)
+    assert fmt == "platform" and skipped == 0
+    assert cases[0] == {
+        "id": "case-1", "module": "订单", "submodule": "付款恢复", "feature_point": "FR-101 中断后状态一致",
+        "name": "支付中断后查询订单状态", "precondition": "已登录\n存在待支付订单",
+        "steps": "1. 发起付款\n2. 断开网络\n3. 恢复后查询", "expected": "订单状态与支付流水一致\n未完成付款时不重复扣款",
+        "priority": "ZD", "strategy": "状态迁移", "test_type": "回归", "extras": {"负责人": "QA"},
+    }
+
+
+def test_legacy_test_point_header_remains_case_name():
+    """新测试点描述别名不能覆盖旧「测试点」导入含义，避免旧文件改列。"""
+    cases, _, _ = parse_cases_xlsx(_xlsx_from_rows([["模块", "测试点", "功能点"], ["订单", "创建订单", "订单提交"]]))
+    assert cases[0]["name"] == "创建订单"
+    assert cases[0]["feature_point"] == "订单提交"
 
 
 def test_import_max_rows_constant():

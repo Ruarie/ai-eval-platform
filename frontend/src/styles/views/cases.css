@@ -25,6 +25,9 @@
   overflow: hidden;
   border: 1px solid var(--border-subtle);
 }
+.nordic-layout.tree-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
 
 /* ─── 侧边栏 ─── */
 .nordic-sidebar {
@@ -696,6 +699,17 @@
 }
 
 /* ─── 表格与固定列 ─── */
+.table-view-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 6px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
 .table-container {
   flex: 1;
   min-width: 0;
@@ -706,10 +720,22 @@
 
 .nordic-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
 }
-.table-container > .nordic-table { min-width: 1700px; }
+/* 以正文 16px 的可读列宽排版，超出工作台时内层滚动，不压缩字号。 */
+.table-container > .nordic-table { min-width: 1852px; }
+.col-check { width: 44px; }
+.col-code { width: 104px; }
+.col-module, .col-submodule { width: 120px; }
+.col-feature { width: 200px; }
+.col-name { width: 240px; }
+.col-precondition { width: 224px; }
+.col-steps, .col-expected { width: 300px; }
+.col-classification { width: 120px; }
+.col-extra { width: 160px; }
+.col-actions { width: 80px; }
 .nordic-table th {
   position: sticky;
   top: 0;
@@ -727,11 +753,21 @@
   padding: 8px 12px;
   font-size: var(--font-size-base);
   color: var(--text-primary);
-  vertical-align: middle;
+  vertical-align: top;
   border-bottom: 1px solid var(--border-subtle);
   height: 48px;
   background: var(--bg-main);
 }
+.nordic-table .sticky-check, .nordic-table .sticky-code {
+  position: sticky;
+  z-index: 2;
+}
+.nordic-table .sticky-check { left: 0; }
+.nordic-table .sticky-code {
+  left: 44px;
+  border-right: 1px solid var(--border-subtle);
+}
+.nordic-table th.sticky-check, .nordic-table th.sticky-code { z-index: 7; }
 
 .th-chk, .td-chk {
   text-align: center !important;
@@ -801,6 +837,23 @@
   font-size: var(--font-size-sm);
   color: var(--text-tertiary);
 }
+.case-row-number {
+  display: block;
+  margin-bottom: 4px;
+  font-size: var(--font-size-xs);
+  color: var(--text-tertiary);
+}
+.case-code-link {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-cases);
+  cursor: pointer;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.case-code-link:hover { text-decoration: underline; }
 .mono-bold {
   font-family: var(--font-mono);
   font-weight: 600;
@@ -831,6 +884,23 @@
   font-weight: 500;
   color: var(--text-primary);
 }
+/* 长正文默认预览四行；展开和详情均保留换行与完整原文，不裁剪保存值。 */
+.cell-content.cell-multiline {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+.show-full-text .cell-content.cell-multiline {
+  display: block;
+  -webkit-line-clamp: unset;
+}
+.table-readonly .cell-edit { cursor: default; }
+.table-readonly .cell-edit:hover { outline: none; }
+.nordic-table .cell-steps { cursor: pointer; }
 .cell-content.empty {
   color: var(--accent-warning);
   font-style: italic;
@@ -863,6 +933,13 @@
   outline: none;
   color: var(--text-primary);
   box-shadow: var(--focus-ring);
+}
+.inline-textarea {
+  display: block;
+  min-height: 80px;
+  max-height: 280px;
+  resize: vertical;
+  line-height: 1.65;
 }
 .inline-select {
   min-height: 32px;
@@ -1137,10 +1214,32 @@
   min-width: 0;
 }
 .candidate-wide { grid-column: 1 / -1; }
+.case-edit-meta {
+  margin: 0 0 12px;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+.case-edit-dialog .form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.case-advanced {
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.case-advanced summary { cursor: pointer; }
+.case-advanced > .field { margin-top: 12px; }
 @media (max-width: 540px) {
   .strategy-weight-grid { grid-template-columns: 1fr; }
   .candidate-fields { grid-template-columns: 1fr; }
   .candidate-wide { grid-column: auto; }
+  .case-edit-dialog .form-row { grid-template-columns: 1fr; }
+  .table-view-bar { padding: 6px 12px; }
 }
 
 .drawer-footer-row {

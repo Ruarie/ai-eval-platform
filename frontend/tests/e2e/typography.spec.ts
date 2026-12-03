@@ -76,7 +76,7 @@ test.describe('统一可读字阶', () => {
       await openFixture(page, view)
       const text = view === 'cases' ? '余额充足时完成订单支付' : '如何修改登录密码？'
       await expectFont(page.locator('.cell-content').filter({ hasText: text }).first(), 16)
-      await expectFont(page.locator('.nordic-table th').nth(1), 15)
+      await expectFont(view === 'cases' ? page.getByRole('columnheader', { name: '模块', exact: true }) : page.locator('.nordic-table th').nth(1), 15)
       await expectFont(page.locator('.table-search-input'), 16)
       await expectPageWidth(page)
       const table = page.locator('.table-container')
