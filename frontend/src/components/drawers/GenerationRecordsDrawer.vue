@@ -45,6 +45,7 @@
             <button class="btn btn-secondary btn-sm" :disabled="busy.has(row.id)" @click="openDetail(row)">查看详情</button>
             <button v-if="row.case_set_id" class="btn btn-primary btn-sm" @click="emit('open-set', row.case_set_id)">查看用例集</button>
             <button v-if="row.source === 'case_ai' && row.kind !== 'review' && row.has_result" class="btn btn-secondary btn-sm" :disabled="busy.has(row.id)" @click="resume(row.id)">继续审核候选</button>
+            <router-link v-if="row.source === 'case_ai' && row.kind === 'compare'" class="btn btn-secondary btn-sm" :to="{ path: '/model-compare', query: { job_id: row.id } }" target="_blank" rel="noopener">完整对比（新页）</router-link>
             <button v-if="row.can_cancel" class="btn btn-secondary btn-sm danger-text" :disabled="busy.has(row.id)" @click="cancel(row)">取消任务</button>
             <button v-if="row.can_retry" class="btn btn-secondary btn-sm" :disabled="busy.has(row.id)" @click="retry(row)">{{ row.kind === 'review' ? '重新评审' : row.kind === 'compare' ? '重新对比' : '重新生成' }}</button>
           </div>

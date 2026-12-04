@@ -743,6 +743,7 @@
           </div>
 
           <div class="divider-title">对比两个模型</div>
+          <p class="field-hint"><router-link to="/model-compare" target="_blank" rel="noopener">在新页打开完整用例对比工作台</router-link>，保留当前草稿和候选，查看八字段左右对照、原文规则及逐条合并。下面保留原有整组候选采纳入口。</p>
           <div class="form-row">
             <div class="field">
               <label class="field-label">模型 A</label>

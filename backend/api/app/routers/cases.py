@@ -22,6 +22,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 from fastapi import Request as FastApiRequest
 from pydantic import ValidationError
+from shared.case_compare_workbench import prepare_source, source_digest, validate_evidence
 from shared.case_preview import PreviewError, generate_candidates, run_compare
 from shared.casegen import (
     STRATEGY_WEIGHTS,
@@ -75,6 +76,7 @@ from ..schemas import (
     CaseAiGenerateIn,
     CaseAiReviewIn,
     CaseCancelIn,
+    CaseCompareSourceIn,
     CaseConfirmIn,
     CaseCoverageIn,
     CaseIn,
@@ -488,6 +490,8 @@ def _preview_error(exc: PreviewError) -> AppError:
         "BUDGET_EXCEEDED": ErrorCode.BUDGET_EXCEEDED,
         "TIMEOUT": ErrorCode.TIMEOUT,
         "INTERNAL": ErrorCode.INTERNAL,
+        "CONCURRENCY": ErrorCode.CONCURRENCY,
+        "NOT_FOUND": ErrorCode.NOT_FOUND,
     }.get(exc.code, ErrorCode.INTERNAL)
     return AppError(code, exc.message)
 
@@ -600,8 +604,9 @@ def retry_case_ai_job(
         raise AppError(ErrorCode.VALIDATION, "原作业缺少条数或策略快照，请重新发起")
     try:
         spec_type = CaseAiCompareIn if job.kind == "compare" else CaseAiGenerateIn
-        values = {key: payload[key] for key in ("source_text", "strategy_weights", "max_count", "profile_ids")
-                  if key in payload and (key != "profile_ids" or job.kind == "compare")}
+        values = {key: payload[key] for key in ("source_text", "strategy_weights", "max_count", "profile_ids",
+                                               "source_sha256", "confirmed_requirements")
+                  if key in payload and (key not in {"profile_ids", "source_sha256", "confirmed_requirements"} or job.kind == "compare")}
         spec = spec_type.model_validate(values)
     except ValidationError as exc:
         raise AppError(ErrorCode.VALIDATION, "原生成参数无效，请重新发起") from exc
@@ -611,6 +616,8 @@ def retry_case_ai_job(
     if job.kind == "compare":
         _load_compare_profiles(db, spec.profile_ids, user)
         prepared["profile_ids"] = list(spec.profile_ids)
+        prepared["source_sha256"] = source_digest(source)
+        prepared["confirmed_requirements"] = _validated_compare_requirements(spec, source)
     return _enqueue_case_ai(db, user, job.kind, prepared)
 
 
@@ -655,6 +662,30 @@ def _prepare_compare(
     return source_text, source_truncated, [_profile_snapshot(profile) for profile in profiles], weights, max_count
 
 
+def _validated_compare_requirements(body: CaseAiCompareIn, source: str) -> list[dict]:
+    """来源漂移拒绝继续生成，确认条目的原文区间须真实匹配实际正文。"""
+    if body.source_sha256 is not None and body.source_sha256 != source_digest(source):
+        raise AppError(ErrorCode.CONCURRENCY, "需求来源已变化，请重新准备并确认规则")
+    rows = [row.model_dump() for row in body.confirmed_requirements]
+    try:
+        validate_evidence(source, rows)
+    except ValueError as exc:
+        raise AppError(ErrorCode.VALIDATION, str(exc)) from exc
+    return rows
+
+
+@router.post("/compare-source")
+def prepare_compare_source(
+    body: CaseCompareSourceIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """只读解析本人来源及原文候选，复用生成安全解析，不调用模型或落库。"""
+    request = CaseAiGenerateIn(source_doc_id=body.source_doc_id, source_text=body.source_text)
+    source, truncated, _weights, _count = _load_generation_request(request, db, user)
+    return prepare_source(source, truncated)
+
+
 def execute_compare_cases(
     body: CaseAiCompareIn,
     db: Session,
@@ -666,7 +697,9 @@ def execute_compare_cases(
     def call_profile(profile: Any, system: str, user_prompt: str, **kwargs: Any) -> Any:
         return call_profile_model(profile, system, user_prompt, **kwargs)
 
-    result = run_compare(snapshots, source_text, max_count, weights, call_profile)
+    result = run_compare(snapshots, source_text, max_count, weights, call_profile,
+                         confirmed_requirements=_validated_compare_requirements(body, source_text),
+                         source_truncated=source_truncated)
     result["source_truncated"] = source_truncated
     return result
 
@@ -685,6 +718,8 @@ def ai_compare_cases(
         "strategy_weights": weights,
         "max_count": max_count,
         "profile_ids": [profile.id for profile in snapshots],
+        "source_sha256": source_digest(source_text),
+        "confirmed_requirements": _validated_compare_requirements(body, source_text),
     })
 
 

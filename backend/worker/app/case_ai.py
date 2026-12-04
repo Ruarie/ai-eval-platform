@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+from shared.case_compare_workbench import source_digest, validate_evidence
 from shared.case_preview import (
     DEADLINE_GRACE_S,
     GENERATION_TIMEOUT_S,
@@ -23,7 +24,16 @@ from shared.casegen import MAX_COUNT, build_review_prompt, parse_review
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
-from .models import CaseAiJob, CaseItem, CaseReviewRun, CaseSet, ProtocolProfile, Setting, utcnow
+from .models import (
+    CaseAiJob,
+    CaseItem,
+    CaseReviewRun,
+    CaseSet,
+    ProtocolProfile,
+    Setting,
+    User,
+    utcnow,
+)
 from .profile_env import profile_connection, read_profile_env
 from .protocol import ProtocolCallError, call_protocol
 
@@ -158,6 +168,9 @@ def _caller(profile: Any) -> Any:
     base_url, model, api_key = profile_connection(profile, allow_global_alias=allow_alias)
     if not base_url or not model or not api_key:
         raise PreviewError("VALIDATION", f"Agent 协议档「{profile.name}」未配置完整")
+    # 工作台归因使用本档实际解析的模型；连接只存在内存，不写入结果快照。
+    profile.model = model
+    profile.base_url = base_url
     full_url = read_profile_env(profile.id).full_url
     protocol_name = profile.protocol
     anthropic_version = getattr(profile, "anthropic_version", None)
@@ -217,11 +230,29 @@ def _run_generate(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _run_compare(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
+def _run_compare(db: Session, payload: dict[str, Any], user_id: str) -> dict[str, Any]:
+    """消费前复查真实发起人和两档当前归属；不接受省略账号的调用路径。"""
     profile_ids = payload.get("profile_ids") or []
-    if not isinstance(profile_ids, list) or len(profile_ids) != 2:
+    if (not isinstance(profile_ids, list) or len(profile_ids) != 2
+            or not all(isinstance(value, str) and value.strip() and len(value) <= 64 for value in profile_ids)
+            or len(set(profile_ids)) != 2):
         raise PreviewError("VALIDATION", "对比需要两个协议档")
-    snapshots = [_snapshot(_agent_profile(db, profile_id)) for profile_id in profile_ids]
+    profiles = [_agent_profile(db, profile_id) for profile_id in profile_ids]
+    user = db.get(User, user_id)
+    if user is None or user.disabled:
+        raise PreviewError("NOT_FOUND", "对比发起账号不可用")
+    for profile in profiles:
+        if profile.visibility == "personal" and profile.owner_id != user_id and user.role != "admin":
+            raise PreviewError("NOT_FOUND", "对比模型当前不可用")
+    source = str(payload.get("source_text") or "")
+    requirements = payload.get("confirmed_requirements", [])
+    if payload.get("source_sha256") and payload["source_sha256"] != source_digest(source):
+        raise PreviewError("CONCURRENCY", "需求来源快照不一致，请重新发起对比")
+    try:
+        validate_evidence(source, requirements)
+    except ValueError as exc:
+        raise PreviewError("VALIDATION", str(exc)) from exc
+    snapshots = [_snapshot(profile) for profile in profiles]
     db.commit()
     callers: dict[str, Any] = {}
 
@@ -237,6 +268,8 @@ def _run_compare(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
         int(payload.get("max_count") or 45),
         dict(payload.get("strategy_weights") or {}),
         call_profile,
+        confirmed_requirements=requirements,
+        source_truncated=bool(payload.get("source_truncated")),
     )
     result["source_truncated"] = bool(payload.get("source_truncated"))
     return result
@@ -339,7 +372,7 @@ def run_case_ai_job(job_id: str) -> None:
         if kind == "generate":
             result = _run_generate(db, payload)
         elif kind == "compare":
-            result = _run_compare(db, payload)
+            result = _run_compare(db, payload, user_id)
         elif kind == "review":
             result = _run_review(db, payload, user_id)
         else:

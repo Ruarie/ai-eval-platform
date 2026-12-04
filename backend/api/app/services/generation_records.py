@@ -131,6 +131,34 @@ def public_job_request(payload: Any) -> dict[str, Any]:
     result: dict[str, Any] = {}
     if isinstance(payload.get("source_text"), str):
         result["source_text"] = payload["source_text"][:20_000]
+    # 确认索引仅公开固定字段，禁止任意嵌套配置通过历史详情回显。
+    if isinstance(payload.get("source_sha256"), str) and re.fullmatch(r"[a-f0-9]{64}", payload["source_sha256"]):
+        result["source_sha256"] = payload["source_sha256"]
+    rows = payload.get("confirmed_requirements")
+    if isinstance(rows, list):
+        projected: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        evidence_size = 0
+        source = result.get("source_text", "")
+        # 坏历史不能扩大本轮范围；重复/超量条目直接剔除，不截短成虚假原文。
+        for row in rows[:80]:
+            if not (
+                isinstance(row, dict) and all(isinstance(row.get(key), str) for key in ("id", "title", "evidence"))
+                and type(row.get("start")) is int and type(row.get("end")) is int
+                and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,39}", row["id"])
+                and 0 < len(row["title"].strip()) <= 300 and len(row["title"]) <= 300
+                and 0 < len(row["evidence"].strip()) <= 2000 and len(row["evidence"]) <= 2000
+                and 0 <= row["start"] < row["end"] <= len(source)
+                and source[row["start"]:row["end"]] == row["evidence"]
+            ):
+                continue
+            if row["id"] in seen or evidence_size + len(row["evidence"]) > 20_000:
+                continue
+            projected.append({"id": row["id"], "title": row["title"], "evidence": row["evidence"],
+                              "start": row["start"], "end": row["end"]})
+            seen.add(row["id"])
+            evidence_size += len(row["evidence"])
+        result["confirmed_requirements"] = projected
     if type(payload.get("source_truncated")) is bool:
         result["source_truncated"] = payload["source_truncated"]
     if type(payload.get("max_count")) is int:
