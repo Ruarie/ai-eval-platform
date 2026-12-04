@@ -610,19 +610,34 @@ export interface Dataset {
   rows?: DatasetRow[]
 }
 
-// 用例集
-export interface TestCaseCheck {
+/** 结构自检的真实错误/提示，不能给 AI 评审伪造 level/code/message。 */
+export interface TestCaseStructuralCheck {
   level: 'error' | 'warning'
   code: string
   message: string
-  // AI 评审条目使用独立字段；revision 缺失的历史评审不能批准当前修订。
-  kind?: 'ai_review'
+  kind?: undefined
+}
+
+/** AI 评审证据与结构检查分离，缺修订或条数的历史记录不能批准当前版本。 */
+export interface TestCaseAiReviewCheck {
+  kind: 'ai_review'
+  level?: undefined
+  code?: undefined
+  message?: undefined
   revision?: number
   /** 评审实际读取的条数，缺失或未覆盖全部当前用例时不能入库。 */
   case_count?: number
   score?: number
   verdict?: 'pass' | 'needs_fix' | 'reject'
+  summary?: string
+  dimensions?: Record<string, { score: number; note: string }>
+  issues?: Array<{ case: string; type: string; detail: string; fix: string }>
+  reviewed_at?: string
+  source_truncated?: boolean
 }
+
+/** checks 是两种已有服务端事实的联合，不新增 REST 字段或合并质量口径。 */
+export type TestCaseCheck = TestCaseStructuralCheck | TestCaseAiReviewCheck
 
 /** 用例保存输入：新行省略 ID，固定字段之外允许扩展列。 */
 export interface TestCaseInput {

@@ -514,6 +514,32 @@ def test_build_review_prompt_includes_cases_and_dimensions():
     assert "登录成功跳转" in user and "跳转首页" in user
 
 
+def test_review_prompt_includes_business_branches_and_source_evidence():
+    """子模块、分类、类型及扩展业务分支不能在评审投影时消失。"""
+    system, user = casegen.build_review_prompt("FR-301 非属主不得审批", [{
+        "module": "工单", "submodule": "部门审批", "name": "拒绝跨部门审批", "priority": "YC",
+        "strategy": "反向", "test_type": "权限回归", "feature_point": "FR-301 属主权限",
+        "precondition": "非属主成员已登录", "steps": "提交审批", "expected": "HTTP 403，状态不变",
+        "extras": {"审批角色": "部门负责人", "金额分档": 0, "允许跨部门": False},
+        "created_by": "内部身份不应投影", "case_set_id": "内部流程不应投影",
+    }], weights={"negative": 100})
+    for value in ["部门审批", "用例分类:YC", "权限回归", "审批角色", "部门负责人", '"金额分档":0', '"允许跨部门":false']:
+        assert value in user
+    assert "内部身份不应投影" not in user and "内部流程不应投影" not in user
+    assert "需求编号或原文短句" in system
+    assert "待澄清建议" in system and "不得作为已明确需求缺陷扣分" in system
+    assert "子模块" in system and "扩展业务字段" in system
+
+
+def test_review_prompt_bounds_extra_fields_and_marks_truncation():
+    """真实扩展字段有总预算，值含引号换行仍以 JSON 数据表达并明确截断。"""
+    _system, user = casegen.build_review_prompt("FR-301", [{
+        "name": "长扩展", "extras": {"风险备注": '"换行\n' + "边界" * 5000},
+    }])
+    assert "风险备注" in user and "扩展业务字段超长" in user
+    assert len(user) < 6000
+
+
 def test_parse_review_normalizes_and_clamps():
     """非法 verdict 按分数推断；缺维度补零；问题条数与分数都收敛到上限。"""
     issues = [

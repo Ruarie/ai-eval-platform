@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AI 评审交互隔离夹具</title></head>
+<body>
+  <div id="app"></div>
+  <script type="module">
+    import { createApp, h, reactive, ref } from 'vue'
+    import naive, { NConfigProvider, darkTheme } from 'naive-ui'
+    import { darkThemeOverrides, themeOverrides } from '../src/naive-theme'
+    import { api } from '../src/api/http'
+    import CaseReviewDrawer from '../src/components/drawers/CaseReviewDrawer.vue'
+    import '../src/styles/tokens.css'
+    import '../src/styles/base.css'
+
+    // 只挂载真实抽屉；评审承诺由浏览器内存控制，不访问模型、数据库或配置。
+    const state = reactive({ show: false, setId: 'a', setName: '用例集 A', setRevision: 3,
+      caseCount: 2, hasUnsavedChanges: false, busy: false, mounted: true, autoComplete: true })
+    const calls = []
+    const pending = new Map()
+    const sample = id => ({ verdict: 'pass', score: 86, revision: 3, case_count: 2,
+      reviewed_at: '2026-12-04T04:00:00Z', source_truncated: false,
+      summary: `${id.toUpperCase()} 当前修订的评审，仍需人工核对需求与业务分支。`,
+      dimensions: { coverage: { score: 84, note: '依据 FR-301 核对属主权限' },
+        executability: { score: 88, note: '前置数据和步骤完整' },
+        dedup: { score: 87, note: '保留不同角色的分支' }, distribution: { score: 85, note: '按本次所选策略判断' } },
+      issues: [{ case: '跨部门审批', type: 'coverage', detail: 'FR-301 的取消审批分支未覆盖', fix: '补充取消后状态不变的验证' }] })
+    const complete = (index, overrides = {}) => {
+      const request = pending.get(index)
+      if (!request) return
+      pending.delete(index)
+      request.resolve({ ...sample(calls[index].id), ...overrides })
+    }
+    const fail = (index, message = '旧评审失败') => {
+      const request = pending.get(index)
+      if (!request) return
+      pending.delete(index)
+      request.reject({ message })
+    }
+    api.cases.reviewSet = id => new Promise((resolve, reject) => {
+      const index = calls.length
+      calls.push({ id, revision: state.setRevision, caseCount: state.caseCount })
+      pending.set(index, { resolve, reject })
+      if (state.autoComplete) setTimeout(() => complete(index), 150)
+    })
+    window.__caseReviewFixture = { state, calls, complete, fail }
+    const dark = ref(document.documentElement.dataset.theme === 'dark')
+    const observer = new MutationObserver(() => { dark.value = document.documentElement.dataset.theme === 'dark' })
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    const open = id => { state.setId = id; state.setName = `用例集 ${id.toUpperCase()}`; state.show = true }
+    createApp({ render: () => h(NConfigProvider, { theme: dark.value ? darkTheme : null,
+      themeOverrides: dark.value ? darkThemeOverrides : themeOverrides }, {
+      default: () => h('main', { style: 'padding: 24px; min-height: 100vh' }, [
+        h('h1', 'AI 评审隔离验收'),
+        h('p', '纯内存示例，不调用真实模型。评审不等于执行验证。'),
+        h('div', { style: 'display: flex; flex-wrap: wrap; gap: 12px' }, [
+          h('button', { class: 'btn btn-primary', onClick: () => open('a') }, '打开用例集 A 评审'),
+          h('button', { class: 'btn btn-secondary', onClick: () => open('b') }, '打开用例集 B 评审'),
+        ]),
+        state.mounted ? h(CaseReviewDrawer, { show: state.show, setId: state.setId, setName: state.setName,
+          setRevision: state.setRevision, caseCount: state.caseCount, hasUnsavedChanges: state.hasUnsavedChanges,
+          busy: state.busy, 'onUpdate:show': value => { state.show = value } }) : null,
+      ]),
+    }) }).use(naive).mount('#app')
+    window.addEventListener('beforeunload', () => observer.disconnect())
+  </script>
+</body>
+</html>

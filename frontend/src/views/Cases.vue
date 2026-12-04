@@ -660,6 +660,10 @@
       :set-id="currentSet?.id || ''"
       :set-name="currentSet?.name"
       :case-count="cases.length"
+      :set-revision="loadedRevision"
+      :has-unsaved-changes="hasUnsavedChanges"
+      :busy="savingCases || loadingCases || confirmingSet"
+      @reviewed="onAiReviewed"
     />
     <CaseReviewFlowDrawer
       v-model:show="reviewFlowOpen"
@@ -1222,7 +1226,8 @@ const pendingCompleteCount = computed(() => cases.value.filter(c => !c.name.trim
 const missingStepsCount = computed(() => cases.value.filter(c => !c.steps?.some(step => step.trim())).length)
 const qualityChecks = computed(() => (currentSet.value?.checks || []).filter(check => check.kind !== 'ai_review'))
 const currentAiReview = computed(() => [...(currentSet.value?.checks || [])].reverse().find(check => check.kind === 'ai_review'))
-const aiReviewNeedsWork = computed(() => !!currentAiReview.value && (currentAiReview.value.revision !== currentSet.value?.revision
+const aiReviewNeedsWork = computed(() => !!currentAiReview.value && (hasUnsavedChanges.value
+  || !Number.isInteger(currentAiReview.value.revision) || currentAiReview.value.revision !== loadedRevision.value
   || currentAiReview.value.verdict !== 'pass' || !Number.isFinite(currentAiReview.value.score)
   || (currentAiReview.value.score || 0) < 80 || (currentAiReview.value.score || 0) > 100
   || currentAiReview.value.case_count !== cases.value.length))
@@ -1230,11 +1235,20 @@ const aiReviewStatus = computed(() => {
   // 旧评审无修订号同样视为过期，避免用户误把历史高分当成本轮通过。
   const review = currentAiReview.value
   if (!review) return ''
-  if (review.revision !== currentSet.value?.revision) return 'AI 评审已过期，请对当前修订重新评审后入库'
+  if (hasUnsavedChanges.value) return 'AI 评审仅适用于已保存版本，当前修改尚未评审'
+  if (!Number.isInteger(review.revision) || review.revision !== loadedRevision.value) return 'AI 评审已过期，请对当前修订重新评审后入库'
   if (review.case_count !== cases.value.length) return 'AI 评审未覆盖当前全部用例，请重新评审'
   return aiReviewNeedsWork.value ? `AI 评审未通过（${review.score ?? '—'} 分），请修复后重评`
     : `AI 评审通过（${review.score} 分）`
 })
+
+/** 仅同步当前已加载修订的真实评审响应，旧请求不能改写新选择的质量提示。 */
+function onAiReviewed(setId: string, review: Awaited<ReturnType<typeof api.cases.reviewSet>>): void {
+  if (setId !== loadedSetId.value || !Number.isInteger(review.revision) || review.revision !== loadedRevision.value) return
+  const set = caseSets.value.find(item => item.id === setId)
+  if (!set) return
+  set.checks = [...(set.checks || []).filter(check => check.kind !== 'ai_review'), { kind: 'ai_review', ...review }]
+}
 
 // ─── 分页与即时搜索过滤 (Pagination & Instant Filter) ───
 const page = ref(1)

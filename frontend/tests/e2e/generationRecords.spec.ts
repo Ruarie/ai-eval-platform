@@ -11,7 +11,7 @@ const compareRun = (id: string): CaseCompareRun => ({ profile_id: id, profile_na
   dropped: { dropped_unknown_strategy: 0, dropped_over_quota: 0 }, usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 } })
 
 /** 生产页面与 HTTP 客户端使用纯内存夹具，不调用模型、不修改生产配置或业务数据。 */
-async function setup(page: Page, options: { empty?: boolean; confirmed?: boolean; createDelayMs?: number } = {}) {
+async function setup(page: Page, options: { empty?: boolean; confirmed?: boolean; createDelayMs?: number; saveDelayMs?: number } = {}) {
   const sets: CaseSet[] = options.empty ? [] : ['a', 'b'].map(id => ({ id, name: `用例集${id.toUpperCase()}`,
     status: options.confirmed ? 'confirmed' : 'generated', revision: 2, generated_count: 1, confirmed_count: 0,
     checks: [], cases: [{ ...candidate(`原始用例${id.toUpperCase()}`), id: `row-${id}` }], column_schema: [] }))
@@ -88,6 +88,8 @@ async function setup(page: Page, options: { empty?: boolean; confirmed?: boolean
       return route.fulfill({ status: 202, json: { job_id: 'fresh', status: 'queued' } })
     }
     if (path.endsWith('/cases') && method === 'PUT') {
+      // 本地行已追加不代表保存请求到达；显式延迟复现 CI 较慢时的重试断言竞态。
+      if (options.saveDelayMs) await new Promise(resolve => setTimeout(resolve, options.saveDelayMs))
       const body = route.request().postDataJSON()
       state.saves.push(body)
       if (state.failSave) return route.fulfill({ status: 400, json: { code: 'VALIDATION', message: '保存失败，本地草稿保留' } })
@@ -243,12 +245,14 @@ test('已有候选需要确认替换，取消恢复后人工编辑仍完整', as
 })
 
 test('追加保存失败不重复追加，阻止替换未保存批次，重试带原 job_id', async ({ page }) => {
-  const ctx = await setup(page)
+  const ctx = await setup(page, { saveDelayMs: 250 })
   ctx.state.failSave = true
   await restore(page)
   await page.getByRole('radio', { name: '追加到当前草稿「用例集A」', exact: true }).check()
   await page.getByRole('button', { name: '采纳并保存候选 (1 条)', exact: true }).click()
   await expect(page.getByRole('button', { name: '重试保存候选', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '重试保存候选', exact: true })).toBeEnabled()
+  await expect.poll(() => ctx.saves[0]?.source_job_id).toBe('gen')
   expect(ctx.saves[0].source_job_id).toBe('gen')
   expect(ctx.jobs.gen.result?.saved_case_set_id).toBeUndefined()
   await closeCandidates(page)
@@ -258,7 +262,12 @@ test('追加保存失败不重复追加，阻止替换未保存批次，重试�
   await page.getByRole('button', { name: 'PRD 用例推导向导', exact: true }).click()
   ctx.state.failSave = false
   await page.getByRole('button', { name: '重试保存候选', exact: true }).click()
+  // 追加的两行在保存前已存在，只有真实请求、采纳关联和抽屉关闭能证明重试保存完成。
+  await expect.poll(() => ctx.saves[1]?.source_job_id).toBe('gen')
+  await expect.poll(() => ctx.jobs.gen.result?.saved_case_set_id).toBe('a')
+  await expect(page.getByRole('textbox', { name: '候选 1 用例描述' })).toBeHidden()
   await expect(page.locator('.data-row')).toHaveCount(2)
+  expect(ctx.saves).toHaveLength(2)
   expect(ctx.saves[1].cases).toHaveLength(2)
   expect(ctx.saves[1].source_job_id).toBe('gen')
   expect(ctx.jobs.gen.result?.saved_case_set_id).toBe('a')

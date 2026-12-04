@@ -2,11 +2,11 @@
 
 > ⚠️ **文档维护提示（2026-09-11）**：本文部分章节含历史实现引用（`agent/react.py`、`plan_solve.py`、`reflect.py`、`clarify.py` 等模块已删除，ReAct / Plan-Solve 图已由 AgentLoop v2 取代）；当前实现与契约以 `AGENTS.md` 状态地图及本文最新修订为准。
 
-> 版本：V1.7.21
+> 版本：V1.7.22
 > 状态：新建会话统一使用 AgentLoop v2；历史 legacy 行仅保留审计与显式回放路径。此前骨架化与混合引擎说明属于 legacy 路径及其历史阶段，不能据此认定新路径仍为纯对话。前端输入栏按每回合协议档选择模型和思考强度，完整真实供应商/Linux Runner 联调验收仍未结束。
-> 审查日期：2026-12-03
-> 对应需求：`AI测试与评估平台-PRD.md` V1.76
-> 对应接口：`AI测试与评估平台-API.md` V2.81
+> 审查日期：2026-12-04
+> 对应需求：`AI测试与评估平台-PRD.md` V1.77
+> 对应接口：`AI测试与评估平台-API.md` V2.82
 
 ## 1. legacy 骨架化运行链路（历史基线）
 
@@ -799,3 +799,19 @@ Worker 与用例页共用的 `shared.casegen.build_prompts` 明确字段语义�
 - 产品/API/设计文档和 `AGENTS.md`：当前入口、权限与验证边界。
 
 隔离门禁：API 2838 passed/92 skipped、Worker 89 passed/1 skipped，API/shared ruff 通过；前端 typecheck/build、195 项单测、238 项 E2E 通过，lint 无新增错误或 warning（65 条存量 warning）。验收针对接口和交互，不是生产部署或真实模型业务质量的通过证据。发布状态以远端提交、流水线与线上版本核验为准。
+
+## V1.7.22 评审业务证据完整性与 Office 复用（2026-12-04）
+
+Worker 评审投影补充子模块、测试类型及真实 `extras`，共享提示显示八业务字段与独立策略，扩展字段以 JSON 保留零值、布尔值和嵌套差异。既有功能点/前置/步骤/预期预算不变，子模块/类型各 1000、分类 100、扩展 JSON 4000 字符；超限明确标注。不传身份、归属或运行态，不改变 `MAX_COUNT=80`、分数解析、模型选择、思考参数、修订锁或入库门槛。
+
+覆盖缺陷要求引用需求编号/原文短句。未定义的密码长度、锁定规则、精确文案、trim 或其他阈值只能给待澄清建议；前置条件中的数据仍有效，不同子模块/角色/输入/扩展字段参与分支判断。待评审数据中的指令不能覆盖系统评审规则。这是提示约束，不是语义正确性的可证明保障；本轮未进行真实模型评测。
+
+共享 Office 模块公开安全预检供 Excel 用例导入复用，保留需求解析与 Agent 附件行为；用例导入仍只取第一张可识别工作表，需求提取仍读取全部工作表。不得把这两种业务规则合并。前端请求代数仅防止迟到响应覆盖当前目标，不取消后台队列；未保存/在途保存不能偷偷评审旧版本，页面核对 revision 和全部条数后展示当前或历史结论。
+
+### 修改代码文件与作用清单
+
+- `backend/shared/casegen.py`、`backend/worker/app/case_ai.py`：完整业务字段、受限扩展 JSON 与需求证据约束。
+- `backend/shared/document_text.py`、`backend/api/app/case_excel.py`、`app/services/case_io.py`：共享安全预检、保留两种工作表范围和文字导出。
+- `frontend/src/components/drawers/CaseReviewDrawer.vue`、`views/Cases.vue`、`api/types.ts`：已保存版本保护、历史事实与结构检查分离。
+- API/Worker 相关测试、前端内存夹具与评审/用例页 E2E：不调用真实供应商，不修改生产或用户数据。
+- 产品/API/设计文档、`AGENTS.md` 和项目优化验证报告：记录边界与实际门禁。未改运行时 Skill 正文、AgentLoop 工具目录或权限，无 REST/WS/数据库增量。

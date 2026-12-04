@@ -15,6 +15,7 @@ async function setup(page: Page) {
   const candidateCreates: { name: string; cases: Record<string, unknown>[] }[] = []
   const imports: { id: string; mode: string | null; expectedRevision: string | null }[] = []
   const newImports: string[] = []
+  const reviews: Array<{ id: string; revision: number; caseCount: number }> = []
   const held: Record<string, Route> = {}
   const holds = new Set<string>()
   let failSave = false
@@ -30,6 +31,18 @@ async function setup(page: Page) {
   await page.route(/^http:\/\/127\.0\.0\.1:5273\/api\//, async route => {
     const url = new URL(route.request().url())
     const id = url.pathname.split('/')[3]
+    if (url.pathname.endsWith('/ai-review')) {
+      const set = sets.find(item => item.id === id)!
+      reviews.push({ id, revision: set.revision, caseCount: rows[id].length })
+      return route.fulfill({ status: 202, json: { job_id: `review-${reviews.length}`, status: 'queued' } })
+    }
+    if (url.pathname.startsWith('/api/case-sets/ai-jobs/review-')) {
+      const jobId = url.pathname.split('/')[4]
+      const review = reviews[Number(jobId.replace('review-', '')) - 1]
+      return route.fulfill({ json: { job_id: jobId, status: 'succeeded', result: { verdict: 'pass', score: 88,
+        revision: review.revision, case_count: review.caseCount, dimensions: {}, issues: [],
+        summary: '仅评审当前已保存版本', reviewed_at: '2026-12-04T04:00:00Z', source_truncated: false } } })
+    }
     if (url.pathname === '/api/files') {
       if (holds.has('fileUpload')) { held.fileUpload = route; return }
       if (failUpload) return route.fulfill({ status: 400, json: { code: 'VALIDATION', message: '上传失败' } })
@@ -124,7 +137,7 @@ async function setup(page: Page) {
   })
   await page.goto('/tests/cases-audit-fixture.html')
   await expect(page.locator('.data-row')).toHaveCount(1)
-  return { saves, confirms, generations, candidateCreates, imports, newImports, held, holds, rows, sets,
+  return { saves, confirms, generations, candidateCreates, imports, newImports, reviews, held, holds, rows, sets,
     get createCalls() { return createCalls }, failSave: () => { failSave = true }, recoverSave: () => { failSave = false },
     failNewImport: () => { failNewImport = true },
     failCandidateCreate: () => { failCandidateCreate = true }, recoverCandidateCreate: () => { failCandidateCreate = false },
@@ -468,6 +481,45 @@ test('保存新修订保留旧评审并显示过期，先保存再核对不能�
   await expect(page.getByText('修改已保存，请核对最新自检提示后再次点击“确认入库”', { exact: true })).toBeVisible()
   expect(ctx.confirms).toEqual([])
   expect(ctx.sets[0].revision).toBe(1)
+})
+
+test('用例页未保存时不创建评审，保存后通过异步作业核对当前修订', async ({ page }) => {
+  const ctx = await setup(page)
+  await rename(page, '待保存的审核步骤')
+  await page.getByRole('button', { name: 'AI 评审当前用例集' }).click()
+  await expect(page.getByText('有未保存的修改，请先保存后再评审。', { exact: true })).toBeVisible()
+  expect(ctx.reviews).toEqual([])
+  await page.locator('.n-drawer').getByRole('button', { name: 'close', exact: true }).click()
+  await expect(page.locator('.n-drawer')).toBeHidden()
+  await page.getByRole('button', { name: '保存用例修改' }).click()
+  await expect.poll(() => ctx.saves.length).toBe(1)
+  await expect(page.getByRole('button', { name: '保存用例修改' })).toBeDisabled()
+  await page.getByRole('button', { name: 'AI 评审当前用例集' }).click()
+  await expect(page.getByText('评审修订 r1 · 当前 r1', { exact: true })).toBeVisible()
+  expect(ctx.reviews).toEqual([{ id: 'a', revision: 1, caseCount: 1 }])
+  await page.locator('.n-drawer').getByRole('button', { name: 'close', exact: true }).click()
+  await expect(page.locator('.n-drawer')).toBeHidden()
+  await expect(page.getByLabel('用例草稿审核信息')).toContainText('AI 评审通过（88 分）')
+  await rename(page, '评审之后的本地修改')
+  await expect(page.getByLabel('用例草稿审核信息')).toContainText('AI 评审仅适用于已保存版本，当前修改尚未评审')
+  expect(ctx.confirms).toEqual([])
+})
+
+test('用例保存中打开评审不发请求，保存完成也不自动消耗模型调用', async ({ page }) => {
+  const ctx = await setup(page)
+  ctx.holds.add('save')
+  await rename(page, '保存中的新步骤')
+  await page.getByRole('button', { name: '保存用例修改' }).click()
+  await expect.poll(() => !!ctx.held.save).toBe(true)
+  await page.getByRole('button', { name: 'AI 评审当前用例集' }).click()
+  await expect(page.getByText('正在加载、保存或确认用例，请完成后再评审。', { exact: true })).toBeVisible()
+  expect(ctx.reviews).toEqual([])
+  await ctx.held.save.fulfill({ json: { items: ctx.saves[0].cases, revision: 1, checks: [] } })
+  await expect(page.getByRole('button', { name: '开始评审', exact: true })).toBeEnabled()
+  expect(ctx.reviews).toEqual([])
+  await page.getByRole('button', { name: '开始评审', exact: true }).click()
+  await expect(page.getByText('评审修订 r1 · 当前 r1', { exact: true })).toBeVisible()
+  expect(ctx.reviews).toEqual([{ id: 'a', revision: 1, caseCount: 1 }])
 })
 
 test('显式待澄清预期显示待补全，后端拒绝入库后仍可编辑', async ({ page }) => {

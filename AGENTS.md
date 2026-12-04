@@ -1,6 +1,10 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
+> 版本：V2.65 ｜ 审查日期：2026-12-04（发布回归稳定性：PR #397 首轮前端浏览器门禁 255/256，追加保存重试场景在真实保存请求尚未到达时读取请求体失败。夹具注入 250ms 延迟先复现，再改为等待真实 `source_job_id` 请求、最近采纳关联和候选关闭，保留恰好两次保存及两条用例、不重复追加断言；延迟场景连续 3 次通过、生成记录专项 20/20，typecheck/build、195/195 单测与 lint 0 error/65 条存量 warning 通过。仅修改测试和验证文档，不改业务、接口、模型、迁移或质量门禁。当前实际工作流按路径运行 PR CI；发布须核对当前头提交的 PR 门禁、主干 CI、Deploy 与线上实际版本，不将测试通过或已推送当作已上线。未改生产配置、凭据或业务数据。）
+>
+> 版本：V2.64 ｜ 审查日期：2026-12-04（用例安全与评审可靠性优化：Excel 全部导出字符串显式存文字，避免公式/错误值与往返丢失；导入复用 Office ZIP 安全预检，只读单遍实际行扫描，保持 10MiB/2000 有效用例与首张匹配工作表规则。Worker 评审补子模块、分类、测试类型及真实扩展字段，来源缺口须原文证据，未定义规则不作为硬缺陷；模型/思考参数、分数解析、80 条上限和入库门禁不变。评审抽屉按目标/请求代数防乱序与连点，未保存/在途操作不调用模型，显示版本/全部条数与历史结论，成功同步用例页提示；检查类型分离，不伪造结构字段。正文 16px，语义颜色跟随明暗主题，对建议文字补 4.5:1 对比度门禁。契约见 API V2.82、PRD V1.77、设计 V1.19、Agent V1.7.22；无 REST/WS/数据库增量或迁移，未改运行时 Skill/MCP。最终验证见文末与优化报告；未提交、推送、部署，不改生产配置、凭据或业务数据。）
+>
 > 版本：V2.63 ｜ 审查日期：2026-12-03（生成记录采纳回归稳定性：首次主干 CI 的 238 项浏览器回归中，237 项通过，1 项在点击保存后立即读取尚未记录的请求体而失败。生成与历史对比两处采纳测试改为等待真实 `source_job_id` 请求及新草稿展示，并断言最近采纳关联；夹具注入 250ms 保存请求延迟，两个场景各连续 3 次通过，专项 20/20。发布前重新验证 API 2838 passed/92 skipped、Worker 89 passed/1 skipped、API/shared ruff、前端 typecheck/build、195 项单测与 lint 0 error（65 条存量 warning）。仅修改测试与本指南，不修改业务保存逻辑、接口、模型、迁移或质量门禁；发布状态以主干 CI、Deploy 和线上版本核验为准。）
 >
 > 版本：V2.62 ｜ 审查日期：2026-12-03（任务中心收敛为用例页生成记录：移除独立页面与导航，旧 `/tasks` 及任务 ID 深链映射至 `/cases?view=records&record_task_id=`，不误触发集合定位。服务端统一分页查询全员 testcase 任务与本人页面生成/对比/评审作业，未知进度不估算、错误安全投影；停用任务与报告只读保留。候选恢复复用原需求/策略快照与审核向导，保护未保存草稿和候选；重试二次确认、新建作业并复查当前权限/评审修订。人工采纳同事务以可选 `source_job_id` 关联最后一次保存的集合，仅作导航，不作来源或质量证据。契约见 API V2.81、PRD V1.76、设计规范 V1.18、Agent 文档 V1.7.21；无 WS/数据库增量或迁移，不改 Agent 工具、Skill 正文、Worker 模型接线和入库门禁。隔离门禁：API 2838 passed/92 skipped，Worker 89 passed/1 skipped，API/shared ruff 通过；前端 typecheck/build 通过、lint 0 error（65 条存量 warning）、单测 195/195、CI=1 E2E 238/238；生成记录后端专项 34/34、分页等待专项连续 3 次通过，迁移链唯一 head `f1a2b3c4d5e6`。本地真实组件明暗与手机预览不访问生产或真实模型；发布状态以远端提交、流水线与线上版本核验为准，不改生产配置/业务数据。）
@@ -535,3 +539,22 @@ except AppError as exc:
 - `AGENTS.md`：记录首次主干门禁的测试竞态与发布前复验，不将旧门禁通过或测试修正当成生产部署成功。
 
 本地发布前复验：两个延迟保存场景各重复 3 次（6/6）、生成记录专项 20/20；API 2838 passed/92 skipped、Worker 89 passed/1 skipped、API/shared ruff、前端 typecheck/build 与单测 195/195 通过，lint 0 error/65 条存量 warning，`git diff --check` 通过。业务代码与 V2.62 一致，无新增接口或迁移；完整主干门禁与实际部署以流水线和线上版本核验为准。
+
+## V2.64 修改代码文件与作用清单（2026-12-04）
+
+- `backend/shared/document_text.py`：公开共享 Office ZIP 安全预检；保留需求提取全部工作表的范围，不与用例导入规则混淆。
+- `backend/api/app/case_excel.py`、`app/services/case_io.py`：只读单遍扫描和实际行列预算、安全错误；所有导出字符串显式为文字，保留原值和数值/布尔类型。
+- `backend/shared/casegen.py`、`backend/worker/app/case_ai.py`：完整业务评审输入、受限扩展 JSON 和来源证据约束；保留不同分支、既有分数解析与修订门禁。
+- `frontend/src/components/drawers/CaseReviewDrawer.vue`、`views/Cases.vue`、`api/types.ts`：目标/代数/单飞与卸载保护、草稿/操作阻塞、修订/条数/历史事实、真实响应同步、检查类型分离，16px 与主题语义色。
+- `backend/api/tests/test_case_excel.py`、`test_casegen.py`，`backend/worker/tests/test_case_ai_quality.py`：实际 XLSX 文字类型/往返、新旧兼容、ZIP/XML/扫描预算、业务投影和真实隔离 ORM 并发。
+- `frontend/tests/case-review-fixture.html`、`e2e/caseReview.spec.ts`、`e2e/casesAudit.spec.ts`：乱序/连点/草稿/修订/卸载与 HTTP 202 作业链路，明暗/手机、16px 和实际对比度；只用内存，不调用生产或模型。
+- 四份产品/API/设计/Agent 文档与 `docs/AI测试与评估平台-项目优化验证报告.md`：当前契约、边界和真实验证结果。
+
+最终隔离验证：API 全量 2859 passed/92 skipped、Worker 89 passed/1 skipped，API/shared 与 Worker/shared ruff 通过；前端单测 195/195，对比度修正后 typecheck/build、评审专项 16/16 与最终 `CI=1 npm run test:e2e` 256/256（5.6 分钟）通过，最终 lint 0 error/65 条存量 warning。截图发现深色建议文字仅 2.34:1，新增失败门禁后改为共享语义色，最终实际对比度 7.64:1。部署单测 39/39、迁移唯一 head `f1a2b3c4d5e6`，无迁移，`git diff --check` 通过。隔离浏览器核对 1440px 浅色与 390px 深色、16px 正文、无横向溢出/浏览器错误、一次评审调用、未保存无新增调用，无 `/api/` 资源请求；浏览器及本轮临时预览已关闭。未提交、推送或部署，不改生产配置/凭据/业务数据，不据此声明真实模型质量或生产部署通过。
+
+## V2.65 修改代码文件与作用清单（2026-12-04）
+
+- `frontend/tests/e2e/generationRecords.spec.ts`：追加失败/重试夹具加入 250ms 保存延迟，断言等待真实请求、采纳关联与候选关闭；保留不重复追加、原作业关联和保存次数检查，不修改业务实现、超时、重试次数或跳过测试。
+- `AGENTS.md`、`docs/AI测试与评估平台-项目优化验证报告.md`：记录 PR 首轮门禁、可复现竞态和实际专项复验，区分开发隔离结果、发布门禁和线上证据。
+
+发布前测试稳定性复验：仅加入延迟时复现 `ctx.saves[1].cases` 尚无请求的失败；修正后延迟场景连续 3 次通过，生成记录专项 20/20。前端 typecheck/build、单测 195/195 与 lint 0 error/65 条存量 warning 通过，`git diff --check` 通过。API/Worker 业务代码与 V2.64 相同，原隔离门禁保留为历史事实；当前头提交的 PR CI、主干 CI、Deploy 和线上版本须在发布时分别核对，不依据旧运行声明上线成功。

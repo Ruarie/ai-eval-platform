@@ -1,10 +1,13 @@
 """Excel 用例导入解析纯函数单测（不依赖数据库）。"""
 
 from io import BytesIO
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from openpyxl import Workbook, load_workbook
+from shared import document_text
 
+from app import case_excel
 from app.case_excel import (
     EXPORT_FIXED_COLUMNS,
     IMPORT_MAX_ROWS,
@@ -247,3 +250,165 @@ def test_legacy_test_point_header_remains_case_name():
 def test_import_max_rows_constant():
     # 规模闸门保持与实现一致，防止误改成生成上限 80
     assert IMPORT_MAX_ROWS == 2000
+
+
+def _rewrite_archive(raw: bytes, replacements: dict[str, bytes]) -> bytes:
+    """只改测试 ZIP 指定条目，保留其余真实 Office 结构。"""
+    buffer = BytesIO()
+    with ZipFile(BytesIO(raw)) as source, ZipFile(buffer, "w", ZIP_DEFLATED) as target:
+        for entry in source.infolist():
+            target.writestr(entry.filename, replacements.get(entry.filename, source.read(entry)))
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize("text", ['=HYPERLINK("https://example.invalid","测试")', "+SUM(1,2)", "-SUM(1,2)", "@SUM(1,2)", "#N/A"])
+def test_export_untrusted_strings_as_literal_text_and_round_trip(text):
+    """业务正文、扩展标题和值只能作为文字导出，不能变为公式或 Excel 错误。"""
+    case_set = CaseSet(id="safe-set", name="文字往返", column_schema=[
+        {"key": "literal", "name": text}, {"key": "count", "name": "次数"},
+        {"key": "enabled", "name": "启用"},
+    ])
+    fields = {key: text for key in ["id", "module", "submodule", "feature_point", "name", "precondition", "steps", "expected", "test_type"]}
+    case = CaseItem(**fields, strategy="正向", priority="HX", extras={"literal": text, "count": 0, "enabled": False})
+    raw = build_xlsx(case_set, [case])
+    for data_only in [False, True]:
+        workbook = load_workbook(BytesIO(raw), data_only=data_only)
+        try:
+            sheet = workbook.active
+            for index, (field, _title) in enumerate(EXPORT_FIXED_COLUMNS, start=1):
+                if field in fields:
+                    assert sheet.cell(2, index).data_type == "s"
+                    assert sheet.cell(2, index).value == text
+            extra_index = len(EXPORT_FIXED_COLUMNS) + 1
+            assert sheet.cell(1, extra_index).data_type == "s"
+            assert sheet.cell(2, extra_index).data_type == "s"
+            assert sheet.cell(1, extra_index).value == sheet.cell(2, extra_index).value == text
+            assert sheet.cell(2, extra_index + 1).value == 0
+            assert sheet.cell(2, extra_index + 1).data_type == "n"
+            assert sheet.cell(2, extra_index + 2).value is False
+            assert sheet.cell(2, extra_index + 2).data_type == "b"
+        finally:
+            workbook.close()
+    cases, _format, skipped = parse_cases_xlsx(raw)
+    assert skipped == 0
+    assert all(cases[0][key] == value for key, value in fields.items())
+    assert cases[0]["extras"][text] == text
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16", "utf-32"])
+def test_import_rejects_xml_entities_before_loading_workbook(monkeypatch, encoding):
+    """所有 XML/关系条目的实体声明均在 Office 解析前拒绝，编码不能绕过。"""
+    raw = _xlsx_from_rows([["模块", "名称"], ["登录", "正常登录"]])
+    xml = f'<?xml version="1.0" encoding="{encoding}"?><!DOCTYPE x [<!ENTITY x "private-content">]><x/>'
+    raw = _rewrite_archive(raw, {"docProps/core.xml": xml.encode(encoding)})
+
+    def reject_parser(*_args, **_kwargs):
+        """安全预检必须先执行，危险 ZIP 不能送入 openpyxl。"""
+        pytest.fail("危险 XML 不得进入工作簿解析器")
+
+    monkeypatch.setattr(case_excel, "load_workbook", reject_parser)
+    with pytest.raises(AppError, match="XML") as caught:
+        parse_cases_xlsx(raw)
+    assert caught.value.code == ErrorCode.VALIDATION
+    assert "private-content" not in caught.value.message
+
+
+def test_import_rejects_duplicate_archive_entries():
+    """重复 Office 条目可能导致两次读取不同正文，必须明确拒绝。"""
+    buffer = BytesIO(_xlsx_from_rows([["模块", "名称"], ["登录", "正常登录"]]))
+    with ZipFile(buffer, "a", ZIP_DEFLATED) as archive:
+        archive.writestr("extra.bin", b"first")
+        with pytest.warns(UserWarning, match="Duplicate name"):
+            archive.writestr("extra.bin", b"second")
+    with pytest.raises(AppError, match="重复条目") as caught:
+        parse_cases_xlsx(buffer.getvalue())
+    assert caught.value.code == ErrorCode.VALIDATION
+
+
+@pytest.mark.parametrize("limit", ["expanded", "entries"])
+def test_import_reuses_office_archive_limits(monkeypatch, limit):
+    """压缩比很高或条目超限的文件不能仅靠上传字节数通过。"""
+    raw = _xlsx_from_rows([["模块", "名称"], ["登录", "正常登录"]])
+    with ZipFile(BytesIO(raw)) as archive:
+        entries = archive.infolist()
+        if limit == "expanded":
+            monkeypatch.setattr(document_text, "MAX_EXPANDED_BYTES", sum(item.file_size for item in entries) - 1)
+        else:
+            monkeypatch.setattr(document_text, "MAX_ARCHIVE_ENTRIES", len(entries) - 1)
+    with pytest.raises(AppError, match="解压后|条目过多") as caught:
+        parse_cases_xlsx(raw)
+    assert caught.value.code == ErrorCode.VALIDATION
+
+
+def test_import_checks_input_size_in_shared_parser(monkeypatch):
+    """纯解析入口也检查上传上限，不能由其它调用方绕过路由检查。"""
+    raw = _xlsx_from_rows([["模块", "名称"], ["登录", "正常登录"]])
+    monkeypatch.setattr(case_excel, "IMPORT_MAX_BYTES", len(raw) - 1)
+    with pytest.raises(AppError, match="文件.*上限") as caught:
+        parse_cases_xlsx(raw)
+    assert caught.value.code == ErrorCode.VALIDATION
+
+
+@pytest.mark.parametrize("dimension", ["A1:XFD1048576", "A1:A1"])
+def test_import_ignores_forged_dimensions_and_reads_actual_rows(dimension):
+    """声明巨大或过小的尺寸都不能导致无界空扫描或漏掉真实末行。"""
+    raw = _xlsx_from_rows([["模块", "名称", "步骤"], ["登录", "正常登录", "提交账密"]])
+    with ZipFile(BytesIO(raw)) as archive:
+        xml = archive.read("xl/worksheets/sheet1.xml")
+    raw = _rewrite_archive(raw, {"xl/worksheets/sheet1.xml": xml.replace(b'A1:C2', dimension.encode("ascii"))})
+    cases, _format, skipped = parse_cases_xlsx(raw)
+    assert skipped == 0 and len(cases) == 1
+    assert cases[0]["steps"] == "提交账密"
+
+
+@pytest.mark.parametrize("kind", ["rows", "columns"])
+def test_import_bounds_physical_scan_not_only_valid_case_count(monkeypatch, kind):
+    """无名称行和空白扩展列仍消耗解析预算，不能绕过 2000 条有效用例门槛。"""
+    if kind == "rows":
+        monkeypatch.setattr(case_excel, "MAX_WORKBOOK_ROWS", 4)
+        rows = [["模块", "名称"], ["登录", "正常登录"]] + [["无名称", None] for _ in range(5)]
+    else:
+        monkeypatch.setattr(case_excel, "MAX_WORKBOOK_COLUMNS", 4)
+        rows = [["模块", "名称", None, None, "扩展"], ["登录", "正常登录"]]
+    with pytest.raises(AppError, match="行列数") as caught:
+        parse_cases_xlsx(_xlsx_from_rows(rows))
+    assert caught.value.code == ErrorCode.VALIDATION
+
+
+def test_import_streams_first_matching_sheet_once(monkeypatch):
+    """只读单遍扫描，继续忽略说明表及后续表，前 20 行的合法表头保持兼容。"""
+    workbook = Workbook()
+    workbook.active.title = "填写说明"
+    workbook.active.append(["模块", "名称"])
+    first = workbook.create_sheet("第一模块")
+    for _ in range(19):
+        first.append(["导入说明"])
+    first.append(["模块", "名称"])
+    first.append(["登录", "第一张有效表"])
+    workbook.create_sheet("第二模块").append(["模块", "名称"])
+    buffer = BytesIO()
+    workbook.save(buffer)
+    workbook.close()
+    loads = []
+
+    def track_load(*args, **kwargs):
+        """以真实 openpyxl 读取，并记录解析参数，不模拟业务结果。"""
+        loads.append(kwargs)
+        return load_workbook(*args, **kwargs)
+
+    monkeypatch.setattr(case_excel, "load_workbook", track_load)
+    cases, _format, skipped = parse_cases_xlsx(buffer.getvalue())
+    assert skipped == 0 and [case["name"] for case in cases] == ["第一张有效表"]
+    assert loads[0]["read_only"] is True
+
+
+@pytest.mark.parametrize("count", [2000, 2001])
+def test_import_valid_case_limit_remains_compatible(count):
+    """存量用例库仍可导入 2000 条，不能误套 AI 生成 80 条上限。"""
+    raw = _xlsx_from_rows([["模块", "名称"]] + [["登录", f"用例 {index}"] for index in range(count)])
+    if count > IMPORT_MAX_ROWS:
+        with pytest.raises(AppError, match="2000"):
+            parse_cases_xlsx(raw)
+    else:
+        cases, _format, skipped = parse_cases_xlsx(raw)
+        assert len(cases) == count and skipped == 0
