@@ -76,6 +76,7 @@ import {
   type UserWorkspaceFileContent,
   type CompareSampleRow,
   type McpHealthCheckResponse,
+  type McpMetricsResponse,
   type AgentCollaborationDetail,
   type AgentCollaborationSummary,
   type KbGraph,
@@ -749,15 +750,18 @@ export const api = {
   // 5.6 MCP 工具中心（API V1.3 §3.6.1，V1.0 只读）
   mcp: {
     /** 全量工具清单（原生 ToolCall + MCP 扩展），含完整 Schema、代码与执行流契约 */
-    async tools(): Promise<{ items: McpTool[]; total: number }> {
+    async tools(options: { strict?: boolean } = {}): Promise<{ items: McpTool[]; total: number }> {
       if (getDataMode() === 'mock') {
         return { items: [...MOCK_MCP_TOOLS], total: MOCK_MCP_TOOLS.length }
       }
-      // 优先调用全量端点；若后端版本较旧降级到原有端点
+      // 仅端点不存在时兼容旧版；鉴权、超时或服务故障不能被部分清单掩盖。
+      // 中心页要求全量契约，strict 模式不降级成只有 MCP 扩展的旧目录。
       try {
         const { data } = await http.get('/api/mcp/all-tools')
         return data
-      } catch {
+      } catch (error: unknown) {
+        const status = error instanceof ApiError ? error.status : undefined
+        if (options.strict || (status !== 404 && status !== 405)) throw error
         const { data } = await http.get('/api/mcp/tools')
         return data
       }
@@ -813,6 +817,17 @@ export const api = {
         }
       }
       const { data } = await http.get('/api/mcp/health-check')
+      return data
+    },
+
+    /** 只读 MCP Host 的进程内观察，不触发健康探测或业务工具调用。 */
+    async metrics(): Promise<McpMetricsResponse> {
+      if (getDataMode() === 'mock') {
+        return { tools: [], circuits: [], summary: {
+          total_calls: 0, total_failures: 0, total_timeouts: 0, open_servers: [],
+        } }
+      }
+      const { data } = await http.get('/api/mcp/metrics')
       return data
     },
 
