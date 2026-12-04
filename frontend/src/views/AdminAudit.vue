@@ -1,186 +1,329 @@
 <template>
   <div class="aa-page">
     <header class="aa-head">
-      <div>
-        <div class="eyebrow">管理后台</div>
-        <h1>审计日志</h1>
-        <p>写操作全量留痕：新建、编辑、删除、远程执行、账号与协议档变更。只读，不可修改。</p>
-      </div>
-      <div class="aa-head-actions">
-        <n-button :disabled="loading" @click="reload">刷新</n-button>
-      </div>
+      <div><div class="aa-eyebrow">管理后台</div><h1>审计日志</h1><p>查找操作记录，核对操作人、对象与变更明细。</p></div>
+      <span class="aa-readonly">只读记录</span>
     </header>
 
-    <section class="aa-toolbar">
-      <n-date-picker
-        v-model:value="range"
-        type="daterange"
-        clearable
-        size="medium"
-        start-placeholder="开始日期"
-        end-placeholder="结束日期"
-        style="width: 260px"
-      />
-      <n-select v-model:value="action" :options="actionOptions" clearable placeholder="全部动作" style="width: 200px" filterable @update:value="reload" />
-      <n-input v-model:value="keyword" clearable placeholder="筛选对象 ID" style="width: 200px" @keyup.enter="reload" />
-      <n-button :loading="loading" @click="reload">查询</n-button>
-      <span class="aa-total">共 {{ total }} 条</span>
-    </section>
-
-    <n-alert v-if="error" type="error" :show-icon="false">{{ error }}</n-alert>
-
-    <n-spin :show="loading">
-      <div v-if="rows.length" class="aa-table-wrap">
-        <table class="aa-table">
-          <thead>
-            <tr><th>时间</th><th>操作人</th><th>动作</th><th>对象</th><th>IP</th><th>明细</th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in rows" :key="row.id">
-              <td class="aa-time">{{ fmt(row.at) }}</td>
-              <td class="aa-actor">{{ actorName(row) }}</td>
-              <td><code>{{ row.action }}</code></td>
-              <td class="aa-target">
-                <span v-if="row.target">{{ row.target.type || '—' }}<template v-if="row.target.id"> · {{ row.target.id.slice(0, 8) }}</template></span>
-                <span v-else>—</span>
-              </td>
-              <td class="aa-ip">{{ row.ip || '—' }}</td>
-              <td class="aa-detail" :title="detailText(row)">{{ detailText(row) }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <div class="aa-more">
-          <n-button v-if="hasMore" size="small" :loading="loading" @click="loadMore">加载更多</n-button>
-          <span v-else-if="total > rows.length" class="aa-cap">
-            已显示最近 {{ rows.length }} 条（共 {{ total }} 条），更早的记录请缩小时间范围
-          </span>
-          <span v-else>已到末尾</span>
+    <p v-if="!authorized" class="aa-notice" role="alert">审计日志仅供管理员查看。</p>
+    <template v-else>
+      <form class="aa-filters" aria-label="审计日志筛选" @submit.prevent="submitQuery">
+        <div class="aa-section-head"><h2>筛选记录</h2><span>所有条件点击查询后生效</span></div>
+        <div class="aa-filter-grid">
+          <div class="aa-field" role="group" aria-labelledby="aa-date-label">
+            <span id="aa-date-label" class="aa-label">发生日期</span>
+            <n-date-picker v-model:value="draft.range" type="daterange" clearable
+              start-placeholder="开始日期" end-placeholder="结束日期" />
+          </div>
+          <div class="aa-field">
+            <label id="aa-action-label">操作类型</label>
+            <n-select v-model:value="draft.action" :options="actionOptions" filterable tag clearable
+              :input-props="{ 'aria-label': '操作类型' }" aria-labelledby="aa-action-label"
+              placeholder="全部操作，可输入动作标识" />
+          </div>
+          <div class="aa-field">
+            <label for="aa-target-id">对象 ID</label>
+            <n-input v-model:value="draft.targetId" :input-props="{ id: 'aa-target-id' }" clearable
+              :maxlength="64" placeholder="输入完整或部分 ID" />
+          </div>
         </div>
-      </div>
-      <n-empty v-else :description="error ? '暂时无法读取审计日志' : '这个范围内没有审计记录'" />
-    </n-spin>
+        <div class="aa-filter-footer">
+          <div class="aa-quick-dates" aria-label="日期快捷选择">
+            <span>快捷日期</span>
+            <n-button v-for="shortcut in shortcuts" :key="shortcut.days" quaternary
+              attr-type="button" @click="draft.range = auditQuickRange(shortcut.days)">{{ shortcut.label }}</n-button>
+          </div>
+          <div class="aa-filter-actions">
+            <n-button attr-type="button" @click="resetFilters">重置</n-button>
+            <n-button class="aa-query-button" type="primary" attr-type="submit" :loading="queryInFlight" :disabled="queryInFlight">查询</n-button>
+          </div>
+        </div>
+        <p v-if="draftChanged" class="aa-draft-note" role="status">筛选条件已修改，点击查询后生效。</p>
+        <p v-if="formError" class="aa-form-error" role="alert">{{ formError }}</p>
+        <div v-if="actionsError" class="aa-actions-error" role="status">
+          <span>{{ actionsError }}{{ actionItems.length ? '暂用上次目录；' : '' }}也可输入动作标识精确查询。</span>
+          <n-button attr-type="button" :loading="actionsLoading" :disabled="actionsLoading" @click="loadActions">重试操作目录</n-button>
+        </div>
+      </form>
+
+      <section class="aa-results" aria-labelledby="aa-result-title" :aria-busy="loading">
+        <header class="aa-result-head">
+          <div><h2 id="aa-result-title">操作记录 <span class="aa-total">{{ snapshot ? '共 ' + snapshot.total + ' 条' : '数量待读取' }}</span></h2>
+            <p class="aa-applied">当前结果：{{ snapshot ? auditFilterText(snapshot.filters) : '尚无成功查询结果' }}</p>
+          </div>
+          <n-button attr-type="button" :disabled="loading" @click="refreshPage">刷新当前页</n-button>
+        </header>
+        <div class="aa-result-meta">
+          <span>最新记录在前 · 时间按 {{ timezone }} 显示</span>
+          <span v-if="snapshot">读取于 {{ auditTime(snapshot.readAt).full }}</span>
+        </div>
+        <div v-if="loading" class="aa-notice" role="status">
+          正在查询：{{ auditFilterText(submitted) }} · 第 {{ requestedPage }} 页。
+          <span v-if="snapshot">下方仍为上次成功结果。</span>
+        </div>
+        <div v-if="error" class="aa-error" role="alert">
+          <div><strong>{{ error }}</strong><p>本次查询：{{ auditFilterText(submitted) }} · 第 {{ requestedPage }} 页。</p><p v-if="snapshot">保留上次成功结果（{{ auditFilterText(snapshot.filters) }} · 第 {{ snapshot.page }} 页），未切换到本次查询。</p></div>
+          <n-button attr-type="button" @click="retryQuery">重试本次查询</n-button>
+        </div>
+
+        <template v-if="snapshot?.items.length">
+          <div ref="tableScroll" class="aa-table-scroll" tabindex="0" role="region" aria-label="审计日志表格，可横向滚动">
+            <table class="aa-table">
+              <thead><tr><th scope="col">发生时间</th><th scope="col">操作人</th><th scope="col">操作</th><th scope="col">操作对象</th><th scope="col">来源 IP</th><th scope="col">明细</th></tr></thead>
+              <tbody>
+                <tr v-for="row in snapshot.items" :key="row.id" :data-audit-id="row.id">
+                  <td class="aa-time"><span>{{ auditTime(row.at || row.ts).date }}</span><span class="aa-secondary">{{ auditTime(row.at || row.ts).time }}</span></td>
+                  <td class="aa-actor"><span :title="row.actor_id || undefined">{{ auditActor(row) }}</span></td>
+                  <td class="aa-action"><strong>{{ auditActionLabel(row.action) }}</strong><code v-if="auditActionLabel(row.action) !== row.action" class="aa-secondary">{{ row.action }}</code></td>
+                  <td class="aa-target"><span>{{ auditTargetLabel(auditTarget(row).type) }}</span><code class="aa-secondary" :title="auditTarget(row).id || undefined">{{ auditTarget(row).id ? auditShortId(auditTarget(row).id!) : '未记录 ID' }}</code></td>
+                  <td class="aa-ip"><code>{{ row.ip || '未记录' }}</code></td>
+                  <td><n-button text class="aa-detail-button" :aria-label="'查看日志 #' + row.id + ' 详情'" @click="openDetails(row)">查看详情</n-button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div ref="cardScroll" class="aa-card-scroll" tabindex="0" role="region" aria-label="审计日志记录，可上下滚动">
+            <ol class="aa-log-cards">
+              <li v-for="row in snapshot.items" :key="row.id" :data-audit-id="row.id">
+                <div class="aa-card-head"><strong>{{ auditActionLabel(row.action) }}</strong><span>#{{ row.id }}</span></div>
+                <code v-if="auditActionLabel(row.action) !== row.action" class="aa-secondary aa-card-code">{{ row.action }}</code>
+                <dl>
+                  <div><dt>时间</dt><dd>{{ auditTime(row.at || row.ts).full }}</dd></div>
+                  <div><dt>操作人</dt><dd>{{ auditActor(row) }}</dd></div>
+                  <div><dt>对象</dt><dd>{{ auditTargetLabel(auditTarget(row).type) }}<code class="aa-secondary">{{ auditTarget(row).id ? auditShortId(auditTarget(row).id!) : '未记录 ID' }}</code></dd></div>
+                  <div><dt>来源 IP</dt><dd><code>{{ row.ip || '未记录' }}</code></dd></div>
+                </dl>
+                <n-button class="aa-card-details" :aria-label="'查看日志 #' + row.id + ' 详情'" @click="openDetails(row)">查看详情</n-button>
+              </li>
+            </ol>
+          </div>
+        </template>
+        <div v-else-if="snapshot && !loading && !error" class="aa-empty">
+          <h3>{{ snapshot.total === 0 ? '没有匹配的操作记录' : '当前页没有记录' }}</h3>
+          <p>{{ snapshot.total === 0 ? '可以调整日期、操作类型或对象 ID 后重新查询。' : '结果数量可能发生变化，请返回第一页或刷新。' }}</p>
+          <n-button @click="snapshot.total === 0 ? resetFilters() : loadPage(snapshot.filters, 1)">{{ snapshot.total === 0 ? '清除筛选' : '返回第一页' }}</n-button>
+        </div>
+        <div v-else-if="!snapshot" class="aa-empty"><p>{{ loading ? '正在读取审计日志…' : '尚未取得日志，请重试查询。' }}</p></div>
+
+        <footer v-if="snapshot" class="aa-pagination" aria-label="审计日志分页">
+          <div><span class="aa-page-range">{{ pageRange }}</span><span>每页 {{ AUDIT_PAGE_SIZE }} 条 · {{ pagePosition }}</span></div>
+          <div class="aa-page-buttons"><n-button :disabled="loading || snapshot.page <= 1" @click="loadPage(snapshot.filters, snapshot.page - 1)">上一页</n-button><n-button :disabled="loading || snapshot.page >= pageCount" @click="loadPage(snapshot.filters, snapshot.page + 1)">下一页</n-button></div>
+        </footer>
+      </section>
+      <AuditLogDetailsDrawer :show="detailShow" :entry="selection?.entry || null" :read-at="selection?.readAt || ''"
+        :timezone="timezone" :stale="!!selection && selection.epoch !== snapshotEpoch"
+        :uncertain="loading || !!error" @update:show="detailShow = $event" />
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { adminConsole, type AuditActionOption, type AuditEntry } from '../api/adminConsole'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { adminConsole, type AuditActionOption, type AuditEntry, type AuditQuery } from '../api/adminConsole'
+import { ApiError } from '../api/http'
+import AuditLogDetailsDrawer from '../components/drawers/AuditLogDetailsDrawer.vue'
+import { useAuthStore } from '../stores/auth'
 import { auditActionLabel } from '../utils/auditActions'
+import { AUDIT_PAGE_SIZE, auditActionsValid, auditActor, auditEntrySnapshot, auditFilterText,
+  auditPageValid, auditQuery, auditQuickRange, auditShortId, auditTarget, auditTargetLabel,
+  auditTime, emptyAuditFilters, normalizeAuditFilters, type AuditFilters } from '../utils/adminAudit'
 
-const rows = ref<AuditEntry[]>([])
-const total = ref(0)
+/** 成功快照与表单草稿分离，分页/刷新不读取尚未提交的筛选值。 */
+interface AuditSnapshot { items: AuditEntry[]; total: number; filters: AuditFilters; page: number; readAt: string }
+/** 详情采用独立打开快照与代数，同一毫秒刷新也不会混成当前列表。 */
+interface AuditSelection { entry: AuditEntry; readAt: string; epoch: number }
+
+const auth = useAuthStore()
+const identity = computed(() => auth.user ? [auth.user.id, auth.user.role, auth.user.disabled].join('|') : '')
+const authorized = computed(() => auth.user?.role === 'admin' && auth.user.disabled === false)
+const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '浏览器本地时区'
+const draft = reactive<AuditFilters>(emptyAuditFilters())
+const submitted = ref<AuditFilters>(emptyAuditFilters())
+const requestedPage = ref(1)
+const snapshot = shallowRef<AuditSnapshot | null>(null)
+const snapshotEpoch = ref(0)
 const loading = ref(false)
 const error = ref('')
-const range = ref<[number, number] | null>(null)
-const action = ref<string | null>(null)
-const keyword = ref('')
-const pageSize = 50
+const formError = ref('')
 const actionItems = ref<AuditActionOption[]>([])
+const actionsLoading = ref(false)
+const actionsError = ref('')
+const detailShow = ref(false)
+const selection = shallowRef<AuditSelection | null>(null)
+const tableScroll = ref<HTMLElement | null>(null)
+const cardScroll = ref<HTMLElement | null>(null)
+const shortcuts = [{ days: 1, label: '今天' }, { days: 7, label: '近 7 天' }, { days: 30, label: '近 30 天' }]
+const actionOptions = computed(() => actionItems.value.map(item => ({
+  label: auditActionLabel(item.action) === item.action ? item.action : auditActionLabel(item.action) + ' · ' + item.action,
+  value: item.action,
+})))
+const pageCount = computed(() => Math.max(1, Math.ceil((snapshot.value?.total || 0) / AUDIT_PAGE_SIZE)))
+const pagePosition = computed(() => snapshot.value && snapshot.value.page > pageCount.value
+  ? '第 ' + snapshot.value.page + ' 页已超出当前结果（共 ' + pageCount.value + ' 页）'
+  : '第 ' + (snapshot.value?.page || 1) + ' / ' + pageCount.value + ' 页')
+const pageRange = computed(() => {
+  if (!snapshot.value?.items.length) return '此页未显示记录'
+  const offset = (snapshot.value.page - 1) * AUDIT_PAGE_SIZE
+  return '显示第 ' + (offset + 1) + '–' + (offset + snapshot.value.items.length) + ' 条'
+})
+const draftKey = computed(() => {
+  try { return JSON.stringify(normalizeAuditFilters(draft)) } catch { return '__invalid' }
+})
+const draftChanged = computed(() => draftKey.value !== JSON.stringify(submitted.value))
+const queryInFlight = computed(() => loading.value && requestedPage.value === 1 && !draftChanged.value)
+let logEpoch = 0
+let actionsEpoch = 0
+let logController: AbortController | null = null
+let actionsController: AbortController | null = null
+let activeQuery = ''
+let mounted = false
+let disposed = false
 
-const actionOptions = computed(() =>
-  actionItems.value.map((item) => ({
-    label: `${auditActionLabel(item.action)}（${item.count}）`,
-    value: item.action,
-  })),
-)
-
-/** 日期范围转 ISO；to 取当天 23:59:59，避免「当天查不到」的困惑。 */
-const rangeParams = () => {
-  if (!range.value) return {}
-  const [from, to] = range.value
-  const end = new Date(to)
-  end.setHours(23, 59, 59, 999)
-  return { from: new Date(from).toISOString(), to: end.toISOString() }
-}
-
-const hasMore = computed(() => rows.value.length < total.value)
-
-/** 服务端已把操作人解析成展示名；缺失时退回 id 尾段，便于对日志。 */
-function actorName(row: AuditEntry): string {
-  if (row.actor_name) return row.actor_name
-  return row.actor_id ? '成员 ' + row.actor_id.slice(0, 6) : '系统'
-}
-
-function detailText(row: AuditEntry): string {
-  const detail = row.detail || {}
-  const entries = Object.entries(detail).filter(([, v]) => v !== null && v !== '')
-  if (!entries.length) return '—'
-  return entries.map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ').slice(0, 80)
-}
-
-function fmt(value?: string): string {
-  if (!value) return '—'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-}
-
-async function loadPage(reset: boolean): Promise<void> {
+/** 页码和条件共同单飞；新条件取消旧 GET，但仍用代数和身份防迟到回写。 */
+async function loadPage(filters: AuditFilters, page: number): Promise<void> {
+  if (!authorized.value || disposed) return
+  let normalized: AuditFilters
+  let params: AuditQuery
+  try { normalized = normalizeAuditFilters(filters); params = auditQuery(normalized, page) }
+  catch (err) { formError.value = err instanceof Error ? err.message : '请检查筛选条件。'; return }
+  const key = JSON.stringify({ filters: normalized, page })
+  if (loading.value && activeQuery === key) return
+  logController?.abort()
+  const controller = new AbortController()
+  logController = controller
+  const epoch = ++logEpoch
+  const owner = identity.value
+  activeQuery = key
+  submitted.value = normalized
+  requestedPage.value = page
   loading.value = true
   error.value = ''
+  formError.value = ''
+  const current = () => !disposed && epoch === logEpoch && owner === identity.value && authorized.value
   try {
-    const page = await adminConsole.audit({
-      ...rangeParams(),
-      action: action.value || undefined,
-      target_id: keyword.value.trim() || undefined,
-      offset: reset ? 0 : rows.value.length,
-      limit: pageSize,
-    })
-    rows.value = reset ? page.items : [...rows.value, ...page.items]
-    total.value = page.total
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : '加载失败'
-    if (reset) {
-      rows.value = []
-      total.value = 0
+    const result = await adminConsole.audit(params, { signal: controller.signal })
+    if (!current() || controller.signal.aborted) return
+    if (!auditPageValid(result)) {
+      error.value = '日志返回格式异常，请重试。'
+      return
     }
+    snapshot.value = { items: result.items.map(auditEntrySnapshot), total: result.total, filters: normalized,
+      page, readAt: new Date().toISOString() }
+    snapshotEpoch.value += 1
+  } catch (err) {
+    if (!current() || controller.signal.aborted) return
+    // 权限拒绝时取消其它在途读取并清除旧数据；其它错误不泄露原文，也不补零。
+    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) rejectAccess()
+    else error.value = '日志读取失败，请重试。'
   } finally {
-    loading.value = false
+    if (current()) {
+      loading.value = false
+      logController = null
+      activeQuery = ''
+    }
   }
 }
 
-function reload(): void {
-  void loadPage(true)
-}
-
-function loadMore(): void {
-  void loadPage(false)
-}
-
+/** 操作目录与日志主体各自读取；失败保留旧目录并提供真实重试和原标识输入。 */
 async function loadActions(): Promise<void> {
+  if (!authorized.value || actionsLoading.value || disposed) return
+  const epoch = ++actionsEpoch
+  const owner = identity.value
+  const controller = new AbortController()
+  actionsController = controller
+  actionsLoading.value = true
+  actionsError.value = ''
+  const current = () => !disposed && epoch === actionsEpoch && owner === identity.value && authorized.value
   try {
-    actionItems.value = await adminConsole.auditActions()
-  } catch {
-    // 动作下拉失败不阻塞日志主体；仍可按键值手动查询。
+    const items = await adminConsole.auditActions({ signal: controller.signal })
+    if (!current() || controller.signal.aborted) return
+    if (!auditActionsValid(items)) { actionsError.value = '操作目录格式异常。'; return }
+    actionItems.value = items
+  } catch (err) {
+    if (!current() || controller.signal.aborted) return
+    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) rejectAccess()
+    else actionsError.value = '操作目录读取失败。'
+  } finally {
+    if (current()) { actionsLoading.value = false; actionsController = null }
   }
 }
 
+/** 表单错误不取消在途有效查询，未提交草稿不能标作成功条件。 */
+function submitQuery(): void {
+  void loadPage(draft, 1)
+}
+
+/** 重置全部日期/操作/对象，明确发起默认查询，不在当前页做本地过滤。 */
+function resetFilters(): void {
+  Object.assign(draft, emptyAuditFilters())
+  submitQuery()
+}
+
+/** 刷新当前成功页；无成功快照时重试最近提交条件，不偷用新草稿。 */
+function refreshPage(): void {
+  if (loading.value) return
+  void loadPage(snapshot.value?.filters || submitted.value, snapshot.value?.page || requestedPage.value)
+}
+
+/** 失败重试固定本次条件和页码，草稿另行修改仍须点击查询。 */
+function retryQuery(): void {
+  void loadPage(submitted.value, requestedPage.value)
+}
+
+/** 展示副本再次深复制，列表刷新、分页、目录变化不修改打开的详情。 */
+function openDetails(entry: AuditEntry): void {
+  if (!snapshot.value || !authorized.value) return
+  selection.value = { entry: auditEntrySnapshot(entry), readAt: snapshot.value.readAt, epoch: snapshotEpoch.value }
+  detailShow.value = true
+}
+
+/** 身份/角色/停用变化同步撤销请求和旧数据；同身份资料刷新不丢筛选。 */
+function invalidate(): void {
+  logEpoch += 1
+  actionsEpoch += 1
+  logController?.abort()
+  actionsController?.abort()
+  logController = null
+  actionsController = null
+  loading.value = false
+  actionsLoading.value = false
+  activeQuery = ''
+  snapshot.value = null
+  actionItems.value = []
+  selection.value = null
+  detailShow.value = false
+  error.value = ''
+  actionsError.value = ''
+  formError.value = ''
+  submitted.value = emptyAuditFilters()
+  Object.assign(draft, emptyAuditFilters())
+  requestedPage.value = 1
+  snapshotEpoch.value += 1
+}
+
+/** 即使本地身份未刷新，服务端 401/403 也不能继续展示旧日志或接受迟到结果。 */
+function rejectAccess(): void {
+  invalidate()
+  error.value = '无权读取审计日志，历史记录已隐藏。请重新登录或刷新页面。'
+}
+
+/** 换页/新筛选从首条开始阅读，同页刷新保留位置；失败不能移动旧快照。 */
+watch(snapshot, (current, previous) => {
+  if (!current || previous && current.page === previous.page
+    && JSON.stringify(current.filters) === JSON.stringify(previous.filters)) return
+  if (tableScroll.value) tableScroll.value.scrollTop = 0
+  if (cardScroll.value) cardScroll.value.scrollTop = 0
+}, { flush: 'post' })
+
+watch(identity, () => {
+  invalidate()
+  if (mounted && authorized.value) { void loadActions(); void loadPage(emptyAuditFilters(), 1) }
+}, { flush: 'sync' })
 onMounted(() => {
-  void loadActions()
-  void loadPage(true)
+  mounted = true
+  if (authorized.value) { void loadActions(); void loadPage(emptyAuditFilters(), 1) }
 })
+onBeforeUnmount(() => { disposed = true; invalidate() })
 </script>
 
-<style scoped>
-.aa-page { display: flex; flex-direction: column; gap: 14px; }
-.aa-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
-.eyebrow { font-size: var(--font-size-sm); letter-spacing: .12em; color: var(--text-tertiary); text-transform: uppercase; }
-.aa-head h1 { margin: 4px 0; font-size: 22px; }
-.aa-head p { margin: 0; color: var(--text-secondary); font-size: var(--font-size-md); }
-
-.aa-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.aa-total { font-size: var(--font-size-sm); color: var(--text-tertiary); margin-left: auto; }
-
-.aa-table-wrap { border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-card); overflow: hidden; }
-.aa-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); }
-.aa-table th { text-align: left; padding: 10px 12px; font-size: var(--font-size-xs); color: var(--text-tertiary); background: var(--bg-elevated); font-weight: 600; }
-.aa-table td { padding: 9px 12px; border-top: 1px solid var(--border-subtle); }
-.aa-table code { font-size: var(--font-size-xs); }
-.aa-time { white-space: nowrap; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.aa-actor { white-space: nowrap; }
-.aa-target, .aa-ip { color: var(--text-tertiary); font-size: var(--font-size-xs); }
-.aa-detail { color: var(--text-tertiary); font-size: var(--font-size-xs); max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.aa-more { padding: 12px; text-align: center; font-size: var(--font-size-sm); color: var(--text-tertiary); display: flex; gap: 10px; justify-content: center; align-items: center; }
-.aa-cap { color: var(--text-tertiary); }
-</style>
+<style scoped src="../styles/views/admin-audit.css"></style>

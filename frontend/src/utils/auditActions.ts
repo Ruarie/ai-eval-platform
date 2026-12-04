@@ -49,5 +49,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
 }
 
 export function auditActionLabel(action: string): string {
-  return AUDIT_ACTION_LABELS[action] || action
+  // 未知标识必须原样展示，不能从对象原型读出 constructor / toString 等属性。
+  return Object.prototype.hasOwnProperty.call(AUDIT_ACTION_LABELS, action)
+    ? AUDIT_ACTION_LABELS[action] : action
 }

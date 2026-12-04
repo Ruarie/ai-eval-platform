@@ -27,21 +27,31 @@ export interface OverviewAuditItem {
 
 export interface AuditEntry {
   id: number
-  at?: string
-  ts?: string
+  at?: string | null
+  ts?: string | null
   actor_id?: string | null
-  actor_name?: string
+  actor_name?: string | null
   action: string
-  target?: AuditTarget
+  target?: AuditTarget | null
   target_type?: string | null
   target_id?: string | null
   ip?: string | null
-  detail?: Record<string, unknown>
+  detail?: Record<string, unknown> | null
 }
 
 export interface AuditPage { items: AuditEntry[]; total: number }
 
 export interface AuditActionOption { action: string; count: number }
+
+/** 只使用现有服务端筛选与分页，不把页面草稿或本地过滤当成全库查询。 */
+export interface AuditQuery {
+  from?: string
+  to?: string
+  action?: string
+  target_id?: string
+  offset?: number
+  limit?: number
+}
 
 export const adminConsole = {
   /** 后台首屏：一次拿全部计数，前端不二次聚合。 */
@@ -51,21 +61,15 @@ export const adminConsole = {
   },
 
   /** 审计查询：时间、动作与对象 ID 均由服务端过滤，避免只筛前 200 条。 */
-  async audit(params: {
-    from?: string
-    to?: string
-    action?: string
-    target_id?: string
-    offset?: number
-    limit?: number
-  }): Promise<AuditPage> {
-    const { data } = await http.get<AuditPage>('/api/admin/audit-logs', { params })
+  async audit(params: AuditQuery, options?: { signal?: AbortSignal }): Promise<AuditPage> {
+    const { data } = await http.get<AuditPage>('/api/admin/audit-logs', { params, signal: options?.signal })
     return data
   },
 
   /** 审计筛选下拉：返回数据库里真实出现过的动作，避免硬编码漏项。 */
-  async auditActions(): Promise<AuditActionOption[]> {
-    const { data } = await http.get<{ items: AuditActionOption[] }>('/api/admin/audit-actions')
-    return data.items || []
+  async auditActions(options?: { signal?: AbortSignal }): Promise<AuditActionOption[]> {
+    const { data } = await http.get<{ items: AuditActionOption[] }>('/api/admin/audit-actions', { signal: options?.signal })
+    // 缺失 items 是格式异常，不用空清单掩盖读取失败；页面会独立校验与提示。
+    return data.items
   },
 }
