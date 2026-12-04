@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>用例质量看板隔离验收</title></head>
+<body>
+  <div id="app"></div>
+  <script type="module">
+    import { createApp, defineComponent, h, reactive } from 'vue'
+    import { createPinia } from 'pinia'
+    import { createMemoryHistory, createRouter } from 'vue-router'
+    import naive from 'naive-ui'
+    import App from '../src/App.vue'
+    import MainLayout from '../src/layouts/MainLayout.vue'
+    import CasegenQuality from '../src/views/CasegenQuality.vue'
+    import http, { api } from '../src/api/http'
+    import { useAuthStore } from '../src/stores/auth'
+    import { useThemeStore } from '../src/stores/theme'
+    import '../src/styles/tokens.css'
+    import '../src/styles/base.css'
+    import '../src/styles/motion.css'
+
+    const query = new URLSearchParams(location.search)
+    localStorage.setItem('data-theme', query.get('theme') === 'dark' ? 'dark' : 'light')
+    localStorage.setItem('ae_data_mode', 'live')
+    const user = { id: 'quality-fixture-user', username: '隔离验收成员', display_name: '隔离验收成员',
+      role: 'member', disabled: false, must_change_password: false, email: null,
+      created_at: '2026-12-04T00:00:00Z', last_login_at: null, last_login_ip: null }
+    const state = reactive({ autoComplete: query.get('auto') !== '0', mounted: true })
+    const calls = []
+    const requests = []
+    const pending = new Map()
+
+    /** 仅在内存构造统计样例，所有日期和模型都是测试数据，不读取真实配置。 */
+    const sample = days => {
+      const statuses = ['succeeded', 'awaiting_case_confirm', 'failed', 'running', 'queued', 'cancelled']
+      const runs = Array.from({ length: 24 }, (_, index) => {
+        const status = statuses[index % statuses.length]
+        const generated = status === 'succeeded' ? 30 + index : status === 'awaiting_case_confirm' ? 20 + index : 0
+        const created = new Date('2026-12-04T08:00:00Z')
+        created.setUTCDate(created.getUTCDate() - index % Math.min(days, 12))
+        return { task_id: `quality-task-${index + 1}`, case_set_id: generated ? `quality-set-${index + 1}` : null,
+          name: generated ? `${index % 2 ? '退款异常' : '订单支付'}需求用例集 ${index + 1}` : '', status,
+          model_name: index % 3 === 2 ? '' : index % 3 ? 'demo-custom-model' : 'demo-platform-model',
+          profile_id: index % 3 === 2 ? '' : index % 3 ? 'personal-profile' : 'platform-profile',
+          profile_name: index % 3 === 2 ? '' : index % 3 ? '个人模型（样例）' : '内置模型（样例）',
+          target_count: 60, generated_count: generated, confirmed_count: status === 'succeeded' ? generated - 4 : 0,
+          adoption_rate: status === 'succeeded' ? (generated - 4) / generated : 0,
+          ai_score: status === 'succeeded' ? 82 + index % 10 : null,
+          ai_verdict: status === 'succeeded' ? 'pass' : '', review_state: status === 'succeeded' ? 'approved' : '',
+          error_code: status === 'failed' ? 'TIMEOUT' : '', created_at: created.toISOString(),
+          started_at: null, finished_at: null, duration_ms: status === 'succeeded' ? 92500 : null }
+      }).sort((a, b) => b.created_at.localeCompare(a.created_at))
+      const series = Array.from({ length: days }, (_, index) => {
+        const date = new Date('2026-12-04T00:00:00Z')
+        date.setUTCDate(date.getUTCDate() - days + index + 1)
+        const day = date.toISOString().slice(0, 10)
+        const rows = runs.filter(run => run.created_at.slice(0, 10) === day)
+        const generated = rows.reduce((sum, run) => sum + run.generated_count, 0)
+        const confirmed = rows.reduce((sum, run) => sum + run.confirmed_count, 0)
+        return { day, runs: rows.length, generated, confirmed, adoption_rate: generated ? confirmed / generated : 0 }
+      })
+      const generated = runs.reduce((sum, run) => sum + run.generated_count, 0)
+      const confirmed = runs.reduce((sum, run) => sum + run.confirmed_count, 0)
+      const scores = runs.filter(run => run.ai_score != null).map(run => run.ai_score)
+      const profiles = ['platform-profile', 'personal-profile', '']
+      const byModel = profiles.map(profile => {
+        const rows = runs.filter(run => run.profile_id === profile)
+        const modelGenerated = rows.reduce((sum, run) => sum + run.generated_count, 0)
+        const modelConfirmed = rows.reduce((sum, run) => sum + run.confirmed_count, 0)
+        const modelScores = rows.filter(run => run.ai_score != null).map(run => run.ai_score)
+        return { profile_id: profile, model_name: rows[0].model_name || '未记录', runs: rows.length,
+          generated: modelGenerated, confirmed: modelConfirmed,
+          adoption_rate: modelGenerated ? modelConfirmed / modelGenerated : 0,
+          avg_ai_score: modelScores.length ? modelScores.reduce((sum, value) => sum + value, 0) / modelScores.length : null }
+      })
+      const result = { days, generated_at: '2026-12-04T08:00:00Z', truncated: false, matched_runs: runs.length,
+        sample_limit: 1000, total_runs: runs.length, succeeded_runs: 4, failed_runs: 4, cancelled_runs: 4,
+        awaiting_runs: 4, success_rate: 4 / runs.length, total_generated: generated, total_confirmed: confirmed,
+        adoption_rate: confirmed / generated, ai_scored_runs: scores.length,
+        avg_ai_score: scores.reduce((sum, value) => sum + value, 0) / scores.length, review_approved: 4,
+        series, by_model: byModel, by_status: statuses.map(status => ({ status, count: 4 })),
+        modules: [{ module: '订单支付', case_count: 126 }, { module: '退款与售后', case_count: 72 },
+          { module: '账号与权限', case_count: 51 }, { module: '未分模块', case_count: 12 }], recent: runs }
+      if (query.get('sample') === 'empty') return { ...result, total_runs: 0, matched_runs: 0,
+        succeeded_runs: 0, failed_runs: 0, cancelled_runs: 0, awaiting_runs: 0, success_rate: 0,
+        total_generated: 0, total_confirmed: 0, adoption_rate: 0, ai_scored_runs: 0, avg_ai_score: null,
+        review_approved: 0, series: [], by_model: [], by_status: [], modules: [], recent: [] }
+      return result
+    }
+
+    /** 异步承诺支持任意完成顺序，复现慢请求、错误和卸载；不会发送 HTTP。 */
+    const complete = (index, overrides = {}) => {
+      const request = pending.get(index)
+      if (!request) return
+      pending.delete(index)
+      request.resolve({ ...sample(calls[index].days), ...overrides })
+    }
+    const fail = (index, message = '质量数据暂时不可用') => {
+      const request = pending.get(index)
+      if (!request) return
+      pending.delete(index)
+      request.reject({ message })
+    }
+    api.metrics.casegen = days => new Promise((resolve, reject) => {
+      const index = calls.length
+      calls.push({ days })
+      pending.set(index, { resolve, reject })
+      if (state.autoComplete) setTimeout(() => complete(index), 150)
+    })
+    // 壳层只允许已登记的只读内存响应；其它请求直接失败，不能穿透到 API 或模型。
+    http.defaults.adapter = async config => {
+      const pathname = new URL(config.url, location.origin).pathname
+      requests.push({ method: config.method, pathname })
+      if (config.method !== 'get') throw new Error('质量夹具不允许写请求')
+      let data
+      if (pathname === '/api/auth/me') data = user
+      else if (pathname === '/api/notifications/unread-count') data = { unread: 0 }
+      else if (pathname === '/api/notifications') data = { items: [], total: 0, unread: 0 }
+      else throw new Error(`未登记的隔离请求：${pathname}`)
+      return { data, status: 200, statusText: 'OK', headers: {}, config }
+    }
+
+    const QualityPreview = defineComponent({ setup: () => () => state.mounted ? h('div', {}, [
+      h('p', { class: 'quality-fixture-note' }, '隔离布局样例 · 不连接真实模型或业务库'), h(CasegenQuality),
+    ]) : h('p', '质量组件已卸载') })
+    const Destination = defineComponent({ setup: () => () => h('p', '导航目标（隔离样例，不加载业务数据）') })
+    const router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/', component: MainLayout, children: [
+        { path: '', redirect: '/case-quality' },
+        { path: 'case-quality', component: QualityPreview, meta: { title: '用例质量' } },
+        { path: 'cases', component: Destination, meta: { title: '用例' } },
+        { path: 'agent', component: Destination, meta: { title: '智能体' } },
+      ] },
+    ] })
+    const pinia = createPinia()
+    const app = createApp(App).use(pinia).use(naive).use(router)
+    useAuthStore(pinia).user = reactive(user)
+    const theme = useThemeStore(pinia)
+    theme.apply()
+    await router.isReady()
+    await router.replace('/case-quality')
+    app.mount('#app')
+    window.__casegenQualityFixture = { state, calls, requests, sample, complete, fail,
+      navigate: path => router.push(path), route: () => ({ path: router.currentRoute.value.path, query: router.currentRoute.value.query }),
+      setTheme: value => { theme.mode = value; theme.apply() } }
+  </script>
+  <style>
+    .quality-fixture-note { color: var(--text-secondary); font-size: var(--font-size-sm); margin: 0 0 12px; }
+  </style>
+</body>
+</html>
