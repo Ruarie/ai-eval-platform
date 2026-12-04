@@ -61,7 +61,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 
 import type { Profile } from '../api/types'
@@ -99,11 +100,20 @@ const tabs: { key: TabKey; label: string }[] = [
   { key: 'skills', label: 'Agent 技能' },
   { key: 'runtime', label: '运行时治理' },
 ]
-const activeTab = ref<TabKey>('profiles')
+const route = useRoute()
+const router = useRouter()
+
+/** 只接受既有面板的单值深链，未知值仍显示模型页，不扩展配置入口。 */
+function tabFromQuery(value: unknown): TabKey {
+  return typeof value === 'string' && tabs.some(tab => tab.key === value) ? value as TabKey : 'profiles'
+}
+const activeTab = ref<TabKey>(tabFromQuery(route.query.tab))
+watch(() => route.query.tab, value => { activeTab.value = tabFromQuery(value) })
 
 /** 切换 Tab：各面板自行加载数据，这里只切换视图。 */
 function switchTab(key: TabKey) {
   activeTab.value = key
+  void router.replace({ query: { ...route.query, tab: key } })
 }
 
 // ═══════════════════════════════════════════════════════════════

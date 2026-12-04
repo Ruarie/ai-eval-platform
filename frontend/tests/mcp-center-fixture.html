@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MCP 中心隔离验收</title></head>
+<body>
+  <div id="app"></div>
+  <script type="module">
+    import { createApp, defineComponent, h, reactive } from 'vue'
+    import { createPinia } from 'pinia'
+    import { createMemoryHistory, createRouter } from 'vue-router'
+    import naive from 'naive-ui'
+    import App from '../src/App.vue'
+    import MainLayout from '../src/layouts/MainLayout.vue'
+    import McpCenter from '../src/views/McpCenter.vue'
+    import AdminProfiles from '../src/views/AdminProfiles.vue'
+    import http, { api } from '../src/api/http'
+    import { useAuthStore } from '../src/stores/auth'
+    import { useThemeStore } from '../src/stores/theme'
+    import '../src/styles/tokens.css'
+    import '../src/styles/base.css'
+    import '../src/styles/motion.css'
+
+    const query = new URLSearchParams(location.search)
+    localStorage.setItem('data-theme', query.get('theme') === 'dark' ? 'dark' : 'light')
+    localStorage.setItem('ae_data_mode', 'live')
+    let user = reactive({ id: 'mcp-fixture-admin', username: '隔离验收管理员', display_name: '隔离验收管理员',
+      role: query.get('role') === 'member' ? 'member' : 'admin', disabled: query.get('disabled') === '1',
+      must_change_password: false, email: null, created_at: '2026-12-04T00:00:00Z', last_login_at: null, last_login_ip: null })
+    const state = reactive({ autoComplete: query.get('auto') !== '0', mounted: true })
+    const calls = []
+    const requests = []
+    const pending = new Map()
+
+    /** 纯内存的完整与缺失契约样例，不读取真实目录、上游凭据或业务数据。 */
+    const catalog = () => {
+      const tools = [
+        { name: 'read', display_name: '读取需求文档', short_name: 'read', desc: '按行分段读取工作区需求文档；需遵守真实来源和路径范围。',
+          transport: 'native', category: 'native_toolcall', server_id: 'platform.native', permission: 'read', risk_level: 'read',
+          enabled: true, timeout_s: 10, requires_confirmation: false, execution_mode: 'short', parameters_schema: {
+            type: 'object', required: ['path'], additionalProperties: false, properties: {
+              path: { type: 'string', description: '工作区相对路径', minLength: 1 },
+              offset: { type: 'integer', description: '起始行偏移', minimum: 0, default: 0 },
+              include: { type: ['boolean', 'null'], description: '示例布尔约束', default: false },
+              rules: { type: 'array', description: '嵌套约束（隔离样例）', items: { anyOf: [
+                { type: 'object', properties: { key: { type: 'string' }, value: { enum: [0, false] } } },
+                { $ref: '#/$defs/rule' },
+              ] } },
+            }, $defs: { rule: { oneOf: [{ type: 'string' }, { type: 'null' }] } },
+          }, output_schema: { type: 'object', required: ['preview'], properties: {
+            preview: { type: 'string', description: '读取正文片段' }, total_lines: { type: 'integer', minimum: 0 },
+          } }, permission_policy: { sandbox: 'required', scope: 'current-workspace' },
+          recovery_policy: { default_hint: '确认路径与偏移后再读取。', retryable_codes: ['TIMEOUT'] } },
+        { name: 'write', display_name: '写入工作区', short_name: 'write', desc: '受控写入，不覆盖已有文件。',
+          transport: 'native', server_id: 'platform.native', permission: 'write', risk_level: 'modify', enabled: true, timeout_s: 10 },
+        { name: 'bash', display_name: '沙箱命令', short_name: 'bash', desc: '通过执行边界运行命令；登记不证明 Runner 就绪。',
+          transport: 'native', server_id: 'platform.native', permission: 'danger', risk_level: 'code', enabled: true, timeout_s: 60, requires_confirmation: true },
+        { name: 'platform.tasks.task.create', display_name: '创建用例生成任务', short_name: 'task.create', desc: '用户确认后入队，Worker 异步生成候选，不直接入库。',
+          transport: 'mcp', server_id: 'platform.tasks', permission: 'write', risk_level: 'long', enabled: true, timeout_s: 30, requires_confirmation: true },
+        { name: 'platform.tasks.task.status', display_name: '查询任务状态', short_name: 'task.status', desc: '查询真实任务状态，不轮询到终态。',
+          transport: 'mcp', server_id: 'platform.tasks', permission: 'read', risk_level: 'read', enabled: true, timeout_s: 10 },
+        { name: 'media.generation.image.generate', display_name: '生成图片', short_name: 'image.generate', desc: '可选媒体能力，不属于用例生成质量保证。',
+          transport: 'mcp', server_id: 'media.generation', permission: 'network', risk_level: 'network', enabled: true, timeout_s: 120, requires_confirmation: true },
+        { name: 'media.generation.video.status', display_name: '查询视频状态', short_name: 'video.status', desc: '查询媒体作业状态（禁用样例）。',
+          transport: 'mcp', server_id: 'media.generation', permission: 'read', risk_level: 'network', enabled: false, timeout_s: 30 },
+        { name: 'unclassified.check', display_name: '未标注工具', desc: '没有通道与权限元数据的隔离样例。' },
+      ].map(tool => ({ source: 'builtin', tool_id: tool.name, ...tool }))
+      if (query.get('long') === '1') {
+        tools[0].desc = '需求正文完整读取：'.repeat(60)
+        tools[0].parameters_schema.properties.path.description = '长字段说明/'.repeat(60)
+        tools[0].output_schema.properties.preview.pattern = `^${'schema-long-token-'.repeat(80)}$`
+      }
+      return { items: tools, total: tools.length }
+    }
+
+    /** 注册检查与远程发现刻意有独立数量，用来发现前端误合并快照的回归。 */
+    const health = () => ({ ok: true, timestamp: 1796342400, total_latency_ms: 12,
+      summary: { total_tools: 11, native_tools_count: 8, internal_mcp_tools_count: 3, external_mcp_servers_count: 0 },
+      channels: {
+        native: { channel: 'native_toolcall', name: '原生', ok: true, tools_count: 8, latency_ms: 1,
+          bwrap_ready: false, workspace_access: '读写正常', message: '登记样例，不是实际沙箱探测' },
+        internal_mcp: { channel: 'internal_mcp', name: '内部', ok: true, tools_count: 3, latency_ms: 1,
+          task_queue_bridge: 'PostgreSQL tasks 状态机连通正常', message: '登记样例，不是数据库探测' },
+        external_gateway: { channel: 'external_mcp', name: '媒体', ok: true, status: 'controlled_standby', tools_count: 0, latency_ms: 10, message: '媒体 MCP 未启用' },
+      } })
+
+    /** 记录包含当前目录外的历史 ID，精确关联不得借用同短名其它工具的计数。 */
+    const metrics = () => ({ tools: [
+      { tool_id: 'platform.tasks.task.status', total: 3, success: 2, failure: 1, timeout: 1, avg_latency_ms: 12.5, last_latency_ms: 15, last_error_code: 'TIMEOUT' },
+      { tool_id: 'platform.tasks.task.create', total: 0, success: 0, failure: 0, timeout: 0, avg_latency_ms: 0, last_latency_ms: 0, last_error_code: null },
+      { tool_id: 'old.server.task.status', total: 9, success: 9, failure: 0, timeout: 0, avg_latency_ms: 5, last_latency_ms: 5, last_error_code: null },
+      { tool_id: 'media.generation.image.generate', total: 4, success: 3, failure: 1, timeout: 0, avg_latency_ms: 400, last_latency_ms: 200, last_error_code: 'UPSTREAM' },
+    ], circuits: [
+      { server_id: 'platform.tasks', state: 'closed', consecutive_failures: 0, failure_threshold: 3, cooldown_s: 10, opened_at: null },
+      { server_id: 'media.generation', state: 'open', consecutive_failures: 3, failure_threshold: 3, cooldown_s: 30, opened_at: 1796342400 },
+    ], summary: { total_calls: 16, total_failures: 2, total_timeouts: 1, open_servers: ['media.generation'] } })
+
+    /** 任意顺序完成/失败承诺，复现慢响应与身份变化；不发送网络请求。 */
+    const sample = kind => ({ catalog, health, metrics })[kind]()
+    const reply = (index, value) => {
+      const request = pending.get(index)
+      if (!request) return
+      pending.delete(index)
+      request.resolve(value)
+    }
+    const complete = (index, overrides = {}) => reply(index, { ...sample(calls[index].kind), ...overrides })
+    const fail = (index, message = '隔离请求暂时不可用') => {
+      const request = pending.get(index)
+      if (!request) return
+      pending.delete(index)
+      request.reject({ message })
+    }
+    const request = (kind, options = {}) => new Promise((resolve, reject) => {
+      const index = calls.length
+      calls.push({ kind, strict: options.strict })
+      pending.set(index, { resolve, reject })
+      if (state.autoComplete) setTimeout(() => complete(index), 100)
+    })
+    // 保留真正 HTTP 客户端函数，专项测试兼容降级时仍执行原函数和拦截器。
+    const rawTools = api.mcp.tools
+    const rawMetrics = api.mcp.metrics
+    api.mcp.tools = options => request('catalog', options)
+    api.mcp.healthCheck = () => request('health')
+    api.mcp.metrics = () => request('metrics')
+    let httpPlan = { status: 200, networkError: false }
+
+    /** 壳层与客户端测试只接受登记的 GET；写请求或未知路径一律在内存拒绝。 */
+    http.defaults.adapter = async config => {
+      const pathname = new URL(config.url, location.origin).pathname
+      requests.push({ method: config.method, pathname })
+      if (config.method !== 'get') throw new Error('MCP 夹具不允许写请求')
+      let data
+      if (pathname === '/api/auth/me') data = user
+      else if (pathname === '/api/notifications/unread-count') data = { unread: 0 }
+      else if (pathname === '/api/notifications') data = { items: [], total: 0, unread: 0 }
+      else if (pathname === '/api/profiles') data = { items: [], total: 0 }
+      else if (pathname === '/api/admin/settings') data = { agent_profile_id: null }
+      else if (pathname === '/api/mcp/media-config') data = { enabled: false, compatible_base_url: 'https://media.unit.invalid/compatible-mode/v1',
+        image_model: 'sample-image-model', video_model: 'sample-video-model', request_timeout_s: 120, has_api_key: true }
+      else if (pathname === '/api/mcp/all-tools') {
+        if (httpPlan.networkError) throw new Error('隔离超时')
+        if (httpPlan.status >= 400) throw { config, response: { status: httpPlan.status, data: { code: httpPlan.status === 404 ? 'NOT_FOUND' : 'INTERNAL', message: '隔离端点失败' } } }
+        data = catalog()
+      }
+      else if (pathname === '/api/mcp/tools') data = { items: catalog().items.filter(tool => tool.transport === 'mcp'), total: 4 }
+      else if (pathname === '/api/mcp/metrics') data = metrics()
+      else throw new Error(`未登记的隔离请求：${pathname}`)
+      return { data, status: 200, statusText: 'OK', headers: {}, config }
+    }
+
+    const Preview = defineComponent({ setup: () => () => state.mounted ? h('div', {}, [
+      h('p', { class: 'mcp-fixture-note' }, '隔离布局样例 · 不连接真实 MCP、模型或业务库'), h(McpCenter),
+    ]) : h('p', 'MCP 组件已卸载') })
+    const Destination = defineComponent({ setup: () => () => h('p', '导航目标（隔离样例，不加载业务数据）') })
+    const router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/', component: MainLayout, children: [
+        { path: '', redirect: '/mcp' }, { path: 'mcp', component: Preview, meta: { title: 'MCP 中心' } },
+        { path: 'admin/profiles', component: AdminProfiles, meta: { title: '模型与配置' } },
+        { path: 'agent', component: Destination, meta: { title: '智能体' } },
+      ] },
+    ] })
+    const pinia = createPinia()
+    const app = createApp(App).use(pinia).use(naive).use(router)
+    const auth = useAuthStore(pinia)
+    auth.user = user; auth.loaded = true
+    const theme = useThemeStore(pinia)
+    theme.apply()
+    await router.isReady()
+    await router.replace(query.get('route') || '/mcp')
+    app.mount('#app')
+    window.__mcpCenterFixture = { state, calls, requests, catalog, health, metrics, complete, reply, fail,
+      navigate: path => router.push(path), route: () => ({ path: router.currentRoute.value.path, query: router.currentRoute.value.query }),
+      setTheme: value => { theme.mode = value; theme.apply() },
+      setUser: patch => { user = reactive({ ...user, ...patch }); auth.user = user },
+      rawTools: async (options, status = 200, networkError = false) => {
+        httpPlan = { status, networkError }
+        try { return { ok: true, data: await rawTools(options) } }
+        catch (error) { return { ok: false, status: error.status, message: error.message } }
+      }, rawMetrics: () => rawMetrics(),
+    }
+  </script>
+  <style>.mcp-fixture-note { color: var(--text-secondary); font-size: var(--font-size-sm); margin: 0 0 12px; }</style>
+</body>
+</html>

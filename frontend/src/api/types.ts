@@ -397,6 +397,8 @@ export interface McpChannelStatus {
   channel: 'native_toolcall' | 'internal_mcp' | 'external_mcp'
   name: string
   ok: boolean
+  /** 由服务端返回的登记标识，不是浏览器可编辑的连接地址。 */
+  server_id?: string
   tools_count?: number
   tools?: string[]
   latency_ms?: number
@@ -426,6 +428,40 @@ export interface McpHealthCheckResponse {
     native: McpChannelStatus
     internal_mcp: McpChannelStatus
     external_gateway: McpChannelStatus
+  }
+}
+
+/** 当前 API 进程内的 MCP Host 调用记录；不含原生工具或持久历史。 */
+export interface McpToolMetric {
+  tool_id: string
+  total: number
+  success: number
+  failure: number
+  timeout: number
+  avg_latency_ms: number
+  last_latency_ms: number
+  last_error_code: string | null
+}
+
+/** 最近快照中的服务器熔断状态；页面不自行倒计时或推断已恢复。 */
+export interface McpCircuitMetric {
+  server_id: string
+  state: 'closed' | 'open'
+  consecutive_failures: number
+  failure_threshold: number
+  cooldown_s: number
+  opened_at: number | null
+}
+
+/** 既有 GET /api/mcp/metrics 的脱敏投影，无工具参数、结果或凭据。 */
+export interface McpMetricsResponse {
+  tools: McpToolMetric[]
+  circuits: McpCircuitMetric[]
+  summary: {
+    total_calls: number
+    total_failures: number
+    total_timeouts: number
+    open_servers: string[]
   }
 }
 

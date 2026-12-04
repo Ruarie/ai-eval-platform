@@ -6,12 +6,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V2.83 |
-| 本轮审查日期 | 2026-12-04（同需求双模型用例对比、需求原文依据与候选合并草稿） |
+| 文档版本 | V2.84 |
+| 本轮审查日期 | 2026-12-04（补齐既有 MCP 全量目录/健康检查范围与进程内指标说明） |
 | 上一轮审查 | 2026-12-01（V2.75 同步调用模型接口与远程命令并发上限） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
-| 对应 PRD | V1.79（功能唯一权威） |
-| 对应设计规范 | V1.21（同需求双模型对照与人工覆盖确认） |
+| 对应 PRD | V1.80（功能唯一权威） |
+| 对应设计规范 | V1.22（MCP 中心只读观察与契约快照） |
 | 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.22（AgentLoop 单入口；JSON 仍以本文为准） |
 | 对应前端计划 | AgentLoop 前端计划 V0.5 |
 | 对应后端计划 | V1.5 |
@@ -906,6 +906,32 @@ Embedding 与 Reranker 的 URL、模型和 Key 与主模型使用相同的“按
 
 ### 3.6.1 原生基础工具与 MCP 扩展目录（只读）
 
+#### `GET /api/mcp/all-tools`（既有全量登记接口）
+
+返回 `{ "items": [...], "total": N }`，合并默认注册表原生工具与受控 MCP 扩展目录，不是某个会话已授权或实际调用的完整工具清单。运行时仍按专家、主/子运行、能力开关和会话权限裁剪或补充工具。媒体仅在启用后登记，不接受浏览器新增任意 Server。
+
+每项沿用 `name/desc/permission/enabled/source` 和既有可选 `tool_id/server_id/short_name/display_name/risk_level/execution_mode/timeout_s/requires_confirmation/supports_streaming`，全量接口另含 `transport/category/parameters_schema/output_schema/permission_policy/recovery_policy/code_details/pipeline`。前端整改只展示真实输入/输出/权限/恢复声明，不将 `code_details/pipeline` 中的历史兜底描述当作运行证据，不展示手工源码或补造示例。
+
+`enabled` 只是登记状态，不代表连接、授权或执行已成功；缺失元数据保持未知。完整 Schema 同时可读，顶层摘要不能替代嵌套约束，空 `{}` 不能推断为无参数。页面的数量以本次返回条目计算，若 `total` 不等于条目数则提示差异，不从健康或指标接口补齐。
+
+MCP 中心要求该全量接口，404/405 也如实显示读取失败，不降级成部分目录。其它既有客户端保留旧版兼容，但只在全量端点 404/405 时读取 `/tools`；鉴权、超时和服务故障不得用部分清单掩盖。
+
+#### `GET /api/mcp/health-check`（既有检查接口）
+
+返回既有 `ok/timestamp/total_latency_ms/summary/channels`，`timestamp` 是 Unix 秒。三个 `channels` 键是 `native/internal_mcp/external_gateway`，包含各自 `ok/tools_count/latency_ms` 及登记说明；媒体还含 `status`：`controlled_standby`（未启用）、`connected`（目录发现通过）、`unavailable`（不可达或目录不完整）。
+
+实际检查范围：
+
+| 通道 | 实际操作 | 不能据此声明 |
+| --- | --- | --- |
+| 原生 | 枚举默认注册项并核对数量 | Runner 可达、命令沙箱可执行、文件/网络工具已成功 |
+| 内部 MCP | 枚举 `platform.tasks` 注册项并核对数量 | 数据库已连通、Worker 正在消费、任务/用例质量已通过 |
+| 媒体 | 启用时经固定私网地址初始化并 `tools/list`，核对必要工具 | 生图/视频调用成功、上游模型/额度可用 |
+
+不调用计费媒体工具。旧 `bwrap_ready/workspace_access/task_queue_bridge` 文案或字段不等于实际执行探测；中心不将它们展示为健康证据。未启用为中性，缺通道/不一致响应保持未知，错误不显示上游原文。检查与目录/调用指标各自保留时间和快照，不合并不同时间的数量。中心只在用户显式点击健康检查时发起请求。
+
+以上接口及 `/metrics` 仍按现有 `get_current_user` 校验登录，底层鉴权不变；管理页面继续限制为管理员。此次仅补充实际行为说明，没有新 REST/WS 字段或路径。
+
 #### `GET /api/mcp/tools`
 
 获取当前智能体环境中平台 allowlist 的**MCP 扩展目录**（只读）。`read`、`write`、`edit`、`bash`、`web_search`、`web_fetch` 与对话拆解 `task` 不属于目录：模型以原生 Function Calling 生成 ToolCall，ToolNode 完成 Schema、权限、附件门禁后，直接交 `NativeToolExecutor` 在线程池执行，不产生 MCP catalog/provider 路由开销。
@@ -981,7 +1007,7 @@ Embedding 与 Reranker 的 URL、模型和 Key 与主模型使用相同的“按
 }
 ```
 
-只读展示，不含任何请求参数、工具结果原文或凭据。任务创建（MCP `task.create` 与 REST `POST /api/tasks` 共用）受每用户活动任务配额 `max_active_tasks_per_user`（默认 5）约束，超限返回 `CONCURRENCY` 并写 `AuditLog(action="task_quota_rejected")`。
+只读展示，不含任何请求参数、工具结果原文或凭据。仅当前 API 进程的 MCP Host 记录，不含原生工具，重启清空、多副本不合并。指标以准确 `tool_id` 关联，不借用同短名工具的计数；无记录不证明未接入智能体，缺计数不补零。熔断只显示读取时快照，页面不自行倒计时推断已恢复。任务创建（MCP `task.create` 与 REST `POST /api/tasks` 共用）受每用户活动任务配额 `max_active_tasks_per_user`（默认 5）约束，超限返回 `CONCURRENCY` 并写 `AuditLog(action="task_quota_rejected")`。
 
 ---
 
@@ -5450,4 +5476,16 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - API/Worker 的 `test_model_case_compare_workbench.py`、前端 `modelCaseCompare.test.mjs`、`model-case-compare-fixture.html`、`e2e/modelCaseCompare.spec.ts`：原文/模型权限/完整分支/用量/入库边界、真实组件与纯内存 HTTP 回归；不调用生产或真实模型。
 
 本轮无 WS/数据库增量或迁移，不修改 AgentLoop、运行时 Skill/MCP、原有 AI 评审与确认入库门禁。真实隔离门禁另见双模型对比验证报告；代码完成和测试通过均不等于生产部署或真实模型质量通过。
+
+## V2.84 MCP 只读观察说明（2026-12-04）
+
+补齐 §3.6.1 的既有全量登记/检查接口与进程内指标边界，JSON 字段、底层鉴权和执行行为未变。`GET /api/mcp/*` 的登录可读契约与 `/mcp` 的管理员页面边界分开描述，不借整改改变 API 权限。
+
+### 修改代码文件与作用清单
+
+- `frontend/src/api/http.ts`、`api/types.ts`：既有 metrics 的只读封装/类型；全量目录 strict 与受限 404/405 兼容，不新增服务端接口。
+- `frontend/src/views/McpCenter.vue`、`utils/mcpCenter.ts`、`components/drawers/McpToolDetailsDrawer.vue`、`styles/views/mcp-center.css`：目录/检查/观察独立快照和错误、真实字段/JSON、精确 ID、未知/零值、日期/身份/卸载保护与可读布局。
+- `frontend/src/views/AdminProfiles.vue`：原媒体配置 Tab 白名单深链，不另建配置表单。
+- `frontend/tests/mcpCenter.test.mjs`、`mcp-center-fixture.html`、`e2e/mcpCenter.spec.ts`：真实客户端与组件的纯内存回归；既有后端 MCP 专项只作兼容验证，后端源码未修改。
+- PRD V1.80、设计 V1.22、`AGENTS.md`、MCP 中心整改验证报告：展示边界、实际代码清单与验证。不改变 Agent V1.7.22、Skill/MCP 接线、模型调用、数据库或入库质量门禁；不据本地回归声称生产连接或上线通过。
 
