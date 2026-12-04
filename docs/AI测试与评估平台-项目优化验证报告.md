@@ -2,16 +2,16 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 版本 | V1.0 |
+| 版本 | V1.1 |
 | 审查日期 | 2026-12-04 |
 | 开发基线 | `fb7fb636a4d420bddb20482091852afe0f9d5f53`，本轮开始时与 `origin/main` 一致 |
 | 分支 | `codex/platform-quality-optimization` |
-| 对应契约 | API V2.82、PRD V1.77、设计 V1.19、Agent V1.7.22、AGENTS V2.64 |
-| 交付状态 | 本地优化及隔离验证；未提交、推送或部署 |
+| 对应契约 | API V2.82、PRD V1.77、设计 V1.19、Agent V1.7.22、AGENTS V2.65 |
+| 交付状态 | 优化提交 `2b2e1336ea127a11b02a36038259988be2c9834e` 已推送至 [PR #397](https://github.com/Ruarie/ai-eval-platform/pull/397)；测试稳定性修正完成本地复验，发布门禁与线上版本另行核验 |
 
 ## 1. 本轮结论与范围
 
-优先改进需求到用例闭环的格式安全、评审输入与日常审核可靠性，不新增产品模块。本轮不恢复停用评测/压测、不改模型和思考接线、不改运行时 Skill/MCP、不放宽入库质量门槛，无 REST/WS/数据库增量或迁移。未连接生产、修改服务器配置、凭据或业务数据，也未调用真实模型。
+优先改进需求到用例闭环的格式安全、评审输入与日常审核可靠性，不新增产品模块。本轮不恢复停用评测/压测、不改模型和思考接线、不改运行时 Skill/MCP、不放宽入库质量门槛，无 REST/WS/数据库增量或迁移。开发隔离验证未连接生产；发布阶段只读核验线上版本与页面，不修改生产配置、凭据或业务数据，不调用真实模型。
 
 ## 2. 可复现缺陷与修复
 
@@ -74,6 +74,14 @@
 - [桌面浅色评审](/root/qa_platform/ui-test-reports/2026-12-04-project-opt-NXF8GD/review-desktop-light.png)
 - [手机深色历史结论](/root/qa_platform/ui-test-reports/2026-12-04-project-opt-NXF8GD/review-mobile-dark-stale.png)
 
+### 3.1 发布回归与测试稳定性修正
+
+[PR 首轮 CI](https://github.com/Ruarie/ai-eval-platform/actions/runs/47243797629) 的前端浏览器门禁为 255 passed / 1 failed。失败是生成记录「追加保存失败不重复追加，阻止替换未保存批次，重试带原 job_id」场景：追加的两行在保存之前已存在，表格行数断言无法证明重试请求完成，立即读取 `ctx.saves[1].cases` 时请求体尚未记录。
+
+先只在纯内存夹具中注入 250ms 保存延迟，本地复现相同失败；再改为等待真实 `source_job_id` 请求、`saved_case_set_id` 采纳关联和候选输入框关闭，最后继续检查两行、两次保存及原作业关联。没有修改业务保存逻辑、测试超时/重试/跳过或发布门槛。
+
+修正后延迟场景连续 3 次通过，生成记录专项 20/20；前端 typecheck/build、195/195 单测、lint 0 error/65 条存量 warning 与 `git diff --check` 通过。API/Worker 与 V1.0 隔离结果对应的业务实现一致，契约版本不变。此次专项及初次推送不是上线证据：合入须等待修正头提交的 PR 门禁，再核对合并提交的主干 CI、Deploy 与线上 API/前端实际版本。
+
 ## 4. 仍需单独验收的事项
 
 - 生产内置模型的三变量及公网 HTTPS 配置：本轮不擅自写入密钥、不替用户选择证书或域名，须另行确认并在服务器核验。
@@ -88,4 +96,5 @@
 - `backend/api/tests/test_case_excel.py`、`test_casegen.py`，`backend/worker/tests/test_case_ai_quality.py`：真实格式、安全、兼容、业务字段与 ORM 并发回归。
 - `frontend/src/components/drawers/CaseReviewDrawer.vue`、`views/Cases.vue`、`api/types.ts`：版本/代数/单飞保护、草稿提示与真实结果同步，联合检查类型，字号和语义颜色。
 - `frontend/tests/case-review-fixture.html`、`e2e/caseReview.spec.ts`、`e2e/casesAudit.spec.ts`：纯内存乱序、HTTP 作业链路及主题/手机/实际对比度回归。
+- `frontend/tests/e2e/generationRecords.spec.ts`：保存延迟与真实完成信号，保留追加重试的请求关联和不重复保存检查。
 - `AGENTS.md`、API/PRD/设计/Agent 四份文档和本报告：边界、对应版本与实际验证闭环；不作为提交或部署证据。
