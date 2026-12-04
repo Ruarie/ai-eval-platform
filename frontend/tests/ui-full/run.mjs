@@ -565,7 +565,7 @@ define('admin-01', '管理', '平台概览指标卡与最近操作', async page 
   must(/成员|任务|会话/.test(body), '概览指标缺失')
 })
 
-define('admin-02', '管理', '审计日志可查询并加载更多', async page => {
+define('admin-02', '管理', '审计日志服务端查询与分页', async page => {
   await open(page, '/admin/audit')
   await expectText(page, '审计日志', '页面标题')
   const query = page.getByRole('button', { name: '查询' }).first()

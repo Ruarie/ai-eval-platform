@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>审计日志隔离验收</title></head>
+<body>
+  <div id="app"></div>
+  <script type="module">
+    import { createApp, defineComponent, h, reactive } from 'vue'
+    import { createPinia } from 'pinia'
+    import { createMemoryHistory, createRouter } from 'vue-router'
+    import naive from 'naive-ui'
+    import App from '../src/App.vue'
+    import MainLayout from '../src/layouts/MainLayout.vue'
+    import AdminAudit from '../src/views/AdminAudit.vue'
+    import http, { ApiError } from '../src/api/http'
+    import { adminConsole } from '../src/api/adminConsole'
+    import { useAuthStore } from '../src/stores/auth'
+    import { useThemeStore } from '../src/stores/theme'
+    import '../src/styles/tokens.css'
+    import '../src/styles/base.css'
+    import '../src/styles/motion.css'
+
+    const query = new URLSearchParams(location.search)
+    localStorage.setItem('data-theme', query.get('theme') === 'dark' ? 'dark' : 'light')
+    localStorage.setItem('ae_data_mode', 'live')
+    const initialUser = { id: 'audit-fixture-admin', username: '隔离验收管理员', display_name: '隔离验收管理员',
+      role: query.get('role') === 'member' ? 'member' : 'admin', disabled: query.get('disabled') === '1',
+      must_change_password: false, email: null, created_at: '2026-12-04T00:00:00Z', last_login_at: null, last_login_ip: null }
+    let user = reactive(initialUser)
+    const state = reactive({ autoComplete: query.get('auto') !== '0', mounted: true })
+    const calls = []
+    const requests = []
+    const pending = new Map()
+    const delivered = []
+
+    /** 日期、完整 ID 与未知/嵌套值只在内存，不读取线上日志。 */
+    const entries = Array.from({ length: 120 }, (_, index) => ({
+      id: 120 - index,
+      at: new Date(Date.parse('2026-12-04T15:59:59.999Z') - index * 60000).toISOString(),
+      actor_name: ['林晓 · 平台管理员', '陈晨', '测试成员'][index % 3],
+      actor_id: 'audit-fixture-user-' + (index % 3),
+      action: ['profile_update', 'profile_delete', 'case_set_confirm'][index % 3],
+      target: { type: index % 3 === 2 ? 'case_set' : 'profile', id: 'sample-object-' + String(index).padStart(4, '0') + '-12345678-90ab-cdef-1234-567890abcdef' },
+      ip: index % 3 === 2 ? '2001:db8:0000:0000:0000:ff00:0042:8329' : '192.0.2.' + (index % 3 + 1),
+      detail: index === 0 ? { changed_fields: ['model_id', 'max_output_tokens'], revision: 0, enabled: false, extra: null,
+        empty: '', nested: { items: [0, false, null, '', { note: '保留未知扩展字段' }] },
+        apiKey: 'fixture-key-never-display', headers: { Authorization: 'fixture-token-never-display' },
+        prompt_tokens: 0, token_count: 0, has_api_key: true } : { name: '隔离样例 ' + index, changes: ['name'] },
+    }))
+    entries[1] = { ...entries[1], action: 'constructor', target: { type: 'future_entity', id: null },
+      actor_id: null, actor_name: '', at: 'legacy-unknown-time', detail: null }
+    entries[2] = { ...entries[2], at: undefined, ts: '2026-12-04T13:59:59.000Z', target: undefined,
+      target_type: 'case_set', target_id: 'legacy-set-complete-id-1234567890' }
+    if (query.get('long') === '1') {
+      entries[0].actor_name = '长操作人名称/'.repeat(10)
+      entries[0].detail.description = '完整明细正文，不能只保留表格的截断内容。\n'.repeat(80)
+      entries[0].detail.long_value = 'audit-long-unbroken-value-'.repeat(80)
+    }
+
+    /** 复用真实参数语义：日期半开区间、动作精确与对象包含，total 不按当前页推算。 */
+    const pageFor = (params = {}) => {
+      const rows = entries.filter(row => {
+        const stamp = Date.parse(row.at || row.ts || '')
+        const target = row.target?.id || row.target_id || ''
+        return (!params.from || stamp >= Date.parse(params.from))
+          && (!params.to || stamp < Date.parse(params.to))
+          && (!params.action || row.action === params.action)
+          && (!params.target_id || target.includes(params.target_id))
+      })
+      const offset = params.offset || 0
+      const limit = params.limit || 50
+      return { items: rows.slice(offset, offset + limit), total: rows.length }
+    }
+    const actions = () => ({ items: Object.entries(entries.reduce((counts, row) => {
+      counts[row.action] = (Object.hasOwn(counts, row.action) ? counts[row.action] : 0) + 1
+      return counts
+    }, Object.create(null))).map(([action, count]) => ({ action, count })) })
+    const reply = (index, value) => {
+      const request = pending.get(index)
+      if (!request) return
+      pending.delete(index)
+      delivered[index] = value
+      request.resolve(value)
+    }
+    const complete = (index, overrides = {}) => {
+      const call = calls[index]
+      const sample = call.kind === 'logs' ? pageFor(call.params) : actions().items
+      reply(index, Array.isArray(sample) ? sample : { ...sample, ...overrides })
+    }
+    const fail = (index, status = 502) => {
+      const request = pending.get(index)
+      if (!request) return
+      pending.delete(index)
+      request.reject(new ApiError('隔离错误原文，不应直接显示', undefined, status))
+    }
+    const request = (kind, params = {}, options = {}) => new Promise((resolve, reject) => {
+      const index = calls.length
+      calls.push({ kind, params: { ...params }, signal: options.signal })
+      pending.set(index, { resolve, reject })
+      // 这里刻意不响应 signal，证明即使传输层忽略取消，页面代数仍能拒绝旧结果。
+      if (state.autoComplete) setTimeout(() => complete(index), 80)
+    })
+    const rawAudit = adminConsole.audit
+    const rawActions = adminConsole.auditActions
+    adminConsole.audit = (params, options) => request('logs', params, options)
+    adminConsole.auditActions = options => request('actions', {}, options)
+    let rawBody
+
+    /** 真实客户端和壳层只接受登记 GET，未知或写请求在内存拒绝，绝不连接 API。 */
+    http.defaults.adapter = async config => {
+      const path = new URL(config.url, location.origin).pathname
+      requests.push({ path, method: config.method, params: config.params, hasSignal: !!config.signal })
+      if (config.method !== 'get') throw new Error('审计夹具禁止写请求')
+      let data
+      if (path === '/api/auth/me') data = user
+      else if (path === '/api/notifications/unread-count') data = { unread: 0 }
+      else if (path === '/api/notifications') data = { items: [], total: 0, unread: 0 }
+      else if (path === '/api/profiles') data = { items: [], total: 0 }
+      else if (path === '/api/admin/settings') data = { agent_profile_id: null }
+      else if (path === '/api/admin/audit-logs') data = rawBody === undefined ? pageFor(config.params) : rawBody
+      else if (path === '/api/admin/audit-actions') data = rawBody === undefined ? actions() : rawBody
+      else throw new Error('未登记的隔离请求：' + path)
+      return { data, status: 200, statusText: 'OK', headers: {}, config }
+    }
+    const Preview = defineComponent({ setup: () => () => state.mounted ? h('div', {}, [
+      h('p', { class: 'audit-fixture-note' }, '隔离布局样例 · 不连接线上审计库或业务数据'), h(AdminAudit),
+    ]) : h('p', '审计组件已卸载') })
+    const Destination = defineComponent({ setup: () => () => h('p', '导航目标（隔离样例）') })
+    const router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/', component: MainLayout, children: [
+        { path: '', redirect: '/admin/audit' }, { path: 'admin/audit', component: Preview, meta: { title: '审计日志' } },
+        { path: 'agent', component: Destination, meta: { title: '智能体' } },
+      ] },
+    ] })
+    const pinia = createPinia()
+    const app = createApp(App).use(pinia).use(naive).use(router)
+    const auth = useAuthStore(pinia)
+    auth.user = user; auth.loaded = true
+    const theme = useThemeStore(pinia)
+    theme.apply()
+    await router.isReady()
+    app.mount('#app')
+    window.__adminAuditFixture = { state, calls, requests, entries, delivered, pageFor, complete, reply, fail,
+      setTheme: value => { theme.mode = value; theme.apply() },
+      setUser: patch => { user = patch === null ? null : reactive({ ...(user || initialUser), ...patch }); auth.user = user },
+      navigate: path => router.push(path),
+      rawRead: async (kind, params = {}, body) => {
+        rawBody = body
+        try { return await (kind === 'logs' ? rawAudit(params, { signal: new AbortController().signal }) : rawActions({ signal: new AbortController().signal })) }
+        finally { rawBody = undefined }
+      },
+    }
+  </script>
+  <style>.audit-fixture-note { color: var(--text-secondary); font-size: var(--font-size-sm); margin: 0 0 12px; }</style>
+</body>
+</html>

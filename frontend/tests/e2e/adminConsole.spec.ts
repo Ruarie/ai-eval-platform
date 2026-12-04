@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test'
  *
  * 后端聚合口径由 backend/api/tests/test_admin_overview.py 覆盖；这里锁定前端：
  * 1. 概览把五组数字与任务分布渲染出来，不出现「—」占位（数据齐的情况）；
- * 2. 审计支持按动作过滤，加载更多不丢已加载行。
+ * 2. 审计支持明确分页和服务端动作筛选，草稿未提交不改变结果。
  */
 
 const USER = {
@@ -97,7 +97,7 @@ test('平台概览：五组指标与任务分布渲染', async ({ page }) => {
   await expect(page.locator('.ao-table')).not.toContainText('成员 u-1')
 })
 
-test('审计日志：默认分页、动作过滤与加载更多', async ({ page }) => {
+test('审计日志：默认分页、下一页与显式动作查询', async ({ page }) => {
   await mockAdmin(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/admin/audit')
@@ -108,12 +108,31 @@ test('审计日志：默认分页、动作过滤与加载更多', async ({ page 
   // 默认一页 50 行
   await expect(page.locator('.aa-table tbody tr')).toHaveCount(50)
 
-  await page.getByRole('button', { name: '加载更多' }).click()
-  await expect(page.locator('.aa-table tbody tr')).toHaveCount(60)
-  await expect(page.locator('.aa-more')).toContainText('已到末尾')
+  const next = page.waitForRequest(request => {
+    const url = new URL(request.url())
+    return url.pathname === '/api/admin/audit-logs' && url.searchParams.get('offset') === '50'
+  })
+  await page.getByRole('button', { name: '下一页', exact: true }).click()
+  await next
+  await expect(page.locator('.aa-table tbody tr')).toHaveCount(10)
+  await expect(page.locator('.aa-pagination')).toContainText('显示第 51–60 条')
+  await expect(page.getByRole('button', { name: '下一页', exact: true })).toBeDisabled()
+  await page.getByRole('button', { name: '上一页', exact: true }).click()
+  await expect(page.locator('.aa-table tbody tr')).toHaveCount(50)
 
   // 按动作过滤：profile_delete 每 3 条一个 → 20 行
-  await page.locator('.aa-toolbar .n-select').click()
+  await page.locator('.aa-filters .n-select').click()
   await page.locator('.n-base-select-option', { hasText: '删除协议档' }).click()
+  await expect(page.locator('.aa-table tbody tr')).toHaveCount(50)
+  await expect(page.locator('.aa-draft-note')).toBeVisible()
+  const filtered = page.waitForRequest(request => {
+    const url = new URL(request.url())
+    return url.pathname === '/api/admin/audit-logs' && url.searchParams.get('action') === 'profile_delete'
+      && url.searchParams.get('offset') === '0' && url.searchParams.get('limit') === '50'
+  })
+  await page.getByRole('button', { name: '查询', exact: true }).click()
+  await filtered
   await expect(page.locator('.aa-table tbody tr')).toHaveCount(20)
+  await expect(page.locator('.aa-total')).toHaveText('共 20 条')
+  await expect(page.locator('.aa-applied')).toContainText('删除协议档')
 })
