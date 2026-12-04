@@ -77,6 +77,20 @@ def _office_archive(data: bytes) -> Iterator[zipfile.ZipFile]:
         yield archive
 
 
+def validate_office_archive(data: bytes) -> None:
+    """供其它 Office 导入入口复用预检，不解析正文、不执行宏或外部链接。"""
+    if len(data) > MAX_DOCUMENT_BYTES:
+        raise DocumentTextError("文档文件超过解析上限，请拆分后上传")
+    try:
+        with _office_archive(data):
+            pass
+    except DocumentTextError:
+        raise
+    except Exception as exc:
+        # ZIP 解码失败只展示固定文案，原始条目名、路径和二进制内容不外泄。
+        raise DocumentTextError("文档压缩包无效，请检查文件是否损坏或重新导出") from exc
+
+
 def _paragraph_text(element: ElementTree.Element) -> str:
     """拼接 Word 段落的多个 run，保留显式换行和制表符。"""
     parts: list[str] = []
@@ -129,8 +143,7 @@ def _workbook_text(data: bytes) -> str:
     """以字节流打开工作簿，读取所有工作表，包含原先第 80 行之后的需求。"""
     from openpyxl import load_workbook
 
-    with _office_archive(data):
-        pass
+    validate_office_archive(data)
     workbook = load_workbook(BytesIO(data), read_only=True, data_only=True)
     lines = _TextLines()
     row_count = 0

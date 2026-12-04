@@ -84,6 +84,10 @@ def build_xlsx(case_set: CaseSet, cases: list[CaseItem]) -> bytes:
         )
     for row in sheet.iter_rows():
         for cell in row:
+            # 所有业务字符串都显式存为文字，包括 = 开头内容和 #N/A；不改原值，
+            # 避免 Excel 执行公式或 data_only 导入将其读成空值/错误单元格。
+            if isinstance(cell.value, str):
+                cell.data_type = "s"
             cell.alignment = Alignment(vertical="top", wrap_text=True)
     sheet.freeze_panes = "A2"
     sheet.auto_filter.ref = sheet.dimensions

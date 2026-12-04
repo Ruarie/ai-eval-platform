@@ -13,13 +13,21 @@ from __future__ import annotations
 
 import io
 import re
+from collections.abc import Iterator
+from itertools import islice
 from typing import Any
 from zipfile import BadZipFile
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils.exceptions import InvalidFileException
-from openpyxl.worksheet.worksheet import Worksheet
+from openpyxl.worksheet._read_only import ReadOnlyWorksheet
+from shared.document_text import (
+    MAX_WORKBOOK_COLUMNS,
+    MAX_WORKBOOK_ROWS,
+    DocumentTextError,
+    validate_office_archive,
+)
 
 from .errors import AppError, ErrorCode
 
@@ -219,19 +227,13 @@ def _normalize_priority(raw: str) -> str:
     return _PRIORITY_ALIASES.get(text, "FHX")
 
 
-def _row_values(sheet: Worksheet, row_idx: int) -> list[Any]:
-    """读取指定行全部单元格值（含空列，便于按下标对齐表头）。"""
-    return [cell.value for cell in sheet[row_idx]]
-
-
-def _find_header_row(sheet: Worksheet) -> tuple[int, dict[int, str]] | None:
+def _find_header_row(rows: Iterator[list[Any]]) -> tuple[list[Any], dict[int, str]] | None:
     """在前 20 行内寻找可识别表头：至少命中名称列，且另外再命中一列业务字段。"""
-    max_row = min(sheet.max_row or 0, 20)
-    for row_idx in range(1, max_row + 1):
-        mapping = _map_headers(_row_values(sheet, row_idx))
+    for values in islice(rows, 20):
+        mapping = _map_headers(values)
         fields = set(mapping.values()) - _SKIP_FIELDS
         if "name" in fields and len(fields) >= 2:
-            return row_idx, mapping
+            return values, mapping
     return None
 
 
@@ -241,27 +243,39 @@ def parse_cases_xlsx(content: bytes) -> tuple[list[dict[str, Any]], str, int]:
     返回 ``(cases, format, skipped_count)``。无表头、空文件、行数超限均抛 ``AppError(VALIDATION)``。
     扩展列（未识别表头）写入每条用例的 ``extras``。
     """
-    try:
-        workbook = load_workbook(io.BytesIO(content), data_only=True)
-    except (InvalidFileException, BadZipFile, OSError, ValueError, KeyError) as exc:
-        raise AppError(ErrorCode.VALIDATION, "无法解析 Excel，请使用 .xlsx 文件") from exc
+    if len(content) > IMPORT_MAX_BYTES:
+        raise AppError(ErrorCode.VALIDATION, "Excel 文件超过上传上限，请拆分后上传")
+    workbook = None
+    scanned_rows = 0
+
+    def bounded_rows(sheet: ReadOnlyWorksheet) -> Iterator[list[Any]]:
+        """以实际 XML 行单遍读取，不信任声明尺寸；空行也计入共享扫描预算。"""
+        nonlocal scanned_rows
+        sheet.reset_dimensions()
+        for values in sheet.iter_rows(values_only=True):
+            scanned_rows += 1
+            if scanned_rows > MAX_WORKBOOK_ROWS or len(values) > MAX_WORKBOOK_COLUMNS:
+                raise AppError(ErrorCode.VALIDATION, "Excel 行列数超过解析上限，请拆分后上传")
+            yield list(values)
 
     try:
-        header_hit: tuple[Worksheet, int, dict[int, str]] | None = None
+        validate_office_archive(content)
+        workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True, keep_links=False)
+        header_hit: tuple[Iterator[list[Any]], list[Any], dict[int, str]] | None = None
         for sheet in workbook.worksheets:
             if (sheet.title or "").strip() == _INSTRUCTION_SHEET:
                 continue
-            found = _find_header_row(sheet)
+            rows = bounded_rows(sheet)
+            found = _find_header_row(rows)
             if found:
-                header_hit = (sheet, found[0], found[1])
+                header_hit = (rows, found[0], found[1])
                 break
         if header_hit is None:
             raise AppError(
                 ErrorCode.VALIDATION,
                 "未识别到用例表头。请使用模板列，或提供「模块 / 名称 / 步骤 / 预期」简化列",
             )
-        sheet, header_row, mapping = header_hit
-        header_cells = _row_values(sheet, header_row)
+        rows, header_cells, mapping = header_hit
         extra_cols = {
             index: _cell_text(header_cells[index]) or f"col_{index}"
             for index in range(len(header_cells))
@@ -270,8 +284,7 @@ def parse_cases_xlsx(content: bytes) -> tuple[list[dict[str, Any]], str, int]:
         fmt = _detect_format(set(mapping.values()) - _SKIP_FIELDS)
         cases: list[dict[str, Any]] = []
         skipped = 0
-        for row_idx in range(header_row + 1, (sheet.max_row or header_row) + 1):
-            values = _row_values(sheet, row_idx)
+        for values in rows:
             if not any(_cell_text(cell) for cell in values):
                 continue
             item: dict[str, Any] = {}
@@ -310,8 +323,14 @@ def parse_cases_xlsx(content: bytes) -> tuple[list[dict[str, Any]], str, int]:
         if not cases:
             raise AppError(ErrorCode.VALIDATION, "Excel 中没有含用例名称的有效行")
         return cases, fmt, skipped
+    except DocumentTextError as exc:
+        raise AppError(ErrorCode.VALIDATION, str(exc)) from exc
+    except (InvalidFileException, BadZipFile, OSError, ValueError, KeyError, IndexError, TypeError, SyntaxError) as exc:
+        # 只转换输入解析错误，不回显 openpyxl、XML 或 ZIP 的原始错误内容。
+        raise AppError(ErrorCode.VALIDATION, "无法解析 Excel，请使用有效的 .xlsx 文件") from exc
     finally:
-        workbook.close()
+        if workbook is not None:
+            workbook.close()
 
 
 def build_import_template() -> bytes:

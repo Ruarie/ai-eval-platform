@@ -15,9 +15,10 @@ def prepare(factory, *, queued_revision=3):
         db.add_all([
             CaseSet(id="set", name="权限草稿", created_by="owner", revision=3,
                     checks=[{"level": "warning", "code": "prior", "message": "保留提示"}]),
-            CaseItem(id="case", case_set_id="set", name="FR-301 拒绝他人审批", module="工单", priority="HX", strategy="反向",
+            CaseItem(id="case", case_set_id="set", name="FR-301 拒绝他人审批", module="工单", submodule="部门审批", priority="HX", strategy="反向",
                      feature_point="FR-301 属主权限", precondition="普通成员非工单属主",
-                     steps="1. 打开工单\n" + "操作说明" * 40 + "\n2. 发起审批", expected="HTTP 403 且工单状态不变"),
+                     steps="1. 打开工单\n" + "操作说明" * 40 + "\n2. 发起审批", expected="HTTP 403 且工单状态不变",
+                     test_type="权限回归", extras={"审批角色": "部门负责人", "允许跨部门": False}),
             ProtocolProfile(id="profile", name="评审模型", protocol="openai_chat", model="unit", base_url="https://unit.invalid", usages=["agent"]),
             Setting(key="agent_profile_id", value="profile"),
             CaseAiJob(id="job", user_id="owner", kind="review", status="running", payload={"case_set_id": "set",
@@ -65,6 +66,9 @@ def test_review_checks_revision_after_wait_and_keeps_full_input(worker_db_factor
     case_ai.run_case_ai_job("job")
     assert "普通成员非工单属主" in captured[0][1] and "2. 发起审批" in captured[0][1]
     assert "FR-301 属主权限" in captured[0][1] and "反向 100%" in captured[0][1]
+    assert "部门审批" in captured[0][1] and "权限回归" in captured[0][1]
+    assert "用例分类:HX" in captured[0][1] and "部门负责人" in captured[0][1]
+    assert '"允许跨部门":false' in captured[0][1]
     with worker_db_factory() as db:
         job = db.get(CaseAiJob, "job")
         case_set = db.get(CaseSet, "set")

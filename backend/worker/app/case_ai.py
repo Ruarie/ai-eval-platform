@@ -267,6 +267,7 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str) -> dict[str,
     cases = [
         {
             "module": item.module,
+            "submodule": item.submodule,
             "name": item.name,
             "strategy": item.strategy,
             "priority": item.priority,
@@ -274,6 +275,8 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str) -> dict[str,
             "precondition": item.precondition,
             "steps": item.steps,
             "expected": item.expected,
+            "test_type": item.test_type,
+            "extras": dict(item.extras or {}),
         }
         for item in items[:MAX_COUNT]
     ]
