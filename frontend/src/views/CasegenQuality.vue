@@ -3,600 +3,351 @@
     <header class="page-head">
       <div>
         <h1>用例质量看板</h1>
-        <p class="page-sub">按已落库的生成任务、用例集、评审与 AI 评分聚合，最多扫描最近 1000 条运行；覆盖率不等于功能正确。</p>
+        <p class="page-sub">查看生成产出、入库情况与历史评审，找到需要跟进的运行。</p>
       </div>
       <div class="page-actions">
         <div class="range-switch" role="group" aria-label="统计时间范围">
-          <button
-            v-for="option in rangeOptions"
-            :key="option.value"
-            class="range-btn"
-            :class="{ active: days === option.value }"
-            @click="changeRange(option.value)"
-          >
+          <button v-for="option in rangeOptions" :key="option.value" class="range-btn"
+            :class="{ active: days === option.value }" :aria-pressed="days === option.value"
+            @click="changeRange(option.value)">
             {{ option.label }}
           </button>
         </div>
-        <button class="btn btn-secondary btn-sm" :disabled="loading" @click="load">刷新</button>
+        <button class="btn btn-secondary refresh-btn" :disabled="loading" @click="load">
+          {{ loading ? '刷新中…' : '刷新' }}
+        </button>
       </div>
     </header>
 
-    <div v-if="loading && !data" class="panel empty-state">正在汇总质量数据…</div>
-
-    <div v-else-if="error" class="panel empty-state">
-      <p>{{ error }}</p>
-      <button class="btn btn-secondary btn-sm" @click="load">重试</button>
+    <div class="scope-row">
+      <p class="scope-note"><span class="scope-badge">全员生成任务</span>智能体 / API 发起；不含用例页直接生成、导入和手工新建。</p>
+      <details class="scope-details">
+        <summary>指标口径说明</summary>
+        <div class="scope-body">
+          <p>仅聚合用例生成任务（Task）及其关联集合，最多最近 1000 次运行；不统计需求数量或逐条候选来源。</p>
+          <p>任务成功占比 = 成功任务 / 全部样本任务。排队、执行、待确认和取消均在分母内，不能据此给模型质量评级。</p>
+          <p>入库/生成比 = 关联集合确认量 / 任务生成量，可能含人工增补，不是逐条 AI 采纳率；零分母不显示百分比，超过 100% 不裁剪。</p>
+          <p>AI 分取每个关联集合最近一次历史评审，未核对当前修订；人工评审状态另计。高分或人工通过均不代表已执行测试或业务正确。</p>
+          <p>按任务创建日（UTC 日界）归组，确认量为关联集合当前累计值，不是当天实际入库活动。最近记录筛选只作用本次返回的最多 50 条。</p>
+        </div>
+      </details>
     </div>
 
-    <template v-else-if="data">
-      <div v-if="!data.total_runs" class="panel empty-state">
-        当前时间范围内没有用例生成任务。去「用例」页从 PRD 生成一批候选后再回来查看。
+    <div v-if="loading && !data" class="panel empty-state" role="status">正在汇总质量数据…</div>
+    <div v-if="error" class="notice notice-error" role="alert">
+      <div>
+        <strong>最近 {{ days }} 天的数据加载失败</strong>
+        <p>{{ error }}<span v-if="data">；下方保留最近 {{ data.days }} 天的旧快照。</span></p>
+      </div>
+      <button class="btn btn-secondary" :disabled="loading" @click="load">重试</button>
+    </div>
+
+    <template v-if="data">
+      <div v-if="loading" class="notice notice-loading" role="status">
+        正在{{ days === data.days ? '刷新' : `加载最近 ${days} 天` }}，下方暂显示最近 {{ data.days }} 天的快照。
+      </div>
+      <div class="snapshot-meta">
+        <span>当前快照 · 最近 {{ data.days }} 天 · {{ formatCount(data.total_runs) }} 次样本运行</span>
+        <span>更新时间 {{ formatTime(data.generated_at) }}</span>
       </div>
 
-      <template v-else>
-        <!-- 聚合上限提示：成功率/采纳率的样本不是全量，必须显式说明 -->
-        <div v-if="data.truncated" class="panel" style="padding: 10px 14px; margin-bottom: 12px; border-color: var(--accent-warning)">
-          <span class="small" style="color: var(--accent-warning)">
-            当前时间窗内共有 {{ data.matched_runs }} 次运行，超过聚合上限 {{ data.sample_limit }} 次；
-            以下指标只覆盖最近 {{ data.total_runs }} 次运行，成功率与采纳率的分母不是全量。
-          </span>
+      <div v-if="!data.total_runs" class="panel empty-state">
+        <div class="empty-mark" aria-hidden="true">—</div>
+        <h2>当前时间范围内没有用例生成任务</h2>
+        <p>可切换时间范围，或到智能体发起用例生成。用例页直接生成不会计入此看板。</p>
+        <div class="empty-actions">
+          <router-link to="/agent" class="btn btn-primary">前往智能体</router-link>
+          <router-link :to="taskRecordLocation()" class="btn btn-secondary">查看生成记录</router-link>
         </div>
-        <section class="kpi-grid">
-          <div class="kpi">
-            <div class="kpi-num">{{ data.total_runs }}</div>
-            <div class="kpi-label">生成运行</div>
-            <div class="kpi-hint">{{ data.succeeded_runs }} 成功 · {{ data.failed_runs }} 失败</div>
+      </div>
+
+      <div v-else class="quality-content" :aria-busy="loading">
+        <!-- 聚合上限提示始终可见，不把截断样本的比率当成时间窗全量。 -->
+        <aside v-if="data.truncated" class="notice notice-warning" role="note">
+          <div>
+            <strong>当前指标为截断样本</strong>
+            <p>时间窗内共 {{ formatCount(data.matched_runs) }} 次运行，超过聚合上限 {{ formatCount(data.sample_limit) }} 次；
+              以下仅覆盖最近 {{ formatCount(data.total_runs) }} 次，比例分母不是全量。</p>
           </div>
-          <div class="kpi">
-            <div class="kpi-num">{{ data.total_generated }}</div>
-            <div class="kpi-label">生成用例</div>
-            <div class="kpi-hint">最近 {{ data.recent.length }} 条目标上限合计 {{ targetTotal }}</div>
+        </aside>
+
+        <section class="kpi-grid" aria-label="生成与入库概览">
+          <div class="metric-card metric-primary" data-metric="runs">
+            <div class="metric-label">生成运行<span class="metric-unit">次</span></div>
+            <div class="metric-value">{{ formatCount(data.total_runs) }}</div>
+            <div class="metric-hint">{{ formatCount(data.succeeded_runs) }} 成功 · {{ formatCount(data.failed_runs) }} 失败</div>
           </div>
-          <div class="kpi">
-            <div class="kpi-num">{{ data.total_confirmed }}</div>
-            <div class="kpi-label">确认入库</div>
-            <div class="kpi-hint">采纳率 {{ formatPercent(data.adoption_rate) }}</div>
+          <div class="metric-card" data-metric="generated">
+            <div class="metric-label">生成用例<span class="metric-unit">条</span></div>
+            <div class="metric-value">{{ formatCount(data.total_generated) }}</div>
+            <div class="metric-hint">任务已记录的生成数量</div>
           </div>
-          <div class="kpi">
-            <div class="kpi-num" :class="rateClass(data.success_rate)">{{ formatPercent(data.success_rate) }}</div>
-            <div class="kpi-label">任务成功率</div>
-            <div class="kpi-hint">{{ data.awaiting_runs }} 待确认 · {{ data.cancelled_runs }} 取消</div>
+          <div class="metric-card" data-metric="confirmed">
+            <div class="metric-label">确认入库<span class="metric-unit">条</span></div>
+            <div class="metric-value">{{ formatCount(data.total_confirmed) }}</div>
+            <div class="metric-hint">关联用例集的累计确认量</div>
           </div>
-          <div class="kpi">
-            <div class="kpi-num">{{ data.avg_ai_score == null ? '—' : data.avg_ai_score.toFixed(1) }}</div>
-            <div class="kpi-label">最新 AI 评分均值</div>
-            <div class="kpi-hint">{{ data.ai_scored_runs }} 个用例集有评分</div>
-          </div>
-          <div class="kpi">
-            <div class="kpi-num">{{ data.review_approved }}</div>
-            <div class="kpi-label">评审通过用例集</div>
-            <div class="kpi-hint">不代表已执行验证</div>
+          <div class="metric-card" data-metric="adoption">
+            <div class="metric-label">入库/生成比</div>
+            <div class="metric-value">{{ formatMetricPercent(data.adoption_rate, data.total_generated) }}</div>
+            <div class="metric-hint">{{ data.total_generated ? '可能含人工增补，非逐条采纳率' : '没有生成量，无法计算比值' }}</div>
           </div>
         </section>
 
-        <section class="panel">
-          <div class="panel-head">
-            <div>
-              <h3>生成与确认趋势</h3>
-              <p class="small tertiary">柱高按生成数归一；深色为确认入库，浅色为未确认部分。</p>
+        <div class="trend-review-grid">
+          <section class="panel trend-panel">
+            <div class="panel-head">
+              <div><h2>生成与确认趋势</h2><p class="panel-note">两种数量独立展示，共用同一尺度。</p></div>
+              <div class="trend-legend"><span><i class="legend-generated"></i>生成</span><span><i class="legend-confirmed"></i>确认</span></div>
             </div>
-            <span class="small tertiary">最近 {{ data.days }} 天</span>
-          </div>
-          <div v-if="!hasSeries" class="empty-inline">当前范围没有可展示的每日数据。</div>
-          <div v-else class="trend">
-            <div v-for="point in visibleSeries" :key="point.day" class="trend-col" :title="`${point.day}：生成 ${point.generated} / 确认 ${point.confirmed}`">
-              <div class="trend-bar" :style="{ height: barHeight(point.generated) }">
-                <span class="trend-confirmed" :style="{ height: confirmedHeight(point) }"></span>
+            <div v-if="!visibleSeries.length" class="empty-inline">当前范围没有每日数据。</div>
+            <template v-else>
+              <div v-if="!hasSeries" class="trend-empty">尚无生成或确认数量；每日运行数可在下方选日查看。</div>
+              <div class="trend-chart">
+                <div class="trend-axis" aria-hidden="true"><span>{{ formatCount(trendMaximum) }}</span><span>{{ formatCount(trendMaximum / 2) }}</span><span>0</span></div>
+                <div ref="trendScroll" class="trend-scroll" role="group" aria-label="每日生成与确认趋势，左右方向键切换日期">
+                  <div class="trend-days">
+                    <button v-for="(point, index) in visibleSeries" :key="point.day" class="trend-day"
+                      :class="{ selected: selectedDay === point.day }" :data-trend-day="point.day"
+                      :tabindex="selectedDay === point.day ? 0 : -1" :aria-pressed="selectedDay === point.day"
+                      :aria-label="pointDescription(point)" :title="pointDescription(point)"
+                      @focus="selectedDay = point.day" @click="selectedDay = point.day" @keydown="handleTrendKeydown($event, index)">
+                      <span class="trend-bars" aria-hidden="true">
+                        <i class="trend-bar bar-generated" :style="{ height: metricBarHeight(point.generated, trendMaximum) }"></i>
+                        <i class="trend-bar bar-confirmed" :style="{ height: metricBarHeight(point.confirmed, trendMaximum) }"></i>
+                      </span>
+                      <span class="trend-date" :class="{ 'date-visible': showDayLabel(index) }" aria-hidden="true">{{ point.day.slice(5) }}</span>
+                    </button>
+                  </div>
+                </div>
               </div>
-              <span class="trend-label">{{ shortDay(point.day) }}</span>
-            </div>
-          </div>
-        </section>
-
-        <div class="two-col">
-          <section class="panel">
-            <div class="panel-head"><h3>按模型 / 协议档</h3></div>
-            <div v-if="!data.by_model.length" class="empty-inline">没有记录到模型信息。</div>
-            <table v-else class="ds-table">
-              <thead>
-                <tr>
-                  <th>模型</th>
-                  <th>运行</th>
-                  <th>生成</th>
-                  <th>确认</th>
-                  <th>采纳率</th>
-                  <th>AI 分</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="model in data.by_model" :key="`${model.profile_id}-${model.model_name}`">
-                  <td>
-                    <div class="model-name">{{ model.model_name }}</div>
-                    <div class="small tertiary">{{ model.profile_id || '未记录协议档' }}</div>
-                  </td>
-                  <td>{{ model.runs }}</td>
-                  <td>{{ model.generated }}</td>
-                  <td>{{ model.confirmed }}</td>
-                  <td>{{ formatPercent(model.adoption_rate) }}</td>
-                  <td>{{ model.avg_ai_score == null ? '—' : model.avg_ai_score.toFixed(1) }}</td>
-                </tr>
-              </tbody>
-            </table>
+              <div v-if="selectedPoint" class="trend-selection" role="status" aria-live="polite">
+                <strong>{{ selectedPoint.day }}</strong>
+                <span>{{ formatCount(selectedPoint.runs) }} 次运行</span>
+                <span>生成 <b>{{ formatCount(selectedPoint.generated) }}</b> 条</span>
+                <span>确认 <b>{{ formatCount(selectedPoint.confirmed) }}</b> 条</span>
+              </div>
+              <p class="panel-note trend-help">完整 {{ visibleSeries.length }} 天，可左右滚动或用方向键选日。按任务创建日（UTC）归组，确认不是当天入库活动。</p>
+            </template>
           </section>
 
-          <section class="panel">
-            <div class="panel-head"><h3>状态与模块分布</h3></div>
+          <section class="panel review-panel">
+            <div class="panel-head"><h2>历史评审参考</h2><span class="reference-badge">非当前版本门禁</span></div>
+            <div class="review-score" data-metric="ai-score">
+              <div class="metric-label">历史 AI 平均分</div>
+              <div class="review-score-value">{{ formatMetricScore(data.avg_ai_score) }}<span v-if="data.avg_ai_score != null"> / 100</span></div>
+              <p class="panel-note">{{ formatCount(data.ai_scored_runs) }} 个关联用例集有评分</p>
+            </div>
+            <div class="human-review"><span>人工评审通过用例集</span><strong>{{ formatCount(data.review_approved) }}</strong></div>
+            <p class="review-note">取每个集合最近一次历史 AI 评审，未核对当前修订。分数和人工通过均不代表已执行测试或业务正确。</p>
+          </section>
+        </div>
+
+        <div class="two-col">
+          <section class="panel model-panel">
+            <div class="panel-head"><div><h2>按模型 / 协议档</h2><p class="panel-note">按运行量排序，非模型质量排名；分数为历史参考。</p></div></div>
+            <div v-if="!data.by_model.length" class="empty-inline">没有记录到模型信息。</div>
+            <div v-else class="table-scroll" tabindex="0" role="region" aria-label="模型归因表，可横向滚动">
+              <table class="ds-table model-table">
+                <thead><tr><th scope="col">模型 / 协议档</th><th scope="col" class="number-cell">运行</th><th scope="col" class="number-cell">生成</th><th scope="col" class="number-cell">确认</th><th scope="col" class="number-cell">入库/生成比</th><th scope="col" class="number-cell">历史 AI 分</th></tr></thead>
+                <tbody>
+                  <tr v-for="model in data.by_model" :key="`${model.profile_id}-${model.model_name}`">
+                    <td><div class="model-name">{{ model.model_name || '未记录' }}</div><div class="row-meta model-profile">{{ model.profile_id || '未记录协议档' }}</div></td>
+                    <td class="number-cell">{{ formatCount(model.runs) }}</td>
+                    <td class="number-cell">{{ formatCount(model.generated) }}</td>
+                    <td class="number-cell">{{ formatCount(model.confirmed) }}</td>
+                    <td class="number-cell">{{ formatMetricPercent(model.adoption_rate, model.generated) }}</td>
+                    <td class="number-cell">{{ formatMetricScore(model.avg_ai_score) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel distribution-panel">
+            <div class="panel-head"><h2>状态与模块分布</h2></div>
+            <div class="success-summary" data-metric="success">
+              <span>任务成功占比</span><strong>{{ formatMetricPercent(data.success_rate, data.total_runs) }}</strong>
+              <p class="panel-note">{{ formatCount(data.succeeded_runs) }} 成功 / {{ formatCount(data.total_runs) }} 全部样本；含排队、执行和待确认。</p>
+            </div>
             <div class="status-list">
               <div v-for="item in data.by_status" :key="item.status" class="status-row">
-                <span class="status-name">{{ statusLabel(item.status) }}</span>
-                <span class="status-count">{{ item.count }}</span>
+                <span><i class="status-dot" :class="casegenStatusTone(item.status)" aria-hidden="true"></i>{{ casegenStatusLabel(item.status) }}</span>
+                <strong>{{ formatCount(item.count) }}</strong>
               </div>
               <div v-if="!data.by_status.length" class="empty-inline">暂无状态数据。</div>
             </div>
-            <div class="module-list">
-              <div class="small tertiary module-title">模块用例数 Top {{ data.modules.length }}</div>
-              <div v-for="item in data.modules" :key="item.module" class="module-row">
-                <span class="module-name">{{ item.module }}</span>
-                <span class="module-bar"><i :style="{ width: moduleWidth(item.case_count) }"></i></span>
-                <span class="module-count">{{ item.case_count }}</span>
+            <div class="module-section">
+              <div class="module-heading"><h3>模块用例数</h3><span class="row-meta">Top {{ data.modules.length }} · 最多 20 个</span></div>
+              <p class="panel-note">关联集合当前条数，不代表需求覆盖率。</p>
+              <div v-if="data.modules.length" class="module-list" tabindex="0" role="region" aria-label="模块分布，可上下滚动">
+                <div v-for="item in data.modules" :key="item.module" class="module-row">
+                  <span class="module-name">{{ item.module }}</span>
+                  <span class="module-bar" aria-hidden="true"><i :style="{ width: metricBarHeight(item.case_count, moduleMaximum) }"></i></span>
+                  <span class="module-count">{{ formatCount(item.case_count) }}</span>
+                </div>
               </div>
-              <div v-if="!data.modules.length" class="empty-inline">暂无用例模块数据。</div>
+              <div v-else class="empty-inline">暂无用例模块数据。</div>
             </div>
           </section>
         </div>
 
-        <section class="panel">
+        <section class="panel records-panel">
           <div class="panel-head">
-            <h3>最近生成运行</h3>
-            <span class="small tertiary">最多展示 50 条；点击任务或用例集可直达</span>
+            <div><h2>最近生成运行</h2><p class="panel-note">点击运行查看记录，已关联的用例集可继续查看与审核。</p></div>
+            <router-link :to="taskRecordLocation()" class="btn btn-secondary">全部生成记录</router-link>
           </div>
+          <div class="record-filters">
+            <label class="search-field"><span class="visually-hidden">搜索最近运行</span><input v-model="recordQuery" class="input" type="search" placeholder="搜索名称、任务 ID 或模型"></label>
+            <label class="status-field"><span class="visually-hidden">最近运行状态</span><select v-model="recordStatus" class="select">
+              <option value="">全部状态</option><option v-for="option in recordStatusOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+            </select></label>
+            <button v-if="recordQuery || recordStatus" class="btn btn-ghost" @click="clearRecordFilters">清除筛选</button>
+            <span class="record-count">显示 {{ filteredRuns.length }} / {{ data.recent.length }} 条</span>
+          </div>
+          <p class="panel-note filter-scope">仅筛选本次返回的最近 {{ data.recent.length }} 条（最多 50 条），不影响上方汇总。查看完整记录请使用「全部生成记录」。</p>
           <div v-if="!data.recent.length" class="empty-inline">暂无运行明细。</div>
-          <table v-else class="ds-table">
-            <thead>
-              <tr>
-                <th>时间</th>
-                <th>用例集</th>
-                <th>状态</th>
-                <th>目标 / 生成</th>
-                <th>确认</th>
-                <th>采纳率</th>
-                <th>AI 分</th>
-                <th>模型</th>
-                <th>耗时</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="run in data.recent" :key="run.task_id">
-                <td class="small mono">{{ formatTime(run.created_at) }}</td>
-                <td>
-                  <router-link v-if="run.case_set_id" :to="`/cases?set_id=${run.case_set_id}`" class="link">
-                    {{ run.name || run.case_set_id }}
-                  </router-link>
-                  <span v-else class="small tertiary">—</span>
-                </td>
-                <td>
-                  <span class="status-pill" :class="`status-${run.status}`">{{ statusLabel(run.status) }}</span>
-                  <span v-if="run.error_code" class="small tertiary error-code">{{ run.error_code }}</span>
-                </td>
-                <td>{{ run.target_count || '—' }} / {{ run.generated_count }}</td>
-                <td>{{ run.confirmed_count }}</td>
-                <td>{{ formatPercent(run.adoption_rate) }}</td>
-                <td>{{ run.ai_score == null ? '—' : run.ai_score }}</td>
-                <td class="small">{{ run.model_name || '未记录' }}</td>
-                <td class="small">{{ formatDuration(run.duration_ms) }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <div v-else-if="!filteredRuns.length" class="empty-state records-empty"><p>没有匹配的最近运行</p><button class="btn btn-secondary" @click="clearRecordFilters">清除筛选条件</button></div>
+          <div v-else class="table-scroll records-scroll" tabindex="0" role="region" aria-label="最近生成运行表，可横向滚动">
+            <table class="ds-table records-table">
+              <thead><tr><th scope="col">生成运行 / 时间</th><th scope="col">状态</th><th scope="col" class="number-cell">生成 / 上限</th><th scope="col" class="number-cell">确认</th><th scope="col" class="number-cell">入库/生成比</th><th scope="col" class="number-cell">历史 AI 分</th><th scope="col">模型 / 耗时</th><th scope="col">用例集</th></tr></thead>
+              <tbody>
+                <tr v-for="run in filteredRuns" :key="run.task_id" :data-run-id="run.task_id">
+                  <td>
+                    <router-link :to="taskRecordLocation(run.task_id)" class="run-link" :title="`查看运行 ${run.task_id}`">{{ run.name || '生成运行' }}</router-link>
+                    <div class="row-meta run-id" :title="run.task_id">{{ shortTaskId(run.task_id) }}</div>
+                    <div class="row-meta">{{ formatTime(run.created_at) }}</div>
+                  </td>
+                  <td><span class="status-pill" :class="casegenStatusTone(run.status)">{{ casegenStatusLabel(run.status) }}</span><div v-if="run.error_code" class="row-meta error-code">{{ run.error_code }}</div></td>
+                  <td class="number-cell">{{ formatCount(run.generated_count) }} / {{ run.target_count ? formatCount(run.target_count) : '—' }}</td>
+                  <td class="number-cell">{{ formatCount(run.confirmed_count) }}</td>
+                  <td class="number-cell">{{ formatMetricPercent(run.adoption_rate, run.generated_count) }}</td>
+                  <td class="number-cell">{{ formatMetricScore(run.ai_score) }}</td>
+                  <td><div class="run-model">{{ run.model_name || '未记录' }}</div><div class="row-meta">{{ formatMetricDuration(run.duration_ms) }}</div></td>
+                  <td><router-link v-if="run.case_set_id" :to="{ path: '/cases', query: { set_id: run.case_set_id } }" class="case-link">查看用例</router-link><span v-else class="row-meta">未关联</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </section>
-      </template>
+      </div>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import { api } from '../api/http'
-import type { CasegenMetrics } from '../api/types'
+import type { CasegenMetrics, CasegenSeries } from '../api/types'
+import { CASEGEN_STATUS_OPTIONS, casegenStatusLabel, casegenStatusTone, casegenTrendMaximum,
+  filterCasegenRuns, formatMetricDuration, formatMetricPercent, formatMetricScore, metricBarHeight } from '../utils/casegenMetrics'
 import { getErrorMessage } from '../utils/error'
 import { formatTimestamp } from '../utils/format'
+import { taskRecordLocation } from '../utils/generationRecords'
 
-const rangeOptions = [
-  { value: 7, label: '7 天' },
-  { value: 30, label: '30 天' },
-  { value: 90, label: '90 天' },
-]
-
+const rangeOptions = [{ value: 7, label: '7 天' }, { value: 30, label: '30 天' }, { value: 90, label: '90 天' }]
 const days = ref(30)
 const data = ref<CasegenMetrics | null>(null)
 const loading = ref(false)
 const error = ref('')
+const recordQuery = ref('')
+const recordStatus = ref('')
+const selectedDay = ref('')
+const trendScroll = ref<HTMLElement | null>(null)
 
-const targetTotal = computed(() =>
-  (data.value?.recent || []).reduce((sum, run) => sum + (run.target_count || 0), 0),
-)
-
-// 90 天窗口保留完整序列，横向滚动查看；不悄悄截成 30 天。
+// 90 天保留完整序列，不静默截成 30 天；零点也能选中查看真实运行数。
 const visibleSeries = computed(() => data.value?.series || [])
+const hasSeries = computed(() => visibleSeries.value.some(point => point.generated > 0 || point.confirmed > 0))
+const trendMaximum = computed(() => casegenTrendMaximum(visibleSeries.value))
+const selectedPoint = computed(() => visibleSeries.value.find(point => point.day === selectedDay.value))
+const moduleMaximum = computed(() => Math.max(1, ...(data.value?.modules || []).map(item => item.case_count)))
+const filteredRuns = computed(() => filterCasegenRuns(data.value?.recent || [], recordQuery.value, recordStatus.value))
+// 历史未知状态也保留筛选入口，不擅自重新分类。
+const recordStatusOptions = computed(() => [...CASEGEN_STATUS_OPTIONS,
+  ...[...new Set((data.value?.recent || []).map(run => run.status))]
+    .filter(status => !CASEGEN_STATUS_OPTIONS.some(option => option.value === status))
+    .map(value => ({ value, label: casegenStatusLabel(value) })),
+])
 
-const hasSeries = computed(() => visibleSeries.value.some((point) => point.generated > 0 || point.confirmed > 0))
+/** 数量与坐标使用同一格式；缺失的截断元信息保留占位，不假设为零。 */
+const formatCount = (value?: number | null): string => value == null ? '—' : value.toLocaleString('zh-CN', { maximumFractionDigits: 1 })
+/** 时间戳沿用公共展示，缺失或不可解析的值不伪造。 */
+const formatTime = (value?: string | null): string => formatTimestamp(value)
+/** 短 ID 仅用于展示，跳转与提示仍保留完整 ID。 */
+const shortTaskId = (value: string): string => value.length > 18 ? `${value.slice(0, 18)}…` : value
 
-const maxGenerated = computed(() =>
-  Math.max(1, ...visibleSeries.value.map((point) => point.generated || 0)),
-)
-
-// 7/30/90 天可以连续切换：只采纳最后一次请求，避免旧区间数据覆盖新区间。
+// 连续切时间窗只采纳最后请求；同区间刷新在 Vue 禁用按钮前也保持单飞。
 let loadRequestId = 0
+let activeRequestDays: number | null = null
 async function load(): Promise<void> {
+  const requestedDays = days.value
+  if (loading.value && activeRequestDays === requestedDays) return
   const requestId = ++loadRequestId
+  activeRequestDays = requestedDays
   loading.value = true
   error.value = ''
   try {
-    const result = await api.metrics.casegen(days.value)
+    const result = await api.metrics.casegen(requestedDays)
     if (requestId !== loadRequestId) return
+    const changedRange = !data.value || data.value.days !== result.days
     data.value = result
+    if (!result.series.some(point => point.day === selectedDay.value)) selectedDay.value = result.series[result.series.length - 1]?.day || ''
+    await nextTick()
+    if (requestId !== loadRequestId) return
+    // 只在首次或新区间展示时定位最新日期，不抢焦点或重置手动刷新前的滚动位置。
+    if (changedRange && trendScroll.value) trendScroll.value.scrollLeft = trendScroll.value.scrollWidth
   } catch (err: unknown) {
     if (requestId !== loadRequestId) return
     error.value = getErrorMessage(err, '加载质量数据失败')
   } finally {
-    if (requestId === loadRequestId) loading.value = false
+    if (requestId === loadRequestId) {
+      loading.value = false
+      activeRequestDays = null
+    }
   }
 }
 
+/** 相同时间窗不重复请求；其它选项允许连续点击以支持最后请求优先。 */
 function changeRange(value: number): void {
   if (days.value === value) return
   days.value = value
   void load()
 }
 
-function barHeight(value: number): string {
-  if (!value) return '2px'
-  return `${Math.max(4, Math.round((value / maxGenerated.value) * 100))}%`
+/** 筛选只影响最近记录，不触发 API、模型或上方统计变更。 */
+function clearRecordFilters(): void {
+  recordQuery.value = ''
+  recordStatus.value = ''
 }
 
-function confirmedHeight(point: { generated: number; confirmed: number }): string {
-  if (!point.generated || !point.confirmed) return '0%'
-  return `${Math.min(100, Math.round((point.confirmed / point.generated) * 100))}%`
+/** 坐标日期适量标注，手机仍保留标签；每个日期可通过键盘和详细数值访问。 */
+function showDayLabel(index: number): boolean {
+  return index === visibleSeries.value.length - 1 || index % Math.ceil(visibleSeries.value.length / 6) === 0
 }
 
-function moduleWidth(count: number): string {
-  const max = Math.max(1, ...(data.value?.modules || []).map((item) => item.case_count))
-  return `${Math.max(4, Math.round((count / max) * 100))}%`
+/** 两根柱的完整事实同时供鼠标提示和无障碍名称使用。 */
+function pointDescription(point: CasegenSeries): string {
+  return `${point.day}（UTC 任务创建日）：${point.runs} 次运行，生成 ${point.generated} 条，确认 ${point.confirmed} 条`
 }
 
-function formatPercent(value: number): string {
-  return `${((value || 0) * 100).toFixed(1)}%`
-}
-
-/** 时间戳展示统一走 utils/format，空值显示「—」，无法解析时原样展示。 */
-const formatTime = (value?: string | null) => formatTimestamp(value)
-
-function shortDay(value: string): string {
-  return value.slice(5)
-}
-
-function formatDuration(value?: number | null): string {
-  if (value == null) return '—'
-  if (value < 1000) return `${value}ms`
-  const seconds = Math.round(value / 1000)
-  if (seconds < 60) return `${seconds}s`
-  return `${Math.floor(seconds / 60)}m${seconds % 60}s`
-}
-
-function rateClass(value: number): string {
-  if (value >= 0.9) return 'good'
-  if (value >= 0.7) return 'warn'
-  return 'bad'
-}
-
-function statusLabel(status: string): string {
-  const labels: Record<string, string> = {
-    queued: '排队中',
-    running: '执行中',
-    awaiting_case_confirm: '待用例确认',
-    succeeded: '成功',
-    failed: '失败',
-    cancelled: '已取消',
-  }
-  return labels[status] || status || '—'
+/** 趋势使用单个 Tab 入口，方向键/Home/End 浏览全部日期，不接管其它控件按键。 */
+async function handleTrendKeydown(event: KeyboardEvent, index: number): Promise<void> {
+  const next = event.key === 'ArrowLeft' ? index - 1 : event.key === 'ArrowRight' ? index + 1
+    : event.key === 'Home' ? 0 : event.key === 'End' ? visibleSeries.value.length - 1 : null
+  if (next == null) return
+  event.preventDefault()
+  const target = Math.max(0, Math.min(visibleSeries.value.length - 1, next))
+  selectedDay.value = visibleSeries.value[target].day
+  await nextTick()
+  const button = trendScroll.value?.querySelectorAll<HTMLButtonElement>('[data-trend-day]')[target]
+  button?.focus({ preventScroll: true })
+  button?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 
 onMounted(load)
+// 卸载后迟到成功、错误和 finally 都不能再修改当前组件。
+onBeforeUnmount(() => { loadRequestId += 1 })
 </script>
 
-<style scoped>
-.quality-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.page-head h1 {
-  margin: 0;
-  font-size: 22px;
-}
-
-.page-sub {
-  margin: 6px 0 0;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-sm);
-}
-
-.page-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.range-switch {
-  display: inline-flex;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-elevated);
-}
-
-.range-btn {
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  padding: 5px 10px;
-  border-radius: 6px;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-
-.range-btn.active {
-  background: var(--bg-main);
-  color: var(--accent-ai);
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
-}
-
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.kpi {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-main);
-  padding: 12px 13px;
-}
-
-.kpi-num {
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.1;
-}
-
-.kpi-num.good { color: #2f8f63; }
-.kpi-num.warn { color: #c08a2e; }
-.kpi-num.bad { color: #c0504d; }
-
-.kpi-label {
-  margin-top: 4px;
-  font-size: var(--font-size-sm);
-  color: var(--text-secondary);
-}
-
-.kpi-hint {
-  margin-top: 3px;
-  font-size: var(--font-size-xs);
-  color: var(--text-tertiary);
-}
-
-.panel {
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-main);
-  padding: 14px 16px;
-}
-
-.panel-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-}
-
-.panel-head h3 {
-  margin: 0;
-  font-size: var(--font-size-base);
-}
-
-.panel-head p {
-  margin: 4px 0 0;
-}
-
-.empty-state {
-  padding: 48px 20px;
-  text-align: center;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-md);
-}
-
-.empty-inline {
-  padding: 18px 4px;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-sm);
-}
-
-.trend {
-  display: flex;
-  align-items: flex-end;
-  gap: 4px;
-  height: 160px;
-  padding-top: 8px;
-  overflow-x: auto;
-}
-
-.trend-col {
-  flex: 1;
-  min-width: 8px;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 5px;
-}
-
-.trend-bar {
-  position: relative;
-  width: 100%;
-  max-width: 26px;
-  min-height: 2px;
-  display: flex;
-  align-items: flex-end;
-  border-radius: 4px 4px 0 0;
-  background: color-mix(in srgb, var(--accent-ai) 22%, transparent);
-  overflow: hidden;
-}
-
-.trend-confirmed {
-  width: 100%;
-  display: block;
-  background: var(--accent-ai);
-  border-radius: 3px 3px 0 0;
-}
-
-.trend-label {
-  font-size: var(--font-size-xs);
-  color: var(--text-tertiary);
-  white-space: nowrap;
-  transform: rotate(-45deg);
-  transform-origin: center;
-}
-
-.two-col {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  gap: 16px;
-}
-
-.model-name {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-}
-
-.status-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 14px;
-}
-
-.status-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 5px 8px;
-  border-radius: 6px;
-  background: var(--bg-elevated);
-  font-size: var(--font-size-sm);
-}
-
-.status-count {
-  font-family: var(--font-mono);
-}
-
-.module-title {
-  margin-bottom: 6px;
-}
-
-.module-row {
-  display: grid;
-  grid-template-columns: 100px minmax(0, 1fr) 36px;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--font-size-sm);
-  margin-bottom: 5px;
-}
-
-.module-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-secondary);
-}
-
-.module-bar {
-  height: 6px;
-  border-radius: 999px;
-  background: var(--bg-elevated);
-  overflow: hidden;
-}
-
-.module-bar i {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent-ai) 75%, transparent);
-}
-
-.module-count {
-  text-align: right;
-  font-family: var(--font-mono);
-  color: var(--text-tertiary);
-}
-
-.status-pill {
-  display: inline-flex;
-  border-radius: 999px;
-  padding: 1px 7px;
-  font-size: var(--font-size-xs);
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-}
-
-.status-pill.status-succeeded { color: #15803d; background: rgba(34, 197, 94, 0.12); }
-.status-pill.status-failed { color: #b91c1c; background: rgba(239, 68, 68, 0.1); }
-.status-pill.status-running,
-.status-pill.status-awaiting_case_confirm { color: #b45309; background: rgba(245, 158, 11, 0.12); }
-
-.error-code {
-  margin-left: 4px;
-}
-
-.link {
-  color: var(--accent-ai);
-  font-size: var(--font-size-sm);
-}
-
-@media (max-width: 1100px) {
-  .kpi-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .two-col {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 700px) {
-  .kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .page-actions {
-    width: 100%;
-    justify-content: space-between;
-  }
-  .trend {
-    height: 130px;
-  }
-  .trend-label {
-    display: none;
-  }
-}
-</style>
+<style scoped src="../styles/views/casegen-quality.css"></style>
