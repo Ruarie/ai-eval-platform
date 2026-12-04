@@ -54,6 +54,8 @@ import {
   type GenerationRecord,
   type CaseAiJobDetail,
   type CaseCompareResult,
+  type CaseCompareInput,
+  type CaseCompareSourceResult,
   type CaseCoverageResult,
   type DispatchOverview,
   type DispatchWorker,
@@ -305,16 +307,24 @@ function isQueuedCaseAiJob(data: any): data is { job_id: string } {
   return data.items == null && data.runs == null && data.verdict == null && data.result == null
 }
 
-async function waitCaseAiJob(jobId: string, timeoutMs: number): Promise<any> {
+/** 只轮询真实后台终态，停止页面等待不代表取消或重试已入队作业。 */
+async function waitCaseAiJob(jobId: string, timeoutMs: number, signal?: AbortSignal): Promise<any> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    const { data } = await http.get(`/api/case-sets/ai-jobs/${jobId}`, { timeout: 15000 })
+    if (signal?.aborted) throw new ApiError('已停止等待后台作业，作业本身未取消', ErrorCode.VALIDATION)
+    const { data } = await http.get(`/api/case-sets/ai-jobs/${encodeURIComponent(jobId)}`, { timeout: 15000, signal })
     if (data?.status === 'succeeded') return data.result
     if (data?.status === 'failed') {
       const code = (data.error?.code || ErrorCode.UPSTREAM) as ErrorCode
       throw new ApiError(data.error?.message || 'AI 任务失败', code, 502)
     }
-    await new Promise((resolve) => setTimeout(resolve, 1000))
+    // 页面卸载停止浏览器等待，不伪称取消已入队的后台作业。
+    await new Promise<void>((resolve) => {
+      const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve() }
+      const timer = setTimeout(done, 1000)
+      signal?.addEventListener('abort', done, { once: true })
+      if (signal?.aborted) done()
+    })
   }
   throw new ApiError('AI 任务仍在执行，请稍后重试', ErrorCode.TIMEOUT, 504)
 }
@@ -994,8 +1004,8 @@ export const api = {
       return data
     },
     /** 作业详情仅对本人公开，成功结果可恢复候选但不自动保存。 */
-    async getAiJob(jobId: string): Promise<CaseAiJobDetail> {
-      const { data } = await http.get(`/api/case-sets/ai-jobs/${encodeURIComponent(jobId)}`)
+    async getAiJob(jobId: string, signal?: AbortSignal): Promise<CaseAiJobDetail> {
+      const { data } = await http.get(`/api/case-sets/ai-jobs/${encodeURIComponent(jobId)}`, { signal })
       return data
     },
     /** 仅在用户二次确认后调用，创建新作业而不修改历史行。 */
@@ -1118,8 +1128,19 @@ export const api = {
         dropped: data?.dropped || { dropped_unknown_strategy: 0, dropped_over_quota: 0 },
       }
     },
-    // 同一需求并行交给两个协议档。超时与单次生成相同：两侧同时跑，墙钟接近较慢的一侧。
-    async compareCases(payload: CaseGenerateInput & { source_doc_id?: string; profile_ids: [string, string] }): Promise<CaseCompareResult> {
+    /** 来源准备仅解析已有正文与规则候选，不调用模型或写入需求基线。 */
+    async prepareCompareSource(payload: { source_text?: string; source_doc_id?: string }, signal?: AbortSignal): Promise<CaseCompareSourceResult> {
+      if (getDataMode() === 'mock') {
+        if (!payload.source_text?.trim()) throw new ApiError('演示模式请粘贴需求文本，不读取真实附件', ErrorCode.VALIDATION)
+        const source = payload.source_text.slice(0, 20000)
+        return { source_text: source, source_sha256: '0'.repeat(64), source_truncated: payload.source_text.length > 20000,
+          requirements: [], requirements_truncated: false }
+      }
+      const { data } = await http.post('/api/case-sets/compare-source', payload, { timeout: 30000, signal })
+      return data
+    },
+    // 同一需求并行交给两个模型。退出页面仅停止客户端等待，不取消后台作业。
+    async compareCases(payload: CaseCompareInput, options?: { signal?: AbortSignal; onQueued?: (jobId: string) => void }): Promise<CaseCompareResult> {
       if (getDataMode() === 'mock') {
         const sample = (name: string, feature: string): TestCase => ({
           id: 'c-cmp-' + name,
@@ -1146,6 +1167,9 @@ export const api = {
         })
         return {
           sourceTruncated: false,
+          snapshot: { source_text: payload.source_text, source_sha256: payload.source_sha256 || '0'.repeat(64),
+            source_truncated: false, confirmed_requirements: payload.confirmed_requirements || [],
+            strategy_weights: { ...payload.strategy_weights }, max_count: payload.max_count, prompt_version: 'mock-example' },
           runs: [run(payload.profile_ids[0], '模型 A', '登录成功'), run(payload.profile_ids[1], '模型 B', '登录失败提示')],
           comparison: {
             winner: 'tie',
@@ -1160,13 +1184,16 @@ export const api = {
           },
         }
       }
-      const posted = await http.post('/api/case-sets/ai-compare', payload, { timeout: 20000 })
-      const data = isQueuedCaseAiJob(posted.data) ? await waitCaseAiJob(posted.data.job_id, CASE_AI_WAIT_MS) : posted.data
+      const posted = await http.post('/api/case-sets/ai-compare', payload, { timeout: 20000, signal: options?.signal })
+      const queued = isQueuedCaseAiJob(posted.data)
+      if (queued) options?.onQueued?.(posted.data.job_id)
+      const data = queued ? await waitCaseAiJob(posted.data.job_id, CASE_AI_WAIT_MS, options?.signal) : posted.data
       return {
         jobId: isQueuedCaseAiJob(posted.data) ? posted.data.job_id : undefined,
         sourceTruncated: Boolean(data?.source_truncated),
         runs: Array.isArray(data?.runs) ? data.runs : [],
         comparison: data?.comparison || { winner: null, summary: '', scores: [], shared_points: [], only_a: [], only_b: [] },
+        snapshot: data?.snapshot,
       }
     },
     /** 对已落库的用例集做 AI 评审：四维打分 + 问题清单，结果同时写入 checks。 */

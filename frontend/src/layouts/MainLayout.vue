@@ -277,7 +277,7 @@ const IconDatasets = () =>
     h('path', { d: 'M3 9h18M9 9v11M15 9v11' }),
   ])
 
-// 模型对比：历史 benchmark 只读对比页。
+// 模型对比：同需求的用例候选对照，历史 benchmark 查询作为次级入口。
 const IconCompare = () =>
   h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }, [
     h('path', { d: 'M4 7h11M4 7l3-3M4 7l3 3' }),
@@ -311,6 +311,7 @@ const navGroups = [
     items: [
       { path: '/agent', label: '智能体', icon: IconAgent, t: 'var(--t-agent)', c: 'var(--c-agent)' },
       { path: '/cases', label: '用例', icon: IconCases, t: 'var(--t-cases)', c: 'var(--c-cases)' },
+      { path: '/model-compare', label: '模型对比', icon: IconCompare, t: 'var(--t-reports)', c: 'var(--c-reports)' },
       { path: '/case-quality', label: '用例质量', icon: IconQuality, t: 'var(--t-cases)', c: 'var(--c-cases)' },
       { path: '/usage', label: '用量中心', icon: IconUsage, t: 'var(--t-tasks)', c: 'var(--c-tasks)' },
       { path: '/dispatch', label: '调度中心', icon: IconDispatch, t: 'var(--t-dispatch)', c: 'var(--c-dispatch)' },
@@ -320,12 +321,11 @@ const navGroups = [
     title: '资产与历史',
     items: [
       { path: '/case-assets', label: '用例资产', icon: IconAsset, t: 'var(--t-cases)', c: 'var(--c-cases)' },
-      // 历史数据集与模型对比仍可进入，但只做只读查询/维护，不再作为新建评测入口。
+      // 历史数据集仍可进入，不作为新建评测入口。
       { path: '/datasets', label: '历史数据集', icon: IconDatasets, t: 'var(--t-datasets)', c: 'var(--c-datasets)' },
       // PRD 5.8 路由表包含 /kb；RAG 评测停用后仍保留检索与图谱能力。
       { path: '/kb', label: '知识库', icon: IconKnowledge, t: 'var(--t-kb)', c: 'var(--c-kb)' },
       { path: '/reports', label: '历史报告', icon: IconReports, t: 'var(--t-reports)', c: 'var(--c-reports)' },
-      { path: '/model-compare', label: '模型对比', icon: IconCompare, t: 'var(--t-reports)', c: 'var(--c-reports)' },
     ],
   },
   {

@@ -316,10 +316,51 @@ class CaseAiGenerateIn(ApiModel):
             raise ValueError("source_doc_id 与 source_text 至少填一项")
         return self
 
+class CaseCompareSourceIn(ApiModel):
+    """只读准备需求原文及规则候选，不接收任意模型或连接参数。"""
+
+    source_doc_id: str | None = Field(default=None, max_length=64)
+    source_text: str | None = Field(default=None, max_length=1_000_000)
+
+    @model_validator(mode="after")
+    def validate_source(self) -> CaseCompareSourceIn:
+        """需求正文与本人文件至少提供一项。"""
+        if not (self.source_doc_id or (self.source_text and self.source_text.strip())):
+            raise ValueError("source_doc_id 与 source_text 至少填一项")
+        return self
+
+
+class CompareRequirementIn(ApiModel):
+    """人工确认的摘要及原文证据；真实正文一致性在来源解析后复核。"""
+
+    id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,39}$")
+    title: str = Field(min_length=1, max_length=300)
+    evidence: str = Field(min_length=1, max_length=2000)
+    start: int = Field(strict=True, ge=0, le=20000)
+    end: int = Field(strict=True, ge=1, le=20000)
+
+    @model_validator(mode="after")
+    def validate_span(self) -> CompareRequirementIn:
+        """不允许空摘要、空证据或逆序区间，偏移不接受布尔类型。"""
+        if not self.title.strip() or not self.evidence.strip() or self.end <= self.start:
+            raise ValueError("原文证据及摘要不能为空，偏移必须递增")
+        return self
+
+
 class CaseAiCompareIn(CaseAiGenerateIn):
     """同一需求交给两个 Agent 协议档生成，只对比候选，不创建用例集。"""
 
     profile_ids: list[str] = Field(min_length=2, max_length=2)
+    source_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    confirmed_requirements: list[CompareRequirementIn] = Field(default_factory=list, max_length=80)
+
+    @model_validator(mode="after")
+    def validate_requirements(self) -> CaseAiCompareIn:
+        """确认条目不重号，原文总量不能借重复选择膨胀到解析上限之外。"""
+        ids = [row.id for row in self.confirmed_requirements]
+        if len(ids) != len(set(ids)) or sum(len(row.evidence) for row in self.confirmed_requirements) > 20000:
+            raise ValueError("确认条目编号不能重复，原文证据合计最多 20000 字")
+        return self
 
     @field_validator("profile_ids")
     @classmethod

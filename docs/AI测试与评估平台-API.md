@@ -6,12 +6,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V2.82 |
-| 本轮审查日期 | 2026-12-04（用例 Excel 安全导入导出与 AI 评审证据完整性、页面版本保护） |
+| 文档版本 | V2.83 |
+| 本轮审查日期 | 2026-12-04（同需求双模型用例对比、需求原文依据与候选合并草稿） |
 | 上一轮审查 | 2026-12-01（V2.75 同步调用模型接口与远程命令并发上限） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
-| 对应 PRD | V1.77（功能唯一权威） |
-| 对应设计规范 | V1.19（可读字阶、用例字段与评审版本保护） |
+| 对应 PRD | V1.79（功能唯一权威） |
+| 对应设计规范 | V1.21（同需求双模型对照与人工覆盖确认） |
 | 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.22（AgentLoop 单入口；JSON 仍以本文为准） |
 | 对应前端计划 | AgentLoop 前端计划 V0.5 |
 | 对应后端计划 | V1.5 |
@@ -1389,6 +1389,10 @@ JSON body 必须传读取时的整数 `expected_revision`，可附 `reason`。�
 - 生成提示要求 `steps` 至少两行并使用「1. / 2.」编号，`expected` 写出可核对的提示、跳转、状态、状态码、金额或次数；需求中的编号规则与「必填 / 不可 / 不得 / 必须 / 校验」约束会逐条列入提示，`feature_point` 保留规则原词。服务端会把分号拼在一行的多个操作整理成编号步骤。
 - `dropped`：整理统计，用于向用户解释「模型给了 N 条、实际保留 M 条」。`dropped_duplicate` 仅计全部业务字段完全相同的条目（包括名称与业务扩展列，不归一大小写或内部空白；忽略服务端保留身份/状态字段）。仅名称或同一 FR 功能点相似不足以删除。不同角色、状态、输入、预期或策略的分支保留；去重在总数裁剪之前执行。`dropped_missing_name` / `dropped_non_object` 为缺用例名称、非对象条目被丢弃的条数。
 
+#### `POST /api/case-sets/compare-source`
+
+同需求双模型对比的只读准备接口。请求 `{source_text?, source_doc_id?}` 至少提供一项，文档归属、安全解析及 20000 字符裁剪与 `ai-generate` 一致；不调用模型、不新建基线或作业。响应 `{source_text, source_sha256, source_truncated, requirements, requirements_truncated}`。`requirements` 最多 80 条原文候选，每条为 `{id, title, evidence, start, end}`，`start/end` 是返回正文内的 Unicode 码点偏移（与 Python 字符串切片一致，不是浏览器 UTF-16 索引），`evidence === source_text[start:end]`。只抽取原文已有编号规则或明确列表/约束，不补写规则；未提取到条目时用户可选取正文片段手工添加。超出候选上限时 `requirements_truncated=true`，不得声称完整需求覆盖。候选必须经人工选择确认后才作为本轮覆盖检查分母。
+
 #### `POST /api/case-sets/ai-compare`
 
 同一需求、同一策略配比与条数上限，并行交给两个已启用 `agent` 用途的协议档生成候选，并返回本轮结构对比。不创建用例集，不写入任务。
@@ -1407,6 +1411,16 @@ JSON body 必须传读取时的整数 `expected_revision`，可附 `reason`。�
 - 响应不回显 API Key。`runs[]` 含 `profile_id`、`profile_name`、`model`、`ok`、`error`、`elapsed_ms`、`items`、`checks`、`dropped`、`usage`。`items` 与单次生成一样带 `pending_complete`。
 - `comparison.scores` 是本轮结构分：字段完整度 0.35、步骤可执行且预期可观察 0.35、策略配比贴合 0.20、自检通过 0.10。分差小于 1 为 `tie`。这不是模型长期排名。
 - `shared_points` / `only_a` / `only_b` 按功能点词面重合划分，各最多 8 条。
+
+V2.83 增量（旧请求/结果继续兼容）：
+
+- 可选 `source_sha256` 必须等于本次实际使用正文的 SHA-256，否则 `CONCURRENCY`，防止来源准备与生成之间漂移。可选 `confirmed_requirements` 最多 80 条，每条 `{id, title, evidence, start, end}`，ID 唯一；标题最多 300 字、证据最多 2000 字，所有证据合计不超过 20000 字，证据偏移须严格匹配本次正文。标题为用户确认的摘要，不冒充原文；原文证据永远独立保留。两侧在相同生成提示中获得同一份已确认规则 ID/原文索引，不加载或冒充 Agent 运行时 Skill。
+- `snapshot` 记录实际 `source_text/source_sha256/source_truncated/confirmed_requirements/strategy_weights/max_count/prompt_version`，不含连接地址、密钥或模型私有配置。队列沿用 `case_ai_jobs.kind=compare`，历史详情与重试保留来源及确认条目；重试复查当前协议档权限，不自动换模型。历史请求仅投影固定字段，非法、重复编号或证据累计超限的条目直接剔除，不截短证据伪装完整区间；历史投影不证明原清单完整。
+- `runs[].generation_config` 记录本轮生成提示版本、固定温度、分批条数/预算策略与实际思考模板/档位（不支持时明确未知），不声称不同协议的同名思考档位计算量相同。`usage_available` 标识供应商是否提供完整用量；缺失或失败时界面显示未知，不用零充当实测。
+- `comparison.alignment_rows` 为两侧全部候选的一对一展示建议，使用 `a_index/b_index` 引用原始候选。`kind=exact/possible/a_unmatched/b_unmatched` 只表示相同业务内容、可能对应或尚未找到对应；相似名称不合并用例，不将条件/策略/输入不同的分支自动当作相同。可能对应要求模块、子模块、前提、步骤、策略、分类、测试类型及真实扩展字段一致，再检查测试点词面；业务扩展中的角色/输入不因未知列名被忽略。`expected_diff` 只是预期文字不同，是否业务冲突须查原文并人工判定。
+- `comparison.requirement_links` 对每个已确认条目返回两侧候选索引与匹配依据。编号/词面命中均为待人工核对的关联，不自动生成覆盖率或“双方都漏测”的事实结论。页面允许逐条确认两侧覆盖/未覆盖/待判断，并显示明确的人工确认口径；这些判断只属于本次浏览器工作台，不作为入库证据。
+- `comparison.quality_findings` 逐条给出字段缺口、步骤结构和模糊预期等确定性检查提示（含侧别、索引、字段、原值和说明），不是 AI 业务裁判。需求外规则或规则冲突只提示人工核对；结构分不作模型排行榜。保存后仍可使用现有 AI 评审，旧分数不能继承给合并稿。
+- 逐条选取的两侧候选仍经既有 `POST /api/case-sets/from-candidates` 保存为新草稿（最多选 80 条以适配既有完整 AI 评审上限），使用原 `source_job_id` 关联最近采纳；关联仅作导航。保留八业务字段与真实扩展数据，不发送候选临时身份/选择状态，不自动确认入库；保存失败保留选择并允许重试。
 
 前端审核候选后，可调用下述单次事务接口保存到新草稿；也可将候选追加到当前可编辑草稿并按原有修订号保存。保存失败保留待审核候选，不得显示“创建成功”。
 
@@ -5419,4 +5433,21 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - `frontend/src/api/types.ts`、`components/drawers/CaseReviewDrawer.vue`、`views/Cases.vue`：两类检查事实分离、目标/代数保护、草稿阻塞、修订/条数与历史结论、真实响应同步。
 - API 的 `test_case_excel.py`、`test_casegen.py`，Worker 的 `test_case_ai_quality.py`，前端 `case-review-fixture.html`、`e2e/caseReview.spec.ts`、`e2e/casesAudit.spec.ts`：实际 XLSX 类型/往返、Office 安全/预算、提示投影、ORM 并发及隔离 UI/HTTP 回归。
 - 产品、设计、Agent 文档、`AGENTS.md` 与项目优化验证报告：同步边界和实际验证，不把本地结果当成上线或真实模型质量证据。
+
+## V2.83 同需求双模型用例对比（2026-12-04）
+
+增量契约见 §3.8 的 `compare-source`、`ai-compare`。只读准备复用本人文件授权和安全解析，实际生成沿用 `case_ai_jobs` 与 Worker。Worker 消费时再次复查真实作业属主、账号可用性、两模型用途与个人模型归属；当前连接配置仅用于内存调用，不将地址或 Key 写回作业快照。双模型结果和人工采纳不创建新的评审事实；旧结构评分/摘要/胜者字段仅保留接口兼容，新工作台不展示自动胜者。
+
+### 修改代码文件与作用清单
+
+- `backend/shared/case_compare_workbench.py`：原文候选、码点证据校验、共享规则索引、稳定保守对齐、原文关联线索及逐条结构提示。
+- `backend/shared/case_preview.py`：确认规则按实际批次注入、来源与参数快照、供应商完整用量标志及截断重试统计；旧结构对比兼容。
+- `backend/api/app/routers/cases.py`、`schemas/cases.py`、`schemas/__init__.py`：只读准备、来源指纹/原文确认入队校验与类型导出；不在请求中等待模型。
+- `backend/api/app/services/generation_records.py`、`backend/worker/app/case_ai.py`：安全历史请求投影、重试原条件及消费时账号/模型授权复查；当前凭据不持久化。
+- `frontend/src/api/http.ts`、`api/types.ts`：来源准备、结果/规则/参数类型、可停止页面等待的作业链路，保留既有客户端兼容。
+- `frontend/src/components/compare/`、`utils/modelCaseCompare.ts`、`styles/views/model-case-compare.css`：八字段对照、原文依据、显式人工判断、完整分支选择及新草稿保存保护。
+- `frontend/src/views/ModelCompare.vue`、`HistoricalModelCompare.vue`、`views/Cases.vue`、`layouts/MainLayout.vue`、`components/search/GlobalSearch.vue`、`components/drawers/GenerationRecordsDrawer.vue`：默认新工作台、旧 benchmark 只读深链与本人作业恢复；用例页新页打开，保护已有草稿。
+- API/Worker 的 `test_model_case_compare_workbench.py`、前端 `modelCaseCompare.test.mjs`、`model-case-compare-fixture.html`、`e2e/modelCaseCompare.spec.ts`：原文/模型权限/完整分支/用量/入库边界、真实组件与纯内存 HTTP 回归；不调用生产或真实模型。
+
+本轮无 WS/数据库增量或迁移，不修改 AgentLoop、运行时 Skill/MCP、原有 AI 评审与确认入库门禁。真实隔离门禁另见双模型对比验证报告；代码完成和测试通过均不等于生产部署或真实模型质量通过。
 

@@ -16,6 +16,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from shared.case_compare import compare_case_runs
+from shared.case_compare_workbench import (
+    PROMPT_VERSION,
+    evidence_prompt,
+    source_digest,
+    validate_evidence,
+    workbench_comparison,
+)
 from shared.casegen import (
     build_prompts,
     dedupe_cases,
@@ -26,6 +33,12 @@ from shared.casegen import (
     rebalance_with_stats,
     salvage_cases,
     selfcheck,
+)
+from shared.reasoning_templates import (
+    TemplateConfigError,
+    background_reasoning,
+    get_template,
+    validated_efforts,
 )
 
 logger = logging.getLogger("case_preview")
@@ -71,6 +84,9 @@ class BatchResult:
     salvaged: bool = False
     budget: int = 0
     usage: dict[str, int] = field(default_factory=dict)
+    usage_available: bool = False
+    target: int = 0
+    attempts: int = 0
 
 
 @dataclass
@@ -124,13 +140,29 @@ def _provider_code(exc: Exception) -> tuple[str, str] | None:
 
 
 def _usage_of(result: Any) -> dict[str, int]:
+    """只聚合规范化的非负整数用量，布尔值或缺字段均不作为计数。"""
     usage = getattr(result, "usage", None) or {}
-    if not isinstance(usage, dict):
+    if not isinstance(usage, dict) or not all(type(usage.get(key)) is int and usage[key] >= 0
+                                           for key in ("prompt_tokens", "completion_tokens", "total_tokens")):
         return {}
     return {
         key: int(usage.get(key) or 0)
         for key in ("prompt_tokens", "completion_tokens", "total_tokens")
     }
+
+
+def _usage_available(result: Any) -> bool:
+    """真实响应必须带用量，适配器补的零不能冒充供应商的实测。"""
+    if not _usage_of(result):
+        return False
+    raw = getattr(result, "raw", None)
+    if raw is None:
+        return True  # 注入调用器已明确提供规范用量，如隔离测试替身。
+    if not isinstance(raw, dict) or not isinstance(raw.get("usage"), dict):
+        return False
+    values = raw["usage"]
+    return any(all(type(values.get(key)) is int and values[key] >= 0 for key in pair)
+               for pair in (("prompt_tokens", "completion_tokens"), ("input_tokens", "output_tokens")))
 
 
 def _run_one_batch(
@@ -141,7 +173,7 @@ def _run_one_batch(
     batch_timeout_s: float,
 ) -> BatchResult:
     """在线程里执行一批：调模型、截断时抬预算重试一次、解析。不访问数据库。"""
-    outcome = BatchResult(title=batch["title"])
+    outcome = BatchResult(title=batch["title"], target=batch["target"])
     system, user_prompt = build_prompts(
         batch["text"], batch["target"], weights=weights,
         module_name=batch.get("module") or "", focus=batch.get("focus"),
@@ -151,23 +183,29 @@ def _run_one_batch(
     timeout = max(1.0, min(batch_timeout_s, deadline_at - time.monotonic()))
     first_text = ""
     try:
+        outcome.attempts += 1
         result = invoke(system, user_prompt, temperature=0.3, max_tokens=budget, timeout_s=timeout)
         outcome.usage = _usage_of(result)
+        outcome.usage_available = _usage_available(result)
         if getattr(result, "finish_reason", None) == "length" and budget < TRUNCATION_RETRY_CEILING:
             leftover = deadline_at - time.monotonic()
             if leftover >= MIN_RETRY_S:
                 first_text = getattr(result, "text", "") or ""
                 budget = min(TRUNCATION_RETRY_CEILING, budget * 2)
                 outcome.budget = budget
+                outcome.attempts += 1
                 result = invoke(
                     system, user_prompt, temperature=0.3, max_tokens=budget,
                     timeout_s=max(1.0, min(batch_timeout_s, leftover)),
                 )
                 retry_usage = _usage_of(result)
+                outcome.usage_available = outcome.usage_available and _usage_available(result)
                 outcome.usage = {
                     key: outcome.usage.get(key, 0) + retry_usage.get(key, 0) for key in retry_usage
                 } or outcome.usage
     except Exception as exc:
+        # 已尝试的请求没有返回用量，尤其重试失败时不能把首次用量当整批实测。
+        outcome.usage_available = False
         parts = _provider_code(exc)
         if parts is None:
             raise
@@ -368,6 +406,7 @@ def generate_candidates(
 
 
 def _failed_run(profile: Any, code: str, message: str, elapsed_ms: int) -> dict[str, Any]:
+    """失败侧保持空候选与未知用量，不能把失败当零质量或实测零 Token。"""
     return {
         "profile_id": profile.id,
         "profile_name": profile.name,
@@ -379,7 +418,38 @@ def _failed_run(profile: Any, code: str, message: str, elapsed_ms: int) -> dict[
         "checks": [],
         "dropped": {},
         "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        "usage_available": False,
     }
+
+
+def _generation_config(profile: Any, results: list[BatchResult]) -> dict[str, Any]:
+    """记录实际执行批次的预算与受控思考档位，不返回端点或探测原文。"""
+    template_id = getattr(profile, "reasoning_template_id", None)
+    effort = None
+    temperature: float | None = 0.3
+    batches: list[dict] = []
+    try:
+        if template_id:
+            supported = validated_efforts(getattr(profile, "reasoning_probe", None), get_template(template_id))
+            effort = next((item for item in ("off", "low", "medium", "high", "max") if item in supported), None)
+        for result in results:
+            if not result.attempts:
+                continue  # 尚未收束的在途请求不补造预算、目标或尝试次数。
+            budget, options = background_reasoning(
+                template_id=template_id, probe=getattr(profile, "reasoning_probe", None),
+                base_url=getattr(profile, "base_url", "") or "", model=getattr(profile, "model", "") or "",
+                protocol=getattr(profile, "protocol", "") or "", max_tokens=result.budget,
+            )
+            if options.get("omit_temperature"):
+                temperature = None
+            batches.append({"title": result.title, "target": result.target, "max_tokens": budget,
+                            "attempts": result.attempts})
+    except (TemplateConfigError, ValueError):
+        # 配置失败时不猜档位或已执行预算；错误已在本侧结果中报告。
+        effort, batches = None, []
+    return {"prompt_version": PROMPT_VERSION, "temperature": temperature,
+            "reasoning_template_id": template_id, "reasoning_effort": effort, "batches": batches,
+            "budget_policy": "各批独立预算；截断最多重试一次。max_tokens 为该批最后一次协议预算，非实测输出量"}
 
 
 def _one_side(
@@ -390,12 +460,16 @@ def _one_side(
     call_profile: Any,
     deadline_at: float,
     parallelism: int,
+    requirements: list[dict] | None = None,
 ) -> dict[str, Any]:
     """跑一侧模型。失败留在该侧，不让另一侧被整单错误盖掉。"""
     started = time.perf_counter()
+    outcome: GenerationOutcome | None = None
 
     def invoke(system: str, user_prompt: str, **kwargs: Any) -> Any:
-        return call_profile(profile, system, user_prompt, **kwargs)
+        # 仅附当前批原文实际包含的条目，不让全局索引把别的批次规则重复生成。
+        relevant = [row for row in (requirements or []) if row["evidence"] in user_prompt]
+        return call_profile(profile, system, user_prompt + evidence_prompt(relevant), **kwargs)
 
     try:
         outcome = run_generation_batches(
@@ -404,6 +478,7 @@ def _one_side(
         )
         payload = _failed_run(profile, "INTERNAL", "", 0)
         payload.update({"ok": True, "error": None, **_finalize(outcome, source_text, max_count, weights)})
+        payload["usage_available"] = bool(outcome.results) and all(item.usage_available for item in outcome.results)
     except PreviewError as exc:
         payload = _failed_run(profile, exc.code, exc.message, 0)
     except Exception as exc:
@@ -411,6 +486,8 @@ def _one_side(
         logger.warning("模型对比单侧失败 type=%s", type(exc).__name__)
         payload = _failed_run(profile, "INTERNAL", "AI 生成调用失败，请稍后重试", 0)
     payload["elapsed_ms"] = int((time.perf_counter() - started) * 1000)
+    if outcome and any(item.attempts and item.code != "VALIDATION" for item in outcome.results):
+        payload["generation_config"] = _generation_config(profile, outcome.results)
     return payload
 
 
@@ -422,18 +499,25 @@ def run_compare(
     call_profile: Any,
     *,
     budget_s: float = GENERATION_TIMEOUT_S,
+    confirmed_requirements: list[dict] | None = None,
+    source_truncated: bool = False,
 ) -> dict[str, Any]:
     """两侧并行生成，各自分批；墙钟接近较慢的一侧。
 
     两侧共享同一个截止时间，每侧并发减半，避免对比时同时打出 6 路请求触发限流。
     """
+    requirements = confirmed_requirements if confirmed_requirements is not None else []
+    try:
+        validate_evidence(source_text, requirements)
+    except ValueError as exc:
+        raise PreviewError("VALIDATION", str(exc)) from exc
     deadline_at = time.monotonic() + budget_s
     per_side = max(1, BATCH_PARALLELISM // 2)
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="case-compare")
     try:
         futures = [
             pool.submit(
-                _one_side, profile, source_text, max_count, weights, call_profile, deadline_at, per_side,
+                _one_side, profile, source_text, max_count, weights, call_profile, deadline_at, per_side, requirements,
             )
             for profile in profiles
         ]
@@ -460,4 +544,10 @@ def run_compare(
         right_ok=bool(runs[1]["ok"]),
         source_text=source_text,
     )
-    return {"runs": runs, "comparison": comparison}
+    comparison.update(workbench_comparison(
+        runs[0]["items"] if runs[0]["ok"] else [], runs[1]["items"] if runs[1]["ok"] else [], requirements,
+    ))
+    return {"runs": runs, "comparison": comparison,
+            "snapshot": {"source_text": source_text, "source_sha256": source_digest(source_text),
+                         "source_truncated": source_truncated, "confirmed_requirements": requirements,
+                         "strategy_weights": dict(weights), "max_count": max_count, "prompt_version": PROMPT_VERSION}}

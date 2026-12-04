@@ -552,6 +552,8 @@ export interface CaseAiJobDetail {
     strategy_weights?: Record<string, number>
     max_count?: number
     profile_ids?: string[]
+    source_sha256?: string
+    confirmed_requirements?: CompareRequirement[]
     case_set_id?: string
     revision?: number
   }
@@ -563,6 +565,7 @@ export interface CaseAiJobDetail {
     dropped?: CaseGenerateResult['dropped']
     runs?: CaseCompareRun[]
     comparison?: CaseCompareResult['comparison']
+    snapshot?: CaseCompareSnapshot
     saved_case_set_id?: string
     score?: number
     verdict?: string
@@ -677,6 +680,79 @@ export interface CaseGenerateInput {
   max_count: number
 }
 
+/** 本轮人工确认的需求摘要与独立原文证据；偏移相对实际使用的正文。 */
+export interface CompareRequirement {
+  id: string
+  title: string
+  evidence: string
+  start: number
+  end: number
+}
+
+/** 只读来源准备不调用模型、不自动建立需求基线。 */
+export interface CaseCompareSourceResult {
+  source_text: string
+  source_sha256: string
+  source_truncated: boolean
+  requirements: CompareRequirement[]
+  requirements_truncated: boolean
+}
+
+/** 旧调用可不提供确认条目；正式工作台先准备并确认同一份来源。 */
+export interface CaseCompareInput extends CaseGenerateInput {
+  source_doc_id?: string
+  profile_ids: [string, string]
+  source_sha256?: string
+  confirmed_requirements?: CompareRequirement[]
+}
+
+/** 比较快照只保留需求和生成条件，不包含端点、凭据或私有探测内容。 */
+export interface CaseCompareSnapshot {
+  source_text: string
+  source_sha256: string
+  source_truncated: boolean
+  confirmed_requirements: CompareRequirement[]
+  strategy_weights: Record<string, number>
+  max_count: number
+  prompt_version: string
+}
+
+/** 对齐是展示建议，不是语义等价或覆盖证明，索引始终指向完整原始候选。 */
+export interface CaseCompareAlignment {
+  a_index: number | null
+  b_index: number | null
+  kind: 'exact' | 'possible' | 'a_unmatched' | 'b_unmatched'
+  expected_diff: boolean
+  reason: string
+}
+
+/** 编号或词面命中仅提示候选关联；人工覆盖判断不写入此响应。 */
+export interface CaseCompareRequirementLink {
+  requirement_id: string
+  a_candidates: Array<{ case_index: number; reason: string }>
+  b_candidates: Array<{ case_index: number; reason: string }>
+}
+
+/** 确定性结构提示带原值，不能冒充模型语义评审或当前入库门禁。 */
+export interface CaseCompareFinding {
+  side: 'a' | 'b'
+  case_index: number
+  field: string
+  code: string
+  message: string
+  evidence: string
+}
+
+/** 只展示后台实际已知的生成条件，不比较跨协议思考计算量。 */
+export interface CaseCompareGenerationConfig {
+  prompt_version: string
+  temperature: number | null
+  reasoning_template_id: string | null
+  reasoning_effort: string | null
+  batches?: Array<{ title: string; target: number; max_tokens: number; attempts?: number }>
+  budget_policy?: string
+}
+
 /** AI 候选生成结果：items 为未落库候选，附带自检与裁剪信息。 */
 export interface CaseGenerateResult {
   /** 入队 ID 仅供人工采纳后关联记录，同步兼容响应可省略。 */
@@ -708,6 +784,7 @@ export interface CaseCompareScore {
   issues: string[]
 }
 
+/** 单侧的原始候选、错误及实测元数据，不用另一侧成功填补本侧缺失事实。 */
 export interface CaseCompareRun {
   profile_id: string
   profile_name: string
@@ -719,13 +796,18 @@ export interface CaseCompareRun {
   checks: TestCaseCheck[]
   dropped: CaseGenerateResult['dropped']
   usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number }
+  /** 旧记录或供应商没有完整实测用量时不得显示成零消耗。 */
+  usage_available?: boolean
+  generation_config?: CaseCompareGenerationConfig
 }
 
+/** 完整对比沿用旧结构字段，新工作台增量只提供对照和人工检索线索。 */
 export interface CaseCompareResult {
   /** 两侧候选归属同一对比作业，不将它当成用例集身份。 */
   jobId?: string
   sourceTruncated: boolean
   runs: CaseCompareRun[]
+  snapshot?: CaseCompareSnapshot
   comparison: {
     winner: 'a' | 'b' | 'tie' | null
     summary: string
@@ -733,6 +815,9 @@ export interface CaseCompareResult {
     shared_points: string[]
     only_a: string[]
     only_b: string[]
+    alignment_rows?: CaseCompareAlignment[]
+    requirement_links?: CaseCompareRequirementLink[]
+    quality_findings?: CaseCompareFinding[]
   }
 }
 

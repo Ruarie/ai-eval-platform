@@ -109,6 +109,7 @@ const quickLinks = [
   { label: '智能体', url: '/agent' },
   { label: '用例', url: '/cases' },
   { label: '生成记录', url: '/cases?view=records' },
+  { label: '模型用例对比', url: '/model-compare' },
   { label: '历史报告', url: '/reports' },
 ]
 

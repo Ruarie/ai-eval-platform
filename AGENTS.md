@@ -1,6 +1,8 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
+> 版本：V2.67 ｜ 审查日期：2026-12-04（同需求双模型用例工作台：只读准备本人原文与码点证据，确认规则后复用 Worker 对比队列；两侧统一来源/策略/条数/提示，消费时复查真实账号和当前个人模型授权，当前连接不持久化。完整八字段/真实扩展与保守一对一对照，编号/词面只作线索、预期文字不同不自动判冲突；人工覆盖须关联具体用例，失败侧保持未知。逐条选取最多 80 条保存新草稿，不继承结构分/人工判断、不绕过入库门禁；来源/乱序/单飞/不确定保存/历史裁剪/已有采纳保护，修复第 81 条被拒绝后原生复选框仍假勾选。正文 16px、明暗/手机与对比度门禁。旧 benchmark 只读深链保留，默认新工作台，用例页新页打开保护原草稿。契约见 API V2.83、PRD V1.79、设计 V1.21；Agent V1.7.22、运行时 Skill/MCP 不变，无 WS/数据库增量或迁移。最终隔离验证见文末与双模型对比验证报告；未提交、推送或部署，未调用真实模型或改生产配置/凭据/业务数据。）
+>
 > 版本：V2.66 ｜ 审查日期：2026-12-04（用例质量看板优化：四项生成/入库概览与历史评审分层，成功占比不作模型评级、AI 分不冒充当前版本门禁；明确全员 Task 样本、1000 次聚合上限、最近 50 条局部筛选和 UTC 创建日/累计确认口径。生成/确认独立双柱共用尺度，零点不画假活动，确认超过生成不裁剪，完整 7/30/90 天可滚动及键盘选日；失败运行也可下钻记录，集合深链独立编码。旧快照、请求乱序、同区间刷新单飞及卸载保护，正文/表格/输入 16px 与明暗语义色。契约见 PRD V1.78、设计 V1.20；API V2.82、Agent V1.7.22 不变，无 REST/WS/数据库增量或迁移，不改后端统计、模型、Skill/MCP 或入库门禁。最终前端 typecheck/build、203/203 单测、lint 0 error/65 条存量 warning、CI=1 E2E 279/279 与既有指标 API 专项 5/5 通过；隔离样例不访问生产或真实模型，未提交、推送或部署。）
 >
 > 版本：V2.65 ｜ 审查日期：2026-12-04（发布回归稳定性：PR #397 首轮前端浏览器门禁 255/256，追加保存重试场景在真实保存请求尚未到达时读取请求体失败。夹具注入 250ms 延迟先复现，再改为等待真实 `source_job_id` 请求、最近采纳关联和候选关闭，保留恰好两次保存及两条用例、不重复追加断言；延迟场景连续 3 次通过、生成记录专项 20/20，typecheck/build、195/195 单测与 lint 0 error/65 条存量 warning 通过。仅修改测试和验证文档，不改业务、接口、模型、迁移或质量门禁。当前实际工作流按路径运行 PR CI；发布须核对当前头提交的 PR 门禁、主干 CI、Deploy 与线上实际版本，不将测试通过或已推送当作已上线。未改生产配置、凭据或业务数据。）
@@ -221,6 +223,7 @@
 | 用例评审与版本 | MVP 已交付：人工评审请求/结论/评论、AI 历史、版本快照/diff/回滚新草稿；评审状态独立于 status | `backend/api/app/routers/case_reviews.py`、`backend/shared/case_review.py` |
 | 用例质量看板 | MVP 已交付：运行/生成/确认/采纳率/成功率/AI 均分与按天/模型/状态/模块分布；只读聚合 | `backend/api/app/routers/metrics.py`、`frontend/src/views/CasegenQuality.vue` |
 | 用例生成记录 | 用例页侧面板统一查询全员 testcase 任务和本人的页面生成/对比/评审，服务端筛选分页；真实结果恢复、二次确认重试、停用历史只读与旧链接兼容；不合并执行队列、不自动采纳或入库 | `backend/api/app/services/generation_records.py`、`frontend/src/components/drawers/GenerationRecordsDrawer.vue` |
+| 双模型用例对比 | 同需求/确认规则/策略/上限/提示下双侧生成，完整八字段与真实扩展对照、原文关联线索、页面人工覆盖及逐条合并新草稿；不自动判胜、合并分支或入库，旧 benchmark 只读保留 | `backend/shared/case_compare_workbench.py`、`case_preview.py`、`backend/worker/app/case_ai.py`、`frontend/src/components/compare/` |
 | 需求变更分析 | MVP 已交付：基线版本链、版本 diff、受影响用例集/用例；只读分析，不自动改用例 | `backend/api/app/requirement_change_service.py`、`frontend/src/components/drawers/RequirementCoverageDrawer.vue` |
 | 用例资产库 | MVP 已交付：确认物化、跨集合检索、标签、文本查重、历史回填；不做自动合并/复制 | `backend/api/app/case_asset_service.py`、`frontend/src/views/CaseAssets.vue` |
 | 站内通知 | MVP 已交付：任务生成/失败、评审指派/结论通知；顶栏未读与通知页；无外发渠道 | `backend/api/app/notification_service.py`、`frontend/src/components/notifications/NotificationBell.vue` |
@@ -571,3 +574,18 @@ except AppError as exc:
 最终隔离验证：前端 typecheck/build 通过，单测 203/203，lint 0 error/65 条存量 warning；`CI=1 npm run test:e2e` 全量 279/279（5.8 分钟，包含质量页 23 项和既有工作台回归）。专项首轮 24/25 的唯一失败是测试把 `innerText` 排版换行与 `textContent` 比较；改为完整 `textContent` 快照，不弱化汇总不变断言。连点刷新先复现重复请求，再加 handler 单飞保护；搜索、单飞和两种乱序场景各重复 3 次，12/12 通过，最终全量覆盖修正。既有后端指标契约专项 `test_casegen_metrics.py` 5/5 通过，本轮未重跑 API/Worker 全量，不将旧测试数量列作本轮结果。桌面/手机和明暗主题核对 16px 正文、实际 alpha 合成对比度 ≥4.5:1、内部滚动和无页面横向溢出；独立浏览器再次核对浅色运行区及深色手机完整 90 天、Home/End 和真实零点，无 `/api/` 资源请求或浏览器错误。浏览器和本轮临时预览已关闭。未提交、推送或部署，不改生产配置/凭据/业务数据，不把隔离样例当成线上视觉或真实模型质量验收。
 
 发布前补充验证（用户随后授权提交、推送及部署）：API 隔离全量 2859 passed/92 skipped、Worker 89 passed/1 skipped，API/shared 与 Worker/shared ruff 通过；两套测试使用临时数据目录和独立 SQLite、回环 Redis 故障端口，不连接生产数据库或服务。迁移链唯一 head `f1a2b3c4d5e6`。上文未发布与未重跑后端全量为开发验收时的快照，不代表后续发布状态；本次发布须按当前头提交的 PR 门禁、合并提交的主干 CI、Deploy 及线上前端构建版本逐项核对，不绕过门禁或改生产配置/凭据/业务数据。
+
+## V2.67 修改代码文件与作用清单（2026-12-04）
+
+- `backend/shared/case_compare_workbench.py`：原文索引/码点区间、严格证据限额、完整保守对齐、原文检索线索与带原值的结构提示。
+- `backend/shared/case_preview.py`：两侧共享确认规则按实际批次注入、来源/统一条件快照、已收束实际参数与完整用量标志，旧结构对比接口兼容。
+- `backend/api/app/routers/cases.py`、`schemas/cases.py`、`schemas/__init__.py`、`services/generation_records.py`：只读来源准备、来源指纹/规则入队与重试校验、安全历史投影及坏/重复/超量证据剔除。
+- `backend/worker/app/case_ai.py`：真实发起账号和当前两模型授权复查、来源证据复核、实际模型归因；地址/密钥仅内存使用，不写入结果。
+- `frontend/src/components/compare/{ModelCaseCompareWorkbench,CompareCaseCard}.vue`、`utils/modelCaseCompare.ts`、`styles/views/model-case-compare.css`：三分区、八字段/扩展/全文、人工覆盖依据、完整分支选择、受控复选框、异步/保存保护与明暗/手机布局。
+- `frontend/src/views/{ModelCompare,HistoricalModelCompare,Cases}.vue`、`layouts/MainLayout.vue`、`components/search/GlobalSearch.vue`、`components/drawers/GenerationRecordsDrawer.vue`、`api/{http,types}.ts`：默认工作台、旧只读历史与本人恢复、可停止页面等待、导航和新页打开保护原草稿。
+- API/Worker 的 `test_model_case_compare_workbench.py`、前端 `modelCaseCompare.test.mjs`、`model-case-compare-fixture.html`、`e2e/modelCaseCompare.spec.ts`：真实原文/权限/完整分支/用量/入库边界、隔离真实 ORM 和真实壳层纯内存交互/布局。
+- `docs/AI测试与评估平台-API.md`、`AI测试与评估平台-PRD.md`、`AI测试与评估平台-设计规范.md`、`AI测试与评估平台-双模型对比验证报告.md` 与本指南：产品/API/展示契约、边界和实际验证；Agent 文档、运行时 Skill/MCP 不变。
+
+最终隔离门禁：API 全量 2903 passed/92 skipped（新增专项 44/44），Worker 全量 100 passed/1 skipped（新增专项 11/11），API/shared 与 Worker/shared ruff 通过；前端 typecheck/build、214/214 单测通过，lint 0 error/65 条存量 warning。对比专项最终 28/28，固定代码后完整 `CI=1 npm run test:e2e` 307/307（6.4 分钟）通过。部署单测 39/39，迁移链仍唯一 head `f1a2b3c4d5e6`，本轮无迁移，`git diff --check` 通过。原 25 项首轮的菜单/标签定位失败修正后 25/25；追加上限回归发现第 81 条假勾选，修正受控输入后 28/28，不延长超时、跳过或弱化业务断言。首次全量 306 passed/1 timeout，公共客户端补注释触发开发页面重载，旧用例弹窗保存测试的调用日志明确记录导航后草稿状态重置；不改业务/旧断言，固定代码后该场景连续 3 次通过，再跑全量 307/307。独立浏览器实际核对新工作台及旧 benchmark 深链/返回，后者没有写请求、模型调用或实际 `/api/` 资源请求；所有本轮浏览器和 5273/5274 预览已结束。不改生产配置/凭据/业务数据，未提交、推送或部署，未调用真实模型；隔离回归不作模型语义质量或上线证据。
+
+发布授权补充：用户在上述开发验收后明确授权提交、推送及部署。未发布说明为开发验收时的快照；发布须经功能分支 PR、当前头提交门禁、合并提交主干 CI、Deploy 与线上实际构建版本逐项核对。仅发布本轮已验证的双模型用例对比改动，不改生产配置、凭据或业务数据，不将隔离回归宣称为真实模型质量评测。
