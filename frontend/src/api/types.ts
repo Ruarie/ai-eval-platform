@@ -1642,7 +1642,7 @@ export interface Report {
   k?: number
   modes?: Array<'naive' | 'local' | 'global' | 'hybrid'>
   rag_scores?: RagScores
-  degraded?: {
+  degraded?: boolean | {
     mode: string
     pp: number
   }

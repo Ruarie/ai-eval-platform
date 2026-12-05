@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>用例资产隔离验收</title></head>
+<body>
+  <div id="app"></div>
+  <script type="module">
+    import { createApp, h } from 'vue'
+    import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
+    import naive, { NDialogProvider, NMessageProvider } from 'naive-ui'
+    import CaseAssets from '../src/views/CaseAssets.vue'
+    import '../src/styles/tokens.css'
+    import '../src/styles/base.css'
+    // 挂载真实页面和 HTTP 客户端；每个业务响应由浏览器测试拦截，不访问生产。
+    const router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/case-assets', component: CaseAssets },
+      { path: '/cases', component: { template: '<div>用例工作台</div>' } },
+    ] })
+    const app = createApp({ render: () => h(NMessageProvider, {}, { default: () => h(NDialogProvider, {}, { default: () => h(RouterView) }) }) })
+    window.__assetRouter = router
+    router.push('/case-assets').then(() => app.use(router).use(naive).mount('#app'))
+  </script>
+</body>
+</html>

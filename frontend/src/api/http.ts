@@ -1841,9 +1841,11 @@ export const api = {
 
   // 9. 报告管理
   reports: {
-    async list(params: { offset?: number; limit?: number } = {}): Promise<{ items: ReportListItem[]; total: number }> {
+    async list(params: { offset?: number; limit?: number; kind?: string; task_id?: string } = {}): Promise<{ items: ReportListItem[]; total: number }> {
       if (getDataMode() === 'mock') {
-        const rows = Object.values(mockStore.reports).sort((a, b) => b.created_at.localeCompare(a.created_at))
+        const rows = Object.values(mockStore.reports)
+          .filter(row => (!params.kind || row.kind === params.kind) && (!params.task_id || row.task_id === params.task_id))
+          .sort((a, b) => b.created_at.localeCompare(a.created_at))
         const offset = params.offset || 0
         return { items: rows.slice(offset, offset + (params.limit || 20)), total: rows.length }
       }

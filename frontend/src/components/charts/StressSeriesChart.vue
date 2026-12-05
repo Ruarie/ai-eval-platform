@@ -17,42 +17,48 @@ const props = defineProps<{
 
 const chartRef = ref<HTMLDivElement | null>(null)
 let chart: echarts.ECharts | null = null
+let themeObserver: MutationObserver | null = null
+let resizeObserver: ResizeObserver | null = null
 
 function buildOption() {
   const labels = props.series.map(p => p.ts)
+  const style = chartRef.value ? getComputedStyle(chartRef.value) : null
+  const textColor = style?.getPropertyValue('--text-secondary').trim() || '#4b5563'
+  const borderColor = style?.getPropertyValue('--border-subtle').trim() || '#e5e7eb'
   return {
-    tooltip: { trigger: 'axis' },
+    tooltip: { trigger: 'axis', textStyle: { fontSize: 16 } },
     legend: {
       bottom: 0,
-      textStyle: { fontFamily: 'JetBrains Mono, monospace', fontSize: 11, color: '#6B7280' },
+      textStyle: { fontFamily: 'JetBrains Mono, monospace', fontSize: 16, color: textColor },
     },
-    grid: { left: 48, right: 56, top: 16, bottom: 48 },
+    grid: { left: 65, right: 70, top: 28, bottom: 64 },
     xAxis: {
       type: 'category',
       data: labels,
-      axisLine: { lineStyle: { color: '#E5E7EB' } },
-      axisLabel: { fontFamily: 'JetBrains Mono, monospace', fontSize: 11 },
+      axisLine: { lineStyle: { color: borderColor } },
+      axisLabel: { fontFamily: 'JetBrains Mono, monospace', fontSize: 16, color: textColor },
     },
     yAxis: [
       {
         type: 'value',
         name: 'QPS',
         position: 'left',
-        splitLine: { lineStyle: { color: '#EEF2F2' } },
-        axisLabel: { fontFamily: 'JetBrains Mono, monospace', fontSize: 11 },
+        nameTextStyle: { fontSize: 16, color: textColor },
+        splitLine: { lineStyle: { color: borderColor } },
+        axisLabel: { fontFamily: 'JetBrains Mono, monospace', fontSize: 16, color: textColor },
       },
       {
         type: 'value',
         name: 'P99 (ms)',
         position: 'right',
         splitLine: { show: false },
-        axisLabel: { fontFamily: 'JetBrains Mono, monospace', fontSize: 11 },
+        nameTextStyle: { fontSize: 16, color: textColor },
+        axisLabel: { fontFamily: 'JetBrains Mono, monospace', fontSize: 16, color: textColor },
       },
       {
         // 错误率隐藏轴：数值小（%），仅参与 tooltip 与曲线映射
         type: 'value',
         show: false,
-        max: 2,
       },
     ],
     series: [
@@ -84,7 +90,7 @@ function buildOption() {
         smooth: true,
         symbolSize: 5,
         // 契约中 error_rate 为小数比率，图上按百分比呈现
-        data: props.series.map(p => +(((p.error_rate ?? 0) * 100)).toFixed(2)),
+        data: props.series.map(p => typeof p.error_rate === 'number' && Number.isFinite(p.error_rate) ? +((p.error_rate * 100).toFixed(2)) : null),
         lineStyle: { color: '#EF4444', width: 1.8 },
         itemStyle: { color: '#EF4444' },
         areaStyle: { color: '#EF4444', opacity: 0.1 },
@@ -104,16 +110,25 @@ function handleResize() {
   chart?.resize()
 }
 
-onMounted(render)
+onMounted(() => {
+  render()
+  // 跟随明暗主题变化重绘画布，避免固定浅色文字落在深色背景上。
+  themeObserver = new MutationObserver(render)
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  if (typeof ResizeObserver !== 'undefined' && chartRef.value) {
+    resizeObserver = new ResizeObserver(handleResize)
+    resizeObserver.observe(chartRef.value)
+  } else window.addEventListener('resize', handleResize)
+})
 watch(() => props.series, render, { deep: true })
 onBeforeUnmount(() => {
+  themeObserver?.disconnect()
+  resizeObserver?.disconnect()
   window.removeEventListener('resize', handleResize)
   chart?.dispose()
   chart = null
 })
 
-// 窗口尺寸变化时自适应
-window.addEventListener('resize', handleResize)
 </script>
 
 <style scoped>
