@@ -42,8 +42,8 @@ def test_parse_falls_back_to_context_string():
     assert answer == "答案"
     assert items == [{
         "chunk_id": "context",
-        "doc_id": "context",
-        "doc_name": "context",
+        "doc_id": None,
+        "doc_name": "",
         "text": "整段上下文",
         "similarity": None,
     }]

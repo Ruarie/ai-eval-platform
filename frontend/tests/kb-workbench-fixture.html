@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>知识库工作台隔离验收</title></head>
+<body>
+  <div id="app"></div>
+  <script type="module">
+    import { createApp, defineComponent, h, reactive } from 'vue'
+    import { createPinia } from 'pinia'
+    import { createMemoryHistory, createRouter } from 'vue-router'
+    import naive from 'naive-ui'
+    import App from '../src/App.vue'
+    import MainLayout from '../src/layouts/MainLayout.vue'
+    import Kb from '../src/views/Kb.vue'
+    import http, { api } from '../src/api/http'
+    import { useAuthStore } from '../src/stores/auth'
+    import { useThemeStore } from '../src/stores/theme'
+    import { kbCatalog, kbDocuments, kbChunks, kbGoldQas, kbGraph, kbQueryResult } from '../src/utils/kbWorkbench'
+    import '../src/styles/tokens.css'
+    import '../src/styles/base.css'
+    import '../src/styles/motion.css'
+
+    const params = new URLSearchParams(location.search)
+    localStorage.setItem('data-theme', params.get('theme') === 'dark' ? 'dark' : 'light')
+    localStorage.setItem('ae_data_mode', 'live')
+    let user = reactive({ id: 'kb-fixture-member', username: '隔离知识库成员', display_name: '隔离知识库成员', role: 'member',
+      disabled: false, must_change_password: false, email: null, created_at: '2026-12-04T00:00:00Z', last_login_at: null, last_login_ip: null })
+    const state = reactive({ autoComplete: params.get('auto') !== '0', mounted: true,
+      uploadStatus: 'indexing', uploadReason: 'PDF 未提取到文字层；暂不支持 OCR', candidateTruncated: true })
+    const calls = [], requests = [], pending = new Map()
+    const databases = [
+      { id: 'kb-a', name: '账户与退款知识库', kind: 'lightrag', is_core: false, doc_count: 45, owner: '隔离知识库成员', created_at: '2026-12-04T00:00:00Z' },
+      { id: 'kb-b', name: '订单业务知识库', kind: 'lightrag', is_core: false, doc_count: 1, owner: '隔离知识库成员', created_at: '2026-12-04T00:00:00Z' },
+      { id: 'kb-external', name: '外部业务知识库', kind: 'external_chat', is_core: false, doc_count: null, profile_id: 'external-unit-profile', owner: '', created_at: null },
+    ]
+    const documents = {
+      'kb-a': Array.from({ length: 45 }, (_, i) => ({ doc_id: `a-doc-${String(i + 1).padStart(2, '0')}`,
+        filename: i === 0 ? '账户登录与退款规则.md' : `业务规则-${String(i + 1).padStart(2, '0')}.md`,
+        status: i === 1 ? 'failed' : i === 2 ? (params.get('indexing') === '1' ? 'indexing' : 'paused_by_engine') : 'indexed',
+        size: '12.0 KB', failure_reason: null, created_at: '2026-12-04T00:00:00Z' })),
+      'kb-b': [{ doc_id: 'b-doc-01', filename: '订单只读业务规则.md', status: 'indexed', size: '1 KB', failure_reason: null, created_at: '2026-12-04T00:00:00Z' }],
+    }
+    const golds = { 'kb-a': [{ id: 'gold-a', kb_id: 'kb-a', name: '已审核退款问答', version: 3, row_count: 8, owner: '隔离知识库成员' }], 'kb-b': [], 'kb-external': [] }
+
+    /** 真实组件使用纯内存正文样例；切块只模拟字符滑窗，不当作引擎索引。 */
+    const bodyFor = docId => `${docId} · 成功登录后可以查询退款进度。\n` + '退款到原支付账户，超时应按业务规则核对。\n'.repeat(60)
+    const chunksFor = call => {
+      const { docId, chunk_size = 512, overlap = 64 } = call.payload
+      const text = bodyFor(docId), items = []
+      const step = Math.max(1, chunk_size - overlap)
+      for (let start = 0; start < text.length && items.length < 200; start += step) {
+        const piece = text.slice(start, start + chunk_size)
+        items.push({ chunk_id: `${docId}#c${String(items.length + 1).padStart(2, '0')}`, doc_id: docId, text: piece, tokens: piece.length })
+      }
+      return { items }
+    }
+    const graphFor = kbId => ({ kb_id: kbId, engine: 'lightrag', truncated: false,
+      nodes: [
+        { id: '退款申请', entity_type: 'event', description: '退款业务对象，需核对业务来源。', degree: 1, doc_ids: [kbId === 'kb-a' ? 'a-doc-01' : 'b-doc-01'] },
+        { id: '到账', entity_type: 'data', description: '退款到账时长。', degree: 1, doc_ids: [] },
+      ], edges: [{ source: '退款申请', target: '到账', description: '退款按业务规则到账', weight: 1 }] })
+
+    /** 结构评分仅为样例，保留真实零与未知；不宣称模型质量。 */
+    const queryFor = call => {
+      const { query, mode = 'hybrid' } = call.payload
+      const external = call.kbId === 'kb-external', local = query.includes('兜底')
+      const matched = query.includes('参考命中') || query.includes('真实零')
+      const docId = call.kbId === 'kb-b' ? 'b-doc-01' : 'a-doc-01'
+      const evaluation = matched ? { match: 'exact', gold_qa_id: 'gold-a', gold_qa_name: '已审核退款问答', gold_qa_version: 3,
+        question: query, reference: query.includes('真实零') ? '未出现的参考答案' : '成功登录', expected_doc_ids: query.includes('真实零') ? ['missing-doc'] : [docId] }
+        : { match: query.includes('歧义') ? 'ambiguous' : 'none', expected_doc_ids: [] }
+      const items = query.includes('无召回') ? [] : [{ chunk_id: 'real-engine-hash', doc_id: external ? null : docId,
+        doc_name: external ? '' : '业务召回资料.md', text: bodyFor(docId).slice(0, 400), similarity: external ? null : 0,
+        hit: matched && !query.includes('真实零') }]
+      const score = query.includes('真实零') ? 0 : 1
+      return { query, mode, items, engine: external ? 'external_chat' : local ? 'local' : 'lightrag', degraded: local,
+        answer: external ? '外部服务的隔离答案，无实际模型调用。' : null, evaluation,
+        metrics: Object.fromEntries(['hit_rate', 'mrr', 'recall', 'contain'].map(key => [key, matched ? score : null])) }
+    }
+
+    /** 保存只改变夹具内存。未知/失败响应由测试指定，不向实际服务写入。 */
+    const sample = call => {
+      if (call.kind === 'catalog') return { items: databases.map(row => ({ ...row })) }
+      if (call.kind === 'docs') return { items: (documents[call.kbId] || []).map(row => ({ ...row })) }
+      if (call.kind === 'chunks') return chunksFor(call)
+      if (call.kind === 'gold') return { items: (golds[call.kbId] || []).map(row => ({ ...row })) }
+      if (call.kind === 'graph') return graphFor(call.kbId)
+      if (call.kind === 'query') return queryFor(call)
+      if (call.kind === 'generate') return { items: [{ question: '退款如何核实？', reference: '成功登录后可以查询退款进度。', expected_doc_ids: [call.kbId === 'kb-a' ? 'a-doc-01' : 'b-doc-01'] }], source_truncated: state.candidateTruncated }
+      if (call.kind === 'create') {
+        const row = { id: `kb-created-${calls.indexOf(call)}`, ...call.payload, doc_count: call.payload.kind === 'lightrag' ? 0 : null, is_core: false, owner: '隔离知识库成员' }
+        databases.unshift(row); documents[row.id] = []; golds[row.id] = []; return row
+      }
+      if (call.kind === 'core') {
+        databases.forEach(row => { row.is_core = row.id === call.kbId })
+        return { ...databases.find(row => row.id === call.kbId) }
+      }
+      if (call.kind === 'uploadDoc') {
+        const row = { doc_id: `uploaded-${calls.indexOf(call)}`, filename: call.payload.filename, size: '1 KB', status: state.uploadStatus,
+          failure_reason: state.uploadStatus === 'failed' ? state.uploadReason : null, created_at: '2026-12-04T00:00:00Z' }
+        documents[call.kbId].push(row); return { ...row }
+      }
+      if (call.kind === 'deleteDoc') {
+        documents[call.kbId] = documents[call.kbId].filter(row => row.doc_id !== call.payload.docId); return {}
+      }
+      if (call.kind === 'uploadGold') {
+        const old = golds[call.kbId].find(row => row.name === call.payload.name)
+        const row = { id: old?.id || `gold-created-${calls.indexOf(call)}`, kb_id: call.kbId, name: call.payload.name, version: (old?.version || 0) + 1,
+          row_count: 1, owner: '隔离知识库成员' }
+        golds[call.kbId] = [...golds[call.kbId].filter(item => item.id !== row.id), row]; return row
+      }
+      throw new Error('未登记的内存调用')
+    }
+    const reply = (index, value) => { const request = pending.get(index); if (request) { pending.delete(index); request.resolve(value) } }
+    const complete = (index, override) => { if (pending.has(index)) reply(index, override === undefined ? sample(calls[index]) : override) }
+    const fail = (index, message = '隔离请求失败', status = 502) => {
+      const request = pending.get(index)
+      if (request) { pending.delete(index); request.reject({ message, status }) }
+    }
+    /** 刻意忽略取消：用独立承诺验证页面代数，不能依赖 Axios 恰好丢掉旧响应。 */
+    const request = (kind, kbId = '', payload = {}) => new Promise((resolve, reject) => {
+      const index = calls.length
+      calls.push({ kind, kbId, payload: structuredClone(payload) }); pending.set(index, { resolve, reject })
+      if (state.autoComplete) setTimeout(() => complete(index), 80)
+    })
+    api.kb.list = async () => kbCatalog(await request('catalog'))
+    api.kb.listDocs = async id => kbDocuments(await request('docs', id))
+    api.kb.getDocChunks = async (id, docId, options) => kbChunks(await request('chunks', id, { ...options, docId }))
+    api.kb.getGoldQA = async id => kbGoldQas(await request('gold', id), id)
+    api.kb.query = async (id, body) => kbQueryResult(await request('query', id, body))
+    api.kb.getGraph = async id => kbGraph(await request('graph', id), id)
+    api.kb.generateGoldQA = async (id, maxCount) => request('generate', id, { maxCount })
+    api.kb.create = async body => request('create', '', body)
+    api.kb.update = async (id, body) => request('core', id, body)
+    api.kb.deleteDoc = async (id, docId) => request('deleteDoc', id, { docId })
+    api.kb.uploadDoc = async (id, file) => request('uploadDoc', id, { filename: file.name, size: file.size })
+    api.kb.uploadGoldQA = async (id, file, name) => request('uploadGold', id, { filename: file.name, name, text: await file.text() })
+
+    /** 壳层的既有只读加载也全部在内存响应；未知路径/写请求一律拒绝。 */
+    http.defaults.adapter = async config => {
+      const pathname = new URL(config.url, location.origin).pathname
+      requests.push({ method: config.method, pathname })
+      if (config.method !== 'get') throw new Error('未登记的实际写请求已阻止')
+      let data
+      if (pathname === '/api/auth/me') data = user
+      else if (pathname === '/api/notifications/unread-count') data = { unread: 0 }
+      else if (pathname === '/api/notifications') data = { items: [], total: 0, unread: 0 }
+      else if (pathname === '/api/profiles') data = { items: [{ id: 'unit-chat', name: '隔离 Chat 档', protocol: 'openai_chat', model: 'unit-model' }], total: 1 }
+      else if (pathname === '/api/admin/settings') data = { agent_profile_id: null }
+      else throw new Error(`未登记的隔离读取：${pathname}`)
+      return { data, status: 200, statusText: 'OK', headers: {}, config }
+    }
+    const Preview = defineComponent({ setup: () => () => state.mounted ? h('div', {}, [
+      h('p', { class: 'kb-fixture-note' }, '隔离布局样例 · 不连接生产知识库或真实模型'), h(Kb),
+    ]) : h('p', '知识库组件已卸载') })
+    const Destination = defineComponent({ setup: () => () => h('p', '知识库导航目标（隔离样例）') })
+    const router = createRouter({ history: createMemoryHistory(), routes: [
+      { path: '/', component: MainLayout, children: [
+        { path: '', redirect: '/kb' }, { path: 'kb', component: Preview, meta: { title: '知识库' } },
+        { path: 'agent', component: Destination, meta: { title: '智能体' } },
+      ] },
+    ] })
+    const pinia = createPinia(), app = createApp(App).use(pinia).use(naive).use(router)
+    const auth = useAuthStore(pinia); auth.user = user; auth.loaded = true
+    const theme = useThemeStore(pinia); theme.apply()
+    await router.isReady(); await router.replace('/kb' + (params.get('kb') ? '?kb_id=' + params.get('kb') : ''))
+    app.mount('#app')
+    window.__kbFixture = { state, calls, requests, pending, reply, complete, fail,
+      navigate: path => router.push(path), route: () => router.currentRoute.value.fullPath,
+      setTheme: value => { theme.mode = value; theme.apply() },
+      setUser: patch => { user = reactive({ ...user, ...patch }); auth.user = user },
+      documents, graphFor, queryFor, sample,
+    }
+  </script>
+  <style>.kb-fixture-note { color: var(--text-secondary); font-size: var(--font-size-base); margin: 0 0 12px; }</style>
+</body>
+</html>

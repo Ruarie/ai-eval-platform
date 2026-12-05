@@ -14,6 +14,7 @@
 
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -46,6 +47,10 @@ MAX_GRAPH_LIMIT = 2000
 # 单次请求携带的文档 ID 上限：避免整库删除/状态回读被服务端或代理截断。
 DOC_BATCH_SIZE = 50
 STATUS_BATCH_SIZE = 200
+
+
+class KbRetrievalError(RuntimeError):
+    """不可用兜底的检索故障，只携带安全说明，不保存上游原文或凭据。"""
 
 
 def _lightrag_base_url() -> str:
@@ -108,8 +113,24 @@ def _lightrag_post(path: str, payload: dict, timeout: float) -> dict | None:
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError, ValueError):
+            data = json.loads(resp.read().decode("utf-8"))
+            # HTTP 成功的 null 根也是坏响应，不能与“引擎不可达”的 None 混为一谈。
+            if path == "/query" and not isinstance(data, dict):
+                raise KbRetrievalError("LightRAG 检索响应格式无效，请稍后重试")
+            return data
+    except urllib.error.HTTPError as exc:
+        # 检索 4xx 是授权/参数错误，而不是引擎不可达；不得伪装为本地检索成功。
+        if path == "/query" and 400 <= exc.code < 500:
+            logger.warning("LightRAG 检索被拒绝 status=%d", exc.code)
+            raise KbRetrievalError("LightRAG 检索请求被拒绝，请检查服务授权或请求参数") from exc
+        logger.warning("LightRAG 调用失败 path=%s，由调用方按降级口径处理", path)
+        return None
+    except ValueError as exc:
+        if path == "/query":
+            raise KbRetrievalError("LightRAG 检索响应格式无效，请稍后重试") from exc
+        logger.warning("LightRAG 响应格式无效 path=%s", path)
+        return None
+    except (urllib.error.URLError, TimeoutError, OSError):
         # 只记录路径与结果，不打上游响应正文，避免把引擎细节或密钥带进日志。
         logger.warning("LightRAG 调用失败 path=%s，由调用方按降级口径处理", path)
         return None
@@ -197,21 +218,32 @@ def _try_lightrag(
     data = _lightrag_post("/query", payload, timeout=_query_timeout())
     if data is None:
         return None
+    if not isinstance(data, dict) or not isinstance(data.get("contexts"), list):
+        raise KbRetrievalError("LightRAG 检索响应格式无效，请稍后重试")
     items: list[dict] = []
-    for ctx in data.get("contexts") or []:
+    for ctx in data["contexts"]:
         if not isinstance(ctx, dict):
-            continue
-        chunk_id = str(ctx.get("id") or "")
-        if not chunk_id:
-            continue
-        # 适配层直接给出平台 doc_id；缺失时退化为按切块 ID 前缀解析（兼容旧数据）。
-        doc_id = str(ctx.get("doc_id") or "") or chunk_id.split("#", 1)[0]
+            raise KbRetrievalError("LightRAG 检索响应格式无效，请稍后重试")
+        chunk_id = ctx.get("id")
+        if not isinstance(chunk_id, str) or not chunk_id.strip():
+            raise KbRetrievalError("LightRAG 检索响应格式无效，请稍后重试")
+        if not isinstance(ctx.get("text", ""), str) or any(
+            ctx.get(field) is not None and not isinstance(ctx[field], str)
+            for field in ("doc_id", "doc_name")
+        ):
+            raise KbRetrievalError("LightRAG 检索响应格式无效，请稍后重试")
+        # 只兼容明确的旧平台 #cNN 预览标识；引擎 hash 不是文档 ID，缺失来源保持未知。
+        legacy_doc = re.fullmatch(r"(.+)#c\d+", chunk_id)
+        doc_id = ctx.get("doc_id") or (legacy_doc.group(1) if legacy_doc else "")
         # 适配层用同一 embedding 模型补算了余弦分数；拿不到时保持 None，
         # 前端显示占位符，绝不用 0 冒充真实相似度。
         raw_score = ctx.get("similarity")
         similarity = (
             round(float(raw_score), 4)
-            if isinstance(raw_score, int | float) and not isinstance(raw_score, bool)
+            if isinstance(raw_score, int | float)
+            and not isinstance(raw_score, bool)
+            # 先做范围判断，超大整数不交给浮点转换而触发 OverflowError。
+            and 0 <= raw_score <= 1 and math.isfinite(raw_score)
             else None
         )
         items.append(
@@ -223,7 +255,8 @@ def _try_lightrag(
                 "similarity": similarity,
             }
         )
-    return items
+    # 契约 Top-K 仍以请求为准，不能因畸形上游返回更多条而膨胀指标样本。
+    return items[:max(1, min(k, MAX_K))]
 
 
 def index_document(kb_id: str, doc_id: str, filename: str, text: str) -> dict:

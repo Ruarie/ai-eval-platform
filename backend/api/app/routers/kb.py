@@ -16,15 +16,17 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi import Request as FastApiRequest
+from shared.document_text import TEXT_FORMATS, DocumentTextError, extract_document_text
 from shared.kb import (
     MAX_GRAPH_LIMIT,
+    KbRetrievalError,
     chunk_text,
     compute_metrics,
     delete_documents,
     document_statuses,
     fetch_graph,
     index_document,
-    retrieve,
+    retrieve_with_source,
 )
 from sqlalchemy import func
 from sqlalchemy.orm import Session, defer
@@ -55,6 +57,7 @@ from ..schemas import (
     KbDocOut,
     KbGraphOut,
     KbOut,
+    KbQueryEvaluationOut,
     KbQueryIn,
     KbQueryItemOut,
     KbQueryOut,
@@ -341,8 +344,10 @@ async def upload_doc(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """上传文档：保存原始文件，并尽力提取 UTF-8/GBK 文本供切块与检索。"""
-    _get_kb_or_404(db, kb_id)
+    """保留原件并安全提取正文，受理索引不等于索引完成，失败明确返回。"""
+    kb = _get_kb_or_404(db, kb_id)
+    if kb.kind != "lightrag":
+        raise AppError(ErrorCode.VALIDATION, "外部 Chat 知识库不支持本地文档上传")
     filename = Path(file.filename or "").name
     if not filename:
         raise AppError(ErrorCode.VALIDATION, "文件名不能为空")
@@ -350,7 +355,7 @@ async def upload_doc(
     if not content:
         raise AppError(ErrorCode.VALIDATION, "文件不能为空")
     if len(content) > MAX_DOC_BYTES:
-        raise AppError(ErrorCode.VALIDATION, "单文件不能超过 20MB")
+        raise AppError(ErrorCode.VALIDATION, "单文件不能超过 20MiB")
 
     doc_id = uuid_str()
     storage_dir = Path(settings.data_dir) / "kb" / kb_id
@@ -359,7 +364,13 @@ async def upload_doc(
     # 同进程的所有 WS 与 REST 请求（上传高峰表现为整站卡顿）。
     await asyncio.to_thread(storage_dir.mkdir, parents=True, exist_ok=True)
     await asyncio.to_thread(storage_path.write_bytes, content)
-    text = await asyncio.to_thread(_decode_text, content)
+    failure_reason = None
+    try:
+        text = await asyncio.to_thread(_extract_kb_text, content, filename)
+    except DocumentTextError as exc:
+        text = ""
+        # 共享解析器的公开错误只含固定安全说明，不回显解析器原始异常。
+        failure_reason = str(exc)
     # 先记 indexing：真实索引由 LightRAG 适配服务异步完成，状态回读后再收敛。
     # 没有可用正文（二进制或解码失败）时直接 failed，不做乐观标记。
     doc_status = "indexing" if text else "failed"
@@ -401,6 +412,8 @@ async def upload_doc(
         # 适配服务只受理入队，故此处等待时间与文档体积无关。
         result = await asyncio.to_thread(index_document, kb_id, doc_id, filename, text)
         doc_status = result["status"]
+        if doc_status == "failed":
+            failure_reason = "LightRAG 未配置、不可用或拒绝受理，请检查服务后重新上传"
         try:
             # 只更新状态列：对象级赋值/refresh 会让该行整体重新加载。
             # synchronize_session=False 避免 update 反向同步会话对象时回表。
@@ -417,17 +430,28 @@ async def upload_doc(
         status=doc_status,
         size=_format_size(len(content)),
         created_at=created_at,
+        failure_reason=failure_reason,
     )
 
 
+def _extract_kb_text(content: bytes, filename: str) -> str:
+    """复用共享 Office/PDF 安全提取，文本兼容 GBK，但不接受二进制乱码。"""
+    if Path(filename).suffix.lower().lstrip(".") in TEXT_FORMATS:
+        text = _decode_text(content)
+        if not text:
+            raise DocumentTextError("文本编码无效或没有可读正文，请使用 UTF-8 文本重新上传")
+        content = text.encode("utf-8")
+    return extract_document_text(content, filename=filename)
+
+
 def _decode_text(content: bytes) -> str:
-    """尽力解码上传文档文本；均失败返回空串（文档状态置 failed）。"""
-    for encoding in ("utf-8", "gbk", "utf-8-sig"):
+    """兼容 UTF-8/BOM/GBK；控制字节和解码失败不当作有效文本。"""
+    for encoding in ("utf-8-sig", "gbk"):
         try:
             text = content.decode(encoding)
-            if encoding != "utf-8-sig":
-                return text
-            return text.lstrip("\ufeff")
+            if any(ord(char) < 32 and char not in "\t\r\n" for char in text):
+                return ""
+            return text
         except (UnicodeDecodeError, LookupError):
             continue
     return ""
@@ -615,21 +639,32 @@ def query_kb(
     answer = ""
     if kb.kind == "external_chat":
         answer, items = _query_external_chat(db, kb, user, body.query, body.k)
+        engine = "external_chat"
     elif kb.kind != "lightrag":
         raise AppError(ErrorCode.VALIDATION, "不支持的知识库类型")
     else:
-        items = retrieve(db, kb_id, body.query, mode=body.mode, k=body.k)
+        try:
+            items, engine = retrieve_with_source(db, kb_id, body.query, mode=body.mode, k=body.k)
+        except KbRetrievalError as exc:
+            raise AppError(ErrorCode.UPSTREAM, str(exc)) from exc
 
-    expected, reference = _match_gold_qa(db, kb_id, body.query)
+    evaluation = _query_evaluation(db, kb_id, body.query)
+    expected, reference = evaluation.expected_doc_ids, evaluation.reference or ""
     expected_set = set(expected)
     metrics = compute_metrics(items, expected, reference)
     if answer and reference and reference in answer:
         metrics = {**metrics, "contain": 1.0}
+    if not expected:
+        metrics.update(dict.fromkeys(("hit_rate", "mrr", "recall")))
+    if not reference:
+        metrics["contain"] = None
     reranked = [item["chunk_id"] for item in items]
     out_items = [
         KbQueryItemOut(
             chunk_id=item["chunk_id"],
-            doc_name=item.get("doc_name") or item.get("doc_id", ""),
+            doc_id=item.get("doc_id") or None,
+            # 外部上下文可没有文档来源，空名称仍是可读结果，不能把 None 交给字符串契约。
+            doc_name=item.get("doc_name") or item.get("doc_id") or "",
             similarity=item.get("similarity"),
             text=item.get("text", ""),
             hit=bool(expected_set) and item.get("doc_id") in expected_set,
@@ -643,6 +678,9 @@ def query_kb(
         reranked_ids=reranked,
         answer=answer or None,
         metrics=metrics,
+        engine=engine,
+        degraded=engine == "local",
+        evaluation=evaluation,
     )
 
 
@@ -674,23 +712,45 @@ def get_kb_graph(
 
 
 def _match_gold_qa(db: Session, kb_id: str, query: str) -> tuple[list[str], str]:
-    """查找与该查询最匹配的黄金 QA 行（先精确后包含），返回期望文档与参考。"""
-    qas = db.query(GoldQa).filter(GoldQa.kb_id == kb_id).all()
-    qa_ids = [qa.id for qa in qas]
-    if not qa_ids:
-        return [], ""
-    rows = db.query(GoldQaItem).filter(GoldQaItem.gold_qa_id.in_(qa_ids)).all()
-    exact = [r for r in rows if r.question.strip() == query.strip()]
-    target = exact[0] if exact else None
-    if target is None:
-        for r in rows:
-            q = r.question.strip()
-            if q and (q in query or query in q):
-                target = r
-                break
-    if target is None:
-        return [], ""
-    return list(target.expected_doc_ids or []), target.reference or ""
+    """保留旧调用形态；歧义匹配不能任意选一行作为评估真值。"""
+    evaluation = _query_evaluation(db, kb_id, query)
+    return evaluation.expected_doc_ids, evaluation.reference or ""
+
+
+def _query_evaluation(db: Session, kb_id: str, query: str) -> KbQueryEvaluationOut:
+    """只读当前库金标；精确优先，依据有冲突时指标未知，并返回真实来源。"""
+    rows = (
+        db.query(
+            GoldQaItem.question, GoldQaItem.reference, GoldQaItem.expected_doc_ids,
+            GoldQa.id.label("qa_id"), GoldQa.name.label("qa_name"), GoldQa.version,
+        )
+        .join(GoldQa, GoldQaItem.gold_qa_id == GoldQa.id)
+        .filter(GoldQa.kb_id == kb_id)
+        .order_by(GoldQa.created_at.desc(), GoldQa.id, GoldQaItem.row_no, GoldQaItem.id)
+        .all()
+    )
+    question = query.strip()
+    exact = [row for row in rows if row.question.strip() == question]
+    matches = exact or [
+        row for row in rows
+        if row.question.strip() and (row.question.strip() in question or question in row.question.strip())
+    ]
+    if not matches:
+        return KbQueryEvaluationOut()
+    # 相同参考和相同文档集合可视作同一依据；不同问题的包含匹配仍为歧义。
+    fingerprints = {
+        (row.question.strip(), (row.reference or "").strip(), tuple(sorted(set(_parse_expected(row.expected_doc_ids)))))
+        for row in matches
+    }
+    if len(fingerprints) > 1:
+        return KbQueryEvaluationOut(match="ambiguous")
+    target = matches[0]
+    return KbQueryEvaluationOut(
+        match="exact" if exact else "contains",
+        gold_qa_id=target.qa_id, gold_qa_name=target.qa_name, gold_qa_version=target.version,
+        question=target.question, reference=(target.reference or "").strip() or None,
+        expected_doc_ids=list(dict.fromkeys(_parse_expected(target.expected_doc_ids))),
+    )
 
 
 # ─── 黄金 QA ─────────────────────────────────────────────────────────────
@@ -854,10 +914,15 @@ async def upload_gold_qa(
     _get_kb_or_404(db, kb_id)
     if not name.strip():
         raise AppError(ErrorCode.VALIDATION, "黄金 QA 名称不能为空")
-    content = await file.read()
+    if Path(file.filename or "").suffix.lower() not in {".json", ".jsonl", ".csv"}:
+        raise AppError(ErrorCode.VALIDATION, "黄金 QA 仅支持 JSON、JSONL 或 CSV 文件")
+    content = await file.read(MAX_DOC_BYTES + 1)
     if not content:
         raise AppError(ErrorCode.VALIDATION, "文件不能为空")
-    rows = _parse_gold_qa(content, filename=file.filename or "")
+    if len(content) > MAX_DOC_BYTES:
+        raise AppError(ErrorCode.VALIDATION, "黄金 QA 文件不能超过 20MiB")
+    # 解码和解析大文件离开事件循环，仍只在返回后使用当前请求的数据库会话。
+    rows = await asyncio.to_thread(_parse_gold_qa, content, filename=file.filename or "")
     if not rows:
         raise AppError(ErrorCode.VALIDATION, "未解析到任何有效行")
     if len(rows) > MAX_GOLD_QA_ROWS:
@@ -912,28 +977,41 @@ def _parse_gold_qa(content: bytes, filename: str = "") -> list[dict]:
     支持 JSONL（每行一个对象）、CSV（表头 question/reference/expected_doc_ids）、
     JSON（对象数组）。expected_doc_ids 可为数组、JSON 字符串或分号分隔串。
     """
-    text = content.decode("utf-8-sig", errors="replace")
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise AppError(ErrorCode.VALIDATION, "黄金 QA 文件编码无效，请使用 UTF-8") from exc
     stripped = text.strip()
     if not stripped:
         return []
     suffix = Path(filename).suffix.lower()
 
     raw_rows: list[dict] = []
+    def append_row(row: dict) -> None:
+        """每加入一个有效问题即检查预算，不积累超额行或悄悄截断。"""
+        if len(raw_rows) >= MAX_GOLD_QA_ROWS:
+            raise AppError(ErrorCode.VALIDATION, f"有效行数超过上限 {MAX_GOLD_QA_ROWS}，请拆分文件")
+        raw_rows.append(row)
+
     if suffix == ".csv":
-        reader = csv.DictReader(io.StringIO(text))
-        for row in reader:
-            if not row:
-                continue
-            q = (row.get("question") or "").strip()
-            if not q:
-                continue
-            raw_rows.append(
-                {
-                    "question": q,
-                    "reference": (row.get("reference") or "").strip(),
-                    "expected_doc_ids": _parse_expected(row.get("expected_doc_ids", "")),
-                }
-            )
+        # 未闭合引号/引号后非法字符不能被宽松解析吞掉，否则会以损坏内容覆盖旧集。
+        reader = csv.DictReader(io.StringIO(text), strict=True)
+        try:
+            for row in reader:
+                if not row:
+                    continue
+                q = (row.get("question") or "").strip()
+                if not q:
+                    continue
+                append_row(
+                    {
+                        "question": q,
+                        "reference": (row.get("reference") or "").strip(),
+                        "expected_doc_ids": _parse_expected(row.get("expected_doc_ids", "")),
+                    }
+                )
+        except csv.Error as exc:
+            raise AppError(ErrorCode.VALIDATION, "CSV 格式无效或单元格超过解析上限，请拆分后重试") from exc
     elif suffix == ".json" or stripped.lstrip().startswith("["):
         try:
             parsed = json.loads(stripped)
@@ -946,7 +1024,7 @@ def _parse_gold_qa(content: bytes, filename: str = "") -> list[dict]:
                 q = str(item.get("question") or "").strip()
                 if not q:
                     continue
-                raw_rows.append(
+                append_row(
                     {
                         "question": q,
                         "reference": str(item.get("reference") or "").strip(),
@@ -956,7 +1034,7 @@ def _parse_gold_qa(content: bytes, filename: str = "") -> list[dict]:
         elif isinstance(parsed, dict):
             q = str(parsed.get("question") or "").strip()
             if q:
-                raw_rows.append(
+                append_row(
                     {
                         "question": q,
                         "reference": str(parsed.get("reference") or "").strip(),
@@ -965,27 +1043,27 @@ def _parse_gold_qa(content: bytes, filename: str = "") -> list[dict]:
                 )
     else:
         # JSONL：逐行解析，容忍空行与 # 注释
-        for line in stripped.splitlines():
+        for line_no, line in enumerate(stripped.splitlines(), start=1):
             line = line.strip()
             if not line or line.startswith("#"):
                 continue
             try:
                 item = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+            except json.JSONDecodeError as exc:
+                raise AppError(ErrorCode.VALIDATION, f"黄金 QA 第 {line_no} 行 JSON 格式不正确") from exc
             if not isinstance(item, dict):
                 continue
             q = str(item.get("question") or "").strip()
             if not q:
                 continue
-            raw_rows.append(
+            append_row(
                 {
                     "question": q,
                     "reference": str(item.get("reference") or "").strip(),
                     "expected_doc_ids": _parse_expected(item.get("expected_doc_ids")),
                 }
             )
-    return raw_rows[:MAX_GOLD_QA_ROWS]
+    return raw_rows
 
 
 def _parse_expected(value) -> list[str]:

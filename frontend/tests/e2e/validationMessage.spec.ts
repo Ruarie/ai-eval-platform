@@ -18,7 +18,11 @@ async function mockKb(page: Page) {
     }
     if (path === '/api/notifications/unread-count') return route.fulfill({ json: { unread: 0 } })
     if (path === '/api/kb' && req.method() === 'GET') {
-      return route.fulfill({ json: { items: [{ id: 'kb-1', name: '默认知识库', kind: 'lightrag' }], total: 1 } })
+      return route.fulfill({ json: { items: [{ id: 'kb-1', name: '默认知识库', kind: 'lightrag',
+        is_core: false, doc_count: 0 }], total: 1 } })
+    }
+    if (path === '/api/kb/kb-1/documents' && req.method() === 'GET') {
+      return route.fulfill({ json: { items: [], total: 0 } })
     }
     if (path === '/api/kb' && req.method() === 'POST') {
       return route.fulfill({

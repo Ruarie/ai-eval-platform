@@ -24,7 +24,10 @@ async function setup(page: Page, options: { goldQa?: boolean } = {}) {
   await page.route(/^http:\/\/127\.0\.0\.1:5273\/api\//, route => {
     const url = new URL(route.request().url())
     const parts = url.pathname.split('/')
-    if (options.goldQa && url.pathname === '/api/kb') return route.fulfill({ json: { items: [{ id: 'kb-1' }] } })
+    if (options.goldQa && url.pathname === '/api/kb') {
+      return route.fulfill({ json: { items: [{ id: 'kb-1', name: '黄金 QA 知识库', kind: 'lightrag',
+        is_core: false, doc_count: 0, owner: 'qa' }], total: 1 } })
+    }
     if (options.goldQa && url.pathname === '/api/kb/kb-1/gold-qa') {
       return route.fulfill({ json: { items: [{ id: 'qa-1', kb_id: 'kb-1', name: '黄金QA', version: 1,
         row_count: 2, owner: 'qa', created_at: '2026-09-28T00:00:00Z' }] } })
