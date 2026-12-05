@@ -9,7 +9,7 @@ import type { BenchmarkScore } from '../../api/types'
 
 /**
  * 多维度对比雷达图（对齐原型 report.html bm-radar）：
- * 4 维 = contain 命中 / 低失败率 / 低延迟 / Judge 裁判分，全部归一化到 0~1。
+ * 4 维 = 主指标得分 / 低失败率 / 低延迟 / Judge 裁判分，全部归一化到 0~1。
  */
 const props = defineProps<{
   scores: BenchmarkScore[]
@@ -17,6 +17,8 @@ const props = defineProps<{
 
 const chartRef = ref<HTMLDivElement | null>(null)
 let chart: echarts.ECharts | null = null
+let themeObserver: MutationObserver | null = null
+let resizeObserver: ResizeObserver | null = null
 
 /** 协议档配色循环（原型前两档为蓝/紫，超过两档时顺延扩展色） */
 const PALETTE = ['#1D4ED8', '#7C3AED', '#0E7490', '#B45309', '#047857']
@@ -30,25 +32,28 @@ function latencyScore(latency?: string | number): number {
 }
 
 function buildOption() {
+  const style = chartRef.value ? getComputedStyle(chartRef.value) : null
+  const textColor = style?.getPropertyValue('--text-secondary').trim() || '#4b5563'
+  const borderColor = style?.getPropertyValue('--border-subtle').trim() || '#e5e7eb'
   return {
-    tooltip: { trigger: 'item' },
+    tooltip: { trigger: 'item', textStyle: { fontSize: 16 } },
     legend: {
       show: props.scores.length > 1,
       bottom: 0,
-      textStyle: { fontFamily: 'JetBrains Mono, monospace', fontSize: 11, color: '#6B7280' },
+      textStyle: { fontFamily: 'JetBrains Mono, monospace', fontSize: 16, color: textColor },
     },
     radar: {
       indicator: [
-        { name: 'contain 命中', max: 1 },
+        { name: '主指标得分', max: 1 },
         { name: '低失败率', max: 1 },
         { name: '低延迟', max: 1 },
-        { name: 'Judge 裁判分', max: 1 },
+        { name: '裁判得分', max: 1 },
       ],
-      radius: '62%',
-      splitLine: { lineStyle: { color: '#E5E7EB' } },
-      axisLine: { lineStyle: { color: '#E5E7EB' } },
+      radius: (chartRef.value?.clientWidth ?? 0) < 480 ? '50%' : '62%',
+      splitLine: { lineStyle: { color: borderColor } },
+      axisLine: { lineStyle: { color: borderColor } },
       splitArea: { show: false },
-      axisName: { color: '#6B7280', fontFamily: 'JetBrains Mono, monospace', fontSize: 11 },
+      axisName: { color: textColor, fontFamily: 'JetBrains Mono, monospace', fontSize: 16 },
     },
     series: [
       {
@@ -78,19 +83,30 @@ function render() {
 }
 
 function handleResize() {
-  chart?.resize()
+  if (!chart) return
+  chart.resize()
+  render()
 }
 
-onMounted(render)
+onMounted(() => {
+  render()
+  // 画布不会继承 CSS 变量，主题切换时显式重绘文字和网格颜色。
+  themeObserver = new MutationObserver(render)
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  if (typeof ResizeObserver !== 'undefined' && chartRef.value) {
+    resizeObserver = new ResizeObserver(handleResize)
+    resizeObserver.observe(chartRef.value)
+  } else window.addEventListener('resize', handleResize)
+})
 watch(() => props.scores, render, { deep: true })
 onBeforeUnmount(() => {
+  themeObserver?.disconnect()
+  resizeObserver?.disconnect()
   window.removeEventListener('resize', handleResize)
   chart?.dispose()
   chart = null
 })
 
-// 窗口尺寸变化时自适应
-window.addEventListener('resize', handleResize)
 </script>
 
 <style scoped>
