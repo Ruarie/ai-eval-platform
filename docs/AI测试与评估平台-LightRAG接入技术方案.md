@@ -2,12 +2,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V1.1 |
-| 审查日期 | 2026-11-16（9621 不再映射到宿主机；业务接口在内部口令为空时拒绝） |
-| 对应 PRD | V1.55（F-RAG-01 / F-RAG-05） |
-| 对应 API 契约 | V2.46 §3.9 |
+| 文档版本 | V1.2 |
+| 审查日期 | 2026-12-04（知识库安全解析/查询依据；更正既有窗口、图谱上限与跨库副本说明） |
+| 对应 PRD | V1.82（F-RAG-01 / F-RAG-05 / F-RAG-07；旧评测任务停用） |
+| 对应 API 契约 | V2.85 §3.9 |
 | 上游依赖 | [HKUDS/LightRAG](https://github.com/HKUDS/LightRAG) `lightrag-hku==1.5.7`（MIT，锁 tag） |
-| 适用范围 | 知识库文档建索引、删除联动、检索 Playground 与 RAG 检索指标链路 |
+| 适用范围 | 知识库文档建索引、删除联动、只读图谱、检索验证与参考问答；历史 RAG 报告只读 |
 
 ---
 
@@ -44,7 +44,7 @@ PRD F-RAG-01 要求「内置 LightRAG：Compose 服务；上传建索引；`doc_
 
 约定：
 
-- 所有非 `/health` 端点在校验 `X-API-Key`（对应 `LIGHTRAG_API_KEY`）后放行；未配置口令时依赖 Compose 内网隔离；
+- 所有非 `/health` 端点在校验 `X-API-Key`（对应 `LIGHTRAG_API_KEY`）后放行；未配置/错误口令返回 401，内网隔离不能替代鉴权；
 - `mode` 仅接受 PRD 定义的 `naive / local / global / hybrid`，`mix` / `bypass` 不对平台开放；
 - `/query` 使用 `only_need_context=True`，只做召回不生成答案：RAG 评测口径是检索指标（Hit Rate@K / MRR / Recall@K / contain），避免为每条样本额外付费；
 - 引擎不可用统一返回 503，由平台侧判定降级。
@@ -82,7 +82,7 @@ LightRAG 的 `file_path` 会被 `normalize_document_file_path` 收敛为 **basen
 LightRAG 的 query 不支持按文档过滤，单实例多知识库共享同一向量库与图谱。因此：
 
 - 指定知识库时把 `chunk_top_k` 放大到 `min(max(k*4, 20), 60)`，过滤后再截断到 `k`，降低其它知识库挤占导致的召回损失；
-- 过滤后不足 K 条时把窗口再扩大 3 倍（上限 200）重取一次，且只在结果更多时替换，避免重取让召回倒退；
+- 过滤后少于 `max(1, floor(k/2))` 条、确实有引擎原始召回且窗口未到 200 时，将窗口取 `min(max(window*3,60),200)` 重取一次；仅结果更多时替换，避免空库或只少一条也重复完整检索；
 - 同一文档在 Top-K 中默认最多占 3 席（`LIGHTRAG_MAX_CHUNKS_PER_DOC`），先配额再补齐：平台指标是文档级的，长文档的相邻切块会挤掉其它文档；
 - 文本前缀相同的切块视为重叠窗口重复内容，只保留一次；
 - 返回前用与索引一致的 embedding 模型补算 query↔chunk 余弦分数填入 `similarity`，补算失败保持 null；分数只展示、不重排，避免破坏图检索的排序语义。
@@ -92,11 +92,12 @@ LightRAG 的 query 不支持按文档过滤，单实例多知识库共享同一�
 
 改造前「召回为空」也回退本地关键词检索，会把真实未命中伪装成降级。现口径：
 
-| 场景 | 行为 | 报告 |
+| 场景 | 行为 | 当前查询 / 历史报告 |
 | --- | --- | --- |
-| 引擎返回 2xx，含空 contexts | 不回退，返回空列表 | `source=lightrag`，真实未命中 |
-| 引擎未配置 / 不可达 / 5xx / 超时 | 回退本地关键词检索 | `source=local`，报告 `degraded=local_keyword` |
-| 部分样本回退 | 逐样本记账 | `degraded=partial` + `engine_counts` |
+| 引擎返回 2xx，含合法空 contexts | 不回退，返回空列表 | 查询 `engine=lightrag,degraded=false`，真实未命中 |
+| 引擎未配置 / 不可达 / 5xx / 超时 | 按原规则回退本地关键词检索 | 查询 `engine=local,degraded=true`；旧报告保留来源标记 |
+| 上游 4xx / 坏 JSON / 坏结构（含 2xx null 根） | 安全 `UPSTREAM`，不伪装本地成功 | 页面失败与旧成功快照分开 |
+| 旧报告部分样本回退 | 历史只读、逐样本账目保留 | 旧 `degraded=partial` + `engine_counts`，不恢复任务执行 |
 
 ### 4.4 删除一致性
 
@@ -113,9 +114,9 @@ LightRAG 的 query 不支持按文档过滤，单实例多知识库共享同一�
 
 实体与关系是索引阶段的副产品，平台以 `GET /api/kb/{id}/graph` 只读展示：
 
-- 适配层调用 `get_knowledge_graph("*", max_nodes=…)` 取全局最高度数子图，再按节点属性里的 `file_path` 前缀过滤；过滤同样发生在召回之后，因此候选窗口取 `min(max(limit*5, 200), 1000)`；
+- 适配层调用 `get_knowledge_graph("*", max_depth=1, max_nodes=…)` 取全局最高度数子图，再按节点属性里的 `file_path` 前缀过滤；过滤同样发生在召回之后，当前候选窗口为 `min(max(limit*3,500),3000)`；
 - 实体/关系节点上的 `file_path` 是 `<SEP>` 拼接的多来源字段，`parse_doc_ids` 逐段判定前缀并回填 `doc_ids`，供前端关联到文档名；
-- 返回前按库内度数降序截断到 `limit`（≤500），并丢弃两端不全在结果中的边，避免前端出现悬空关系；
+- 返回前按库内度数降序截断到 `limit`（当前 ≤2000，默认 200），并丢弃两端不全在结果中的边，避免前端出现悬空关系；本轮只是更正已有常量/窗口的文档漂移，不修改引擎上限；
 - 只读：不提供实体合并、关系编辑或图谱写入；`external_chat` 知识库无本地图谱，平台侧直接返回 `VALIDATION`；
 - **实体语言**：LightRAG 默认抽取 prompt 是英文，中文语料会被翻译成英文实体（`Room` / `房间` 并存，图谱碎片化）。适配层在初始化时给 `entity_extraction_system_prompt` 追加语言约束（实体名与关系端点保留原文、描述用原文语言），不改输出格式与示例，保证解析器兼容；该约束只对新索引生效，存量文档需要重建才能中文化。
 - 与检索不同，图谱**不做本地兜底**：引擎不可用返回 `UPSTREAM`，空图只表示"该库尚未抽出实体"，不用空图掩盖引擎故障。
@@ -154,9 +155,9 @@ LightRAG 的 query 不支持按文档过滤，单实例多知识库共享同一�
 
 ## 6. 已知限制
 
-1. **内容哈希去重**：LightRAG 按正文哈希去重，同一份正文再次上传（同库或跨库）时，新 `doc_id` 不会被建记录，平台按 `failed` 返回并保留原文档索引。这是引擎的去重设计，重试无法绕过；需要同一正文多份独立索引时，后续可评估按知识库分 workspace/实例。
+1. **内容哈希去重**：同库重复仍交给 LightRAG 的内容去重，可能无法为新 `doc_id` 建索引；已有适配层仅在可核实的跨库正文副本上追加由 `doc_id` 派生的不可见指纹，保留各库独立来源。检查失败仍使用引擎默认去重，不保证所有重复上传成功。本轮仅同步既有行为说明，不改这段实现。
 2. **召回稀释**：过滤在召回之后，多库共存且语料高度相似时命中率会低于独立引擎；已用放大 `chunk_top_k` 缓解，未做向量级过滤。
-3. **答案生成未启用**：平台不校验 `response` 文本，`answer_contain` 仍是「参考答案子串出现在检索文本中」的文档包含判定（与 PRD F-RAG-04 的 contain 口径一致）。
+3. **LightRAG 答案生成未启用**：LightRAG 只召回，contain 是「参考答案子串出现在检索文本中」的包含判定，缺参考时为未知。外部 Chat 库另用绑定档的真实答案/上下文核对 contain，但该指标同样不是语义正确性或模型质量证明。
 4. **图谱抽取成本**：每次建索引会产生多次 LLM 调用，大量小文档同时上传被串行化，属于预期行为。
 5. **RAG 评测入口现状**：按 AGENTS.md V2.8，`kind=rag` 任务的新建已停用；本次接入覆盖的是知识库上传/删除/Playground 与 `shared.kb` 检索层，历史 RAG 报告仍只读。
 6. **部署形态**：适配服务必须单容器单 uvicorn worker（`CMD` 未设置 `--workers`），队列、锁与失败表都在进程内，多副本共享同一 `./data/lightrag` 会损坏图与向量库。
@@ -206,3 +207,22 @@ docker compose exec lightrag python -c "import urllib.request; print(urllib.requ
 | `docker-compose.yml` | lightrag 服务补 LLM/Embedding 绑定、内部口令、数据目录、健康检查与内存上限；api/worker 注入内部口令与检索超时 |
 | `.env.example` | 新增/完善 LightRAG 配置段与说明 |
 | `docs/AI测试与评估平台-API.md` | V2.46：§3.9 明确异步建索引状态收敛、删除顺序、`similarity` 可空与降级口径 |
+
+## V1.2 知识库工作台客户端强化（2026-12-04）
+
+平台上传复用既有共享安全提取器，文本兼容 UTF-8/GBK，DOCX 保留表格，文字层 PDF/Excel 保留实际可读正文；20MiB 原件、Office ZIP/XML、500 PDF 页、100,000 工作簿行/1024 列和 100 万正文字符均受限，不执行 OCR、宏或外部命令。解析失败仍保留原件与 failed 记录，本次安全原因不持久化为历史事实。前端字符预览不改变 LightRAG 的 token 切块/向量或图谱。
+
+查询标明实际引擎、降级和来源文档，未知文档 ID 不从 hash 推导（仅兼容明确旧 `doc#cNN` 来源）。相似度仅接受有限 0–1 真数值，包括超大整数在浮点转换前拒绝；上游多返回不能突破请求 Top-K。参考问答精确优先、歧义不评分，缺分母保留 null，真实零保留 0；这些是单问题的文本/文档核对，不是语义质量评测。
+
+工作台仅显式提交检索/外部试问和 AI 候选生成，独立读资源处理单飞、取消、请求代数、旧快照、身份及卸载。参考上传/候选保存固定目标并确认覆盖，结果未知不自动重复；CSV 严格语法拒绝损坏引号，不以有效前缀覆盖旧集，合法逗号/多行字段仍完整保留。图谱按需读取、关闭取消与手机实际字号补偿，沿用原有引擎和布局。没有新增内部端点、引擎依赖、模型配置、数据库或运行时 Skill/MCP 登记变更。
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/routers/kb.py`、`schemas/{kb,__init__}.py`：安全提取、状态/本次原因、查询依据、参考上传预算与准确响应。
+- `backend/shared/kb.py`、`backend/api/app/external_chat.py`：检索错误/来源/Top-K/相似度和外部未知来源，不改绑定模型的调用授权。
+- `frontend/src/views/Kb.vue`、`styles/views/kb-workbench.css`、`utils/kbWorkbench.ts`、`composables/useKbResource.ts`、`api/{http,types}.ts`：文档目录/正文/检索/参考分层和独立读取。
+- 上传两弹窗和 `KbGraphDrawer.vue`：目标/身份/单飞、失败/候选保护、按需图谱与实际字号。
+- `backend/api/tests/{test_kb_workbench,test_external_chat}.py`、`frontend/tests/kbWorkbench.test.mjs`、`kb-workbench-fixture.html`、`e2e/{kbWorkbench,networkResilience,datasetsAudit,validationMessage}.spec.ts`：验证真实格式和接口、未知值/错误、时序/身份和完整正文/布局；旧目录夹具补齐实际字段、业务断言不变。既有适配层 46 项只做兼容复验，适配层源码未修改。
+- PRD V1.82、API V2.85、设计 V1.24、`AGENTS.md` 和知识库优化验证报告：同步真实边界、文件清单与本轮隔离验收。
+
+实际结果见 [知识库优化验证报告](AI测试与评估平台-知识库优化验证报告.md)。本轮未提交、推送或部署，未调用真实 LightRAG/模型；既有引擎方案的历史联调记录不能当成本轮真实检索质量或上线证据。

@@ -1,6 +1,8 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
+> 版本：V2.70 ｜ 审查日期：2026-12-04（知识库工作台优化：文档目录与正文/检索/参考问答分层，20 条明确本地分页，正文/控件 16px、明暗成对语义色、手机内部滚动及图谱实际字号补偿。文档复用受限安全解析并保留原件/真实失败状态；参考上传 20MiB/10000 有效行、语法/超限整体拒绝。查询标明真实引擎/降级/文档和参考集版本，精确优先/歧义拒评、缺分母为未知、真零保留，不从 hash 或合成编号猜来源；4xx/坏响应不冒充本地成功。独立读取/旧快照/单飞/取消/请求代数与身份 A→B→A 防护，写入目标固定、未知结果不自动重试、候选保存及放弃须确认。契约见 API V2.85、PRD V1.82、设计 V1.24、LightRAG 方案 V1.2；Agent V1.7.22、全员知识库权限、个人模型隔离、运行时 Skill/MCP、模型接线与入库门禁不变，无新 REST/WS 路径、数据库或迁移。最终隔离验证见文末与知识库优化验证报告；未提交、推送或部署，不访问生产或真实模型，不改生产配置/凭据/业务数据。）
+>
 > 版本：V2.69 ｜ 审查日期：2026-12-04（审计日志只读工作台整理：筛选统一显式查询、日历半开日期、50 条真实服务端分页/总数；主列表精简，完整 ID/原始时间/明细/JSON 移入独立快照抽屉。未知动作/类型原样，零/false/null/空文本/空对象与缺失分别保留，明确凭据仅展示副本递归脱敏。草稿/提交/成功快照分离、同条件单飞、取消/代数/身份保护，401/403 清空旧记录并撤销另一读取；换页/新筛选复位，同页刷新保留位置。正文/控件/JSON 16px、明暗成对语义色、固定表头/手机卡片与内部滚动。契约见 PRD V1.81、设计 V1.23；API V2.84、Agent V1.7.22 不变，不改后端鉴权/审计、运行时 Skill/MCP、数据库和入库门禁，无 REST/WS 增量或迁移。最终隔离验证见文末与审计日志整理验证报告；未提交、推送或部署，不访问生产或调用真实模型，不改生产配置/凭据/业务数据。）
 >
 > 版本：V2.68 ｜ 审查日期：2026-12-04（MCP 中心只读整改：登记目录、注册/媒体目录检查、进程内调用观察分层，各自时间/数量/错误/单飞；默认不发起健康检查，媒体发现不执行计费工具。搜索/通道/权限/登记筛选，完整输入输出/权限/恢复 JSON 契约，缺 Schema 不补造无参或源码；准确 tool_id 归因，原生不冒充 MCP 用量。身份/角色/停用变化及卸载使旧请求失效，畸形条目不当正常空，详情深复制并用独立代数识别旧快照。媒体配置复用 `/admin/profiles?tab=mcp` 原表单，不另建接入入口。正文 16px、明暗语义色和手机内部滚动。契约见 API V2.84、PRD V1.80、设计 V1.22；不改后端鉴权、AgentLoop、运行时 Skill/MCP、数据库或入库门禁，无 REST/WS 增量或迁移。实际验证见文末与 MCP 中心整改验证报告；未提交、推送或部署，不调用真实模型或改生产配置/凭据/业务数据。）
@@ -234,6 +236,7 @@
 | 历史轨迹 | MVP 已交付：按回合聚合 AgentEvent，展示计时/工具/模型/token 与脱敏事件；无正文与工具结果 | `backend/api/app/routers/traces.py`、`frontend/src/components/drawers/TraceHistoryDrawer.vue` |
 | 用量中心 | MVP 已交付：按天/模型/成员聚合 token 与调用；只读、无费用估算 | `backend/api/app/routers/usage.py`、`frontend/src/views/UsageCenter.vue` |
 | MCP 中心 | 管理端只读默认注册目录、显式注册/目录检查与当前 API 进程调用观察，完整 JSON 契约和本地筛选；不执行工具、不提供任意第三方接入、不改运行时权限，媒体配置沿用既有表单 | `frontend/src/views/McpCenter.vue`、`utils/mcpCenter.ts`、`components/drawers/McpToolDetailsDrawer.vue` |
+| 知识库工作台 | 全员同权文档目录、受限安全解析/真实索引状态、字符正文预览、显式检索/参考依据和候选确认保存；真实引擎/文档来源、未知指标与只读图谱，不恢复 RAG 评测任务、不自动认定金标或用例质量 | `backend/api/app/routers/kb.py`、`backend/shared/kb.py`、`frontend/src/views/Kb.vue`、`composables/useKbResource.ts` |
 | 全局搜索 | MVP 已交付：八类实体只读检索，私有会话/工作区/记忆按属主过滤 | `backend/api/app/routers/search.py`、`frontend/src/components/search/GlobalSearch.vue` |
 | rag 知识库评测 | 已停用；执行器已从 Worker 移除，保留历史报告只读 | `backend/shared/kb.py` |
 | stress 压测 | 已停用；执行器与停止重试已从 Worker 移除，遗留任务直接取消（引擎容器已下线，不再发停止请求） | — |
@@ -639,3 +642,30 @@ except AppError as exc:
 门禁准备先发现旧虚拟环境缺少已锁定的 pypdf，随后新建技能目录尚未初始化导致 41 项 NOT_FOUND；切换项目当前依赖环境并调用应用提供的 `ensure_skill_files()` 初始化临时模板后，完整 API 门禁通过。仓库根目录的 ruff 导入分类与真实 CI 工作目录不一致，最终按 CI 标准命令复验通过；没有改源码、依赖、忽略规则、测试断言或跳过失败场景。前端 typecheck/build、241/241 单测、lint 0 error/65 条存量 warning 和 35/35 专项复用同一份固定源码的开发结果，仅追加本次发布授权与真实复验文档。
 
 生产服务器仍有原登录页及设计文档的两处未提交改动，已只读记录保护指纹，正常发布后须确认未被覆盖。上线页面核验使用 agent-browser，若原地址仍被浏览器环境限制则如实说明，不改协议、代理或隧道绕过，也不把本地回归当成线上交互验收；不改生产配置、凭据、模型或业务数据。
+
+## V2.70 知识库工作台修改代码文件与作用清单（2026-12-04）
+
+- `backend/api/app/routers/kb.py`：复用共享安全解析、原件/失败状态和本次原因；真实查询引擎/参考集版本、精确优先/歧义拒评、参考上传预算与线程解析；全员权限不变。
+- `backend/shared/kb.py`、`backend/api/app/external_chat.py`、`schemas/{kb,__init__}.py`：4xx/坏响应安全失败、有限相似度/Top-K、保守实际文档来源/可空指标和非空问题，不改个人模型授权或凭据。
+- `frontend/src/views/Kb.vue`、`styles/views/kb-workbench.css`、`components/modals/{UploadKbDocModal,UploadGoldQaModal}.vue`、`components/drawers/KbGraphDrawer.vue`：文档/正文/检索/参考分区、显式读写、固定目标/身份与候选保护、16px 明暗/窄屏和图谱实际字号。
+- `frontend/src/utils/kbWorkbench.ts`、`composables/useKbResource.ts`、`api/{http,types}.ts`：完整响应校验、真实/未知值、旧快照、取消/单飞/请求代数；不补造成功或自动重复未知写入。
+- `backend/api/tests/{test_kb_workbench,test_external_chat}.py`、`frontend/tests/kbWorkbench.test.mjs`、`kb-workbench-fixture.html`、`e2e/{kbWorkbench,networkResilience,datasetsAudit,validationMessage}.spec.ts`：真实格式/HTTP/ORM、来源/依据/错误、异步/身份/写入保护和实际字号/布局；旧目录夹具补齐真实字段，不放宽业务断言。
+- API V2.85、PRD V1.82、设计 V1.24、LightRAG 方案 V1.2、本指南与知识库优化验证报告：同步产品/接口/展示/引擎边界、实际文件清单和隔离验收；Agent 文档及运行时 Skill/MCP 不变。
+
+最终隔离门禁：API 知识库/外部上下文六文件专项 125 passed（3.71 秒），API 全量 2974 passed/92 skipped/46 条既有 warning（48.72 秒），Worker 全量 100 passed/1 skipped，LightRAG 适配层 46 passed；API/shared、Worker/shared、LightRAG ruff 通过。前端收尾再次 typecheck/单测/build 通过，253/253 单测、构建 19.65 秒与既有大分包 warning，独立 lint 0 error/64 条存量 warning；知识库/图谱/错误/慢请求专项 54/54，最终固定前端源码/测试后全站 `CI=1 npm run test:e2e` 420/420（8.7 分钟），原生 JSON 为零意外失败/不稳定/跳过/全局错误，前后指纹 `2da1d6d9890691e55ca9af8976ff5baf5f81a2924aa6cc75589f9841754cad26` 一致。部署单测 39/39、迁移链唯一 head `f1a2b3c4d5e6`（50 个既有迁移）、tracked 与新文件 diff 空白检查均通过。
+
+首次全站 419 passed/1 timeout 的唯一失败来自数据集黄金 QA 旧目录夹具缺少实际字段；只补齐夹具，不改生产响应校验、不延长超时或删除/弱化原选择/保存与错误提示断言。失败场景连续 3 次通过、数据集/字段提示专项 17/17 后重新全站。收尾 CSV 损坏引号可被宽松解析接受并覆盖旧集，新增 HTTP 回归先 2 failed/1 passed；启用严格 CSV 后三项全过，旧版本/问答保留，合法逗号/多行字段仍完整保存，再通过 API 专项及全量。两次全站运行期间均没有修改前端源码/测试，未将旧运行数量当作最终门禁。
+
+独立 agent-browser 核对真实 App/MainLayout 的纯内存样例：1440px 浅色、390px 深色均无页面横向溢出，16px 正文、完整片段与内部滚动，手机图谱选中标签实际约 22.4px，明暗文字对比度 ≥4.5:1；首屏不发起模型/检索/图谱/上传，显式检索恰好一次 hybrid/Top-5，并显示真实参考 v3，无浏览器错误或实际 `/api/` 资源请求。浏览器及本轮 5273/5274 临时预览已关闭，隔离回环 18999 无监听。后端使用清空继承环境、独立临时 SQLite/数据/工作区/协议/技能目录、空平台模型配置、关闭媒体和回环故障端口；需要 PostgreSQL/真实服务/特定沙箱的场景保留原标记跳过，不能代替这些环境或真实模型语义质量验收。
+
+完整证据和限制见 `docs/AI测试与评估平台-知识库优化验证报告.md`。没有新增数据库/迁移/WS 或 REST 路径，不修改模型配置、Worker 接线或用例入库门禁，不访问生产或真实模型，不改生产配置/凭据/业务数据，未提交、推送或部署；本地回归和截图不作为线上索引/召回质量或发布证据。
+
+### V2.70 用户授权发布前复验（2026-12-05）
+
+上述“未提交、推送或部署”为开发验收阶段快照。用户随后明确要求“提交推送并部署完毕后进行 UI 全量自动化测试”；本次仅发布知识库优化已核对的 28 个文件，通过功能分支 PR 的当前头门禁、合并提交主干 CI 和 Deploy，再核对生产成功标记、实际运行镜像及对外构建版本，不直接推送 main 或绕过检查。实际远端仓库为 `Ruarie/ai-eval-platform`，远端 main 仍是开发基准 `4ad6226f16cd0d08901c39b69b95fe0ea21db33f`；现有 GitHub 授权有效。
+
+本次发布前实际复验：API 2974 passed/92 skipped/47 条依赖及类型标注 warning（48.48 秒），Worker 100 passed/1 skipped（12.19 秒）；API/shared、Worker/shared、LightRAG ruff 均通过。前端 typecheck/build 通过（构建 19.63 秒）、单测 253/253、独立 lint 0 error/64 条存量 warning；部署单测 39/39（2.371 秒）、三份部署脚本 Shell 语法、迁移唯一 head `f1a2b3c4d5e6`（50 个既有迁移）和 `git diff --check` 通过。后端使用独立临时 SQLite/数据/工作区/协议/技能目录、清空继承环境和平台模型配置、关闭媒体及回环故障端口，不连接生产或真实模型；没有删测试或放宽断言。前端源码/测试指纹与最终 420/420 原生 JSON 仍一致，均为 `2da1d6d9890691e55ca9af8976ff5baf5f81a2924aa6cc75589f9841754cad26`，本地回归不计为发布后的线上 UI 测试。
+
+生产只读预检确认：成功标记与 web 镜像为基准提交，API/Worker/Runner 复用前次成功的未变化镜像；服务器源码工作树仍在 `feat/web-login-visual` 的 `587b2b3515b780ad1e2f1f57e8f557a6a5bba7cb`，登录页与设计文档两处未提交改动保留并已记录指纹。现有部署脚本对非 main 工作树跳过 reset，生产通过 CI 的不可变镜像发布；上线后必须复核两文件指纹，不能把源码工作树 HEAD 冒充运行版本。测试账号 `qa-test` 是正常启用的 member，不提升角色或重置既有账号；线上测试须按实际权限和数据前提统计，通过、失败、未执行分别记录，不把管理端无权访问或空历史数据伪装成业务流程通过。
+
+上线 UI 使用 agent-browser 技能；若原地址被浏览器环境明确限制，停止该浏览器流程并保留证据，不改协议、代理或隧道绕过，不用本地夹具冒充线上通过。本节只记录发布授权和已完成的预检/复验，尚不声明提交、合并、部署或线上测试成功；完成状态以对应实际流水线、运行版本和独立线上测试报告为准。不改生产模型、配置、凭据、运行时 Skill/MCP 或数据库结构，写入测试只允许专用测试资产。

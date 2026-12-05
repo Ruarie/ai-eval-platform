@@ -51,10 +51,13 @@ async function setup(page: Page, options: Options = {}) {
     if (path === '/api/kb/kb-1/query') {
       counters.query += 1
       await sleep(options.queryDelayMs ?? 1200)
+      const request = route.request().postDataJSON()
       return route.fulfill({
         json: {
-          items: [{ chunk_id: 'd-1#c01', doc_name: '退款规则.md', similarity: 0.9, text: '退款 1-3 个工作日到账', hit: true }],
-          metrics: { hit_rate: 1, mrr: 1, recall: 1, contain: 1 },
+          query: request.query, mode: request.mode, engine: 'lightrag', degraded: false,
+          evaluation: { match: 'none', expected_doc_ids: [] },
+          items: [{ chunk_id: 'd-1#c01', doc_id: 'd-1', doc_name: '退款规则.md', similarity: 0.9, text: '退款 1-3 个工作日到账', hit: false }],
+          metrics: { hit_rate: null, mrr: null, recall: null, contain: null },
           reranked_ids: ['d-1#c01'],
         },
       })
@@ -81,6 +84,8 @@ async function setup(page: Page, options: Options = {}) {
 
 test('慢响应下检索按钮进入加载态，连点不会重复发请求', async ({ page }) => {
   const counters = await setup(page, { queryDelayMs: 1500 })
+  await page.getByRole('tab', { name: '检索验证' }).click()
+  await page.getByRole('textbox', { name: '检索问题' }).fill('退款到账规则')
 
   const search = page.getByRole('button', { name: '检索', exact: true })
   await search.click()

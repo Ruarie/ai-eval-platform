@@ -1405,8 +1405,8 @@ export interface KnowledgeBase {
   doc_count: number | null
   is_core: boolean
   owner: string
-  profile_id?: string
-  created_at?: string
+  profile_id?: string | null
+  created_at?: string | null
   capabilities?: {
     projection: boolean
     rerank_compare: boolean
@@ -1416,9 +1416,11 @@ export interface KnowledgeBase {
 export interface KbDocument {
   doc_id: string
   filename: string
-  status: 'indexed' | 'indexing' | 'failed'
+  // 未知历史状态原样展示，不误归为索引中。
+  status: string
   size: string
-  created_at?: string
+  created_at?: string | null
+  failure_reason?: string | null
 }
 
 export type KbDoc = KbDocument
@@ -1439,6 +1441,39 @@ export interface KbChunk {
   text: string
   tokens: number
   similarity?: number
+}
+
+/** 实际检索片段；来源文档与引擎切块编号分别保留。 */
+export interface KbQueryItem {
+  chunk_id: string
+  doc_id: string | null
+  doc_name: string
+  similarity: number | null
+  text: string
+  hit: boolean
+}
+
+/** 单次查询的参考依据；含糊匹配不等于语义或质量结论。 */
+export interface KbQueryEvaluation {
+  match: 'none' | 'exact' | 'contains' | 'ambiguous'
+  gold_qa_id: string | null
+  gold_qa_name: string | null
+  gold_qa_version: number | null
+  question: string | null
+  expected_doc_ids: string[]
+  reference: string | null
+}
+
+/** 新字段可缺省兼容旧服务器，但缺来源/依据时不推断引擎或评分。 */
+export interface KbQueryResult {
+  query: string
+  mode: string
+  items: KbQueryItem[]
+  answer: string | null
+  engine: 'lightrag' | 'local' | 'external_chat' | null
+  degraded: boolean | null
+  evaluation: KbQueryEvaluation | null
+  metrics: { hit_rate: number | null; mrr: number | null; recall: number | null; contain: number | null }
 }
 
 // 知识图谱（只读）：节点/关系来自 LightRAG 索引阶段的实体抽取。

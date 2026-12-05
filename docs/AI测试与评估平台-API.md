@@ -6,12 +6,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V2.84 |
-| 本轮审查日期 | 2026-12-04（补齐既有 MCP 全量目录/健康检查范围与进程内指标说明） |
+| 文档版本 | V2.85 |
+| 本轮审查日期 | 2026-12-04（知识库安全解析、检索来源与参考依据） |
 | 上一轮审查 | 2026-12-01（V2.75 同步调用模型接口与远程命令并发上限） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
-| 对应 PRD | V1.80（功能唯一权威） |
-| 对应设计规范 | V1.22（MCP 中心只读观察与契约快照） |
+| 对应 PRD | V1.82（功能唯一权威） |
+| 对应设计规范 | V1.24（知识库文档、检索与参考问答分层） |
 | 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.22（AgentLoop 单入口；JSON 仍以本文为准） |
 | 对应前端计划 | AgentLoop 前端计划 V0.5 |
 | 对应后端计划 | V1.5 |
@@ -292,7 +292,7 @@ WS `error` 事件 payload 与上表同一套 `code` + `message`（可带 `fields
 | **报告中心 (report.html)** | 历史评测与压测报告只读查询、Markdown 导出；既有分享链接继续可读 | `/api/reports`, `/api/reports/{id}`, `/api/reports/{id}/samples` | GET | 成员 · 全员同权 |
 | **数据集工作台 (datasets.html)** | 数据集目录树 / 行内即点即改网格 / 自定义列扩展 / AI 数据集生成 / 已发布版本对比 | `/api/dataset-folders`, `/api/datasets`, `/api/datasets/{id}`, `/api/datasets/{id}/rows`, `/api/datasets/{id}/versions`, `/api/datasets/{id}/versions/diff`, `/api/datasets/ai-generate`, `/api/kb` | GET/POST/PUT/DELETE | 成员 · 全员同权 |
 | **用例工作台 (cases.html)** | 6 大策略分布、自检、草稿编辑与审核、72h 倒计时、Excel 导入导出及 AI PRD 用例抽取；旧评测映射入口停用 | `/api/case-folders`, `/api/case-sets`, `/api/case-sets/from-candidates`, `/api/case-sets/{id}`, `/api/case-sets/{id}/cases`, `/api/case-sets/{id}/confirm`, `/api/case-sets/{id}/cancel`, `/api/case-sets/ai-generate`, `/api/case-sets/ai-compare`, `/api/case-sets/import-template`, `/api/case-sets/{id}/import`, `/api/case-sets/{id}/export` | GET/POST/PUT/DELETE | 成员 · 全员同权 |
-| **知识库 (kb.html)** | 3栏工作台 / 文档与切块预览 / 4模式检索 Playground / 黄金 QA | `/api/kb`, `/api/kb/{id}`, `/api/kb/{id}/documents`, `/api/kb/{id}/documents/{doc_id}/chunks`, `/api/kb/{id}/query`, `/api/kb/{id}/gold-qa` | GET/POST/DELETE | 成员 · 全员同权 |
+| **知识库 (kb.html)** | 文档目录 / 正文预览、检索验证、参考问答三个工作区 / 按需只读图谱 | `/api/kb`, `/api/kb/{id}`, `/api/kb/{id}/documents`, `/api/kb/{id}/documents/{doc_id}/chunks`, `/api/kb/{id}/query`, `/api/kb/{id}/gold-qa`, `/api/kb/{id}/graph` | GET/POST/PUT/DELETE | 成员 · 全员同权 |
 | **模型管理 (admin-profiles.html)** | 5 Tab 架构（平台/个人协议档、RAG 全局模型、MCP 工具只读、技能、运行时治理）/ 归属徽标 / 连通性探活 Ping | `/api/profiles`, `/api/profiles/{id}/check`, `/api/mcp/tools`, `/api/admin/*` | GET/POST/PUT/DELETE | 管理端（admin） |
 | **我的模型 (my-models.html)** | 成员自助添加/编辑/删除个人模型；平台模型只读展示 | `/api/profiles`, `/api/profiles/probe-create`, `/api/profiles/{id}/probe-update` | GET/POST/PUT/DELETE | 成员（仅本人模型） |
 | **压测治理** | 前端页面已移除。新建压测已停用，并发上限在调度中心维护。白名单接口仍保留给历史执行器 | `/api/admin/stress/whitelist` | GET/POST/DELETE | 管理端（admin） |
@@ -1575,14 +1575,17 @@ V2.82 所有字符串单元格显式保存为文字，包括以 `=` 开头的正
 ```
 
 `kind`：`lightrag`（原生 query，支持切块）| `external_chat`（外部 RAG 服务本身挂在 profile，仅 `chat/completions`）。
-`capabilities` 必含 `projection`、`rerank_compare` 两个布尔值；V1.0 都为 `false`。前端在 `false` 时保留原型区域但展示能力未启用，不可画示例投影或重排结果。`PUT` `{ "is_core": true }` 标为核心库写审计。
+`capabilities` 必含 `projection`、`rerank_compare` 两个布尔值；当前都为 `false`。V2.85 工作台不再显示未启用的原型区域，也不可画示例投影或重排结果；字段保留兼容，并不表示这些能力已交付。`PUT` `{ "is_core": true }` 标为核心库写审计。
 
 #### `POST /api/kb/{id}/documents`  multipart `file`
 
-上传文档建索引；后端生成 `doc_id` UUID，并以 `{kb_id}__{doc_id}__{filename}` 作为 LightRAG 文档来源标识（LightRAG 只保留 basename，故用前缀承载 ID），由引擎异步执行分块、向量化与图谱抽取。响应 `{ "doc_id", "filename", "status": "indexing" | "failed" }`：
+上传文档建索引，仅用于 `lightrag` 库；外部 Chat 库返回 `VALIDATION`。单文件 ≤20MiB；按原文件名复用共享安全解析，支持 UTF-8/GBK 文本（TXT/MD/HTML/JSON/YAML/CSV/JSONL）、DOCX、文字层 PDF、XLSX/XLSM。保留 DOCX 表格与 Excel 全部工作表；不执行宏、外部命令或 OCR，遵守共享解析器的 ZIP/XML、页数、行列及 100 万字符限制。损坏/超限/无文字层等解析失败保留原文件和 `failed` 记录，不把二进制解码结果送入模型。
+
+后端生成 `doc_id` UUID，并以 `{kb_id}__{doc_id}__{filename}` 作为 LightRAG 文档来源标识（LightRAG 只保留 basename，故用前缀承载 ID），由引擎异步执行分块、向量化与图谱抽取。响应 `{ "doc_id", "filename", "status": "indexing" | "failed", "failure_reason": null | "安全失败说明" }`：
 
 - `indexing`：适配服务已受理，实际状态由 `GET /api/kb/{id}/documents` 回读 LightRAG 后收敛；
 - `failed`：正文无法提取（二进制/解码失败），或 LightRAG 未配置/拒绝受理。**不得**把未建索引的文档标为 `indexed`。
+- `failure_reason` 仅本次上传可提供安全失败原因，不含解析器/引擎原文、路径或凭据；没有持久化错误字段，列表为 null，前端不能把本次原因推断为其他文档的历史原因。
 
 #### `GET /api/kb/{id}/documents`
 
@@ -1598,7 +1601,7 @@ V2.82 所有字符串单元格显式保存为文字，包括以 `=` 开头的正
 { "items": [{ "chunk_id": "uuid#c01", "tokens": 486, "text": "..." }] }
 ```
 
-该接口只读；调整 `chunk_size` / `overlap` 不得在浏览器用样本文本伪造预览。
+该接口只读；调整 `chunk_size` / `overlap` 不得在浏览器用样本文本伪造预览。这是按字符滑窗生成的**正文预览**，最多 200 段，`tokens` 为字符数粗估，不是引擎向量索引的切块或真实 Token；预览 ID 不应与 LightRAG 召回 ID 强行对应，参数不修改索引。
 
 #### `DELETE /api/kb/{id}/documents/{doc_id}`
 
@@ -1621,19 +1624,27 @@ V2.82 所有字符串单元格显式保存为文字，包括以 `=` 开头的正
 ```json
 {
   "items": [
-    { "chunk_id": "d-01#c03", "doc_name": "product-manual.pdf", "similarity": null, "text": "...", "hit": true }
+    { "chunk_id": "d-01#c03", "doc_id": "d-01", "doc_name": "product-manual.pdf", "similarity": null, "text": "...", "hit": true }
   ],
-  "metrics": { "hit_rate": 0.80, "mrr": 0.74, "recall": 0.85, "contain": 0.83 }
+  "engine": "lightrag",
+  "degraded": false,
+  "evaluation": {
+    "match": "exact", "gold_qa_id": "qa-id", "gold_qa_name": "退款问答", "gold_qa_version": 1,
+    "question": "退款多久到账？", "expected_doc_ids": ["d-01"], "reference": "1-3 个工作日"
+  },
+  "metrics": { "hit_rate": 1, "mrr": 1, "recall": 1, "contain": 1 }
 }
 ```
 
-检索服务不可达时回退本地关键词检索，RAG 报告以 `degraded` / `engine_counts` 标注来源；引擎可用但召回为空属于真实未命中，仍记 `lightrag`，不得用本地兜底掩盖引擎状态。
+`query` 在服务端去除首尾空白，纯空白返回 `VALIDATION`；`mode` 与 `k` 的已有范围不变。`engine` 为实际执行来源 `lightrag | local | external_chat`，`degraded` 仅本地关键词兜底为 true。服务未配置/不可达/5xx/超时才回退本地；上游 4xx 或畸形响应（包括 2xx 的 JSON null 根）返回 `UPSTREAM`，不能用兜底掩盖授权/请求错误。引擎可用但召回为空仍记 `lightrag`。相似度仅接受有限的 0–1 数值（缺失/非法为 null）；本地的分数是词元命中比例，不是向量相似度。
 
-`kind=external_chat` 不使用 `mode`，也不回退本地文档。服务端向该库绑定的 OpenAI Chat 协议档发送用户问题，60 秒超时。响应在上述字段外增加 `answer`（模型正文，最长 8000 字）。`items` 为上游 `message.contexts` 中的上下文，缺少数组时用 `message.context` 字符串合成一条；每条 `text` 最长 4000 字，条数不超过 `k`。`similarity` 为 null。命中仍用上下文里的 `doc_id`（没有则用 `id`）对照黄金 QA 的 `expected_doc_ids`。`contain` 在参考答案出现于答案或任一上下文时为 1。未绑定协议档、协议不是 `openai_chat`、地址不是 http/https 返回 `VALIDATION`。调用失败不回显上游正文。
+`doc_id` 为实际来源文档标识；外部上下文没有标识时为 null，不根据 `chunk_id` 在浏览器猜造本地文档。`evaluation.match` 为 `none | exact | contains | ambiguous`：先精确、后包含匹配当前库问答；同一优先级存在不同参考答案/期望文档时为 ambiguous，不任意挑一条评分。匹配结果包含具体集合、版本、问题、参考与期望文档，便于人工核验，包含匹配不等于语义一致。没有有效期望文档时 hit_rate/mrr/recall 为 null，没有有效参考时 contain 为 null；未匹配或歧义时全部为 null，真实零分仍为 0。这是单次检索的参考比较，不是模型、知识库或用例的质量评级。
+
+`kind=external_chat` 不使用 `mode`，也不回退本地文档。服务端向该库绑定的 OpenAI Chat 协议档发送用户问题，60 秒超时。响应的 `answer` 为模型正文（最长 8000 字）。`items` 为上游 `message.contexts` 中的上下文，缺少数组时用 `message.context` 字符串合成一条；每条 `text` 最长 4000 字，条数不超过 `k`。`similarity` 为 null。命中仅使用上游明确提供的 `doc_id` 对照黄金 QA 的 `expected_doc_ids`；没有来源时 `doc_id=null`、`doc_name=""`，仍正常返回正文，不能把排序标识、切块 hash 或合成的 `context/c01` 当作文档。明确提供的 `source` 名称保留展示，但名称不是文档命中证据。`contain` 在参考答案出现于答案或任一上下文时为 1。未绑定协议档、协议不是 `openai_chat`、地址不是 http/https 返回 `VALIDATION`。调用失败不回显上游正文，不借用其他档凭据。
 
 #### `GET /api/kb/{id}/graph?limit=200`
 
-返回当前知识库的实体关系子图（LightRAG 索引阶段抽取的实体与关系），**只读**。`limit` 1–500，默认 200，为返回节点上限。
+返回当前知识库的实体关系子图（LightRAG 索引阶段抽取的实体与关系），**只读**。`limit` 1–2000，默认 200，为返回节点上限。本次仅更正既有 API/适配层共同常量的文档漂移，没有修改图谱数量上限或引擎布局算法；V2.47 版本记录的 500 为当时历史口径。
 
 ```json
 {
@@ -1662,7 +1673,7 @@ V2.82 所有字符串单元格显式保存为文字，包括以 `=` 开头的正
 
 #### `GET /api/kb/{id}/gold-qa` / `POST /api/kb/{id}/gold-qa`
 
-黄金 QA 上传与维护。列 `question, reference, expected_doc_ids[]?`；覆盖上传后 `version += 1`。无 expected_doc_ids 的样本不进 Hit Rate 评估分母。支持通过大模型自动从已索引文档中抽取问答对并自动关联切块。
+黄金 QA 上传与维护。文件 ≤20MiB、有效行 ≤10,000，超过限制直接 `VALIDATION`，不静默截断；UTF-8 编码和 JSONL 语法错误明确拒绝。列 `question, reference, expected_doc_ids[]?`；覆盖上传后 `version += 1`。无 expected_doc_ids 的样本不进 Hit Rate 评估分母。AI 候选确认后才保存，同名覆盖必须明确确认；不恢复停用的 RAG 评测任务。
 
 ---
 
@@ -2855,7 +2866,7 @@ MCP 浏览器不调：与 PRD 3.1、前端计划「禁止把 MCP 当 REST」一�
 | 任务趋势与诊断 | `GET /api/tasks/summary?from=&to=` | 后端聚合状态趋势与可追溯规则诊断；不返回无来源的生成式文案 |
 | 数据集目录/扩展列 | `/api/dataset-folders*`；dataset `folder_id,column_schema` | 目录、列和行值写后必须刷新仍存在；候选生成结果不属于资源 |
 | 用例目录/扩展列 | `/api/case-folders*`；case set `folder_id,column_schema` | 目录、列、72h 与确认状态由服务端返回；不得用前端倒计时决定终态 |
-| KB 实验区 | KB item `capabilities.projection/rerank_compare` | V1.0 返回 `false`；前端展示能力说明，不能用 Mock 散点或重排对照补位 |
+| KB 实验区 | KB item `capabilities.projection/rerank_compare` | 当前返回 `false`；工作台隐藏未启用区域，不能用 Mock 散点或重排对照补位 |
 | 协议档四 Tab | `GET /api/mcp/tools`；profiles/settings | 仅内置工具清单可读；外部 MCP 和自定义技能/Prompt 的写操作在 V1.0 返回 `VALIDATION` 的能力未启用说明 |
 | 成员活动 | `GET /api/users/activity-summary?from=&to=` | KPI/活动由审计聚合；异地登录 AI 风险不在 V1.0 返回范围 |
 
@@ -5488,4 +5499,20 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - `frontend/src/views/AdminProfiles.vue`：原媒体配置 Tab 白名单深链，不另建配置表单。
 - `frontend/tests/mcpCenter.test.mjs`、`mcp-center-fixture.html`、`e2e/mcpCenter.spec.ts`：真实客户端与组件的纯内存回归；既有后端 MCP 专项只作兼容验证，后端源码未修改。
 - PRD V1.80、设计 V1.22、`AGENTS.md`、MCP 中心整改验证报告：展示边界、实际代码清单与验证。不改变 Agent V1.7.22、Skill/MCP 接线、模型调用、数据库或入库质量门禁；不据本地回归声称生产连接或上线通过。
+
+## V2.85 知识库安全解析与查询依据（2026-12-04）
+
+增量字段见 §3.9：文档上传响应的安全 `failure_reason`、召回项的实际 `doc_id`、查询的 `engine/degraded/evaluation` 及可空指标。只修改已有 REST 响应，不新增 REST/WS 路径或数据库迁移；全员知识库权限、个人模型凭据隔离、AI 候选人工保存与用例入库门禁不变。`reranked_ids` 保留接口兼容且仍为当前排序，不构成发生过重排的证据。
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/routers/kb.py`：安全格式提取、失败状态/本次原因、真实查询来源/参考集版本、歧义拒评、参考上传预算与线程解析；CSV 严格语法拒绝损坏文件，不影响合法引号内逗号/换行；外部无来源上下文可正常返回。
+- `backend/shared/kb.py`、`backend/api/app/external_chat.py`：4xx/坏响应明确失败、只在原允许场景兜底、有限相似度/Top-K 与保守文档来源，外部绑定档调用不变。
+- `backend/api/app/schemas/kb.py`、`schemas/__init__.py`：可空来源/指标、参考依据与上传原因、非空问题校验。
+- `frontend/src/api/{http,types}.ts`、`utils/kbWorkbench.ts`、`composables/useKbResource.ts`：准确响应类型、GET 取消与结构校验、独立读资源和请求代数；不以异常响应补造空数据。
+- `frontend/src/views/Kb.vue`、`styles/views/kb-workbench.css`、`components/modals/{UploadKbDocModal,UploadGoldQaModal}.vue`、`components/drawers/KbGraphDrawer.vue`：文档/预览/检索/参考工作台，显式写操作与目标/身份保护、16px 明暗/手机布局和图谱实际字号。
+- `backend/api/tests/test_kb_workbench.py`、`test_external_chat.py`，`frontend/tests/kbWorkbench.test.mjs`、`kb-workbench-fixture.html`、`e2e/{kbWorkbench,networkResilience,datasetsAudit,validationMessage}.spec.ts`：真实格式/HTTP/ORM、未知来源/分母/歧义、时序/身份/写入保护和只用内存的界面回归；两份旧知识库目录夹具补齐实际字段，保留黄金 QA 选择及字段错误翻译断言。
+- PRD V1.82、设计 V1.24、LightRAG 方案 V1.2、`AGENTS.md` 与知识库优化验证报告：当前产品/展示/客户端契约、既有图谱上限更正和实际验证；Agent 文档及运行时 Skill/MCP 登记不变。
+
+实际门禁与限制见 [知识库优化验证报告](AI测试与评估平台-知识库优化验证报告.md)。本轮未提交、推送或部署，不访问生产或真实模型，不把隔离回归当成真实检索/模型质量或上线证据。
 

@@ -59,8 +59,9 @@ def _one_context(item: object, index: int) -> dict | None:
         chunk_id = f"c{index:02d}"
         return {
             "chunk_id": chunk_id,
-            "doc_id": chunk_id,
-            "doc_name": chunk_id,
+            # 页面排序标识不是来源文档；未提供来源必须保持未知。
+            "doc_id": None,
+            "doc_name": "",
             "text": text,
             "similarity": None,
         }
@@ -70,8 +71,9 @@ def _one_context(item: object, index: int) -> dict | None:
     if not text:
         return None
     chunk_id = str(item.get("id") or item.get("chunk_id") or f"c{index:02d}").strip()[:128]
-    doc_id = str(item.get("doc_id") or chunk_id).strip()[:128] or chunk_id
-    doc_name = str(item.get("doc_name") or item.get("source") or doc_id).strip()[:180] or doc_id
+    raw_doc_id = item.get("doc_id")
+    doc_id = raw_doc_id.strip() or None if isinstance(raw_doc_id, str) else None
+    doc_name = str(item.get("doc_name") or item.get("source") or doc_id or "").strip()[:180]
     return {
         "chunk_id": chunk_id or f"c{index:02d}",
         "doc_id": doc_id,
@@ -105,8 +107,6 @@ def parse_external_chat_response(payload: object, *, limit: int) -> tuple[str, l
             row = _one_context(context, 1)
             if row is not None:
                 row["chunk_id"] = "context"
-                row["doc_id"] = "context"
-                row["doc_name"] = "context"
                 rows = [row]
         elif isinstance(context, list):
             for index, item in enumerate(context, start=1):

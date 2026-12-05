@@ -1,15 +1,17 @@
 <template>
   <n-drawer :show="show" :width="fullscreen ? '100vw' : 'min(1240px, 97vw)'" @update:show="emit('update:show', $event)">
-    <n-drawer-content :title="`知识图谱 · ${kbName || '当前知识库'}`" closable>
-      <div v-if="loading" class="graph-state">正在读取实体关系…</div>
+    <n-drawer-content class="kb-graph-drawer" :title="`知识图谱 · ${kbName || '当前知识库'}`" closable>
+      <div v-if="loading && !graph" class="graph-state" role="status">正在读取实体关系…</div>
 
-      <div v-else-if="error" class="graph-state">
+      <div v-else-if="error && !graph" class="graph-state" role="alert">
         <div class="graph-error">{{ error }}</div>
-        <button class="btn btn-secondary btn-sm" @click="load">重试</button>
+        <button class="btn btn-secondary btn-sm" :disabled="loading" @click="load">重试</button>
       </div>
 
       <template v-else>
         <div class="graph-shell" :class="{ fullscreen }">
+        <p v-if="error" class="graph-error" role="alert">{{ error }}；保留上一次读取的图谱。</p>
+        <p class="graph-read-time">{{ loading ? '正在刷新，以下为上一次图谱' : `读取于 ${kbTime(readAt)}` }} · 只读浏览，不修改索引</p>
         <div class="graph-meta">
           <span class="small muted">
             {{ viewGraph?.nodes.length || 0 }} 个实体 · {{ viewGraph?.edges.length || 0 }} 条关系
@@ -78,7 +80,7 @@
               {{ showAll ? '只看核心' : `显示全部 ${graph.nodes.length}` }}
             </button>
             <button class="btn btn-secondary btn-sm" @click="resetView">重置视图</button>
-            <button class="btn btn-secondary btn-sm" @click="load">刷新</button>
+            <button class="btn btn-secondary btn-sm" :disabled="loading" @click="load">{{ loading ? '刷新中…' : '刷新' }}</button>
           </div>
         </div>
         <div v-if="showLegend && graph?.nodes.length" class="graph-legend">
@@ -95,8 +97,10 @@
 
         <div v-else class="graph-body">
           <svg
+            ref="canvas"
             class="graph-canvas"
             :class="{ dragging }"
+            :style="canvasLabelStyle"
             :viewBox="`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`"
             preserveAspectRatio="xMidYMid meet"
             role="img"
@@ -278,6 +282,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { api } from '../../api/http'
 import type { KbGraph, KbGraphEdge, KbGraphNode } from '../../api/types'
+import { useKbResource } from '../../composables/useKbResource'
+import { useAuthStore } from '../../stores/auth'
+import { getErrorStatus } from '../../utils/error'
+import { kbTime } from '../../utils/kbWorkbench'
 
 const props = defineProps<{
   show: boolean
@@ -289,10 +297,28 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'update:show', value: boolean): void
   (event: 'upload'): void
+  (event: 'failure', reason: unknown): void
 }>()
 
 const CANVAS_WIDTH = 1200
 const CANVAS_HEIGHT = 800
+const canvas = ref<SVGSVGElement | null>(null)
+const canvasFitScale = ref(1)
+let canvasObserver: ResizeObserver | null = null
+/** SVG 坐标字号按实际画布反向补偿，重置视图时手机与桌面标签均为 16px。 */
+const canvasLabelStyle = computed(() => ({ '--kb-graph-label-size': `${16 / canvasFitScale.value}px` }))
+watch(canvas, element => {
+  canvasObserver?.disconnect()
+  canvasObserver = null
+  canvasFitScale.value = 1
+  if (!element) return
+  canvasObserver = new ResizeObserver(entries => {
+    const { width, height } = entries[0].contentRect
+    const scale = Math.min(width / CANVAS_WIDTH, height / CANVAS_HEIGHT)
+    if (Number.isFinite(scale) && scale > 0) canvasFitScale.value = scale
+  })
+  canvasObserver.observe(element)
+}, { flush: 'post' })
 const LEGEND_LIMIT = 6
 // 与图例、节点、圆点共用一套定性色板：同类同色、跨类区分度高。
 const TYPE_COLORS: Record<string, string> = {
@@ -311,9 +337,21 @@ const TYPE_COLORS: Record<string, string> = {
 }
 const TYPE_FALLBACK = ['#4a7dfc', '#8b5cf6', '#0ea5a4', '#f0a13c', '#22a06b', '#e4568b']
 
-const graph = ref<KbGraph | null>(null)
-const loading = ref(false)
-const error = ref('')
+const auth = useAuthStore()
+let alive = true
+const identity = computed(() => auth.user ? [auth.user.id, auth.user.role, auth.user.disabled].join('|') : '')
+/** 图谱读资源独立单飞，身份/关闭/切库同时用取消和请求代数保护。 */
+const resource = useKbResource<KbGraph>(
+  () => alive && props.show && !!props.kbId && !!auth.user && !auth.user.disabled,
+  reason => {
+    if ([401, 403].includes(getErrorStatus(reason) || 0)) {
+      resource.reset()
+      emit('update:show', false)
+      emit('failure', reason)
+    }
+  },
+)
+const { data: graph, loading, error, readAt } = resource
 const selectedId = ref('')
 // 与 LightRAG WebUI 对齐的看图控制：全屏、标签/图例开关、搜索、重新布局。
 const fullscreen = ref(false)
@@ -325,40 +363,13 @@ const searchOpen = ref(false)
 // 递增后换一组初始位置重新收敛，等效 WebUI 的「刷新布局」。
 const layoutSeed = ref(0)
 
+/** 手动刷新只读取当前库子图，同一目标在途时不发第二次请求。 */
 async function load() {
   const kbId = props.kbId
   if (!kbId) return
-  loading.value = true
-  error.value = ''
-  selectedId.value = ''
-  try {
-    // 不设人工上限：要多少由后端按引擎能力截断（truncated 会提示）。
-    const data = await api.kb.getGraph(kbId, 2000)
-    // 请求期间切换了知识库：丢弃旧响应，避免把上一个库的图写到当前库上。
-    if (kbId !== props.kbId) return
-    graph.value = data
-  } catch (err) {
-    if (kbId !== props.kbId) return
-    graph.value = null
-    error.value = err instanceof Error ? err.message : '图谱读取失败，请稍后重试'
-  } finally {
-    if (kbId === props.kbId) loading.value = false
-  }
+  await resource.load(`${identity.value}|${kbId}`, signal => api.kb.getGraph(kbId, 2000, signal), '图谱读取失败，请稍后重试')
+  if (selectedId.value && !graph.value?.nodes.some(node => node.id === selectedId.value)) selectedId.value = ''
 }
-
-watch(
-  () => props.show,
-  (visible) => {
-    if (visible) void load()
-  },
-  { immediate: true },
-)
-watch(
-  () => props.kbId,
-  () => {
-    if (props.show) void load()
-  },
-)
 
 interface PlacedNode {
   node: KbGraphNode
@@ -834,6 +845,10 @@ function onPointerUp() {
 
 // 抽屉关闭/组件销毁时释放捕获并取消待执行的视图帧
 onBeforeUnmount(() => {
+  alive = false
+  resource.reset()
+  canvasObserver?.disconnect()
+  canvasObserver = null
   window.removeEventListener('keydown', onKeydown, { capture: true })
   releasePointerCapture()
   if (frame) cancelAnimationFrame(frame)
@@ -914,17 +929,46 @@ function typeColor(type: string) {
 function docName(docId: string) {
   return (props.docs ?? []).find((doc) => doc.doc_id === docId)?.filename ?? docId
 }
+
+/** 每次打开均从真实引擎读取；关闭/ABA 切换不接受旧响应或残留视图帧。 */
+watch([() => props.show, () => props.kbId, identity], () => {
+  resource.reset()
+  selectedId.value = ''
+  hoverId.value = ''
+  closeSearch()
+  fullscreen.value = false
+  showAll.value = false
+  onPointerUp()
+  if (frame) cancelAnimationFrame(frame)
+  frame = 0
+  pendingView = null
+  resetView()
+  if (props.show) void load()
+}, { immediate: true, flush: 'sync' })
 </script>
 
 <style scoped>
+.kb-graph-drawer {
+  font-size: var(--font-size-base);
+  color: var(--text-primary);
+}
+
+.kb-graph-drawer :deep(.small), .kb-graph-drawer .btn,
+.kb-graph-drawer .graph-search-input, .kb-graph-drawer .graph-search-hit-name, .kb-graph-drawer .graph-search-hit b,
+.kb-graph-drawer .side-title, .kb-graph-drawer .side-desc, .kb-graph-drawer .rel-other,
+.kb-graph-drawer .rel-desc, .kb-graph-drawer .rel-dir, .kb-graph-drawer .top-chip {
+  font-size: var(--font-size-base);
+}
+
+.graph-read-time { color: var(--text-secondary); overflow-wrap: anywhere; }
 .graph-state {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 12px;
   padding: 56px 20px;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-md);
+  color: var(--text-secondary);
+  font-size: var(--font-size-base);
   text-align: center;
 }
 
@@ -970,7 +1014,7 @@ function docName(docId: string) {
   max-height: calc(100vh - 300px);
   /* 极浅的径向渐变把视觉重心收到中心，比纯灰底更像「图」而不是「表格」。 */
   background:
-    radial-gradient(circle at 50% 46%, #ffffff 0%, #f6f8fc 62%, #eef2f8 100%);
+    radial-gradient(circle at 50% 46%, var(--bg-card) 0%, var(--bg-main) 62%, var(--bg-elevated) 100%);
   border: 1px solid var(--border, #e5e7eb);
   border-radius: 12px;
 }
@@ -1007,12 +1051,12 @@ function docName(docId: string) {
 }
 
 .graph-label {
-  font-size: var(--font-size-xs);
-  fill: #3d4657;
+  font-size: var(--kb-graph-label-size, 24px);
+  fill: var(--text-primary);
   pointer-events: none;
-  /* 白色描边做光晕：标签压在连线上也能读清。 */
+  /* 随明暗主题变化的描边光晕：标签压在连线上也能读清。 */
   paint-order: stroke;
-  stroke: #f7f9fc;
+  stroke: var(--bg-card);
   stroke-width: 3px;
   stroke-linejoin: round;
 }
@@ -1020,11 +1064,13 @@ function docName(docId: string) {
 .legend-count {
   margin-left: 2px;
   font-weight: 500;
-  color: var(--text-quaternary, #9aa3b2);
+  color: var(--text-secondary);
 }
 
 .graph-side {
-  flex: 0 0 232px;
+  flex: 0 0 280px;
+  min-width: 0;
+  max-height: 65vh;
   border: 1px solid var(--border, #e5e7eb);
   border-radius: 12px;
   padding: 14px;
@@ -1095,7 +1141,7 @@ function docName(docId: string) {
 
 .rel-desc {
   font-size: var(--font-size-xs);
-  color: var(--text-tertiary, #8b94a3);
+  color: var(--text-secondary);
   line-height: 1.5;
   margin-top: 2px;
   word-break: break-word;
@@ -1138,7 +1184,7 @@ function docName(docId: string) {
 
 .top-chip b {
   font-weight: 500;
-  color: var(--text-quaternary, #9aa3b2);
+  color: var(--text-secondary);
 }
 
 .side-desc {
@@ -1181,12 +1227,12 @@ function docName(docId: string) {
 
 .graph-search-input {
   width: 176px;
-  height: 28px;
+  min-height: 38px;
   padding: 0 24px 0 10px;
   border: 1px solid var(--border, #e5e7eb);
   border-radius: 8px;
   font-size: var(--font-size-base);
-  background: #fff;
+  background: var(--bg-card);
   color: var(--text-primary, #1f2430);
 }
 
@@ -1209,7 +1255,7 @@ function docName(docId: string) {
 .graph-search-panel {
   position: absolute;
   z-index: 20;
-  top: 32px;
+  top: 42px;
   left: 0;
   width: 260px;
   max-height: 280px;
@@ -1217,7 +1263,7 @@ function docName(docId: string) {
   padding: 6px;
   border: 1px solid var(--border, #e5e7eb);
   border-radius: 10px;
-  background: #fff;
+  background: var(--bg-card);
   box-shadow: 0 8px 24px rgba(31, 41, 55, 0.12);
 }
 
@@ -1260,7 +1306,7 @@ function docName(docId: string) {
   flex: 0 0 auto;
   font-size: var(--font-size-xs);
   font-weight: 500;
-  color: var(--text-quaternary, #9aa3b2);
+  color: var(--text-secondary);
 }
 
 .graph-search-empty {
@@ -1275,10 +1321,10 @@ function docName(docId: string) {
 }
 
 .graph-edge-label {
-  font-size: var(--font-size-xs);
-  fill: #4a7dfc;
+  font-size: var(--kb-graph-label-size, 24px);
+  fill: var(--primary);
   paint-order: stroke;
-  stroke: #ffffff;
+  stroke: var(--bg-card);
   stroke-width: 2.4px;
   stroke-linejoin: round;
   pointer-events: none;
@@ -1287,5 +1333,14 @@ function docName(docId: string) {
 /* 全屏：抽屉已占满视口，画布高度按视口重算，避免留大片空白。 */
 .graph-shell.fullscreen .graph-canvas {
   max-height: calc(100vh - 190px);
+}
+
+/* 手机改为上下阅读，来源与描述保留字阶，不把侧栏挤到画布外。 */
+@media (max-width: 800px) {
+  .graph-body { flex-direction: column; }
+  .graph-side { flex-basis: auto; max-height: none; }
+  .graph-canvas { max-height: none; }
+  .graph-actions { justify-content: flex-start; }
+  .graph-search-panel { max-width: calc(97vw - 60px); }
 }
 </style>

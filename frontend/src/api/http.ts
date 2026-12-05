@@ -4,6 +4,7 @@
  */
 import axios from 'axios'
 import { describeFieldErrors, GENERIC_VALIDATION_MESSAGE } from './fieldErrors'
+import { kbCatalog, kbChunks, kbDocuments, kbGoldQas, kbGraph, kbQueryResult } from '../utils/kbWorkbench'
 import {
   clearAllSshPasswords,
   purgeLegacySshPasswordStorage,
@@ -30,6 +31,7 @@ import {
   type KnowledgeBase,
   type KbDocument,
   type KbChunk,
+  type KbQueryResult,
   type GoldQA,
   type GoldQaDraft,
   type Task,
@@ -1671,10 +1673,10 @@ export const api = {
 
   // 8. 知识库与 RAG
   kb: {
-    async list(): Promise<KnowledgeBase[]> {
-      if (getDataMode() === 'mock') return mockStore.kbs
-      const { data } = await http.get('/api/kb')
-      return Array.isArray(data) ? data : data.items || []
+    async list(signal?: AbortSignal): Promise<KnowledgeBase[]> {
+      if (getDataMode() === 'mock') return kbCatalog(mockStore.kbs)
+      const { data } = await http.get('/api/kb', { signal })
+      return kbCatalog(data)
     },
     async get(id: string): Promise<KnowledgeBase> {
       if (getDataMode() === 'mock') {
@@ -1719,10 +1721,10 @@ export const api = {
       }
       await http.delete(`/api/kb/${id}`)
     },
-    async listDocs(id: string): Promise<KbDocument[]> {
-      if (getDataMode() === 'mock') return mockStore.kbDocs
-      const { data } = await http.get(`/api/kb/${id}/documents`)
-      return Array.isArray(data) ? data : data.items || []
+    async listDocs(id: string, signal?: AbortSignal): Promise<KbDocument[]> {
+      if (getDataMode() === 'mock') return kbDocuments(mockStore.kbDocs)
+      const { data } = await http.get(`/api/kb/${id}/documents`, { signal })
+      return kbDocuments(data)
     },
     async uploadDoc(id: string, file: File): Promise<KbDocument> {
       if (getDataMode() === 'mock') {
@@ -1741,7 +1743,7 @@ export const api = {
       const { data } = await http.post(`/api/kb/${id}/documents`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       })
-      return data
+      return kbDocuments([data])[0]
     },
     async deleteDoc(id: string, docId: string): Promise<void> {
       if (getDataMode() === 'mock') {
@@ -1751,7 +1753,7 @@ export const api = {
       await http.delete(`/api/kb/${id}/documents/${docId}`)
     },
     // 读取服务端按当前切块参数生成的预览，浏览器不自行伪造切块文本。
-    async getDocChunks(id: string, docId: string, params: { chunk_size: number; overlap: number }): Promise<KbChunk[]> {
+    async getDocChunks(id: string, docId: string, params: { chunk_size: number; overlap: number }, signal?: AbortSignal): Promise<KbChunk[]> {
       if (getDataMode() === 'mock') {
         const count = params.chunk_size === 256 ? 14 : params.chunk_size === 1024 ? 4 : 8
         return Array.from({ length: count }, (_, index) => ({
@@ -1761,12 +1763,12 @@ export const api = {
           text: `第 ${index + 1} 个服务端切块预览。`,
         }))
       }
-      const { data } = await http.get(`/api/kb/${id}/documents/${docId}/chunks`, { params })
-      return Array.isArray(data) ? data : data.items || []
+      const { data } = await http.get(`/api/kb/${id}/documents/${docId}/chunks`, { params, signal })
+      return kbChunks(data)
     },
-    async query(id: string, queryPayload: { query: string; mode?: string; k?: number }): Promise<any> {
+    async query(id: string, queryPayload: { query: string; mode?: string; k?: number }, signal?: AbortSignal): Promise<KbQueryResult> {
       if (getDataMode() === 'mock') {
-        return {
+        return kbQueryResult({
           query: queryPayload.query,
           mode: queryPayload.mode || 'hybrid',
           items: [
@@ -1776,13 +1778,15 @@ export const api = {
           // 重排后最终序，供「重排对比」右列渲染排名位移。
           reranked_ids: ['d-01#c03', 'd-01#c01', 'd-02#c01', 'd-01#c05', 'd-03#c02'],
           metrics: { hit_rate: 0.8, mrr: 0.74, recall: 0.85, contain: 0.83 },
-        }
+          engine: 'lightrag', degraded: false, answer: null,
+          evaluation: { match: 'none', expected_doc_ids: [] },
+        })
       }
-      const { data } = await http.post(`/api/kb/${id}/query`, queryPayload)
-      return data
+      const { data } = await http.post(`/api/kb/${id}/query`, queryPayload, { signal })
+      return kbQueryResult(data)
     },
     // 读取实体关系子图；后端按知识库过滤，空数组表示尚未抽出实体。
-    async getGraph(id: string, limit = 150): Promise<KbGraph> {
+    async getGraph(id: string, limit = 150, signal?: AbortSignal): Promise<KbGraph> {
       if (getDataMode() === 'mock') {
         return {
           kb_id: id,
@@ -1799,17 +1803,17 @@ export const api = {
           engine: 'lightrag',
         }
       }
-      const { data } = await http.get(`/api/kb/${id}/graph`, { params: { limit } })
-      return data
+      const { data } = await http.get(`/api/kb/${id}/graph`, { params: { limit }, signal })
+      return kbGraph(data, id)
     },
     async generateGoldQA(id: string, maxCount = 8): Promise<{ items: GoldQaDraft[]; source_truncated: boolean }> {
       const { data } = await http.post(`/api/kb/${id}/gold-qa/ai-generate`, { max_count: maxCount })
       return data
     },
-    async getGoldQA(id: string): Promise<GoldQA[]> {
-      if (getDataMode() === 'mock') return mockStore.goldQAs.filter((x) => x.kb_id === id)
-      const { data } = await http.get(`/api/kb/${id}/gold-qa`)
-      return Array.isArray(data) ? data : data.items || []
+    async getGoldQA(id: string, signal?: AbortSignal): Promise<GoldQA[]> {
+      if (getDataMode() === 'mock') return kbGoldQas(mockStore.goldQAs.filter((x) => x.kb_id === id), id)
+      const { data } = await http.get(`/api/kb/${id}/gold-qa`, { signal })
+      return kbGoldQas(data, id)
     },
     async uploadGoldQA(id: string, file: File, name: string): Promise<GoldQA> {
       if (getDataMode() === 'mock') {

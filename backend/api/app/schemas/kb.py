@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from .accounts import (
     ApiModel,
@@ -58,6 +58,8 @@ class KbDocOut(ApiModel):
     status: str
     size: str = ""
     created_at: Any | None = None
+    # 仅上传响应提供本次安全失败原因；没有持久化错误字段时列表保持未知。
+    failure_reason: str | None = None
 
 class KbChunkOut(ApiModel):
     """切块预览响应。"""
@@ -74,14 +76,37 @@ class KbQueryIn(ApiModel):
     mode: Literal["naive", "local", "global", "hybrid"] = "hybrid"
     k: int = Field(default=5, ge=1, le=20)
 
+    @field_validator("query")
+    @classmethod
+    def nonblank_query(cls, value: str) -> str:
+        """先去除首尾空白，禁止空问题触发关键词抽取或外部模型。"""
+        query = value.strip()
+        if not query:
+            raise ValueError("请输入检索问题")
+        return query
+
 class KbQueryItemOut(ApiModel):
     """检索结果单条：hit 标记该切块文档是否命中黄金 QA 期望文档。"""
 
     chunk_id: str
+    # 实际文档来源不等同于切块编号，外部服务没提供时不猜造标识。
+    doc_id: str | None = None
     doc_name: str = ""
     similarity: float | None = None
     text: str = ""
     hit: bool = False
+
+class KbQueryEvaluationOut(ApiModel):
+    """单问题参考依据；多条不同金标匹配时不任意选一条给分。"""
+
+    match: Literal["none", "exact", "contains", "ambiguous"] = "none"
+    gold_qa_id: str | None = None
+    gold_qa_name: str | None = None
+    gold_qa_version: int | None = None
+    question: str | None = None
+    expected_doc_ids: list[str] = Field(default_factory=list)
+    reference: str | None = None
+
 
 class KbQueryOut(ApiModel):
     """检索 Playground 响应：指标按「question 匹配的黄金 QA 行」计算。
@@ -94,7 +119,13 @@ class KbQueryOut(ApiModel):
     items: list[KbQueryItemOut] = Field(default_factory=list)
     reranked_ids: list[str] = Field(default_factory=list)
     answer: str | None = None
-    metrics: dict = Field(default_factory=lambda: {"hit_rate": 0.0, "mrr": 0.0, "recall": 0.0, "contain": 0.0})
+    engine: Literal["lightrag", "local", "external_chat"]
+    degraded: bool = False
+    evaluation: KbQueryEvaluationOut = Field(default_factory=KbQueryEvaluationOut)
+    # 没有对应期望文档/参考答案时为未知，不把缺分母伪装成真实零分。
+    metrics: dict[str, float | None] = Field(
+        default_factory=lambda: dict.fromkeys(("hit_rate", "mrr", "recall", "contain"))
+    )
 
 class KbGraphNodeOut(ApiModel):
     """图谱节点：``degree`` 为当前知识库内的关联数，``doc_ids`` 为来源文档。"""

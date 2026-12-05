@@ -1,1105 +1,596 @@
 <template>
   <div class="kb-workbench">
-    <!-- 顶部知识库选择与操作栏 -->
-    <div class="kb-bar row-between mb16">
-      <div class="row wrap" style="gap: 8px">
-        <div class="chip-group">
-          <button
-            v-for="k in kbs"
-            :key="k.id"
-            class="chip"
-            :class="{ on: activeKbId === k.id }"
-            @click="selectKb(k)"
-          >
-            <span>{{ k.name }}</span>
-            <!-- 核心库 ★ 标记置于名称之后并沿用默认色，对齐原型 kb.html。 -->
-            <span v-if="k.is_core" style="margin-left: 4px">★</span>
-          </button>
+    <header class="kb-head">
+      <div><div class="kb-eyebrow">团队知识资产</div><h1>知识库</h1><p>整理需求与业务资料，核对文档状态、检索来源和参考依据。</p></div>
+      <div class="kb-actions"><n-button :loading="catalogLoading" :disabled="catalogLoading || mutationBusy" @click="loadKnowledgeBases">刷新知识库</n-button>
+        <n-button type="primary" :disabled="mutationBusy || !authorized" @click="showCreateKbModal = true">+ 新建知识库</n-button></div>
+    </header>
+    <p v-if="!authorized" class="kb-notice tone-error" role="alert">{{ accessError || '请使用有效账号查看知识库。' }}</p>
+    <template v-else>
+      <!-- 目录读取失败与真实空库分开，不用示例资产或空列表掩盖故障。 -->
+      <div v-if="catalogError" class="kb-notice tone-error" role="alert"><span>{{ catalogError }}{{ catalogData ? '；暂保留上次目录。' : '' }}</span><n-button :disabled="catalogLoading" @click="loadKnowledgeBases">重试知识库目录</n-button></div>
+      <p v-if="catalogLoading" class="kb-notice" role="status">正在读取知识库目录…</p>
+      <section v-if="kbs.length" class="kb-bar" aria-label="知识库选择">
+        <div class="kb-field kb-picker"><label id="kb-picker-label">当前知识库</label>
+          <n-select :value="activeKbId || null" :options="kbOptions" filterable :disabled="mutationBusy"
+            :input-props="{ 'aria-label': '当前知识库' }" aria-labelledby="kb-picker-label" @update:value="requestKb" /></div>
+        <div v-if="currentKb" class="kb-current-meta"><span class="kb-badge">{{ currentKb.kind === 'lightrag' ? 'LightRAG · 原生检索' : '外部 Chat 服务' }}</span>
+          <span v-if="currentKb.is_core" class="kb-badge tone-success">★ 核心知识库</span>
+          <n-button v-else :disabled="mutationBusy" :loading="markingCore" @click="markAsCore">★ 标为核心库</n-button></div>
+        <div v-if="currentKb?.kind === 'lightrag'" class="kb-actions">
+          <n-button :disabled="mutationBusy" @click="showGraphDrawer = true">知识图谱</n-button>
+          <n-button type="primary" :disabled="mutationBusy" @click="showUploadDocModal = true">↑ 上传文档</n-button>
         </div>
-
-        <span v-if="currentKb" class="kind-tag" :class="currentKb.kind === 'lightrag' ? 'kind-rag' : 'kind-benchmark'">
-          {{ currentKb.kind === 'lightrag' ? 'lightrag · 原生 query' : 'external_chat · 仅 chat/completions' }}
-        </span>
-      </div>
-
-      <div class="row" style="gap: 8px">
-        <button class="btn btn-secondary btn-sm" @click="showCreateKbModal = true">+ 新建知识库</button>
-        <button v-if="currentKb?.kind === 'lightrag'" class="btn btn-secondary btn-sm" @click="showUploadDocModal = true">
-          ↑ 上传文档
-        </button>
-        <!-- 图谱是引擎索引阶段的产物，只读展示；外部 Chat 库没有本地图谱，不显示入口。 -->
-        <button v-if="currentKb?.kind === 'lightrag'" class="btn btn-secondary btn-sm" @click="showGraphDrawer = true">
-          知识图谱
-        </button>
-      </div>
-    </div>
-
-    <!-- 3 栏网格工作区 -->
-    <div v-if="currentKb && currentKb.kind === 'lightrag'" class="kb-grid-3col">
-      <!-- 1. 左栏：文档与切块流 -->
-      <div class="kb-col panel">
-        <div class="row-between mb8">
-          <span class="rail-label" style="margin: 0">知识文档（{{ docs.length }}）</span>
-          <button class="link-btn" style="font-size: var(--font-size-xs)" @click="showUploadDocModal = true">+ 添加</button>
-        </div>
-
-        <!-- 库无文档空态：对齐原型，不再渲染下方的切块预览区。 -->
-        <div v-if="!docs.length" class="empty" style="padding: 32px 20px">
-          <div class="small tertiary" style="margin-bottom: 12px">
-            当前库暂无文档。上传后由 LightRAG 分块、抽取实体并建索引，doc_id 由系统自动生成。
-          </div>
-          <!-- 空态直接给上传入口：顶栏按钮在宽屏才醒目，空库时用户最需要这个操作。 -->
-          <button class="btn btn-secondary btn-sm" @click="showUploadDocModal = true">↑ 上传文档</button>
-        </div>
-
-        <template v-else>
-        <div class="section-gap" style="gap: 8px; margin-bottom: 18px">
-          <div
-            v-for="d in docs"
-            :key="d.doc_id"
-            class="doc-item"
-            :class="{ on: activeDocId === d.doc_id }"
-            :title="`${d.filename} · ${d.doc_id}`"
-            @click="activeDocId = d.doc_id"
-          >
-            <div class="doc-item-body">
-              <span class="d-name">{{ d.filename }}</span>
-              <span class="doc-meta">
-                <span class="mono">{{ d.size }}</span>
-                <span v-if="d.status === 'indexed'" class="badge badge-succeeded"><i class="bdot"></i>已索引</span>
-                <span v-else class="badge badge-running"><i class="bdot"></i>索引中</span>
-              </span>
+      </section>
+      <p v-if="linkError" class="kb-notice" role="status">{{ linkError }}</p>
+      <template v-if="currentKb">
+        <details class="kb-info"><summary>知识库信息 · {{ currentKb.name }}</summary>
+          <dl><div><dt>知识库 ID</dt><dd><code>{{ currentKb.id }}</code></dd></div><div><dt>创建人</dt><dd>{{ currentKb.owner || '未记录' }}</dd></div><div><dt>创建时间</dt><dd>{{ kbTime(currentKb.created_at) }}</dd></div>
+            <div v-if="currentKb.kind === 'external_chat'"><dt>绑定模型档</dt><dd><code>{{ currentKb.profile_id || '未绑定' }}</code> · 仅调用绑定的 OpenAI Chat 服务，不借用其他个人模型。</dd></div></dl>
+        </details>
+        <!-- 文档目录与工作内容分开：窄屏堆叠，正文不因三栏拥挤而缩小。 -->
+        <div class="kb-layout" :class="{ 'kb-external': currentKb.kind === 'external_chat' }">
+          <aside v-if="currentKb.kind === 'lightrag'" class="kb-documents" aria-labelledby="kb-docs-title" :aria-busy="docsLoading">
+            <div class="kb-section-head"><h2 id="kb-docs-title">知识文档</h2><n-button text :disabled="docsLoading || mutationBusy" @click="loadDocs">刷新文档</n-button></div>
+            <div class="kb-doc-stats" aria-label="当前目录状态统计">
+              <span>全部 <b>{{ docsData ? docs.length : '—' }}</b></span><span class="tone-success">已索引 <b>{{ docsData ? statusCount('indexed') : '—' }}</b></span>
+              <span class="tone-pending">索引中 <b>{{ docsData ? statusCount('indexing') : '—' }}</b></span><span class="tone-error">失败 <b>{{ docsData ? statusCount('failed') : '—' }}</b></span>
             </div>
-            <button class="link-btn danger doc-del" title="删除文档" @click.stop="handleDeleteDoc(d)">删除</button>
-          </div>
-        </div>
-
-        <div class="row-between mb8">
-          <span class="rail-label" style="margin: 0">切块预览 · {{ currentDoc?.filename || '文档' }}</span>
-        </div>
-
-        <div class="row mb12" style="gap: 8px">
-          <select v-model="chunkSize" class="select" style="height: 30px; padding: 3px 24px 3px 10px; font-size: var(--font-size-sm); flex: 1">
-            <option :value="256">chunk 256</option>
-            <option :value="512">chunk 512</option>
-            <option :value="1024">chunk 1024</option>
-          </select>
-          <select v-model="overlap" class="select" style="height: 30px; padding: 3px 24px 3px 10px; font-size: var(--font-size-sm); flex: 1">
-            <option :value="0">overlap 0</option>
-            <option :value="64">overlap 64</option>
-            <option :value="128">overlap 128</option>
-          </select>
-        </div>
-
-        <div v-if="chunkPreview.length" ref="chunkFlowRef" class="section-gap" style="gap: 8px">
-          <div
-            v-for="ck in chunkPreview"
-            :key="ck.chunk_id"
-            class="chunk"
-            :class="{ hit: isChunkHit(ck.chunk_id), flash: flashChunkId === ck.chunk_id }"
-            :data-chunk="ck.chunk_id"
-          >
-            <div class="row-between">
-              <span class="ck-id mono">{{ ck.chunk_id }}</span>
-              <span class="ck-tokens mono">{{ ck.tokens }} tok</span>
+            <div class="kb-doc-filters"><label class="kb-field"><span>查找文档</span><n-input v-model:value="docKeyword" clearable :input-props="{ 'aria-label': '查找文档' }" placeholder="文件名或文档 ID" /></label>
+              <label class="kb-field"><span>索引状态</span><select v-model="docStatus" aria-label="索引状态"><option value="">全部状态</option><option v-for="status in docStatuses" :key="status" :value="status">{{ kbDocStatus(status).label }}</option></select></label></div>
+            <p v-if="docsLoading" class="kb-notice" role="status">正在读取文档状态…{{ docsData ? '下方保留上次成功目录。' : '' }}</p>
+            <div v-if="docsError" class="kb-notice tone-error" role="alert"><span>{{ docsError }}{{ docsData ? '；下方是旧状态，尚未刷新。' : '' }}</span><n-button :disabled="docsLoading" @click="loadDocs">重试文档读取</n-button></div>
+            <div v-if="pageDocs.length" ref="docListRef" class="kb-doc-list" tabindex="0" role="region" aria-label="知识文档列表，可上下滚动">
+              <article v-for="doc in pageDocs" :key="doc.doc_id" class="doc-item" :class="{ on: activeDocId === doc.doc_id }" :data-doc="doc.doc_id">
+                <button class="kb-doc-select" type="button" :aria-pressed="activeDocId === doc.doc_id" :title="doc.filename + ' · ' + doc.doc_id" @click="activeDocId = doc.doc_id">
+                  <span class="d-name">{{ doc.filename }}</span><span class="doc-meta"><span>{{ doc.size }}</span><span class="kb-badge" :class="'tone-' + kbDocStatus(doc.status).tone">{{ kbDocStatus(doc.status).label }}</span></span>
+                </button>
+                <button class="kb-doc-delete" type="button" :disabled="mutationBusy" :aria-label="'删除文档 ' + doc.filename" @click="handleDeleteDoc(doc)">删除</button>
+              </article>
             </div>
-            <div class="ck-text">{{ ck.text }}</div>
-            <i v-if="overlap > 0" class="ck-ov" :style="{ width: `${Math.round((overlap / chunkSize) * 100)}%` }"></i>
-          </div>
-        </div>
-        <!-- 服务端无切块返回时的空态提示。 -->
-        <div v-else class="empty" style="padding: 24px 12px">
-          <div class="small tertiary">服务端未返回切块预览。</div>
-        </div>
-        <!-- 分块策略说明：参数跟随当前预览选择，命中召回的切块会自动高亮。 -->
-        <p class="small tertiary mt8">分块策略: chunk_size={{ chunkSize }} · overlap={{ overlap }}；命中召回的切块自动高亮。</p>
-        </template>
-      </div>
-
-      <!-- 2. 中栏：检索 Playground -->
-      <div class="kb-col panel">
-        <div class="row-between mb8">
-          <span class="rail-label" style="margin: 0">检索 Playground · {{ queryMode }}</span>
-          <div class="chip-group">
-            <button
-              v-for="m in ['hybrid', 'local', 'global', 'naive']"
-              :key="m"
-              class="chip"
-              :class="{ on: queryMode === m }"
-              @click="queryMode = m"
-            >
-              {{ m }}
-            </button>
-          </div>
-        </div>
-
-        <div class="row mb8" style="gap: 8px">
-          <input
-            v-model="queryText"
-            class="input mono"
-            style="font-size: var(--font-size-md)"
-            placeholder="输入测试 Query 问句..."
-            @keyup.enter="handleQuery"
-          />
-          <button class="btn btn-sign btn-sm" :disabled="isQuerying" @click="handleQuery">
-            {{ isQuerying ? '检索中…' : '检索' }}
-          </button>
-        </div>
-
-        <div class="row wrap mb12" style="gap: 6px; font-size: var(--font-size-sm)">
-          <span class="tertiary">快速填充:</span>
-          <span
-            v-for="q in ['退款多久到账？', '如何修改默认结算账户？', '发票开具申请入口在哪里？', '连续输错支付密码怎么办？']"
-            :key="q"
-            class="tag-soft quick-pill"
-            @click="fillAndQuery(q)"
-          >
-            {{ q }}
-          </span>
-        </div>
-
-        <!-- 向量空间 2D 降维投影仅在后端明确声明支持时展示。 -->
-        <div v-if="supportsProjection" class="chart-box mb16">
-          <div class="row-between mb8">
-            <span class="small" style="font-weight: 600">向量空间 2D 降维投影 (Vector Projection)</span>
-            <span class="small tertiary mono">bge-large-zh · 22 chunks</span>
-          </div>
-
-          <!-- 散点坐标按原型 kb.html 校准：viewBox 520×280，Query 点 (312,128.8)。 -->
-          <svg class="scatter" viewBox="0 0 520 280">
-            <circle v-if="queried" class="ring" cx="312" cy="128.8" r="96" />
-            <!-- Top-5 召回邻域连线：由 Query 点指向 5 个命中散点。 -->
-            <template v-if="queried">
-              <line class="lk" x1="312" y1="128.8" x2="328" y2="196" />
-              <line class="lk" x1="312" y1="128.8" x2="406" y2="185" />
-              <line class="lk" x1="312" y1="128.8" x2="286" y2="45" />
-              <line class="lk" x1="312" y1="128.8" x2="187" y2="185" />
-              <line class="lk" x1="312" y1="128.8" x2="343" y2="84" />
-            </template>
-            <!-- 语料切块散点 -->
-            <circle
-              v-for="(p, i) in scatterPoints"
-              :key="i"
-              class="pt"
-              :class="{ hit: queried && hitIndices.includes(i) }"
-              :cx="p.x"
-              :cy="p.y"
-              :r="queried && hitIndices.includes(i) ? 5.5 : 3.4"
-            />
-            <!-- Query 点与波纹 -->
-            <template v-if="queried">
-              <circle class="pt-query" cx="312" cy="128.8" r="6" />
-              <circle class="ring" cx="312" cy="128.8" r="14" style="opacity: 0.5" />
-            </template>
-          </svg>
-
-          <div class="chart-legend" style="margin-top: 6px">
-            <span><i style="background: var(--text-tertiary); opacity: 0.45"></i>语料切块</span>
-            <span><i style="background: var(--accent-ai)"></i>当前 Query</span>
-            <span><i style="background: var(--c-kb)"></i>Top-5 召回邻域</span>
-          </div>
-        </div>
-        <div v-else class="info-strip mb16">
-          当前知识库未启用向量投影能力，检索结果以服务端返回的 Top-K 切块为准。
-        </div>
-
-        <!-- Top-5 相似度召回结果 -->
-        <div class="rail-label">Top-5 相似度召回结果</div>
-        <div class="section-gap mb16" style="gap: 8px">
-          <div
-            v-for="(r, idx) in recallResults"
-            :key="idx"
-            class="chunk recall-card"
-            :class="{ hit: r.hit }"
-            title="点击定位左栏对应切块"
-            @click="locateChunk(r.chunk)"
-          >
-            <div class="row mb8" style="gap: 8px">
-              <span class="mono" style="font-weight: 600; color: var(--c-kb)">#{{ idx + 1 }} {{ r.chunk }}</span>
-              <span class="small tertiary mono">{{ r.doc }}</span>
-              <span class="grow"></span>
-              <span v-if="r.hit" class="badge badge-succeeded"><i class="bdot"></i>命中 expected_doc_ids</span>
-              <span v-else class="small tertiary">未命中</span>
+            <div v-else-if="docsData && !docsLoading && !docsError" class="kb-empty"><h3>{{ docs.length ? '没有匹配的文档' : '当前库暂无文档' }}</h3>
+              <p>{{ docs.length ? '调整文件名或索引状态筛选。' : '上传后由 LightRAG 处理索引；上传受理不等于索引完成。' }}</p>
+              <n-button v-if="docs.length" @click="clearDocFilters">清除文档筛选</n-button><n-button v-else :disabled="mutationBusy" @click="showUploadDocModal = true">↑ 上传文档</n-button>
             </div>
-            <div class="sim-row">
-              <!-- LightRAG 只返回召回排序、不返回相似度分数；缺分时显示占位符，不用 0 冒充。 -->
-              <span class="sim-track"><i :style="{ width: r.sim === null ? '0' : `${Math.round(r.sim * 100)}%` }"></i></span>
-              <span class="mono small" style="width: 42px; text-align: right">{{ r.sim === null ? '—' : r.sim.toFixed(2) }}</span>
+            <footer v-if="docsData" class="kb-doc-footer"><span>已读取 {{ docs.length }} 篇 · 本地筛选 {{ filteredDocs.length }} 篇</span>
+              <div v-if="filteredDocs.length > KB_DOC_PAGE_SIZE" class="kb-actions"><n-button :disabled="docPage <= 1" @click="docPage--">上一页</n-button><span>{{ docPage }} / {{ docPages }}</span><n-button :disabled="docPage >= docPages" @click="docPage++">下一页</n-button></div>
+              <span v-if="docsReadAt">读取于 {{ kbTime(docsReadAt) }}</span><span v-if="statusCount('indexing')">索引期间每 5 秒读取一次；不估算完成进度。</span>
+            </footer>
+          </aside>
+          <section class="kb-content">
+            <div class="kb-tabs" role="tablist" aria-label="知识库工作区">
+              <button v-if="currentKb.kind === 'lightrag'" id="kb-preview-tab" type="button" role="tab" :aria-selected="tab === 'preview'" aria-controls="kb-preview-panel" @click="tab = 'preview'">文档预览</button>
+              <button id="kb-query-tab" type="button" role="tab" :aria-selected="tab === 'query'" aria-controls="kb-query-panel" @click="tab = 'query'">{{ currentKb.kind === 'lightrag' ? '检索验证' : '外部试问' }}</button>
+              <button id="kb-gold-tab" type="button" role="tab" :aria-selected="tab === 'gold'" aria-controls="kb-gold-panel" @click="tab = 'gold'">参考问答</button>
             </div>
-            <div class="ck-text" style="margin-top: 6px; font-size: var(--font-size-sm)">{{ r.text }}</div>
-          </div>
-        </div>
-
-        <!-- 重排对比仅在后端明确声明支持时展示。 -->
-        <template v-if="supportsRerankCompare">
-          <div class="rail-label">重排对比 · Rerank Rank Shifts</div>
-          <div class="row" style="align-items: flex-start; gap: 12px">
-          <div class="grow">
-            <div class="small tertiary mb8">向量初检召回序</div>
-            <div v-for="(r, i) in recallResults" :key="i" class="tag-soft mb8" style="width: 100%; justify-content: flex-start">
-              <span class="tertiary mono" style="margin-right: 6px">{{ i + 1 }}</span>
-              <span class="mono">{{ r.chunk }}</span>
+            <div v-if="tab === 'preview'" id="kb-preview-panel" class="kb-tab-panel" role="tabpanel" aria-labelledby="kb-preview-tab">
+              <template v-if="currentDoc">
+                <div class="kb-section-head"><div><h2>{{ currentDoc.filename }}</h2><p>正文只读预览，不是 LightRAG 向量索引的真实切块。</p></div><span class="kb-badge" :class="'tone-' + kbDocStatus(currentDoc.status).tone">{{ kbDocStatus(currentDoc.status).label }}</span></div>
+                <dl class="kb-doc-details"><div><dt>文档 ID</dt><dd><code>{{ currentDoc.doc_id }}</code></dd></div><div><dt>原件大小</dt><dd>{{ currentDoc.size }}</dd></div><div><dt>上传时间</dt><dd>{{ kbTime(currentDoc.created_at) }}</dd></div></dl>
+                <p v-if="currentDoc.status === 'failed'" class="kb-notice tone-error">{{ currentDoc.failure_reason || '该文档索引失败，可能是正文解析或引擎受理失败；没有记录具体历史原因。' }} 请核对文件和服务后重新上传。</p>
+                <p v-if="currentDoc.status === 'indexing'" class="kb-notice tone-pending">引擎已受理，索引尚未完成；能预览正文不代表已经可检索。</p>
+                <p v-if="!filteredDocs.some(doc => doc.doc_id === activeDocId)" class="kb-notice">当前文档不在目录筛选结果中，预览仍保持原选择。</p>
+                <div class="kb-preview-controls"><label class="kb-field"><span>预览片段大小（字符）</span><select v-model.number="chunkSize" aria-label="预览片段大小"><option :value="256">256</option><option :value="512">512</option><option :value="1024">1024</option></select></label>
+                  <label class="kb-field"><span>相邻重叠（字符）</span><select v-model.number="overlap" aria-label="相邻重叠"><option :value="0">0</option><option :value="64">64</option><option :value="128">128</option></select></label>
+                  <n-button :disabled="chunksLoading" @click="loadChunkPreview">刷新预览</n-button></div>
+                <p class="kb-secondary">参数只影响本次正文预览，不重建索引；最多展示 200 段，字符数不是真实 Token 用量。</p>
+                <p v-if="chunksLoading" class="kb-notice" role="status">正在读取正文预览…</p>
+                <div v-if="chunksError" class="kb-notice tone-error" role="alert"><span>{{ chunksError }}</span><n-button :disabled="chunksLoading" @click="loadChunkPreview">重试正文预览</n-button></div>
+                <div v-if="chunksData?.length" class="kb-chunk-flow" tabindex="0" role="region" aria-label="正文预览，可上下滚动">
+                  <article v-for="(chunk, index) in chunksData" :key="chunk.chunk_id" class="chunk"><div class="kb-chunk-meta"><strong>片段 {{ index + 1 }}</strong><span>{{ chunk.tokens }} 字符（估算）</span></div><p class="ck-text">{{ chunk.text }}</p><code class="kb-preview-id">{{ chunk.chunk_id }}</code></article>
+                </div>
+                <p v-else-if="!chunksLoading && !chunksError" class="kb-empty">服务端未返回可读正文预览；不会用示例填充。</p>
+              </template>
+              <div v-else class="kb-empty"><h3>选择一份文档查看正文</h3><p>支持文本、DOCX、文字层 PDF 和 Excel；扫描件需先转换为可读文本，不执行 OCR。</p></div>
             </div>
-          </div>
-          <div class="grow">
-            <div class="small tertiary mb8">重排后最终序 (Reranked)</div>
-            <div
-              v-for="(c, i) in rerankedIds"
-              :key="i"
-              class="tag-soft mb8"
-              style="width: 100%; justify-content: space-between"
-              :style="{ borderColor: i === 0 ? 'var(--c-kb)' : undefined }"
-            >
-              <div class="row">
-                <span class="tertiary mono" style="margin-right: 6px">{{ i + 1 }}</span>
-                <span class="mono">{{ c }}</span>
-              </div>
-              <span class="mono small" :style="{ color: getShiftDelta(c, i) > 0 ? 'var(--accent-success)' : 'var(--accent-warning)' }">
-                {{ getShiftDelta(c, i) > 0 ? `↑${getShiftDelta(c, i)}` : getShiftDelta(c, i) < 0 ? `↓${Math.abs(getShiftDelta(c, i))}` : '—' }}
-              </span>
+            <div v-else-if="tab === 'query'" id="kb-query-panel" class="kb-tab-panel" role="tabpanel" aria-labelledby="kb-query-tab">
+              <div class="kb-section-head"><div><h2>{{ currentKb.kind === 'lightrag' ? '检索验证' : '外部知识库试问' }}</h2><p>{{ currentKb.kind === 'lightrag' ? '核对召回的业务资料与出处，不将相似度当作答案准确率。' : '只调用绑定的 Chat 服务；平台展示其答案和上下文，不回退本地文档。' }}</p></div></div>
+              <form class="kb-query-form" aria-label="知识库检索问题" @submit.prevent="handleQuery">
+                <label class="kb-field"><span>问题（Ctrl + Enter 提交）</span><n-input v-model:value="queryText" type="textarea" :autosize="{ minRows: 2, maxRows: 5 }" :maxlength="20000" :input-props="{ 'aria-label': '检索问题' }" placeholder="输入你希望从当前知识库核实的业务问题" @keydown.ctrl.enter.prevent="handleQuery" /></label>
+                <div class="kb-query-options"><label v-if="currentKb.kind === 'lightrag'" class="kb-field"><span>检索模式</span><select v-model="queryMode" aria-label="检索模式"><option v-for="mode in KB_QUERY_MODES" :key="mode.value" :value="mode.value">{{ mode.label }}</option></select></label>
+                  <label class="kb-field"><span>Top-K</span><n-input-number v-model:value="queryK" :min="1" :max="20" :input-props="{ 'aria-label': 'Top-K' }" /></label>
+                  <n-button type="primary" attr-type="submit" :disabled="queryLoading || mutationBusy" :loading="queryLoading">{{ queryLoading ? (currentKb.kind === 'lightrag' ? '检索中…' : '询问中…') : (currentKb.kind === 'lightrag' ? '检索' : '询问') }}</n-button>
+                </div>
+                <p class="kb-secondary">{{ currentKb.kind === 'lightrag' ? '检索可能调用模型抽取关键词、计算向量，但不生成最终答案。不会自动发起评测任务。' : '试问会调用绑定模型，可能产生费用；只有点击询问才发送请求。' }}</p>
+              </form>
+              <p v-if="queryDraftChanged" class="kb-notice">问题或参数已修改，结果仍是上次成功查询；点击{{ currentKb.kind === 'lightrag' ? '检索' : '询问' }}后生效。</p>
+              <p v-if="queryLoading" class="kb-notice" role="status">正在请求：{{ querySubmitted?.query }} · Top-{{ querySubmitted?.k }}。{{ queryData ? '下方保留上次成功结果。' : '' }}</p>
+              <div v-if="queryError" class="kb-notice tone-error" role="alert"><span>{{ queryError }}{{ queryData ? '；下方是上次成功结果，不代表本次请求成功。' : '' }}</span><n-button :disabled="queryLoading" @click="retryQuery">重试本次查询</n-button></div>
+              <template v-if="queryData">
+                <div class="kb-query-snapshot"><div><strong>本次成功结果：{{ queryData.request.query }}</strong><p>{{ kbSourceLabel(queryData.result.engine) }} · {{ currentKb.kind === 'lightrag' ? queryData.request.mode + ' · ' : '' }}Top-{{ queryData.request.k }} · 返回 {{ queryData.result.items.length }} 段</p></div><span>{{ kbTime(queryReadAt) }} · {{ queryData.elapsedMs }} ms</span></div>
+                <p v-if="queryData.result.degraded" class="kb-notice tone-pending">LightRAG 未配置、不可达或服务端失败，本次使用本地关键词兜底。分数为词元命中比例，不是向量相似度。</p>
+                <p v-else-if="!queryData.result.engine" class="kb-notice">服务器未提供引擎来源，不能判定本次是否经过 LightRAG。</p>
+                <div v-if="queryData.result.answer" class="kb-answer"><h3>外部服务答案</h3><p>{{ queryData.result.answer }}</p></div>
+                <div class="kb-section-head"><h3>Top-{{ queryData.request.k }} 召回片段</h3><span class="kb-secondary">保留服务端排序，不进行浏览器重排。</span></div>
+                <div v-if="queryData.result.items.length" class="kb-recalls">
+                  <article v-for="(item, index) in queryData.result.items" :key="item.chunk_id + '-' + index" class="chunk recall-card">
+                    <div class="kb-recall-head"><strong>#{{ index + 1 }} · {{ item.doc_name || '未提供文档名称' }}</strong><span v-if="queryHasExpected" class="kb-badge" :class="item.hit ? 'tone-success' : 'tone-neutral'">{{ item.hit ? '命中期望文档' : '未命中期望文档' }}</span></div>
+                    <p class="kb-score">{{ queryData.result.engine === 'local' ? '词元命中比例' : '相似度' }} <strong>{{ item.similarity === null ? '未提供' : item.similarity.toFixed(2) }}</strong><span>仅作检索线索</span></p>
+                    <p class="ck-text">{{ item.text || '服务未提供片段正文' }}</p>
+                    <details class="kb-source-details"><summary>片段来源标识</summary><dl><div><dt>切块 ID</dt><dd><code>{{ item.chunk_id }}</code></dd></div><div><dt>文档 ID</dt><dd><code>{{ item.doc_id || '未提供' }}</code></dd></div></dl></details>
+                    <n-button v-if="item.doc_id && docs.some(doc => doc.doc_id === item.doc_id)" @click="locateSource(item.doc_id)">查看来源文档</n-button>
+                  </article>
+                </div>
+                <div v-else class="kb-empty"><h3>{{ queryData.result.engine === 'external_chat' ? '外部服务没有返回上下文' : '本次没有召回片段' }}</h3><p>这是当前来源返回的真实结果；可调整问题或核对文档索引状态。</p></div>
+                <section class="kb-evaluation" aria-labelledby="kb-evaluation-title"><h3 id="kb-evaluation-title">单次查询的参考核对</h3>
+                  <p v-if="!queryData.result.evaluation" class="kb-secondary">服务器未提供参考依据，指标不作结论。</p>
+                  <p v-else-if="queryData.result.evaluation.match === 'none'" class="kb-secondary">未匹配参考问答，本次不评分；不代表知识库质量为零。</p>
+                  <p v-else-if="queryData.result.evaluation.match === 'ambiguous'" class="tone-pending">匹配到多条不同参考，依据有歧义，本次不评分；请用完整问题核对问答集。</p>
+                  <template v-else><p>{{ queryData.result.evaluation.match === 'exact' ? '精确匹配问题' : '包含匹配问题（需人工核实是否同义）' }} · {{ queryData.result.evaluation.gold_qa_name }} · v{{ queryData.result.evaluation.gold_qa_version }}</p>
+                    <p>参考问题：{{ queryData.result.evaluation.question }}</p><p class="kb-reference">参考答案：{{ queryData.result.evaluation.reference || '未提供，contain 不计算' }}</p>
+                    <p class="kb-secondary">期望文档：{{ queryData.result.evaluation.expected_doc_ids.length ? queryData.result.evaluation.expected_doc_ids.join('、') : '未提供，命中指标不计算' }}</p>
+                  </template>
+                  <div class="kb-metrics"><div v-for="metric in metricLabels" :key="metric.key"><span>{{ metric.label }}{{ metric.key === 'hit_rate' || metric.key === 'recall' ? '@' + queryData.request.k : '' }}</span><strong>{{ formatMetric(queryData.result.metrics[metric.key]) }}</strong></div></div>
+                  <p class="kb-secondary">Hit/MRR/Recall 对照期望文档，contain 只判断参考答案是否出现于片段或外部答案；不是语义正确性、模型评级或用例入库门禁。</p>
+                </section>
+              </template>
+              <div v-else-if="!queryLoading && !queryError" class="kb-empty"><h3>输入问题后开始核对</h3><p>检索不会随页面打开、切换模式或编辑问题自动触发。</p></div>
             </div>
-          </div>
-          </div>
-        </template>
-        <div v-else class="info-strip">
-          当前知识库未启用重排对比能力。
-        </div>
-      </div>
-
-      <!-- 3. 右栏：本次检索指标 + 黄金 QA -->
-      <div class="kb-col panel">
-        <div class="rail-label">本次检索指标 · K=5</div>
-        <!-- 四个指标卡数字统一使用 accent-ai 主色，对齐原型 metric-cell 视觉。 -->
-        <div class="kpi-grid mb16" style="grid-template-columns: 1fr 1fr; gap: 10px">
-          <div class="kpi" style="padding: 12px">
-            <div class="kpi-num mono" style="font-size: 20px; color: var(--accent-ai)">{{ formatMetric(queryMetrics.hit_rate) }}</div>
-            <div class="kpi-label">Hit Rate@5</div>
-          </div>
-          <div class="kpi" style="padding: 12px">
-            <div class="kpi-num mono" style="font-size: 20px; color: var(--accent-ai)">{{ formatMetric(queryMetrics.mrr) }}</div>
-            <div class="kpi-label">MRR 倒数排名</div>
-          </div>
-          <div class="kpi" style="padding: 12px">
-            <div class="kpi-num mono" style="font-size: 20px; color: var(--accent-ai)">{{ formatMetric(queryMetrics.recall) }}</div>
-            <div class="kpi-label">Recall@5</div>
-          </div>
-          <div class="kpi" style="padding: 12px">
-            <div class="kpi-num mono" style="font-size: 20px; color: var(--accent-ai)">{{ formatMetric(queryMetrics.contain) }}</div>
-            <div class="kpi-label">答案 contain 分</div>
-          </div>
-        </div>
-
-        <div class="row-between mb8">
-          <span class="rail-label" style="margin: 0">黄金问答集 (Gold QA)</span>
-          <div class="row" style="gap: 6px">
-            <button class="btn btn-ai btn-sm" @click="handleAiGenQa">✨ AI 生成</button>
-            <button class="btn btn-secondary btn-sm" @click="showUploadGoldQaModal = true">
-              {{ goldQas.length ? '覆盖上传 +1' : '上传 QA' }}
-            </button>
-          </div>
-        </div>
-
-        <div v-if="goldQas.length" class="section-gap mb16" style="gap: 8px">
-          <div
-            v-for="g in goldQas"
-            :key="g.id"
-            class="panel"
-            style="padding: 12px 14px; border-radius: 10px"
-          >
-            <div class="row-between">
-              <span style="font-size: var(--font-size-md); font-weight: 600">{{ g.name }}</span>
-              <span class="tag-soft" style="color: var(--c-kb)">v{{ g.version }}</span>
+            <div v-else id="kb-gold-panel" class="kb-tab-panel" role="tabpanel" aria-labelledby="kb-gold-tab">
+              <div class="kb-section-head"><div><h2>参考问答集</h2><p>用于单问题检索核对；历史黄金 QA 保留，不恢复 RAG 评测。</p></div><div class="kb-actions">
+                <n-button :disabled="goldLoading || mutationBusy" @click="loadGoldQas">刷新问答目录</n-button>
+                <n-button v-if="currentKb.kind === 'lightrag'" :disabled="mutationBusy || !docs.length" @click="handleAiGenQa">AI 生成候选</n-button>
+                <n-button :disabled="mutationBusy" @click="showUploadGoldQaModal = true">上传参考问答</n-button></div></div>
+              <p v-if="goldLoading" class="kb-notice" role="status">正在读取参考问答目录…</p>
+              <div v-if="goldError" class="kb-notice tone-error" role="alert"><span>{{ goldError }}{{ goldData ? '；下方保留上次目录。' : '' }}</span><n-button :disabled="goldLoading" @click="loadGoldQas">重试问答目录</n-button></div>
+              <div v-if="goldQas.length" class="kb-gold-list"><article v-for="gold in goldQas" :key="gold.id" class="kb-gold-card"><div class="kb-section-head"><h3>{{ gold.name }}</h3><span class="kb-badge">v{{ gold.version }}</span></div><p>{{ gold.row_count }} 条 · {{ gold.owner || '未记录创建人' }}</p><code>{{ gold.id }}</code></article></div>
+              <div v-else-if="goldData && !goldLoading && !goldError" class="kb-empty"><h3>该库暂无参考问答</h3><p>可上传已审核的问答，或从本库文档摘录生成候选后人工确认保存。</p></div>
+              <p v-if="goldReadAt" class="kb-secondary">目录读取于 {{ kbTime(goldReadAt) }}。当前接口只提供集合元信息，不伪造问答正文。</p>
+              <div class="kb-notice"><p>支持 UTF-8 JSON/JSONL/CSV，≤20MiB、≤10,000 有效行；包含 question、reference，可选 expected_doc_ids。同名上传会覆盖当前集合并升级版本，操作前须确认。</p></div>
+              <p class="kb-secondary">AI 生成会调用平台当前模型，仅使用文档摘录；有截断时明确提示，生成候选不等于自动入库或质量通过。</p>
             </div>
-            <div class="small tertiary mt8">
-              <span class="num">{{ g.row_count }}</span> 条 · 无 expected_doc_ids 样本不进分母
-            </div>
-          </div>
-        </div>
-        <!-- 黄金 QA 空态：提示先上传或 AI 生成后再发起评测。 -->
-        <div v-else class="empty mb16" style="padding: 24px 12px">
-          <div class="small tertiary">该库暂无黄金 QA，需先上传或 AI 生成。</div>
-        </div>
-
-        <div class="rail-label">评测口径说明</div>
-        <p class="small muted" style="line-height: 1.6">
-          <b>命中判定</b>：返回 context.id / doc_id 与 expected_doc_ids 集合相交即为 Hit。内置库检索走 LightRAG 原生 query（naive / local / global / hybrid），不伪装成 Chat。
-        </p>
-
-        <button
-          v-if="!currentKb.is_core"
-          class="btn btn-ghost btn-sm mt16"
-          style="width: 100%"
-          @click="markAsCore"
-        >
-          ★ 标为核心知识库
-        </button>
-      </div>
-    </div>
-
-    <!-- 外部 Chat 库对接视图 -->
-    <div v-else-if="currentKb" class="panel page-narrow" style="max-width: 760px; margin: 20px auto">
-      <div class="info-strip mb16" style="border-radius: 12px">
-        外部库只调用绑定协议档的 <span class="mono">POST {base}/v1/chat/completions</span>。平台展示返回答案和上下文，不展示分块或向量投影。
-      </div>
-
-      <div class="panel mb16">
-        <div class="panel-title">试问</div>
-        <div class="row mb8" style="gap: 8px">
-          <input
-            v-model="queryText"
-            class="input"
-            placeholder="向绑定的 RAG 服务提问"
-            aria-label="外部知识库问题"
-            @keyup.enter="handleExternalQuery"
-          />
-          <button class="btn btn-sign btn-sm" :disabled="isQuerying" @click="handleExternalQuery">
-            {{ isQuerying ? '询问中…' : '询问' }}
-          </button>
-        </div>
-        <p v-if="externalAsked && !externalAnswer && !externalItems.length" class="small tertiary">服务没有返回答案或上下文。</p>
-        <div v-if="externalAnswer" class="mt8">
-          <div class="small tertiary">答案</div>
-          <p style="white-space: pre-wrap; margin: 4px 0 0">{{ externalAnswer }}</p>
-        </div>
-        <div v-if="externalItems.length" class="mt8">
-          <div class="small tertiary">返回的上下文</div>
-          <div v-for="(item, index) in externalItems" :key="`${item.chunk}-${index}`" style="margin-top: 8px">
-            <div class="row-between">
-              <span class="mono small">{{ item.doc }} · {{ item.chunk }}</span>
-              <span v-if="item.hit" class="tag-soft">命中</span>
-            </div>
-            <p class="small" style="white-space: pre-wrap; margin: 4px 0 0">{{ item.text }}</p>
-          </div>
-        </div>
-        <p v-if="externalAsked" class="small tertiary mt8">
-          contain {{ formatMetric(queryMetrics.contain) }} · hit {{ formatMetric(queryMetrics.hit_rate) }} · mrr {{ formatMetric(queryMetrics.mrr) }} · recall {{ formatMetric(queryMetrics.recall) }}
-        </p>
-      </div>
-
-      <div class="panel mb16">
-        <div class="panel-title">绑定 RAG 服务档</div>
-        <div class="row">
-          <span class="tag-soft mono">{{ currentKb.profile_id || '未绑定协议档' }}</span>
-          <span class="small tertiary">外部库恰好绑定 1 个协议档，在协议档管理维护</span>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="row-between mb8">
-          <div class="panel-title" style="margin: 0">黄金 QA 集</div>
-          <button class="btn btn-secondary btn-sm" @click="showUploadGoldQaModal = true">覆盖上传 +1</button>
-        </div>
-        <div v-for="g in goldQas" :key="g.id" class="row" style="padding: 6px 0">
-          <span style="font-weight: 500">{{ g.name }}</span>
-          <span class="tag-soft" style="color: var(--c-kb)">v{{ g.version }}</span>
-          <span class="small tertiary num" style="margin-left: auto">{{ g.row_count }} 条</span>
-        </div>
-      </div>
-    </div>
-
-    <div v-else class="info-strip page-narrow" style="max-width: 760px; margin: 20px auto">
-      暂无知识库。请先新建知识库，或确认知识库服务已部署。
-    </div>
-
-    <!-- 弹窗与抽屉 -->
-    <n-modal v-model:show="showCreateKbModal" preset="card" title="新建知识库" style="width: 460px">
-      <div class="field mb16">
-        <label class="field-label">知识库名称 <span class="req">*</span></label>
-        <n-input v-model:value="newKbName" placeholder="例如：客服产品手册" />
-      </div>
-      <div class="field">
-        <label class="field-label">知识库类型</label>
-        <n-select v-model:value="newKbKind" :options="kbKindOptions" />
-      </div>
-      <!-- 外部 Chat 库必须绑定 1 个 RAG 服务协议档，创建时随 profile_id 提交。 -->
-      <div v-if="newKbKind === 'external_chat'" class="field">
-        <label class="field-label">绑定 RAG 服务协议档 <span class="req">*</span></label>
-        <n-select
-          v-model:value="newKbProfileId"
-          :options="ragProfileOptions"
-          placeholder="选择提供 chat/completions 的协议档"
-        />
-      </div>
-      <template #footer>
-        <div style="display: flex; justify-content: flex-end; gap: 8px">
-          <n-button @click="showCreateKbModal = false">取消</n-button>
-          <n-button type="primary" :loading="creatingKb" @click="handleCreateKb">创建知识库</n-button>
+          </section>
         </div>
       </template>
+      <div v-else-if="catalogData && !catalogLoading && !catalogError" class="kb-empty"><h2>暂无知识库</h2><p>新建知识库后添加团队的需求、规则或操作说明。</p><n-button type="primary" @click="showCreateKbModal = true">新建知识库</n-button></div>
+    </template>
+
+    <!-- 弹窗操作固定目标，在途操作与未保存候选保护切库和导航。 -->
+    <n-modal :show="showCreateKbModal" preset="card" title="新建知识库" class="kb-modal" style="width: 520px; max-width: calc(100vw - 24px)" :mask-closable="!creatingKb" :close-on-esc="!creatingKb" @update:show="closeCreate">
+      <div class="kb-modal-fields"><label class="kb-field"><span>知识库名称（最多 100 字）</span><n-input v-model:value="newKbName" :maxlength="100" :disabled="creatingKb" :input-props="{ 'aria-label': '知识库名称' }" placeholder="例如：产品需求与业务规则" /></label>
+        <label class="kb-field"><span>知识库类型</span><n-select v-model:value="newKbKind" :disabled="creatingKb" :options="kbKindOptions" /></label>
+        <label v-if="newKbKind === 'external_chat'" class="kb-field"><span>绑定 RAG 服务模型档</span><n-select v-model:value="newKbProfileId" :disabled="creatingKb || profilesLoading" :loading="profilesLoading" :options="ragProfileOptions" placeholder="选择可访问的 OpenAI Chat 服务档" /></label>
+        <p v-if="profilesError" class="tone-error" role="alert">{{ profilesError }}</p>
+      </div><template #footer><div class="kb-actions"><n-button :disabled="creatingKb" @click="closeCreate(false)">取消</n-button><n-button type="primary" :loading="creatingKb" :disabled="creatingKb" @click="handleCreateKb">创建知识库</n-button></div></template>
     </n-modal>
-
-    <UploadKbDocModal
-      v-model:show="showUploadDocModal"
-      :kb="currentKb"
-      @success="loadDocs"
-    />
-
-    <UploadGoldQaModal
-      v-model:show="showUploadGoldQaModal"
-      :kb="currentKb"
-      @success="loadGoldQas"
-    />
-
-    <n-modal v-model:show="showAiGoldQaModal" preset="card" title="生成黄金 QA 候选" style="width: 640px">
-      <p class="small tertiary" style="line-height: 1.6; margin-top: 0">
-        根据当前知识库文档摘录出题，先给候选，确认后才入库。不会创建评测任务。
-      </p>
-      <div class="field">
-        <label class="field-label">条数</label>
-        <n-input-number v-model:value="goldQaCount" :min="1" :max="20" />
-      </div>
-      <div class="field">
-        <label class="field-label">集合名称</label>
-        <n-input v-model:value="goldQaName" placeholder="例如：退款说明问答" />
-      </div>
-      <p v-if="goldQaTruncated" class="small" style="color: var(--accent-warning)">文档摘录已截断，候选只覆盖已送入模型的片段。</p>
-      <div v-if="goldQaDrafts.length" class="section-gap" style="gap: 8px; max-height: 320px; overflow: auto">
-        <div v-for="(item, index) in goldQaDrafts" :key="index" class="panel" style="padding: 10px 12px">
-          <div style="font-weight: 600">{{ item.question }}</div>
-          <div class="small tertiary" style="margin-top: 4px">{{ item.reference }}</div>
-        </div>
-      </div>
-      <template #footer>
-        <div style="display: flex; justify-content: flex-end; gap: 8px">
-          <n-button @click="showAiGoldQaModal = false">关闭</n-button>
-          <n-button :loading="generatingGoldQa" @click="generateGoldQa">生成候选</n-button>
-          <n-button type="primary" :disabled="!goldQaDrafts.length" :loading="savingGoldQa" @click="saveGoldQaDrafts">确认入库</n-button>
-        </div>
-      </template>
+    <UploadKbDocModal v-model:show="showUploadDocModal" :kb="currentKb" @busy="uploadingDoc = $event" @success="uploadedDoc" @failure="readFailed" />
+    <UploadGoldQaModal v-model:show="showUploadGoldQaModal" :kb="currentKb" @busy="uploadingGoldQa = $event" @success="uploadedGold" @failure="readFailed" />
+    <n-modal :show="showAiGoldQaModal" preset="card" title="生成参考问答候选" class="kb-modal" style="width: 700px; max-width: calc(100vw - 24px)" :mask-closable="false" :close-on-esc="false" @update:show="closeAiGold">
+      <div class="kb-modal-fields"><p>目标：{{ currentKb?.name }}。仅使用文档摘录，候选经人工核对后保存，不创建评测任务。</p>
+        <label class="kb-field"><span>候选条数</span><n-input-number v-model:value="goldQaCount" :min="1" :max="20" :disabled="generatingGoldQa || savingGoldQa" /></label>
+        <label class="kb-field"><span>集合名称</span><n-input v-model:value="goldQaName" :maxlength="100" :disabled="savingGoldQa" /></label>
+        <p v-if="goldQaError" class="tone-error" role="alert">{{ goldQaError }}</p>
+        <p v-if="generatingGoldQa" role="status">正在生成候选；下方已有内容仍是上一批。</p>
+        <p v-if="goldQaTruncated" class="tone-pending">文档摘录已截断，候选仅覆盖送入模型的片段，不代表全部文档。</p>
+        <div v-if="goldQaDrafts.length" class="kb-candidate-list"><article v-for="(item, index) in goldQaDrafts" :key="index" class="chunk"><h3>{{ index + 1 }}. {{ item.question }}</h3><p class="ck-text">{{ item.reference }}</p><p class="kb-secondary">期望文档：{{ item.expected_doc_ids.join('、') || '未提供' }}</p></article></div>
+        <p v-if="goldQaDrafts.length" class="kb-notice">这 {{ goldQaDrafts.length }} 条候选尚未保存，请核对答案和出处。关闭或切换需确认放弃。</p>
+      </div><template #footer><div class="kb-actions"><n-button :disabled="generatingGoldQa || savingGoldQa" @click="closeAiGold(false)">关闭</n-button><n-button :loading="generatingGoldQa" :disabled="generatingGoldQa || savingGoldQa" @click="generateGoldQa">生成候选</n-button><n-button type="primary" :loading="savingGoldQa" :disabled="!goldQaDrafts.length || generatingGoldQa || savingGoldQa" @click="saveGoldQaDrafts">确认保存</n-button></div></template>
     </n-modal>
-
-    <KbGraphDrawer
-      v-model:show="showGraphDrawer"
-      :kb-id="activeKbId"
-      :kb-name="currentKb?.name"
-      :docs="docs"
-      @upload="handleGraphUpload"
-    />
-
+    <KbGraphDrawer v-model:show="showGraphDrawer" :kb-id="activeKbId" :kb-name="currentKb?.name" :docs="docs" @upload="handleGraphUpload" @failure="readFailed" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import { useDialog, useMessage } from 'naive-ui'
 import { api } from '../api/http'
-import type { KnowledgeBase, KbChunk, KbDoc, GoldQA, Profile } from '../api/types'
+import type { GoldQA, GoldQaDraft, KbChunk, KbDoc, KbQueryResult, KnowledgeBase, Profile } from '../api/types'
 import KbGraphDrawer from '../components/drawers/KbGraphDrawer.vue'
 import UploadKbDocModal from '../components/modals/UploadKbDocModal.vue'
 import UploadGoldQaModal from '../components/modals/UploadGoldQaModal.vue'
-import { getErrorMessage } from '../utils/error'
+import { useKbResource } from '../composables/useKbResource'
+import { useAuthStore } from '../stores/auth'
+import { getErrorMessage, getErrorStatus } from '../utils/error'
+import { KB_DOC_PAGE_SIZE, KB_QUERY_MODES, filterKbDocs, kbDocStatus, kbSourceLabel, kbTime } from '../utils/kbWorkbench'
+
+/** 查询表单和已成功结果各自保留参数，编辑草稿不改写历史结论。 */
+interface QueryRequest { query: string; mode: string; k: number }
+/** 读取时间与耗时只描述本次页面请求，不猜引擎内部执行阶段。 */
+interface QuerySnapshot { request: QueryRequest; result: KbQueryResult; elapsedMs: number }
 
 const route = useRoute()
+const auth = useAuthStore()
 const message = useMessage()
 const dialog = useDialog()
+const ownedDialogs = new Set<{ destroy: () => void }>()
 
-const kbs = ref<KnowledgeBase[]>([])
-const activeKbId = ref<string>('')
-const currentKb = computed(() => kbs.value.find(k => k.id === activeKbId.value) || kbs.value[0])
-const supportsProjection = computed(() => currentKb.value?.capabilities?.projection === true)
-const supportsRerankCompare = computed(() => currentKb.value?.capabilities?.rerank_compare === true)
+/** 只管理本页确认弹窗，身份变化或卸载时不保留旧资产的提示内容。 */
+function ownedWarning(options: Parameters<typeof dialog.warning>[0]) {
+  const handle = dialog.warning({ ...options, onAfterLeave: () => { ownedDialogs.delete(handle); options?.onAfterLeave?.() } })
+  ownedDialogs.add(handle)
+  return handle
+}
+const identity = computed(() => auth.user ? [auth.user.id, auth.user.role, auth.user.disabled].join('|') : '')
+const accessError = ref('')
+const authorized = computed(() => !!auth.user && !auth.user.disabled && !accessError.value)
+let alive = true
+let mounted = false
+let contextEpoch = 0
+let selectionEpoch = 0
+const activeKbId = ref('')
+const activeDocId = ref('')
+const tab = ref<'preview' | 'query' | 'gold'>('preview')
+const linkError = ref('')
+const available = () => alive && authorized.value
 
-const docs = ref<KbDoc[]>([])
-const activeDocId = ref<string>('')
-const currentDoc = computed(() => docs.value.find(d => d.doc_id === activeDocId.value) || docs.value[0])
-const chunkPreview = ref<KbChunk[]>([])
-
-const goldQas = ref<GoldQA[]>([])
-
+/** 任何资源读取失去授权都清除全部旧资产，并撤销其它在途读取。 */
+function readFailed(error: unknown) {
+  if ([401, 403].includes(getErrorStatus(error) || 0)) {
+    accessError.value = getErrorMessage(error, '知识库访问权限已失效，请重新登录')
+    invalidate()
+  }
+}
+const catalog = useKbResource<KnowledgeBase[]>(available, readFailed)
+const documents = useKbResource<KbDoc[]>(available, readFailed)
+const chunks = useKbResource<KbChunk[]>(available, readFailed)
+const gold = useKbResource<GoldQA[]>(available, readFailed)
+const query = useKbResource<QuerySnapshot>(available, readFailed)
+const profiles = useKbResource<Profile[]>(available, readFailed)
+const { data: catalogData, loading: catalogLoading, error: catalogError } = catalog
+const { data: docsData, loading: docsLoading, error: docsError, readAt: docsReadAt } = documents
+const { data: chunksData, loading: chunksLoading, error: chunksError } = chunks
+const { data: goldData, loading: goldLoading, error: goldError, readAt: goldReadAt } = gold
+const { data: queryData, loading: queryLoading, error: queryError, readAt: queryReadAt } = query
+const { loading: profilesLoading, error: profilesError } = profiles
+const kbs = computed(() => catalogData.value || [])
+const currentKb = computed(() => kbs.value.find(kb => kb.id === activeKbId.value))
+const docs = computed(() => docsData.value || [])
+const currentDoc = computed(() => docs.value.find(doc => doc.doc_id === activeDocId.value))
+const goldQas = computed(() => goldData.value || [])
+const kbOptions = computed(() => kbs.value.map(kb => ({ value: kb.id, label: (kb.is_core ? '★ ' : '') + kb.name })))
+const docKeyword = ref('')
+const docStatus = ref('')
+const docPage = ref(1)
+const docListRef = ref<HTMLElement | null>(null)
+const docStatuses = computed(() => [...new Set(['indexed', 'indexing', 'failed', ...docs.value.map(doc => doc.status)])])
+const filteredDocs = computed(() => filterKbDocs(docs.value, docKeyword.value, docStatus.value))
+const docPages = computed(() => Math.max(1, Math.ceil(filteredDocs.value.length / KB_DOC_PAGE_SIZE)))
+const pageDocs = computed(() => filteredDocs.value.slice((docPage.value - 1) * KB_DOC_PAGE_SIZE, docPage.value * KB_DOC_PAGE_SIZE))
 const chunkSize = ref(512)
 const overlap = ref(64)
 const queryMode = ref('hybrid')
-const queryText = ref('退款多久到账？')
-const queried = ref(false)
-const isQuerying = ref(false)
-
+const queryK = ref<number | null>(5)
+const queryText = ref('')
+const querySubmitted = ref<QueryRequest | null>(null)
+const queryDraftChanged = computed(() => !!queryData.value && (queryText.value.trim() !== queryData.value.request.query
+  || queryK.value !== queryData.value.request.k || (currentKb.value?.kind === 'lightrag' && queryMode.value !== queryData.value.request.mode)))
+const queryHasExpected = computed(() => !!queryData.value?.result.evaluation?.expected_doc_ids.length)
+const metricLabels: Array<{ key: keyof KbQueryResult['metrics']; label: string }> = [
+  { key: 'hit_rate', label: 'Hit' }, { key: 'mrr', label: 'MRR' }, { key: 'recall', label: 'Recall' }, { key: 'contain', label: 'contain' },
+]
 const showCreateKbModal = ref(false)
 const showUploadDocModal = ref(false)
 const showUploadGoldQaModal = ref(false)
 const showAiGoldQaModal = ref(false)
-const goldQaCount = ref(8)
-const goldQaName = ref('')
-const goldQaDrafts = ref<{ question: string; reference: string; expected_doc_ids: string[] }[]>([])
-const goldQaTruncated = ref(false)
+const showGraphDrawer = ref(false)
+const creatingKb = ref(false)
+const markingCore = ref(false)
+const uploadingDoc = ref(false)
+const uploadingGoldQa = ref(false)
+const deletingDoc = ref(false)
+const deleteConfirming = ref(false)
 const generatingGoldQa = ref(false)
 const savingGoldQa = ref(false)
-const showGraphDrawer = ref(false)
-
-/** 图谱空态里的「上传文档」：收起抽屉并打开上传弹窗，避免用户找不到入口。 */
-function handleGraphUpload() {
-  showGraphDrawer.value = false
-  showUploadDocModal.value = true
-}
-const creatingKb = ref(false)
+const goldQaCount = ref<number | null>(8)
+const goldQaName = ref('')
+const goldQaDrafts = ref<GoldQaDraft[]>([])
+const goldQaTruncated = ref(false)
+const goldQaError = ref('')
 const newKbName = ref('')
 const newKbKind = ref<KnowledgeBase['kind']>('lightrag')
 const newKbProfileId = ref<string | null>(null)
-const kbKindOptions = [
-  { label: 'LightRAG 原生知识库', value: 'lightrag' },
-  { label: '外部 Chat 知识库', value: 'external_chat' },
-]
+const kbKindOptions = [{ label: 'LightRAG 原生知识库', value: 'lightrag' }, { label: '外部 Chat 知识库', value: 'external_chat' }]
+const ragProfileOptions = computed(() => (profiles.data.value || []).filter(profile => profile.protocol === 'openai_chat')
+  .map(profile => ({ value: profile.id, label: profile.name + ' · ' + profile.model })))
+const mutationBusy = computed(() => creatingKb.value || markingCore.value || uploadingDoc.value || uploadingGoldQa.value
+  || deletingDoc.value || deleteConfirming.value || generatingGoldQa.value || savingGoldQa.value)
+let statusTimer: number | undefined
 
-// 外部 Chat 库可选的 RAG 服务协议档：按现有类型约定取 usages 含 agent/target 的协议档。
-const ragProfiles = ref<Profile[]>([])
-const ragProfileOptions = computed(() =>
-  ragProfiles.value.map(p => ({ label: `${p.name} · ${p.model}`, value: p.id })),
-)
-
-// 打开新建弹窗时按需拉取协议档，过滤出可作为外部 RAG 服务绑定的候选。
-async function loadRagProfiles() {
-  try {
-    const list = await api.profiles.list()
-    ragProfiles.value = list.filter(p => !p.usages?.length || p.usages.some(u => u === 'agent' || u === 'target'))
-  } catch (err: unknown) {
-    ragProfiles.value = []
-    message.error(getErrorMessage(err, '加载协议档失败'))
-  }
+/** 递增上下文代数同时防止 A→B→A 与身份变化后的旧结果回写。 */
+function invalidate() {
+  contextEpoch += 1
+  selectionEpoch += 1
+  for (const handle of ownedDialogs) handle.destroy()
+  ownedDialogs.clear()
+  for (const resource of [catalog, documents, chunks, gold, query, profiles]) resource.reset()
+  window.clearTimeout(statusTimer)
+  activeKbId.value = ''; activeDocId.value = ''
+  goldQaDrafts.value = []; goldQaTruncated.value = false; goldQaError.value = ''
+  querySubmitted.value = null; queryText.value = ''
+  newKbName.value = ''; newKbProfileId.value = null; newKbKind.value = 'lightrag'
+  goldQaName.value = ''; goldQaCount.value = 8; linkError.value = ''
+  queryMode.value = 'hybrid'; queryK.value = 5; chunkSize.value = 512; overlap.value = 64
+  clearDocFilters()
+  showGraphDrawer.value = false; showCreateKbModal.value = false
+  showUploadDocModal.value = false; showUploadGoldQaModal.value = false; showAiGoldQaModal.value = false
+  creatingKb.value = false; markingCore.value = false; deletingDoc.value = false; deleteConfirming.value = false
+  generatingGoldQa.value = false; savingGoldQa.value = false; uploadingDoc.value = false; uploadingGoldQa.value = false
 }
 
-watch(showCreateKbModal, (show) => {
-  if (show) void loadRagProfiles()
-})
-
-const recallResults = ref<Array<{ chunk: string; doc: string; sim: number | null; hit: boolean; text: string }>>([])
-const rerankedIds = ref<string[]>([])
-const queryMetrics = ref({ hit_rate: null as number | null, mrr: null as number | null, recall: null as number | null, contain: null as number | null })
-const externalAsked = ref(false)
-const externalAnswer = ref('')
-const externalItems = ref<Array<{ chunk: string; doc: string; text: string; hit: boolean }>>([])
-
-/** 左栏切块流容器与当前闪烁定位的切块 ID，用于召回点击联动定位。 */
-const chunkFlowRef = ref<HTMLElement | null>(null)
-const flashChunkId = ref('')
-
-// 高亮定时器句柄：连续点击时只保留最后一次，并在组件卸载时清理。
-let flashChunkTimer: number | undefined
-
-// 点击召回卡片后滚动左栏切块流到对应切块并短暂高亮；切块属于其他文档时给出提示。
-function locateChunk(chunkId: string) {
-  const target = chunkFlowRef.value?.querySelector(`[data-chunk="${chunkId}"]`) as HTMLElement | null
-  if (!target) {
-    message.info(`${chunkId} 属于其他文档，左栏未找到对应切块`)
-    return
-  }
-  target.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  flashChunkId.value = chunkId
-  window.clearTimeout(flashChunkTimer)
-  flashChunkTimer = window.setTimeout(() => {
-    if (flashChunkId.value === chunkId) flashChunkId.value = ''
-  }, 1200)
-}
-
-// 语料切块散点坐标，按原型 PTS 归一化点位 × 520×280 画布取整得到。
-const scatterPoints = [
-  { x: 62, y: 84 }, { x: 104, y: 190 }, { x: 146, y: 56 }, { x: 177, y: 140 }, { x: 208, y: 218 },
-  { x: 229, y: 95 }, { x: 260, y: 168 }, { x: 286, y: 45 }, { x: 302, y: 123 }, { x: 328, y: 196 },
-  { x: 343, y: 84 }, { x: 364, y: 146 }, { x: 385, y: 56 }, { x: 406, y: 185 }, { x: 426, y: 112 },
-  { x: 447, y: 162 }, { x: 83, y: 140 }, { x: 125, y: 230 }, { x: 250, y: 230 }, { x: 458, y: 73 },
-  { x: 187, y: 185 }, { x: 354, y: 224 },
-]
-// Top-5 命中散点下标，与原型 HIT_IDX 保持一致。
-const hitIndices = [9, 13, 7, 20, 10]
-
-function isChunkHit(cid: string) {
-  // 仅根据当前检索接口返回的命中切块高亮预览。
-  return queried.value && recallResults.value.some(r => r.chunk === cid)
-}
-
-// 将接口可选指标转换为固定两位显示，未检索时明确显示占位符。
-function formatMetric(value: number | null) {
-  return value === null ? '—' : value.toFixed(2)
-}
-
-function getShiftDelta(chunkId: string, afterIdx: number) {
-  // 在后端启用重排能力时计算展示用的排名变化。
-  const beforeIdx = recallResults.value.findIndex(r => r.chunk === chunkId)
-  if (beforeIdx === -1) return 0
-  return beforeIdx - afterIdx
-}
-
-// 切换知识库时清除上一个库的派生视图，并重新拉取当前库资源。
-async function selectKb(k: KnowledgeBase) {
-  activeKbId.value = k.id
-  docs.value = []
-  chunkPreview.value = []
-  goldQas.value = []
-  recallResults.value = []
-  rerankedIds.value = []
-  queryMetrics.value = { hit_rate: null, mrr: null, recall: null, contain: null }
-  externalAsked.value = false
-  externalAnswer.value = ''
-  externalItems.value = []
-  queried.value = false
-  await Promise.all([loadDocs(), loadGoldQas()])
-}
-
-function fillAndQuery(q: string) {
-  // 快速填充预置查询后复用正式检索流程。
-  queryText.value = q
-  void handleQuery()
-}
-
-async function handleExternalQuery() {
-  if (!currentKb.value) {
-    message.warning('请先创建或选择知识库')
-    return
-  }
-  if (!queryText.value.trim()) {
-    message.warning('请输入要提问的内容')
-    return
-  }
-  isQuerying.value = true
-  try {
-    const result = await api.kb.query(currentKb.value.id, {
-      query: queryText.value.trim(),
-      k: 5,
-    })
-    const items = Array.isArray(result.items) ? result.items : []
-    externalAnswer.value = typeof result.answer === 'string' ? result.answer : ''
-    externalItems.value = items.map((item: Record<string, unknown>) => ({
-      chunk: String(item.chunk_id || ''),
-      doc: String(item.doc_name || '上下文'),
-      hit: item.hit === true,
-      text: String(item.text || ''),
-    }))
-    const metrics = result.metrics || {}
-    queryMetrics.value = {
-      hit_rate: Number.isFinite(Number(metrics.hit_rate)) ? Number(metrics.hit_rate) : null,
-      mrr: Number.isFinite(Number(metrics.mrr)) ? Number(metrics.mrr) : null,
-      recall: Number.isFinite(Number(metrics.recall)) ? Number(metrics.recall) : null,
-      contain: Number.isFinite(Number(metrics.contain)) ? Number(metrics.contain) : null,
-    }
-    externalAsked.value = true
-  } catch (err) {
-    externalAsked.value = false
-    message.error(err instanceof Error ? err.message : '外部知识库询问失败')
-  } finally {
-    isQuerying.value = false
-  }
-}
-
-// 调用 LightRAG 原生 query，并用契约中的 Top-K 与指标回填 Playground。
-async function handleQuery() {
-  if (!currentKb.value) {
-    message.warning('请先创建或选择知识库')
-    return
-  }
-  if (currentKb.value.kind !== 'lightrag') {
-    message.warning('外部 Chat 知识库不支持原生检索 Playground')
-    return
-  }
-  if (!queryText.value.trim()) {
-    message.warning('请输入测试 Query')
-    return
-  }
-  isQuerying.value = true
-  try {
-    const result = await api.kb.query(currentKb.value.id, {
-      query: queryText.value.trim(),
-      mode: queryMode.value,
-      k: 5,
-    })
-    const items = Array.isArray(result.items) ? result.items : []
-    recallResults.value = items.map((item: Record<string, unknown>) => ({
-      chunk: String(item.chunk_id || ''),
-      doc: String(item.doc_name || item.doc_id || '未知文档'),
-      // 引擎未返回分数（LightRAG 只给排序）时保持 null，界面显示占位符。
-      sim: item.similarity === null || item.similarity === undefined || !Number.isFinite(Number(item.similarity))
-        ? null
-        : Number(item.similarity),
-      hit: item.hit === true,
-      text: String(item.text || ''),
-    }))
-    const metrics = result.metrics || {}
-    queryMetrics.value = {
-      hit_rate: Number.isFinite(Number(metrics.hit_rate)) ? Number(metrics.hit_rate) : null,
-      mrr: Number.isFinite(Number(metrics.mrr)) ? Number(metrics.mrr) : null,
-      recall: Number.isFinite(Number(metrics.recall)) ? Number(metrics.recall) : null,
-      contain: Number.isFinite(Number(metrics.contain)) ? Number(metrics.contain) : null,
-    }
-    rerankedIds.value = Array.isArray(result.reranked_ids) ? result.reranked_ids.map(String) : []
-    queried.value = true
-    message.success(`已返回 ${recallResults.value.length} 个检索切块 · 模式=${queryMode.value}`)
-  } catch (err: unknown) {
-    message.error(getErrorMessage(err, '检索请求失败'))
-  } finally {
-    isQuerying.value = false
-  }
-}
-
-// 标为核心库必须落库，避免刷新页面后错误保留本地状态。
-async function markAsCore() {
-  if (!currentKb.value) return
-  try {
-    const updated = await api.kb.update(currentKb.value.id, { is_core: true })
-    const index = kbs.value.findIndex(kb => kb.id === updated.id)
-    if (index !== -1) kbs.value[index] = updated
-    message.success('已标为核心知识库')
-  } catch (err: unknown) {
-    message.error(getErrorMessage(err, '设置核心知识库失败'))
-  }
-}
-
-function handleAiGenQa() {
-  if (!currentKb.value) {
-    message.warning('请先创建或选择知识库')
-    return
-  }
-  if (currentKb.value.kind !== 'lightrag') {
-    message.warning('外部 Chat 知识库不从本地文档生成黄金 QA')
-    return
-  }
-  goldQaDrafts.value = []
-  goldQaTruncated.value = false
-  goldQaName.value = goldQaName.value || `${currentKb.value.name} 问答`
-  showAiGoldQaModal.value = true
-}
-
-async function generateGoldQa() {
-  if (!currentKb.value) return
-  generatingGoldQa.value = true
-  try {
-    const result = await api.kb.generateGoldQA(currentKb.value.id, goldQaCount.value || 8)
-    goldQaDrafts.value = result.items || []
-    goldQaTruncated.value = result.source_truncated === true
-    if (!goldQaDrafts.value.length) message.warning('没有生成出有效问答')
-  } catch (err: unknown) {
-    message.error(getErrorMessage(err, '生成黄金 QA 失败'))
-  } finally {
-    generatingGoldQa.value = false
-  }
-}
-
-async function saveGoldQaDrafts() {
-  if (!currentKb.value || !goldQaDrafts.value.length) return
-  const name = goldQaName.value.trim()
-  if (!name) {
-    message.warning('请填写集合名称')
-    return
-  }
-  savingGoldQa.value = true
-  try {
-    const file = new File(
-      [JSON.stringify(goldQaDrafts.value, null, 2)],
-      'gold-qa.json',
-      { type: 'application/json' },
-    )
-    await api.kb.uploadGoldQA(currentKb.value.id, file, name)
-    showAiGoldQaModal.value = false
-    goldQaDrafts.value = []
-    await loadGoldQas()
-    message.success('黄金 QA 已入库')
-  } catch (err: unknown) {
-    message.error(getErrorMessage(err, '入库失败'))
-  } finally {
-    savingGoldQa.value = false
-  }
-}
-
-// 创建知识库后以接口响应更新选择态，再加载该库的子资源。
-async function handleCreateKb() {
-  const name = newKbName.value.trim()
-  if (!name) {
-    message.warning('请输入知识库名称')
-    return
-  }
-  // 外部 Chat 库必须绑定 RAG 服务协议档，否则无法通过 chat/completions 对接。
-  if (newKbKind.value === 'external_chat' && !newKbProfileId.value) {
-    message.warning('请选择绑定的 RAG 服务协议档')
-    return
-  }
-  creatingKb.value = true
-  try {
-    const created = await api.kb.create({
-      name,
-      kind: newKbKind.value,
-      profile_id: newKbKind.value === 'external_chat' ? newKbProfileId.value || undefined : undefined,
-    })
-    kbs.value.unshift(created)
-    newKbName.value = ''
-    newKbProfileId.value = null
-    showCreateKbModal.value = false
-    await selectKb(created)
-    message.success('知识库已创建')
-  } catch (err: unknown) {
-    message.error(getErrorMessage(err, '创建知识库失败'))
-  } finally {
-    creatingKb.value = false
-  }
-}
-
-// 删除文档会同时删除对应索引，确认后才发出不可逆请求。
-function handleDeleteDoc(doc: KbDoc) {
-  if (!currentKb.value) return
-  dialog.warning({
-    title: '删除知识库文档',
-    content: `将删除「${doc.filename}」及其切块索引，此操作不可恢复。`,
-    positiveText: '删除',
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      try {
-        await api.kb.deleteDoc(currentKb.value!.id, doc.doc_id)
-        docs.value = docs.value.filter(item => item.doc_id !== doc.doc_id)
-        if (activeDocId.value === doc.doc_id) activeDocId.value = docs.value[0]?.doc_id || ''
-        await loadChunkPreview()
-        message.success('文档及其索引已删除')
-      } catch (err: unknown) {
-        message.error(getErrorMessage(err, '删除文档失败'))
-      }
-    },
+/** 在途写入不允许切库；本地未保存候选需实际确认，推荐/默认不是确认。 */
+async function confirmDiscard(): Promise<boolean> {
+  if (!goldQaDrafts.value.length) return true
+  return new Promise(resolve => {
+    ownedWarning({ title: '候选尚未保存', content: '切换或关闭会放弃这批参考问答候选，是否继续？',
+      positiveText: '放弃候选', negativeText: '保留候选', onPositiveClick: () => resolve(true),
+      onNegativeClick: () => resolve(false), onClose: () => resolve(false), onMaskClick: () => resolve(false), onAfterLeave: () => resolve(false) })
   })
 }
 
-// 切块预览请求序号：快速切换文档或调整切块参数时，只接受最后一次响应。
-let chunkPreviewRequestId = 0
-
-// 读取当前文档的服务端切块预览；切块参数仅影响预览，不在浏览器生成样本正文。
-async function loadChunkPreview() {
-  const requestId = ++chunkPreviewRequestId
-  const kbId = currentKb.value?.id
-  const docId = activeDocId.value
-  if (!kbId || !docId) {
-    chunkPreview.value = []
-    return
-  }
-  try {
-    const next = await api.kb.getDocChunks(kbId, docId, {
-      chunk_size: chunkSize.value,
-      overlap: overlap.value,
-    })
-    // 过期响应直接丢弃，避免旧文档切块覆盖当前文档。
-    if (requestId !== chunkPreviewRequestId) return
-    chunkPreview.value = next
-  } catch (err: unknown) {
-    if (requestId !== chunkPreviewRequestId) return
-    chunkPreview.value = []
-    message.error(getErrorMessage(err, '加载文档切块失败'))
-  }
+/** 使用受控选择器：拒绝切换时显示值仍为原库，不出现假切换。 */
+async function requestKb(id: string) {
+  if (id === activeKbId.value || !kbs.value.some(kb => kb.id === id)) return
+  if (mutationBusy.value) { message.warning('当前操作仍在进行，请完成后再切换知识库'); return }
+  const selection = ++selectionEpoch
+  const context = contextEpoch
+  if (!await confirmDiscard() || selection !== selectionEpoch || context !== contextEpoch || !available()) return
+  applyKb(id)
 }
 
-async function loadDocs() {
-  // 获取当前知识库文档，并同步首个可预览文档。
-  if (!activeKbId.value) return
-  try {
-    const res = await api.kb.listDocs(activeKbId.value)
-    docs.value = res
-    if (!docs.value.some(doc => doc.doc_id === activeDocId.value)) {
-      activeDocId.value = docs.value[0]?.doc_id || ''
-    }
-    await loadChunkPreview()
-  } catch (err: unknown) {
-    docs.value = []
-    chunkPreview.value = []
-    message.error(getErrorMessage(err, '加载知识库文档失败'))
-  }
+/** 真正切库清除所有派生快照；不在新标题下显示旧库文档、问答或查询。 */
+function applyKb(id: string) {
+  contextEpoch += 1
+  window.clearTimeout(statusTimer)
+  for (const resource of [documents, chunks, gold, query]) resource.reset()
+  activeDocId.value = ''
+  goldQaDrafts.value = []; goldQaTruncated.value = false; goldQaError.value = ''; goldQaName.value = ''
+  querySubmitted.value = null; queryText.value = ''
+  clearDocFilters()
+  showGraphDrawer.value = false; showUploadDocModal.value = false; showUploadGoldQaModal.value = false; showAiGoldQaModal.value = false
+  activeKbId.value = id
+  tab.value = currentKb.value?.kind === 'external_chat' ? 'query' : 'preview'
+  if (currentKb.value?.kind === 'lightrag') void loadDocs()
 }
 
-async function loadGoldQas() {
-  // 获取当前知识库关联的黄金 QA 版本列表。
-  if (!activeKbId.value) return
-  try {
-    goldQas.value = await api.kb.getGoldQA(activeKbId.value)
-  } catch (err: unknown) {
-    goldQas.value = []
-    message.error(getErrorMessage(err, '加载黄金 QA 失败'))
-  }
-}
-
-// 建索引由 LightRAG 异步完成：仍有文档处于 indexing 时轮询状态，
-// 收敛后自动停止，避免用户手动切换页面才知道结果。
-const DOC_STATUS_POLL_MS = 5000
-let docStatusTimer: number | undefined
-
-let docStatusPolling = false
-
-async function refreshDocStatuses() {
-  // 引擎慢时上一轮可能还没返回：跳过本轮，避免 5 秒定时器叠加请求。
-  if (!activeKbId.value || docStatusPolling) return
-  const kbId = activeKbId.value
-  docStatusPolling = true
-  try {
-    const next = await api.kb.listDocs(kbId)
-    // 期间切换了知识库：丢弃旧响应，避免把上一个库的文档写回列表。
-    if (activeKbId.value === kbId) docs.value = next
-  } catch {
-    // 轮询失败不打断页面，保留上次状态并等待下一轮。
-  } finally {
-    docStatusPolling = false
-  }
-}
-
-watch(
-  () => docs.value.some(doc => doc.status === 'indexing'),
-  (pending) => {
-    if (pending && docStatusTimer === undefined) {
-      docStatusTimer = window.setInterval(() => void refreshDocStatuses(), DOC_STATUS_POLL_MS)
-    } else if (!pending && docStatusTimer !== undefined) {
-      window.clearInterval(docStatusTimer)
-      docStatusTimer = undefined
-    }
-  },
-)
-
-onBeforeUnmount(() => {
-  if (docStatusTimer !== undefined) window.clearInterval(docStatusTimer)
-  window.clearTimeout(flashChunkTimer)
-  // 递增序号使所有在途的切块请求失效，避免卸载后回写状态。
-  chunkPreviewRequestId += 1
-})
-
-// 只要切换文档或调整预览参数，就重新请求当前文档的切块结果。
-watch([activeDocId, chunkSize, overlap], () => {
-  void loadChunkPreview()
-})
-
-// 读取 RAG 资产时才初始化知识库与子资源，切回 RAG 模式后可复用已加载的内容。
+/** 刷新目录保持当前选择；只有已消失的目标才按明确提示回落。 */
 async function loadKnowledgeBases() {
-  try {
-    const list = await api.kb.list()
-    kbs.value = list
-    // 全局搜索直达：优先打开指定知识库，失效时回落第一个。
-    const targetId = String(route.query.kb_id || '')
-    const target = list.find((item) => item.id === targetId) || list[0]
-    if (target) await selectKb(target)
-  } catch (err: unknown) {
-    message.error(getErrorMessage(err, '加载知识库失败'))
-  }
+  const context = contextEpoch
+  await catalog.load(identity.value, signal => api.kb.list(signal), '加载知识库失败')
+  if (!available() || context !== contextEpoch || !catalogData.value || catalogError.value) return
+  if (currentKb.value) return
+  const targetId = String(route.query.kb_id || '')
+  const target = kbs.value.find(kb => kb.id === targetId) || kbs.value[0]
+  linkError.value = targetId && target?.id !== targetId ? '指定知识库不存在或已移除，已打开可用目录中的首个知识库。' : ''
+  if (target) applyKb(target.id)
 }
 
-onMounted(() => {
-  void loadKnowledgeBases()
+/** 文档元信息单飞读取；轮询与手动刷新共用同一通道。 */
+async function loadDocs() {
+  if (currentKb.value?.kind !== 'lightrag') return
+  const id = activeKbId.value
+  await documents.load(contextEpoch + ':' + id, signal => api.kb.listDocs(id, signal), '加载知识库文档失败')
+}
+
+/** 预览切换先清旧正文，身份/目标/参数代数阻止旧片段覆盖。 */
+async function loadChunkPreview() {
+  if (!activeKbId.value || !activeDocId.value || tab.value !== 'preview') return
+  const kbId = activeKbId.value, docId = activeDocId.value
+  const params = { chunk_size: chunkSize.value, overlap: overlap.value }
+  await chunks.load([contextEpoch, kbId, docId, params.chunk_size, params.overlap].join(':'),
+    signal => api.kb.getDocChunks(kbId, docId, params, signal), '加载文档正文失败')
+}
+
+/** 参考问答目录按需读取，不因页面打开自动调用任何生成模型。 */
+async function loadGoldQas() {
+  if (!activeKbId.value) return
+  const id = activeKbId.value
+  await gold.load(contextEpoch + ':' + id, signal => api.kb.getGoldQA(id, signal), '加载参考问答失败')
+}
+
+/** 查询按快照发送，键盘提交与按钮都经过同一个同步单飞闸门。 */
+async function runQuery(request: QueryRequest) {
+  if (!currentKb.value || queryLoading.value || mutationBusy.value) return
+  const id = currentKb.value.id
+  const kind = currentKb.value.kind
+  querySubmitted.value = { ...request }
+  await query.load(contextEpoch + ':' + id, async signal => {
+    const start = performance.now()
+    const result = await api.kb.query(id, kind === 'lightrag' ? request : { query: request.query, k: request.k }, signal)
+    if (result.query.trim() !== request.query || (kind === 'lightrag' && result.mode !== request.mode)) throw new Error('检索返回的问题或模式与请求不一致，请重试')
+    return { result, request: { ...request }, elapsedMs: Math.round(performance.now() - start) }
+  }, '检索请求失败')
+}
+
+/** 表单拒绝空问题和非整数 Top-K，不把界面限制当作服务端校验的替代。 */
+function handleQuery() {
+  if (queryLoading.value || mutationBusy.value) return
+  if (!queryText.value.trim()) { message.warning('请输入检索问题'); return }
+  if (!Number.isInteger(queryK.value) || queryK.value === null || queryK.value < 1 || queryK.value > 20) { message.warning('Top-K 必须是 1–20 的整数'); return }
+  void runQuery({ query: queryText.value.trim(), mode: queryMode.value, k: queryK.value })
+}
+
+/** 重试使用失败请求本身，不将尚未提交的新问题偷偷发送。 */
+function retryQuery() { if (querySubmitted.value) void runQuery({ ...querySubmitted.value }) }
+/** 真实零分保持 0.00，缺少参考分母保持未知。 */
+function formatMetric(value: number | null) { return value === null ? '—' : value.toFixed(2) }
+/** 目录状态计数只作用于本次成功快照，不估计索引进度。 */
+function statusCount(status: string) { return docs.value.filter(doc => doc.status === status).length }
+/** 清除本地筛选不会触发重新上传或修改预览选择。 */
+function clearDocFilters() { docKeyword.value = ''; docStatus.value = ''; docPage.value = 1 }
+
+/** 召回只定位真实来源文档，不假定预览 ID 就是向量索引 ID。 */
+function locateSource(docId: string) {
+  if (!docs.value.some(doc => doc.doc_id === docId)) return
+  clearDocFilters()
+  activeDocId.value = docId
+  docPage.value = Math.floor(docs.value.findIndex(doc => doc.doc_id === docId) / KB_DOC_PAGE_SIZE) + 1
+  tab.value = 'preview'
+}
+/** 图谱的空库入口沿用当前库上传表单。 */
+function handleGraphUpload() { showGraphDrawer.value = false; showUploadDocModal.value = true }
+/** 上传返回 saved/failed 都刷新真实目录，先撤销写入前的旧读取。 */
+function uploadedDoc(kbId: string) { if (kbId === activeKbId.value && available()) { documents.cancel(); void loadDocs() } }
+/** 保存问答后撤销旧目录读取，不让旧版本覆盖新版本。 */
+function uploadedGold(kbId: string) { if (kbId === activeKbId.value && available()) { gold.cancel(); void loadGoldQas() } }
+/** 创建期间不能关闭表单并误以为服务端请求已取消。 */
+function closeCreate(show: boolean) { if (!creatingKb.value) showCreateKbModal.value = show }
+
+/** 模型目录只在创建外部 Chat 库时读取，并遵守当前账号的模型归属。 */
+watch([showCreateKbModal, newKbKind], () => {
+  if (showCreateKbModal.value && newKbKind.value === 'external_chat') void profiles.load(identity.value, () => api.profiles.list(), '加载可访问模型档失败')
 })
 
-// 同一页面内再次从搜索面板跳转时，需要响应查询参数切换知识库。
-watch(() => route.query.kb_id, (value) => {
-  const target = kbs.value.find((item) => item.id === String(value || ''))
-  if (target) void selectKb(target)
+/** 创建只携带已确认的库类型和模型档，不读取或保存模型密钥。 */
+async function handleCreateKb() {
+  if (mutationBusy.value || !available()) return
+  const name = newKbName.value.trim()
+  if (!name) { message.warning('请输入知识库名称'); return }
+  if (newKbKind.value === 'external_chat' && !newKbProfileId.value) { message.warning('请选择绑定的 OpenAI Chat 服务档'); return }
+  const owner = identity.value, context = contextEpoch
+  catalog.cancel()
+  creatingKb.value = true
+  try {
+    const created = await api.kb.create({ name, kind: newKbKind.value,
+      profile_id: newKbKind.value === 'external_chat' ? newKbProfileId.value || undefined : undefined })
+    if (!available() || owner !== identity.value || context !== contextEpoch) return
+    catalogData.value = [created, ...kbs.value.filter(kb => kb.id !== created.id)]
+    newKbName.value = ''; newKbProfileId.value = null; showCreateKbModal.value = false
+    // applyKb 会推进上下文代数；本次写入先收尾，旧身份回执不能解除新写入保护。
+    creatingKb.value = false
+    applyKb(created.id)
+    message.success('知识库已创建')
+  } catch (error) { if (available() && owner === identity.value && context === contextEpoch) { readFailed(error); message.error(getErrorMessage(error, '创建知识库失败')) } }
+  finally { if (context === contextEpoch) creatingKb.value = false }
+}
+
+/** 核心库在服务端互斥，成功后同步清除其它库的本地核心标记。 */
+async function markAsCore() {
+  if (!currentKb.value || mutationBusy.value || !available()) return
+  const kbId = currentKb.value.id, owner = identity.value, context = contextEpoch
+  catalog.cancel()
+  markingCore.value = true
+  try {
+    const updated = await api.kb.update(kbId, { is_core: true })
+    if (!available() || owner !== identity.value || context !== contextEpoch) return
+    catalogData.value = kbs.value.map(kb => kb.id === updated.id ? updated : { ...kb, is_core: false })
+    message.success('已标为核心知识库')
+  } catch (error) { if (available() && owner === identity.value && context === contextEpoch) { readFailed(error); message.error(getErrorMessage(error, '设置核心库失败')) } }
+  finally { if (context === contextEpoch) markingCore.value = false }
+}
+
+/** 删除确认固定文档与知识库目标；迟到确认不对已切换的新库发请求。 */
+function handleDeleteDoc(doc: KbDoc) {
+  if (!currentKb.value || mutationBusy.value || !available()) return
+  const kbId = currentKb.value.id, context = contextEpoch
+  deleteConfirming.value = true
+  ownedWarning({ title: '删除知识库文档', content: '将删除「' + doc.filename + '」及其索引记录，此操作不可恢复。',
+    positiveText: '删除', negativeText: '取消', onAfterLeave: () => { if (context === contextEpoch) deleteConfirming.value = false },
+    onPositiveClick: async () => {
+      if (!available() || context !== contextEpoch || deletingDoc.value) return false
+      deletingDoc.value = true
+      try {
+        await api.kb.deleteDoc(kbId, doc.doc_id)
+        if (!available() || context !== contextEpoch) return
+        documents.cancel()
+        chunks.reset()
+        query.reset()
+        await loadDocs()
+        message.success('文档记录已删除；未建成索引的引擎残留按服务端清理策略处理')
+      } catch (error) { if (available() && context === contextEpoch) { readFailed(error); message.error(getErrorMessage(error, '删除失败，原记录保留')); return false } }
+      finally { if (context === contextEpoch) deletingDoc.value = false }
+    } })
+}
+
+/** 打开已有候选不清空草稿；重新生成另行确认，不重复调用模型。 */
+function handleAiGenQa() {
+  if (!currentKb.value || mutationBusy.value) return
+  goldQaName.value ||= currentKb.value.name + ' 问答'
+  showAiGoldQaModal.value = true
+}
+/** 候选关闭前确认放弃，生成/保存请求在途时保留表单。 */
+async function closeAiGold(show: boolean) {
+  if (show) { showAiGoldQaModal.value = true; return }
+  if (generatingGoldQa.value || savingGoldQa.value) return
+  const context = contextEpoch
+  if (await confirmDiscard() && context === contextEpoch) { goldQaDrafts.value = []; showAiGoldQaModal.value = false }
+}
+
+/** 生成只有用户显式点击才发生；旧候选在失败时保留，不当作新生成成功。 */
+async function generateGoldQa() {
+  if (!currentKb.value || generatingGoldQa.value || savingGoldQa.value || !available()) return
+  const id = currentKb.value.id, context = contextEpoch
+  generatingGoldQa.value = true
+  if (!await confirmDiscard() || context !== contextEpoch || !available()) { if (context === contextEpoch) generatingGoldQa.value = false; return }
+  goldQaError.value = ''
+  try {
+    const count = goldQaCount.value ?? 8
+    if (!Number.isInteger(count) || count < 1 || count > 20) throw new Error('候选条数必须是 1–20 的整数')
+    const result = await api.kb.generateGoldQA(id, count)
+    if (!available() || context !== contextEpoch) return
+    const known = new Set(docs.value.map(doc => doc.doc_id))
+    if (!Array.isArray(result.items) || result.items.length > count || result.items.some(item => !item.question?.trim() || !item.reference?.trim()
+      || !Array.isArray(item.expected_doc_ids) || item.expected_doc_ids.some(doc => !known.has(doc)))) throw new Error('候选格式或来源异常，请重试；原候选已保留')
+    goldQaDrafts.value = result.items.map(item => ({ ...item, expected_doc_ids: [...item.expected_doc_ids] }))
+    goldQaTruncated.value = result.source_truncated === true
+    if (!goldQaDrafts.value.length) goldQaError.value = '没有生成出有效问答'
+  } catch (error) { if (available() && context === contextEpoch) { readFailed(error); goldQaError.value = getErrorMessage(error, '生成失败；已有候选仍为上一批') } }
+  finally { if (context === contextEpoch) generatingGoldQa.value = false }
+}
+
+/** 保存必须确认具体集合与同名覆盖风险；网络失败保留候选，不自动重试。 */
+async function saveGoldQaDrafts() {
+  if (!currentKb.value || generatingGoldQa.value || savingGoldQa.value || !goldQaDrafts.value.length || !available()) return
+  const name = goldQaName.value.trim()
+  if (!name) { message.warning('请填写集合名称'); return }
+  const kbId = currentKb.value.id, context = contextEpoch
+  const existing = goldQas.value.find(qa => qa.name === name)
+  savingGoldQa.value = true
+  const confirmed = await new Promise<boolean>(resolve => {
+    ownedWarning({ title: '确认保存参考问答', content: '将 ' + goldQaDrafts.value.length + ' 条候选保存至「' + currentKb.value?.name + ' / ' + name + '」。'
+      + (existing ? '会覆盖同名集合（当前 v' + existing.version + '）并升级版本。' : '如服务器存在同名集合，将覆盖并升级版本。'),
+      positiveText: '确认保存', negativeText: '取消', onPositiveClick: () => resolve(true), onNegativeClick: () => resolve(false),
+      onClose: () => resolve(false), onMaskClick: () => resolve(false), onAfterLeave: () => resolve(false) })
+  })
+  if (!confirmed || context !== contextEpoch || !available()) { if (context === contextEpoch) savingGoldQa.value = false; return }
+  try {
+    const file = new File([JSON.stringify(goldQaDrafts.value)], 'gold-qa.json', { type: 'application/json' })
+    await api.kb.uploadGoldQA(kbId, file, name)
+    if (!available() || context !== contextEpoch) return
+    goldQaDrafts.value = []; showAiGoldQaModal.value = false; goldQaError.value = ''
+    gold.cancel()
+    await loadGoldQas()
+    message.success('参考问答已保存')
+  } catch (error) { if (available() && context === contextEpoch) { readFailed(error); goldQaError.value = getErrorMessage(error, '保存未确认') + '；候选保留，请先刷新问答目录确认是否已保存，再重试。' } }
+  finally { if (context === contextEpoch) savingGoldQa.value = false }
+}
+
+/** 在建文档按单飞通道轮询；失败可见并保留旧状态，不估计进度。 */
+function scheduleStatusPoll() {
+  window.clearTimeout(statusTimer)
+  if (!available() || currentKb.value?.kind !== 'lightrag' || !statusCount('indexing')) return
+  statusTimer = window.setTimeout(async () => { await loadDocs(); scheduleStatusPoll() }, 5000)
+}
+watch(docsData, () => {
+  if (docsData.value === null) { scheduleStatusPoll(); return }
+  if (!docs.value.some(doc => doc.doc_id === activeDocId.value)) activeDocId.value = docs.value[0]?.doc_id || ''
+  if (catalogData.value && activeKbId.value) catalogData.value = kbs.value.map(kb => kb.id === activeKbId.value ? { ...kb, doc_count: docs.value.length } : kb)
+  docPage.value = Math.min(docPage.value, docPages.value)
+  scheduleStatusPoll()
 })
+watch([docKeyword, docStatus], () => { docPage.value = 1 })
+watch(docPage, async () => { await nextTick(); if (docListRef.value) docListRef.value.scrollTop = 0 })
+watch([activeDocId, chunkSize, overlap], () => { chunks.reset(); void loadChunkPreview() })
+watch(tab, () => { if (tab.value === 'gold' && !goldData.value) void loadGoldQas(); if (tab.value === 'preview' && !chunksData.value) void loadChunkPreview() })
+watch(identity, () => { invalidate(); accessError.value = ''; if (mounted && authorized.value) void loadKnowledgeBases() }, { flush: 'sync' })
+watch(() => route.query.kb_id, value => {
+  const id = String(value || '')
+  if (id && kbs.value.some(kb => kb.id === id)) void requestKb(id)
+})
+
+/** 导航保护不扩大权限；后台请求不会因关掉页面而假装已撤销。 */
+async function mayLeave() {
+  if (!available()) return true
+  if (mutationBusy.value) { message.warning('当前操作仍在进行，请完成后再离开'); return false }
+  const context = contextEpoch
+  const confirmed = await confirmDiscard()
+  if (confirmed && context === contextEpoch) { goldQaDrafts.value = []; showAiGoldQaModal.value = false; return true }
+  return false
+}
+onBeforeRouteLeave(mayLeave)
+onBeforeRouteUpdate(async to => to.query.kb_id === route.query.kb_id || await mayLeave())
+onMounted(() => { mounted = true; if (authorized.value) void loadKnowledgeBases() })
+onBeforeUnmount(() => { alive = false; mounted = false; invalidate() })
 </script>
 
-<style scoped>
-.kb-grid-3col {
-  display: grid;
-  /* 左栏留 320px：保证文件名可用宽度 ≥240px，不再出现「6 个字就省略」 */
-  grid-template-columns: 320px 1fr 340px;
-  gap: 16px;
-}
-.kb-col {
-  overflow-y: auto;
-  /* 顶栏和内容区上下内边距已经占掉一截视口，再按整屏减固定值会把栏顶出可视区。 */
-  max-height: calc(100dvh - var(--topbar-h) - (2 * var(--space-5)) - 88px);
-}
-.mode-context-panel {
-  max-width: 680px;
-  margin: 48px auto;
-  padding: 28px;
-}
-.mode-context-panel h2 {
-  margin: 8px 0 10px;
-  font-size: 20px;
-}
-.mode-context-panel p {
-  max-width: 560px;
-  margin: 0 0 20px;
-  color: var(--text-secondary);
-  line-height: 1.7;
-}
-@media (max-width: 1200px) {
-  .kb-grid-3col {
-    grid-template-columns: 1fr;
-  }
-  /* 窄屏改成上下堆叠后，列不再限制高度，由页面自己滚动。 */
-  .kb-col {
-    max-height: none;
-  }
-}
-@media (max-width: 700px) {
-  .kb-bar {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 10px;
-  }
-  .kb-bar > .row:last-child {
-    flex-wrap: wrap;
-  }
-}
-.doc-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--border-subtle);
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-.doc-item:hover {
-  background: var(--bg-elevated);
-}
-.doc-item.on {
-  border-color: var(--c-kb);
-  background: color-mix(in srgb, var(--t-kb) 30%, var(--bg-main));
-}
-/* 文档条目：文件名占满主体宽度单行省略；大小与索引状态下移到第二行，
-   文档 UUID 只留在 title 提示里，避免窄栏内逐字折行撑高卡片。 */
-.doc-item-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.doc-item .d-name {
-  display: block;
-  min-width: 0;
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.doc-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--font-size-xs);
-  color: var(--text-tertiary);
-  white-space: nowrap;
-}
-.doc-del {
-  flex: 0 0 auto;
-  font-size: var(--font-size-xs);
-  white-space: nowrap;
-}
-/* 快速填充 pill 悬停时染主色，对齐原型 quick-q-pill 交互。 */
-.quick-pill {
-  cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease;
-}
-.quick-pill:hover {
-  border-color: var(--accent-ai);
-  color: var(--accent-ai);
-}
-/* 召回卡片可点击，点击后联动定位左栏切块。 */
-.recall-card {
-  cursor: pointer;
-}
-/* 召回定位的 1.2s 闪烁高亮动画。 */
-.chunk.flash {
-  animation: chunk-flash 1.2s ease;
-}
-@keyframes chunk-flash {
-  0%, 60% {
-    box-shadow: 0 0 0 2px var(--c-kb);
-  }
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-  }
-}
-.metric-strip {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-</style>
+<style scoped src="../styles/views/kb-workbench.css"></style>
