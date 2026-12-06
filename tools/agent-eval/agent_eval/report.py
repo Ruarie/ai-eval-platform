@@ -11,6 +11,16 @@ from .core import Check
 SEVERITY_ORDER = {"P0": 0, "P1": 1, "P2": 2}
 STATUS_ICON = {"pass": "✅", "fail": "❌", "skip": "⚪", "error": "⚠️"}
 SEVERITY_LABEL = {"P0": "P0 阻断", "P1": "P1 严重", "P2": "P2 一般"}
+QUALITY_STATUS = {"complete": "已取得候选", "partial": "部分结果", "enqueue": "入队未确认",
+                  "poll": "查询失败", "execute": "生成失败", "wait_timeout": "等待超时", "invalid_result": "结果无效"}
+
+
+def _cell(value: Any) -> str:
+    """表格中的模型名和说明作为普通文本，不允许打断列或注入 HTML。"""
+    if value is None or value == "":
+        return "—"
+    return (str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace("|", r"\|").replace("\n", " ").replace("\r", " "))
 
 
 def _evidence(evidence: Any, limit: int = 900) -> str:
@@ -85,20 +95,26 @@ def render_markdown(
 
     if quality:
         lines += [
-            "## 3. 生成质量评分",
+            "## 3. 生成质量评测",
             "",
-            "| 需求 | 分数 | 等级 | 条数 | 字段 | 覆盖 | 追溯 | 可执行 | 策略 | 去重 | 主要问题 |",
-            "| --- | ---: | :--: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+            "相同需求的 A/B 共享来源、条数上限和策略。规则分及词面线索不代表覆盖或人工验收；部分结果评分仅作参考。",
+            "",
+            "| 需求 | 侧 / 模型 | 执行结果 | 规则分 | 条数 | 未找到分支线索 | 词面追溯未命中 | 人工核对 |",
+            "| --- | --- | --- | ---: | ---: | ---: | ---: | --- |",
         ]
         for item in quality:
-            dims = item.get("dimensions", {})
-            issues = "；".join(item.get("issues") or [])[:160]
+            review = item.get("manual_review") or {}
+            branches = review.get("branches") or []
+            absent = sum(not row["candidate_hints"] for row in branches) if branches else None
+            indices = item.get("stats", {}).get("untraced_case_numbers")
+            state = QUALITY_STATUS.get(item.get("execution"), "未知")
+            if item.get("error_code"):
+                state += f" / {item['error_code']}"
             lines.append(
-                f"| {item.get('fixture_id')} | {item.get('score')} | {item.get('grade')} | {item.get('total')} "
-                f"| {dims.get('schema', 0):.0%} | {dims.get('coverage', 0):.0%} | {dims.get('trace', 0):.0%} "
-                f"| {dims.get('action', 0):.0%} | {dims.get('strategy', 0):.0%} | {dims.get('dedupe', 0):.0%} "
-                f"| {issues} |"
+                f"| {_cell(item.get('fixture_id'))} | {_cell(item.get('side'))} / {_cell(item.get('model') or item.get('profile_id'))} "
+                f"| {_cell(state)} | {_cell(item.get('score'))} | {_cell(item.get('total'))} | {_cell(absent)} "
+                f"| {_cell(len(indices) if indices is not None else None)} | {'待核对' if review else '—'} |"
             )
-        lines.append("")
+        lines += ["", "在 `results.json` 的 `manual_review` 中查看分支原文、候选编号和待填的人工结论。", ""]
 
     return "\n".join(lines)

@@ -10,6 +10,7 @@
           :value="selectedId || null"
           :options="baselineOptions"
           placeholder="选择需求基线"
+          :disabled="binding || linking || confirming || autoLoading"
           clearable
           filterable
           class="req-select"
@@ -119,12 +120,18 @@
             </div>
 
             <div v-if="coverage.uncovered.length" class="req-section">
-              <div class="req-section-title">未覆盖 {{ coverage.uncovered.length }} 条</div>
+              <div class="req-section-title">无已关联用例 {{ coverage.uncovered.length }} 条</div>
+              <p v-if="supplementEnabled || supplementing" class="req-supplement-hint">可选中已确认基线条目补生成。仅使用所选条目的编号、标题与说明，不发送整份需求，也不自动关联或入库。</p>
+              <p v-else class="req-supplement-hint">补生成只对可编辑草稿开放；请先处理向导中的待审候选或在途保存。</p>
               <div class="req-table-wrap">
                 <table class="req-table">
-                  <thead><tr><th>编号</th><th>需求</th><th>优先级</th><th>模块</th></tr></thead>
+                  <thead><tr><th v-if="supplementEnabled || supplementing">补生成</th><th>编号</th><th>需求</th><th>优先级</th><th>模块</th></tr></thead>
                   <tbody>
                     <tr v-for="item in coverage.uncovered" :key="item.id">
+                      <td v-if="supplementEnabled || supplementing">
+                        <input v-model="selectedGapIds" type="checkbox" :value="item.id" :disabled="!supplementEnabled || supplementing || binding"
+                          :aria-label="`补生成 ${item.req_no}`" />
+                      </td>
                       <td class="mono">{{ item.req_no }}</td>
                       <td>{{ item.title }}</td>
                       <td>{{ item.priority || '—' }}</td>
@@ -133,6 +140,17 @@
                   </tbody>
                 </table>
               </div>
+              <div v-if="supplementEnabled || supplementing" class="req-actions">
+                <button type="button" class="btn btn-secondary btn-md" :disabled="!canRequestSupplement" @click="requestSupplement">
+                  {{ supplementing ? '正在补生成…' : '为选中需求补生成' }}
+                </button>
+                <span v-if="gapSource.length > SUPPLEMENT_SOURCE_LIMIT" class="req-error">所选内容超过 20000 字符，请分次生成。</span>
+                <span v-else-if="gapSource.valid" class="field-hint">已选 {{ selectedGapIds.length }} 条 · {{ gapSource.length }} 字符</span>
+              </div>
+              <details v-if="gapSource.valid" class="req-supplement-preview">
+                <summary>核对将发送的片段</summary>
+                <pre>{{ gapSource.text }}</pre>
+              </details>
             </div>
             <p v-else class="req-all-covered">当前基线全部需求都已有用例关联。</p>
 
@@ -300,6 +318,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useMessage } from 'naive-ui'
 
 import { api } from '../../api/http'
+import { supplementSource, SUPPLEMENT_SOURCE_LIMIT } from '../../utils/caseSupplement'
 import type {
   CaseCoverage,
   RequirementAutoLink,
@@ -314,11 +333,14 @@ const props = defineProps<{
   setId: string
   setName?: string
   baselineId?: string | null
+  supplementEnabled?: boolean
+  supplementing?: boolean
 }>()
 
 const emit = defineEmits<{
   (event: 'update:show', value: boolean): void
-  (event: 'linked', baselineId: string): void
+  (event: 'linked', baselineId: string, setId: string): void
+  (event: 'supplement', selection: { setId: string; baselineId: string; source: string }): void
 }>()
 
 const message = useMessage()
@@ -338,6 +360,9 @@ const error = ref('')
 const showCreate = ref(false)
 const autoLinks = ref<RequirementAutoLink[]>([])
 const selectedCandidates = reactive<Record<string, boolean>>({})
+const selectedGapIds = ref<string[]>([])
+let readVersion = 0
+let coverageReadVersion = 0
 
 const createForm = reactive({ name: '', sourceText: '' })
 // 需求改版分析：默认以当前确认基线为父版本，只读展示差异与影响。
@@ -358,8 +383,27 @@ const baselineOptions = computed(() =>
 const selectedCandidateCount = computed(() =>
   autoLinks.value.filter((link) => selectedCandidates[`${link.case_item_id}-${link.requirement_id}`]).length,
 )
+const gapSource = computed(() => {
+  if (detail.value?.status !== 'confirmed' || detail.value.id !== coverage.value?.baseline_id
+    || detail.value.id !== selectedId.value || detail.value.id !== props.baselineId) return supplementSource([])
+  const uncovered = new Set(coverage.value.uncovered.map(row => row.id))
+  return supplementSource(detail.value.requirements.filter(row => uncovered.has(row.id) && selectedGapIds.value.includes(row.id))
+    .map(row => `${row.req_no} ${row.title}${row.description ? `\n${row.description}` : ''}`))
+})
+const canRequestSupplement = computed(() => props.show && props.supplementEnabled && !props.supplementing
+  && !binding.value && !loading.value && !linking.value && gapSource.value.valid)
+watch(() => [props.show, props.setId, selectedId.value, coverage.value], () => { selectedGapIds.value = [] })
+
+/** 仅发出当前已确认、已绑定基线的选中缺口，实际生成和候选采纳留在用例向导。 */
+function requestSupplement(): void {
+  if (canRequestSupplement.value && detail.value) {
+    emit('supplement', { setId: props.setId, baselineId: detail.value.id, source: gapSource.value.text })
+  }
+}
 
 function resetState(): void {
+  readVersion += 1
+  loading.value = false
   detail.value = null
   coverage.value = null
   error.value = ''
@@ -368,23 +412,26 @@ function resetState(): void {
 }
 
 async function loadBaselines(): Promise<void> {
+  const version = ++readVersion
   loading.value = true
   error.value = ''
   try {
-    baselines.value = await api.requirements.listBaselines()
+    const rows = await api.requirements.listBaselines()
+    if (version !== readVersion || !props.show) return
+    baselines.value = rows
     boundId.value = props.baselineId || ''
     if (!selectedId.value) {
       selectedId.value = boundId.value || baselines.value.find((item) => item.status === 'confirmed')?.id || ''
     }
-    if (selectedId.value) await loadDetail(selectedId.value)
+    if (selectedId.value) await loadDetail(selectedId.value, version)
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '加载需求基线失败'
+    if (version === readVersion) error.value = err instanceof Error ? err.message : '加载需求基线失败'
   } finally {
-    loading.value = false
+    if (version === readVersion) loading.value = false
   }
 }
 
-async function loadDetail(baselineId: string): Promise<void> {
+async function loadDetail(baselineId: string, version = ++readVersion): Promise<void> {
   if (!baselineId) {
     detail.value = null
     return
@@ -392,25 +439,36 @@ async function loadDetail(baselineId: string): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    detail.value = await api.requirements.getBaseline(baselineId)
+    const result = await api.requirements.getBaseline(baselineId)
+    if (version !== readVersion || !props.show || selectedId.value !== baselineId) return
+    detail.value = result
     if (detail.value.status === 'confirmed' && boundId.value === baselineId) {
-      await loadCoverage()
+      await loadCoverage(version)
     } else {
       coverage.value = null
     }
   } catch (err) {
+    if (version !== readVersion) return
     detail.value = null
     error.value = err instanceof Error ? err.message : '加载需求条目失败'
   } finally {
-    loading.value = false
+    if (version === readVersion) loading.value = false
   }
 }
 
-async function loadCoverage(): Promise<void> {
-  if (!props.setId) return
+/** 即使两个草稿绑同一基线，缺口仍按精确的草稿与读取代数归属。 */
+async function loadCoverage(version = readVersion): Promise<void> {
+  const { setId } = props
+  const baselineId = selectedId.value
+  if (!setId || !baselineId || !props.show) return
+  const request = ++coverageReadVersion
+  const isCurrent = () => request === coverageReadVersion && version === readVersion
+    && props.show && props.setId === setId && selectedId.value === baselineId
   try {
-    coverage.value = await api.requirements.coverage(props.setId)
+    const result = await api.requirements.coverage(setId)
+    if (isCurrent()) coverage.value = result.baseline_id === baselineId ? result : null
   } catch (err) {
+    if (!isCurrent()) return
     coverage.value = null
     // 未绑定是正常流程，不作为错误横幅。
     const text = err instanceof Error ? err.message : ''
@@ -532,13 +590,19 @@ async function confirmChangeVersion(): Promise<void> {
 }
 
 async function bindBaseline(): Promise<void> {
-  if (!selectedId.value || binding.value) return
+  const { setId } = props
+  const baselineId = selectedId.value
+  if (!setId || !baselineId || binding.value) return
   binding.value = true
   error.value = ''
   try {
-    coverage.value = await api.requirements.bind(props.setId, selectedId.value)
-    boundId.value = selectedId.value
-    emit('linked', selectedId.value)
+    const result = await api.requirements.bind(setId, baselineId)
+    boundId.value = baselineId
+    emit('linked', baselineId, setId)
+    if (props.show && selectedId.value === baselineId && result.baseline_id === baselineId) {
+      coverageReadVersion += 1
+      coverage.value = result
+    }
   } catch (err) {
     error.value = err instanceof Error ? err.message : '绑定需求基线失败'
   } finally {
@@ -565,7 +629,9 @@ async function runAutoLink(): Promise<void> {
 }
 
 async function applyAutoLinks(): Promise<void> {
-  if (!selectedId.value || linking.value) return
+  const { setId } = props
+  const baselineId = selectedId.value
+  if (!setId || !baselineId || linking.value) return
   const grouped = new Map<string, string[]>()
   for (const link of autoLinks.value) {
     const key = `${link.case_item_id}-${link.requirement_id}`
@@ -581,13 +647,13 @@ async function applyAutoLinks(): Promise<void> {
   linking.value = true
   try {
     await api.requirements.link(
-      props.setId,
-      selectedId.value,
+      setId,
+      baselineId,
       [...grouped.entries()].map(([case_item_id, requirement_ids]) => ({ case_item_id, requirement_ids })),
     )
     autoLinks.value = []
     await loadCoverage()
-    emit('linked', selectedId.value)
+    emit('linked', baselineId, setId)
     message.success('需求关联已保存')
   } catch (err) {
     message.error(err instanceof Error ? err.message : '保存需求关联失败')
@@ -599,12 +665,13 @@ async function applyAutoLinks(): Promise<void> {
 watch(
   () => props.show,
   (visible) => {
+    resetState()
     if (visible) {
-      resetState()
       selectedId.value = props.baselineId || ''
       void loadBaselines()
     }
   },
+  { immediate: true },
 )
 </script>
 
@@ -836,6 +903,10 @@ watch(
   border-radius: 10px;
   margin-top: 8px;
 }
+
+.req-supplement-hint, .req-supplement-preview { font-size: 16px; line-height: 1.5; }
+.req-supplement-preview pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; font: inherit; }
+.req-table input[type='checkbox'] { width: 16px; height: 16px; }
 
 .req-change-result {
   margin-top: 8px;

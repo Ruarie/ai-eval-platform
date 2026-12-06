@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>补生成范围隔离夹具</title></head>
+<body>
+  <main id="app" style="max-width: 760px; margin: 16px auto; padding: 0 12px;"></main>
+  <script type="module">
+    import { createApp, h, ref } from 'vue'
+    import naive, { NConfigProvider, darkTheme } from 'naive-ui'
+    import { darkThemeOverrides, themeOverrides } from '../src/naive-theme'
+    import CaseGenerationGaps from '../src/components/cases/CaseGenerationGaps.vue'
+    import '../src/styles/tokens.css'
+    import '../src/styles/base.css'
+
+    // 浏览器独立核对真实组件；只记录用户勾选的字符串，不发任何业务请求。
+    const dark = new URLSearchParams(location.search).get('theme') === 'dark'
+    if (dark) document.documentElement.dataset.theme = 'dark'
+    const submitted = ref('')
+    const scope = { batches: [
+      { id: 'batch-1', title: '已完成 · 登录', status: 'completed', candidate_count: 4 },
+      { id: 'batch-2', title: '退款超时', status: 'failed', candidate_count: 0, source_text: 'FR-101 超时后保留原来的退款状态。' },
+      { id: 'batch-3', title: '未执行 · 对账', status: 'not_run', candidate_count: 0, source_text: 'FR-102 导出对账结果。' },
+    ], requirements: [{ id: 'REQ-001', title: '撤销时退回', evidence: 'FR-103 审批撤销后回到待处理。', candidate_count: 0 }],
+    requirements_truncated: false }
+    createApp({ render: () => h(NConfigProvider,
+      { theme: dark ? darkTheme : null, themeOverrides: dark ? darkThemeOverrides : themeOverrides },
+      { default: () => [h(CaseGenerationGaps, { scope, sourceTruncated: true, unreadText: 'FR-104 后半段缺口。',
+        remaining: 76, disabled: false, busy: false, resetKey: 0, onSupplement: text => { submitted.value = text } }),
+        h('output', { 'aria-label': '隔离提交片段' }, submitted.value)] }) }).use(naive).mount('#app')
+  </script>
+</body>
+</html>

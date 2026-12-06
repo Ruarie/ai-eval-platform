@@ -32,9 +32,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from agent_eval.core import Api, CheckFailed, Recorder  # noqa: E402
 from agent_eval.envfile import DockerEnvPatch, ProfileEnvPatch  # noqa: E402
+from agent_eval.fixtures import FIXTURES  # noqa: E402
+from agent_eval.jobs import JOB_WAIT_S  # noqa: E402
 from agent_eval.report import render_markdown  # noqa: E402
 from agent_eval.stub_model import StubModel  # noqa: E402
-from agent_eval.suites import run_env, run_generation, run_lifecycle, run_task_e2e  # noqa: E402
+from agent_eval.suites import (  # noqa: E402
+    run_env,
+    run_generation,
+    run_lifecycle,
+    run_task_e2e,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -126,6 +133,11 @@ def main() -> int:
     parser.add_argument("--suites", default="env,gen,case,task")
     parser.add_argument("--env-file", default=str(ROOT / ".env"), help="协议档环境文件（stub 模式临时改写）")
     parser.add_argument("--profile-id", default="", help="默认取 agent-ui 暴露的第一个协议档")
+    parser.add_argument("--quality-profiles", nargs=2, metavar=("A", "B"),
+                        help="quality 套件使用两个有权限的协议档，在同一作业内对比")
+    parser.add_argument("--quality-fixture", action="append", choices=[item["id"] for item in FIXTURES],
+                        help="仅选择指定题库样本；可重复指定")
+    parser.add_argument("--quality-wait-s", type=int, default=int(JOB_WAIT_S), help="单个评测作业的总等待秒数")
     parser.add_argument("--stub-host", default="", help="容器可达的宿主机地址，默认自动探测 docker 网关")
     parser.add_argument("--env-container", default="auto",
                         help="改写哪个容器内的 /run/config/.env；auto=自动探测 api 容器，none=改宿主机 .env")
@@ -135,6 +147,14 @@ def main() -> int:
     args = parser.parse_args()
 
     suites = [item.strip() for item in args.suites.split(",") if item.strip()]
+    if (args.quality_profiles or args.quality_fixture) and "quality" not in suites:
+        parser.error("评测参数仅适用于 quality 套件")
+    if not 1 <= args.quality_wait_s <= 1800:
+        parser.error("--quality-wait-s 须在 1–1800 秒之间")
+    if args.quality_profiles:
+        args.quality_profiles = [item.strip() for item in args.quality_profiles]
+        if len(set(args.quality_profiles)) != 2 or any(not item or len(item) > 64 for item in args.quality_profiles):
+            parser.error("--quality-profiles 需要两个不同的有效协议档 ID")
     password = args.password or os.environ.get("AE_PASSWORD", "")
     if not password:
         print("缺少登录密码：--password 或 AE_PASSWORD", file=sys.stderr)
@@ -223,11 +243,15 @@ def main() -> int:
         if "quality" in suites:
             from agent_eval.quality import run_quality
 
-            def collect(report: Any) -> None:
-                quality_reports.append(report.as_dict())
-                print(f"  · {report.fixture_id}: {report.score:.1f} 分 / {report.grade}")
+            def collect(report: dict) -> None:
+                quality_reports.append(report)
+                score = report['score']
+                score_text = "未评分" if score is None else f"{score:.1f} 规则分"
+                print(f"  · {report['fixture_id']} / {report['side']}: {report['execution']}，{score_text}")
 
-            run_quality(rec, api, on_report=collect)
+            fixtures = [item for item in FIXTURES if not args.quality_fixture or item["id"] in args.quality_fixture]
+            run_quality(rec, api, fixtures=fixtures, profile_ids=args.quality_profiles,
+                        wait_s=args.quality_wait_s, on_report=collect)
     except CheckFailed as exc:
         print(f"stub 初始化失败：{exc}", file=sys.stderr)
         restore()

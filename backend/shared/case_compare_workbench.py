@@ -155,7 +155,9 @@ def alignment_rows(left: list[dict], right: list[dict]) -> list[dict]:
     return rows
 
 
-def _candidates(requirement: dict, cases: list[dict]) -> list[dict]:
+def requirement_candidates(
+    requirement: dict, cases: list[dict], *, include_index_id: bool = True,
+) -> list[dict]:
     """编号与词面都只是关联建议，匹配理由不输出‘已覆盖’断言。"""
     identity = requirement["id"]
     evidence = requirement["evidence"]
@@ -165,7 +167,9 @@ def _candidates(requirement: dict, cases: list[dict]) -> list[dict]:
     for index, case in enumerate(cases):
         point = f"{_text(case.get('feature_point'))} {_text(case.get('name'))}"
         point_ids = {item.upper() for item in _RULE_NO.findall(point)}
-        if re.search(rf"(?<![A-Za-z0-9_.:-]){re.escape(identity)}(?![A-Za-z0-9_.:-])", point):
+        if include_index_id and re.search(
+            rf"(?<![A-Za-z0-9_.:-]){re.escape(identity)}(?![A-Za-z0-9_.:-])", point,
+        ):
             reason = "用例提及本轮需求编号；需核对实际条件、步骤及预期"
         elif req_nos & point_ids:
             reason = "原文需求编号命中；编号相同不代表所有业务分支已覆盖"
@@ -201,6 +205,7 @@ def workbench_comparison(left: list[dict], right: list[dict], requirements: list
     """返回完整对照、原文关联建议和结构提示，不依赖第三个裁判模型。"""
     return {"alignment_rows": alignment_rows(left, right),
             "requirement_links": [{"requirement_id": row["id"],
-                                   "a_candidates": _candidates(row, left),
-                                   "b_candidates": _candidates(row, right)} for row in requirements],
+                                   "a_candidates": requirement_candidates(row, left),
+                                   "b_candidates": requirement_candidates(row, right)}
+                                  for row in requirements],
             "quality_findings": [*quality_findings(left, "a"), *quality_findings(right, "b")]}

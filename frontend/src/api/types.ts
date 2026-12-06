@@ -598,6 +598,7 @@ export interface CaseAiJobDetail {
     items?: TestCase[]
     checks?: TestCaseCheck[]
     source_truncated?: boolean
+    generation_scope?: CaseGenerationScope
     dropped?: CaseGenerateResult['dropped']
     runs?: CaseCompareRun[]
     comparison?: CaseCompareResult['comparison']
@@ -789,7 +790,20 @@ export interface CaseCompareGenerationConfig {
   budget_policy?: string
 }
 
-/** AI 候选生成结果：items 为未落库候选，附带自检与裁剪信息。 */
+/** 原生成范围快照；词面/编号命中只是关联线索，不能作为质量门禁。 */
+export interface CaseGenerationScope {
+  batches: Array<{
+    id: string
+    title: string
+    status: 'completed' | 'partial' | 'failed' | 'not_run'
+    candidate_count: number
+    source_text?: string
+  }>
+  requirements: Array<{ id: string; title: string; evidence: string; candidate_count: number }>
+  requirements_truncated: boolean
+}
+
+/** AI 候选生成结果：items 为未落库候选，附带自检、裁剪和生成范围。 */
 export interface CaseGenerateResult {
   /** 入队 ID 仅供人工采纳后关联记录，同步兼容响应可省略。 */
   jobId?: string
@@ -797,6 +811,7 @@ export interface CaseGenerateResult {
   checks: TestCaseCheck[]
   /** 需求超过 20000 字符时被截断，后端只用了前 20000 字符。 */
   sourceTruncated: boolean
+  generationScope?: CaseGenerationScope
   dropped: {
     dropped_unknown_strategy: number
     dropped_over_quota: number
@@ -835,6 +850,7 @@ export interface CaseCompareRun {
   /** 旧记录或供应商没有完整实测用量时不得显示成零消耗。 */
   usage_available?: boolean
   generation_config?: CaseCompareGenerationConfig
+  generation_scope?: CaseGenerationScope
 }
 
 /** 完整对比沿用旧结构字段，新工作台增量只提供对照和人工检索线索。 */

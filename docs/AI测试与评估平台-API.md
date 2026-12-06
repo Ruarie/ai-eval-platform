@@ -6,12 +6,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V2.85 |
-| 本轮审查日期 | 2026-12-04（知识库安全解析、检索来源与参考依据） |
+| 文档版本 | V2.86 |
+| 本轮审查日期 | 2026-12-06（用例生成范围与定向补漏） |
 | 上一轮审查 | 2026-12-01（V2.75 同步调用模型接口与远程命令并发上限） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
-| 对应 PRD | V1.82（功能唯一权威） |
-| 对应设计规范 | V1.24（知识库文档、检索与参考问答分层） |
+| 对应 PRD | V1.84（功能唯一权威） |
+| 对应设计规范 | V1.26（用例候选生成范围与补漏） |
 | 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.22（AgentLoop 单入口；JSON 仍以本文为准） |
 | 对应前端计划 | AgentLoop 前端计划 V0.5 |
 | 对应后端计划 | V1.5 |
@@ -1392,6 +1392,8 @@ JSON body 必须传读取时的整数 `expected_revision`，可附 `reason`。�
 - 输出预算按**每批**条数计算：`min(16384, max(8192, 2048 + 420 × 本批条数))`，15 条一批约 8.3K，不再出现 45/80 条单批顶到 16384、只够约 34 条的情况。
 - 上游终止原因 `length`（OpenAI）/ `max_tokens`（Anthropic）被识别为**截断**：该批先抬预算重试一次（剩余时间不足 30 秒时不重试）；仍截断时保留截断输出里已完整的用例对象，没有完整对象才记为该批 `BUDGET_EXCEEDED`。
 - 部分批次失败（超时、截断、上游错误）时，成功批次照常返回，`checks` 追加 `{level:"warning", code:"partial_generation"}` 说明成功批次数与失败原因。全部批次失败才整单失败，错误码按真实原因：全部超时为 `TIMEOUT`，全部截断为 `BUDGET_EXCEEDED`，配置问题为 `VALIDATION`，其余为 `UPSTREAM`（文案带各批错误码）。
+- 新生成结果及成功对比侧可附 `generation_scope`；旧作业无此字段时不推断已覆盖。`batches[]` 的 `id/title/status/candidate_count` 对应实际计划顺序，`status` 为 `completed/partial/failed/not_run`；条数为该批解析后、全局去重和配额整理前的数量。未完整处理的批次带 `source_text`（实际关注条目可回查到的原文，否则为所属小节）；不回传模型异常原文或连接信息。`requirements[]` 的 `id/title/evidence/candidate_count` 只给出已读取正文内识别出的最多 80 个原文条目及**整理后**候选的词面/编号关联数，`requirements_truncated` 表示条目索引超限。没有命中不等于业务漏测，有命中不等于分支覆盖或测试通过。`source_truncated` 独立表示未读来源区间，范围明细不会把裁剪尾部当成本次已读取。
+- 补生成使用同一个 `POST /api/case-sets/ai-generate`，`source_text` 只包含显式选择/粘贴的片段或已确认基线条目内容。仍适用来源、策略与条数校验。作业只返回可人工审核的候选，不修改原候选、需求关联、修订或入库规则；混合候选保存时原 `source_job_id` 仍只用于记录导航，不作为逐条来源或覆盖证据。
 
 ```json
 {
@@ -5515,4 +5517,15 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - PRD V1.82、设计 V1.24、LightRAG 方案 V1.2、`AGENTS.md` 与知识库优化验证报告：当前产品/展示/客户端契约、既有图谱上限更正和实际验证；Agent 文档及运行时 Skill/MCP 登记不变。
 
 实际门禁与限制见 [知识库优化验证报告](AI测试与评估平台-知识库优化验证报告.md)。本轮未提交、推送或部署，不访问生产或真实模型，不把隔离回归当成真实检索/模型质量或上线证据。
+
+## V2.86 用例生成范围与定向补生成（2026-12-06）
+
+在 §3.8 既有异步生成成功结果与对比成功侧附加可选的 `generation_scope`。历史结果兼容，不新增请求字段、REST/WS 路径、入库动作或数据库迁移；仍用现有作业 ID 查询和人工采纳。旧的 `checks`、裁剪标记、模型权限与入库门禁不变。
+
+### 修改代码文件与作用清单
+
+- `backend/shared/case_preview.py`、`casegen.py`、`case_compare_workbench.py`：按计划记录批次状态与实际候选数，返回可选原文和已读来源的候选关联线索；不以编号推断业务覆盖。
+- `frontend/src/api/{http,types}.ts`、`views/Cases.vue`、`components/{cases/CaseGenerationGaps,drawers/RequirementCoverageDrawer}.vue`：沿用生成队列与轮询，锁定选中原文和草稿目标，候选可人工追加。
+- `tools/agent-eval/agent_eval/{jobs,quality}.py`、`run.py`：对 202 回执轮询终态后再评分，双模型复用已存在的对比作业；测试在隔离环境执行，实际模型评测与发布状态不从测试推断。
+- `backend/api/tests/test_case_generation_scope.py`、前端 `e2e/casesAudit.spec.ts` 与 `tools/agent-eval/tests/test_quality.py`：原文证据、批次状态、候选采纳/迟到保护及异步执行和评分分离。
 

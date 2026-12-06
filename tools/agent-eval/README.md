@@ -11,7 +11,7 @@
 | `gen` | AI 候选生成链路 | 否（本地假模型） | 正常生成、围栏/非 JSON/空数组/超配额/重复/缺字段、参数校验、prompt 契约、覆盖检查、行级补全 |
 | `case` | 用例集生命周期 | 否 | 候选入库、revision 并发冲突、确认、已确认不可改、空集确认、废弃 |
 | `task` | 任务端到端 | 是（Worker 侧） | 入队 → Worker 执行 → 草稿落库 + 72h 窗口 → 确认 → 任务 succeeded |
-| `quality` | 输出质量评测 | 是 | 7 篇需求语料 × 七维度规则评分（覆盖/追溯/可执行/具体性/策略/去重/字段） |
+| `quality` | 输出质量评测 | 是 | 7 篇固定需求、异步执行结果、规则线索与人工复核包；可选同源同策略 A/B |
 
 失败按 P0（阻断）/ P1（严重）/ P2（一般）分级，报告输出到 `reports/<时间戳>/`。
 
@@ -20,13 +20,16 @@
 ```bash
 cd tools/agent-eval
 python3 -m venv .venv && ./.venv/bin/pip install requests   # 一次性
-export AE_PASSWORD='admin 口令'
+# 在本地安全注入隔离环境的测试账号和 AE_PASSWORD，勿把口令放进命令历史。
 
-# 离线可跑（假模型，不烧额度）：环境 + 生成链路 + 生命周期
-./.venv/bin/python run.py --suites env,gen,case
+# 离线单测：不连接平台或模型
+./.venv/bin/python -m unittest discover -s tests
 
-# 全量（含真实模型质量评测）
-./.venv/bin/python run.py --suites env,gen,case,task,quality
+# 使用默认模型，先测一个固定需求
+./.venv/bin/python run.py --suites quality --quality-fixture login-sms
+
+# 使用两个当前账号有权使用的协议档 ID（不是 API Key 或模型 ID）
+./.venv/bin/python run.py --suites quality --quality-profiles PROFILE_A PROFILE_B
 ```
 
 产物：
@@ -38,6 +41,8 @@ reports/20261102-112300/
 ```
 
 退出码：0 全部通过；1 存在失败/异常；2 环境不可用（登录失败、无协议档等）。
+
+`quality` 使用真实已配置模型，会创建评测用的生成作业并产生模型用量，不会采纳结果、确认入库、调整协议档或覆盖环境文件。建议在隔离环境使用脱敏题库；`gen/case/task` 旧回归套件会改写临时 stub 配置，只在专用测试环境运行。`--quality-fixture` 可重复，`--quality-wait-s` 默认 360 秒。入队只发一次；本地超时不取消后台作业，按报告的作业 ID 查生成记录。
 
 ## 3. 假模型（stub）是怎么接进去的
 
@@ -72,13 +77,13 @@ Worker 容器的 `/run/config/.env` 是只读挂载，无法临时改写，所�
 
 ## 4. 质量评分（`grader.py`）
 
-七个维度加权 100 分，低于 70 判失败：
+仅在异步作业 `succeeded` 且有有效候选时评分；部分批次或来源裁剪只给可复核的候选和临时规则分。后台失败、轮询超时、单侧失败不作低分处理；报告记录作业 ID、题库指纹、策略和每侧状态。七个维度加权 100 分，完整结果低于 70 只判为**规则预检**不达标：
 
 | 维度 | 权重 | 判定口径 |
 | :-- | --: | :-- |
 | schema | 20% | 十字段完整度；出现 `id/case_set_id` 等保留字段扣分 |
-| coverage | 20% | 夹具声明的需求点被候选覆盖的比例（中文二元组近似匹配） |
-| trace | 15% | 用例文本能否在需求中找到依据（防模型编造需求规则） |
+| coverage | 20% | 夹具条目和候选的词面匹配率（中文二元组，不是语义覆盖） |
+| trace | 15% | 用例在原文中的词面线索，不直接判为编造或有依据 |
 | action | 20% | steps 有编号且 ≥2 步；expected 含可观察断言（提示/返回/跳转/状态…） |
 | specific | 10% | 拒绝「正常/成功」式空断言；模糊需求须标 `待澄清` 且允许 expected 留空 |
 | strategy | 10% | 六策略分布与请求配比的 L1 距离 |
@@ -89,9 +94,17 @@ Worker 容器的 `/run/config/.env` 是只读挂载，无法临时改写，所�
 `ambiguous` 夹具专门验证「需求没写清楚时会不会编预期结果」——正确行为是
 `expected` 留空 + `test_type=待澄清`，而不是编一个「搜索成功」。
 
+做 A/B 人工复核时，复制 `results.json`，用 `manual_review.branches[].source_quote` 和候选编号核对实际条件、步骤、预期。填写 `branches[].covered`、`candidates[].source_supported` 为 `true/false`，`candidates[].decision` 为 `kept`（原样保留）、`edited`（修改后保留）或 `rejected`（不采纳），`added_cases` 填人工新增数（确为零时填 `0`）。不确定的保留 `null`。词面线索只用于定位候选，先盲审再比较可减少偏差：
+
+```bash
+./.venv/bin/python -m agent_eval.review reports/<时间戳>/reviewed.json
+```
+
+该命令只读本地报告，汇总人工确认的关键分支缺口、无来源依据、修改和新增条数。未核对或执行不完整时对应计数保持 `null`，不把一次结果当成模型长期排名。
+
 ## 5. 上游直连诊断
 
-质量套件出现 `502 模型输出无法解析为用例` 时，用诊断脚本区分「模型乱写」与
+质量套件报告后台作业失败（如 `UPSTREAM`）时，用诊断脚本区分「模型输出格式异常」与
 「输出被截断」：
 
 ```bash
@@ -130,6 +143,7 @@ tools/agent-eval/
 ## 7. 已知限制
 
 - 鉴权使用 Cookie 登录，仅支持单账号；跨角色越权（RBAC）未覆盖。
+- 本轮接通 `quality` 的异步契约；旧 `gen` stub 套件仍有同步断言和 API 内 stub 接线假设，不能作为现行 Worker 生成的回归门禁。
 - `quality` 的结果受模型随机性影响，建议固定夹具 + 多次取均值再卡阈值。
 - 报告里的 `case` 套件会在环境中留下 `agent-eval-*` 命名的用例集（确认态不可删），
   生产环境跑测建议使用独立的 `qa-test` 账号。
