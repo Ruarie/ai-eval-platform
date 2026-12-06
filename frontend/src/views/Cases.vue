@@ -674,16 +674,20 @@
       @restored="onReviewRestored"
     />
     <RequirementCoverageDrawer
+      :key="currentSet?.id || ''"
       v-model:show="coverageOpen"
       :set-id="currentSet?.id || ''"
       :set-name="currentSet?.name"
       :baseline-id="currentSet?.requirement_baseline_id"
+      :supplement-enabled="canSupplementBaseline"
+      :supplementing="aiGen.supplementing"
       @linked="onRequirementLinked"
+      @supplement="requestBaselineSupplement"
     />
 
     <!-- ─── 右侧滑出抽屉：PRD 用例推导向导 ─── -->
-    <n-drawer v-model:show="aiGen.show" :width="drawerWidth" placement="right" :mask-closable="!aiGen.applying">
-      <n-drawer-content title="PRD 用例智能推导向导" :closable="!aiGen.applying">
+    <n-drawer v-model:show="aiGen.show" :width="drawerWidth" placement="right" :mask-closable="!aiGen.applying && !aiGen.supplementing" :close-on-esc="!aiGen.supplementing">
+      <n-drawer-content title="PRD 用例智能推导向导" :closable="!aiGen.applying && !aiGen.supplementing">
         <div class="drawer-step-bar">
           <div class="step-badge" :class="{ active: aiGen.step === 1, done: aiGen.step === 2 }">
             <span class="step-idx">1</span>
@@ -757,7 +761,7 @@
           <p class="field-hint">同一需求、同一策略配比并行生成。分数只说明这一轮候选的完整度和可执行性，不是长期排名。</p>
           <p v-if="compareProfileOptions.length < 2" class="field-hint">至少需要两个已启用 agent 用途的协议档。</p>
           <div v-if="aiGen.comparison" class="candidate-notices" role="status" aria-live="polite">
-            <p v-if="aiGen.sourceTruncated" class="candidate-notice check-warning">来源已裁剪到前 20000 字符，不能据此认为需求被完整覆盖。</p>
+            <p v-if="aiGen.comparison.sourceTruncated" class="candidate-notice check-warning">来源已裁剪到前 20000 字符，不能据此认为需求被完整覆盖。</p>
             <p class="candidate-notice">{{ aiGen.comparison.comparison.summary }}</p>
             <article v-for="(run, index) in aiGen.comparison.runs" :key="run.profile_id || index" class="candidate-card">
               <div class="candidate-card-head">
@@ -778,12 +782,23 @@
           <!-- 候选阶段即展示自检与裁剪提示：不必保存入库后才发现缺项 -->
           <div v-if="aiGen.checks.length || aiGen.sourceTruncated || aiDroppedTotal" class="candidate-notices" role="status" aria-live="polite">
             <p v-if="aiGen.sourceTruncated" class="candidate-notice check-warning">
-              需求超过 20000 字符，仅前 20000 字符参与生成；建议拆分需求后分别生成，避免后半段未被覆盖。
+              需求超过 20000 字符，仅前 20000 字符参与生成；未读取部分可在下方补选原文。
             </p>
             <p v-if="aiDroppedTotal" class="candidate-notice check-warning">
               按所选策略整理：<template v-if="aiGen.droppedDuplicate">完全相同用例去重 {{ aiGen.droppedDuplicate }} 条，</template>策略不匹配丢弃 {{ aiGen.droppedUnknown }} 条，超出配额丢弃 {{ aiGen.droppedOverQuota }} 条。
             </p>
             <p v-for="check in aiGen.checks" :key="check.code" class="candidate-notice" :class="`check-${check.level}`">{{ check.message }}</p>
+          </div>
+          <CaseGenerationGaps
+            v-if="aiGen.step === 2 && aiGen.candidates.length"
+            :scope="aiGen.generationScope" :source-truncated="aiGen.sourceTruncated" :unread-text="unreadCandidateText"
+            :disabled="aiGen.applying || aiGen.generating || aiGen.comparing || aiGen.coverageLoading || !!aiGen.appliedToSetId"
+            :busy="aiGen.supplementing" :remaining="Math.max(0, 80 - aiGen.candidates.length)" :reset-key="aiGen.supplementReset"
+            @supplement="runCandidateSupplement"
+          />
+          <div v-if="aiGen.lastSupplement" class="candidate-notices" role="status" aria-live="polite">
+            <p class="candidate-notice">本次补生成返回 {{ aiGen.lastSupplement.count }} 条候选，尚未入库。</p>
+            <p v-for="(check, index) in aiGen.lastSupplement.checks" :key="index" class="candidate-notice" :class="`check-${check.level}`">{{ check.message }}</p>
           </div>
           <div class="field">
             <div class="row-between">
@@ -817,8 +832,8 @@
           <div class="field">
             <label class="field-label">采纳目标</label>
             <div class="candidate-targets">
-              <label v-if="canEditCases" class="candidate-target"><input v-model="aiGen.target" type="radio" value="current" :disabled="aiGen.applying || !!aiGen.appliedToSetId" />追加到当前草稿「{{ currentSet?.name }}」</label>
-              <label class="candidate-target"><input v-model="aiGen.target" type="radio" value="new" :disabled="aiGen.applying || !!aiGen.appliedToSetId" />新建草稿并保存候选</label>
+              <label v-if="canEditCases && (!aiGen.supplementSetId || aiGen.supplementSetId === currentSet?.id)" class="candidate-target"><input v-model="aiGen.target" type="radio" value="current" :disabled="aiBusy || !!aiGen.appliedToSetId" />追加到当前草稿「{{ currentSet?.name }}」</label>
+              <label class="candidate-target"><input v-model="aiGen.target" type="radio" value="new" :disabled="aiBusy || !!aiGen.appliedToSetId" />新建草稿并保存候选</label>
             </div>
             <n-input v-if="aiGen.target === 'new'" v-model:value="aiGen.newSetName" :input-props="{ 'aria-label': '新草稿名称' }" placeholder="输入新草稿名称" />
           </div>
@@ -853,16 +868,16 @@
 
         <template #footer>
           <div class="drawer-footer-row">
-            <n-button v-if="aiGen.step === 2" :disabled="aiGen.applying || aiGen.generating || !!aiGen.appliedToSetId" @click="aiGen.step = 1">← 返回调整 PRD</n-button>
+            <n-button v-if="aiGen.step === 2" :disabled="aiBusy || !!aiGen.appliedToSetId" @click="aiGen.step = 1">← 返回调整 PRD</n-button>
             <span v-else></span>
             <div class="row" style="gap: 8px">
               <n-button v-if="aiGen.appliedToSetId && !aiGen.applying" :disabled="savingCases" @click="moveCandidatesToNewDraft">{{ aiGen.rehomePending ? '返回当前草稿' : '改存新草稿' }}</n-button>
-              <n-button :disabled="aiGen.applying" @click="aiGen.show = false">取消</n-button>
+              <n-button :disabled="aiGen.applying || aiGen.supplementing" @click="aiGen.show = false">取消</n-button>
               <n-button v-if="aiGen.step === 1" :loading="aiGen.comparing" :disabled="aiGen.sourceUploading || aiBusy || !strategyWeightsValid || !canCompareModels" @click="runAiCompare()">对比两个模型</n-button>
               <n-button v-if="aiGen.step === 1" type="primary" :loading="aiGen.generating" :disabled="aiGen.sourceUploading || aiBusy || !strategyWeightsValid" @click="runAiGenerateCases()">
                 {{ aiGen.generating ? '正在推导用例中…' : '推导候选用例 →' }}
               </n-button>
-              <n-button v-else type="primary" :loading="aiGen.applying" :disabled="aiSelectedCount === 0 || aiGen.applying || aiGen.generating || (!!aiGen.appliedToSetId && !aiGen.rehomePending && saveConflict)" @click="commitAiCandidates">
+              <n-button v-else type="primary" :loading="aiGen.applying" :disabled="aiSelectedCount === 0 || aiBusy || (!!aiGen.appliedToSetId && !aiGen.rehomePending && saveConflict)" @click="commitAiCandidates">
                 {{ aiGen.rehomePending ? `采纳并保存候选 (${aiSelectedCount} 条)` : aiGen.appliedToSetId ? (saveConflict ? '版本冲突，请先核对' : '重试保存候选') : `采纳并保存候选 (${aiSelectedCount} 条)` }}
               </n-button>
             </div>
@@ -988,15 +1003,17 @@ import { ref, computed, reactive, onMounted, onUnmounted, watch, nextTick } from
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage, useDialog, type DropdownOption } from 'naive-ui'
 import { api } from '../api/http'
-import type { CaseSet, TestCase, TestCaseInput, TestCaseCheck, CaseAiJobDetail, CaseCompareResult, CaseCoverageResult, ColumnSchemaItem, Profile, TaskStatus } from '../api/types'
+import type { CaseSet, TestCase, TestCaseInput, TestCaseCheck, CaseAiJobDetail, CaseCompareResult, CaseCoverageResult, CaseGenerateInput, CaseGenerationScope, ColumnSchemaItem, Profile, TaskStatus } from '../api/types'
 import { highlightText, renderIcon } from '../utils/render'
 import CaseReviewDrawer from '../components/drawers/CaseReviewDrawer.vue'
 import CaseReviewFlowDrawer from '../components/drawers/CaseReviewFlowDrawer.vue'
 import RequirementCoverageDrawer from '../components/drawers/RequirementCoverageDrawer.vue'
 import ImportCasesExcelModal from '../components/modals/ImportCasesExcelModal.vue'
 import GenerationRecordsDrawer from '../components/drawers/GenerationRecordsDrawer.vue'
+import CaseGenerationGaps from '../components/cases/CaseGenerationGaps.vue'
 import { getErrorMessage, getErrorStatus, getErrorFields } from '../utils/error'
 import { caseClassificationLabel, caseClassificationOptions, type CaseClassification } from '../utils/caseClassification'
+import { supplementSource, SUPPLEMENT_MAX_CASES, SUPPLEMENT_SOURCE_LIMIT } from '../utils/caseSupplement'
 
 /** 六策略仅用于测试设计与质量检查，业务分类沿用 priority 存储键。 */
 type CaseStrategy = '正向' | '反向' | '边界' | '状态迁移' | '场景' | '等价类'
@@ -2335,6 +2352,9 @@ const PRD_PRESETS = [
   { name: '全额退款与售后逆向', desc: '未发货订单申请全额退款原路退回；已发货订单需商家收货质检无误后 1-3 工作日释放资金。' },
 ]
 
+/** 候选使用本轮实际提交的来源与策略，不从后续编辑表单倒推。 */
+type GenerationInputSnapshot = CaseGenerateInput & { source_doc_id?: string }
+
 /** 候选审核与用例表共用八个业务字段，原始扩展数据另外保留。 */
 interface AiCaseCandidate {
   selected: boolean
@@ -2374,6 +2394,13 @@ const aiGen = ref({
   appliedBaseUnsaved: false,
   sourceJobId: '',
   candidates: [] as AiCaseCandidate[],
+  candidateInput: null as GenerationInputSnapshot | null,
+  comparisonInput: null as GenerationInputSnapshot | null,
+  generationScope: null as CaseGenerationScope | null,
+  supplementing: false,
+  supplementReset: 0,
+  supplementSetId: '',
+  lastSupplement: null as { count: number; checks: TestCaseCheck[] } | null,
   // 候选阶段的自检与裁剪信息：保存前就能看到缺项，而不是入库后才发现
   checks: [] as TestCaseCheck[],
   sourceTruncated: false,
@@ -2403,7 +2430,14 @@ const aiDroppedTotal = computed(() => aiGen.value.droppedUnknown + aiGen.value.d
 const strategyWeightTotal = computed(() => Object.values(aiGen.value.strategyWeights).reduce((sum, weight) => sum + Number(weight || 0), 0))
 const strategyWeightsValid = computed(() => Object.values(aiGen.value.strategyWeights).every(weight => Number.isInteger(weight) && weight >= 0 && weight <= 100)
   && strategyWeightTotal.value === 100)
-const aiBusy = computed(() => aiGen.value.generating || aiGen.value.comparing || aiGen.value.applying)
+const aiBusy = computed(() => aiGen.value.generating || aiGen.value.comparing || aiGen.value.applying || aiGen.value.supplementing)
+const canSupplementBaseline = computed(() => canEditCases.value && !savingCases.value && !confirmingSet.value && !aiBusy.value
+  && !caseEdit.value.show && !aiGen.value.show && !aiGen.value.sourceUploading && !aiGen.value.candidates.length)
+const unreadCandidateText = computed(() => {
+  const source = aiGen.value.candidateInput?.source_text
+  if (!aiGen.value.sourceTruncated || !source) return ''
+  return Array.from(source).slice(SUPPLEMENT_SOURCE_LIMIT, SUPPLEMENT_SOURCE_LIMIT * 2).join('')
+})
 const compareProfileOptions = computed(() => compareProfiles.value.map(profile => ({
   label: `${profile.name}（${profile.model || '未填模型'}）`,
   value: profile.id,
@@ -2415,6 +2449,12 @@ const canCompareModels = computed(() => Boolean(
 ))
 const sourceFileInput = ref<HTMLInputElement | null>(null)
 let candidateVersion = 0
+let supplementRun: AbortController | null = null
+let coverageViewVersion = 0
+// 切出再切回同一草稿，或关闭后重开抽屉，也不能接管旧视图的补生成结果。
+watch([coverageOpen, () => currentSet.value?.id, () => currentSet.value?.requirement_baseline_id], () => {
+  coverageViewVersion += 1
+}, { flush: 'sync' })
 
 function openAiGenDrawer() {
   const hasCandidates = aiGen.value.candidates.length > 0
@@ -2424,6 +2464,15 @@ function openAiGenDrawer() {
   if (aiGen.value.appliedToSetId) aiGen.value.target = aiGen.value.rehomePending ? 'new' : 'current'
   else if (!hasCandidates) aiGen.value.target = 'new'
   if (!aiGen.value.newSetName) aiGen.value.newSetName = `需求用例-${new Date().toISOString().slice(0, 10)}`
+}
+
+/** 新的基础候选替换快照；补生成是另一轮，不清空旧范围或用户编辑。 */
+function setCandidateScope(input: GenerationInputSnapshot | null, scope?: CaseGenerationScope) {
+  aiGen.value.candidateInput = input
+  aiGen.value.generationScope = scope || null
+  aiGen.value.lastSupplement = null
+  aiGen.value.supplementSetId = ''
+  aiGen.value.supplementReset += 1
 }
 
 /** 从记录查看结果时走原有草稿切换保护；不存在的集合不留下虚假入口。 */
@@ -2478,6 +2527,9 @@ function resumeRecordedJob(job: CaseAiJobDetail) {
     aiGen.value.prdText = request.source_text!
     aiGen.value.count = request.max_count!
     aiGen.value.strategyWeights = weights
+    const input = sourcePayload()
+    setCandidateScope(job.kind === 'generate' ? input : null, result.generation_scope)
+    aiGen.value.comparisonInput = job.kind === 'compare' ? input : null
     aiGen.value.sourceJobId = job.job_id
     aiGen.value.sourceTruncated = Boolean(request.source_truncated || result.source_truncated)
     aiGen.value.target = 'new'
@@ -2605,7 +2657,7 @@ function compareIssueText(index: number): string {
   return issues.length ? issues.join('；') : '本轮结构检查没有明显缺项'
 }
 
-function sourcePayload() {
+function sourcePayload(): GenerationInputSnapshot {
   return {
     source_text: aiGen.value.sourceMode === 'text' ? aiGen.value.prdText.trim() : '',
     ...(aiGen.value.sourceMode === 'file' ? { source_doc_id: aiGen.value.sourceDocId } : {}),
@@ -2654,6 +2706,8 @@ function adoptCompareRun(index: number, replaceExisting = false) {
   aiGen.value.droppedDuplicate = run.dropped?.dropped_duplicate || 0
   aiGen.value.coverage = null
   aiGen.value.candidates = candidates
+  aiGen.value.sourceTruncated = aiGen.value.comparison?.sourceTruncated || false
+  setCandidateScope(aiGen.value.comparisonInput, run.generation_scope)
   aiGen.value.sourceJobId = aiGen.value.comparison?.jobId || ''
   candidateVersion += 1
   aiGen.value.appliedToSetId = ''
@@ -2672,13 +2726,14 @@ async function runAiCompare() {
     return
   }
   aiGen.value.comparing = true
+  const input = sourcePayload()
   try {
     const compared = await api.cases.compareCases({
-      ...sourcePayload(),
+      ...input,
       profile_ids: [aiGen.value.compareLeft, aiGen.value.compareRight],
     })
     aiGen.value.comparison = compared
-    aiGen.value.sourceTruncated = compared.sourceTruncated
+    aiGen.value.comparisonInput = input
     if (!compared.runs.some(run => run.ok)) message.warning(compared.comparison.summary || '两个模型都没有生成出候选')
   } catch (err: unknown) {
     message.error(getErrorMessage(err, '模型对比失败'))
@@ -2703,8 +2758,9 @@ async function runAiGenerateCases(replaceExisting = false) {
     return
   }
   aiGen.value.generating = true
-  const count = aiGen.value.count
-  const weights = { ...aiGen.value.strategyWeights }
+  const input = sourcePayload()
+  const count = input.max_count
+  const weights = input.strategy_weights
   try {
     let candidates: AiCaseCandidate[] = []
     let generatedResult: Awaited<ReturnType<typeof api.cases.generateCases>> | null = null
@@ -2725,7 +2781,7 @@ async function runAiGenerateCases(replaceExisting = false) {
         expected_result: '返回扣款成功回调并在 100ms 内推送账单流水。',
       }))
     } else {
-      const generated = await api.cases.generateCases(sourcePayload())
+      const generated = await api.cases.generateCases(input)
       generatedResult = generated
       candidates = casesToCandidates(generated.items)
     }
@@ -2734,6 +2790,7 @@ async function runAiGenerateCases(replaceExisting = false) {
       return
     }
     aiGen.value.candidates = candidates
+    setCandidateScope(input, generatedResult?.generationScope)
     aiGen.value.sourceJobId = generatedResult?.jobId || ''
     aiGen.value.checks = generatedResult?.checks || []
     aiGen.value.sourceTruncated = generatedResult?.sourceTruncated || false
@@ -2742,6 +2799,7 @@ async function runAiGenerateCases(replaceExisting = false) {
     aiGen.value.droppedDuplicate = generatedResult?.dropped.dropped_duplicate || 0
     aiGen.value.coverage = null
     aiGen.value.comparison = null
+    aiGen.value.comparisonInput = null
     candidateVersion += 1
     aiGen.value.appliedToSetId = ''
     aiGen.value.target = 'new'
@@ -2753,6 +2811,70 @@ async function runAiGenerateCases(replaceExisting = false) {
   }
 }
 
+/** 已确认基线的补漏与候选内补漏共用入队路径，不写用例或更改需求关联。 */
+async function runCandidateSupplement(text: string, target?: { setId: string; baselineId: string }) {
+  const state = aiGen.value
+  if (aiBusy.value || state.appliedToSetId || state.coverageLoading) return
+  const scope = supplementSource([text])
+  const maxCount = Math.min(SUPPLEMENT_MAX_CASES, 80 - state.candidates.length)
+  if (!scope.valid || maxCount < 1) return
+  const view = coverageViewVersion
+  const targetMatches = () => !target || (view === coverageViewVersion && coverageOpen.value && currentSet.value?.id === target.setId
+    && currentSet.value?.requirement_baseline_id === target.baselineId && canEditCases.value)
+  if (target ? (!canSupplementBaseline.value || !targetMatches()) : (!state.show || !state.candidates.length)) return
+
+  const controller = new AbortController()
+  const batch = candidateVersion
+  supplementRun = controller
+  state.supplementing = true
+  const weights = target ? Object.fromEntries(STRATEGY_OPTIONS.map(({ key, weight }) => [key, weight]))
+    : state.candidateInput?.strategy_weights || state.strategyWeights
+  const input = { source_text: scope.text, max_count: maxCount, strategy_weights: { ...weights } }
+  try {
+    const result = await api.cases.generateCases(input, { signal: controller.signal })
+    if (controller.signal.aborted || batch !== candidateVersion) return
+    if (!targetMatches() || (!target && !state.show)) {
+      message.info('补生成已结束，可从生成记录查看；当前候选和草稿未改动')
+      return
+    }
+    if (!result.items.length || result.items.length > maxCount) {
+      message.warning('补生成未返回有效数量的候选，原候选和草稿已保留')
+      return
+    }
+    if (target) {
+      setCandidateScope(input, result.generationScope)
+      state.supplementSetId = target.setId
+      state.target = 'current'
+      state.newSetName = `补充用例-${new Date().toISOString().slice(0, 10)}`
+      state.sourceJobId = result.jobId || ''
+      state.sourceTruncated = result.sourceTruncated
+      state.checks = []
+      state.droppedUnknown = state.droppedOverQuota = state.droppedDuplicate = 0
+      coverageOpen.value = false
+      state.show = true
+      state.step = 2
+    }
+    // 不改旧候选的内容、复选状态或原作业导航；不同关注点下的相似文本不自动合并。
+    state.candidates.push(...casesToCandidates(result.items))
+    state.coverage = null
+    state.lastSupplement = { count: result.items.length, checks: result.checks }
+    state.supplementReset += 1
+    candidateVersion += 1
+  } catch (err: unknown) {
+    if (!controller.signal.aborted) message.error(getErrorMessage(err, '补生成失败，原候选和草稿已保留'))
+  } finally {
+    if (supplementRun === controller) {
+      supplementRun = null
+      state.supplementing = false
+    }
+  }
+}
+
+/** 锁定触发补漏的基线和草稿；未在原目标时只保留作业记录。 */
+function requestBaselineSupplement(selection: { setId: string; baselineId: string; source: string }) {
+  void runCandidateSupplement(selection.source, selection)
+}
+
 function toggleAllCandidates() {
   if (aiGen.value.appliedToSetId || aiGen.value.applying || aiGen.value.generating) return
   const target = aiSelectedCount.value < aiGen.value.candidates.length
@@ -2760,8 +2882,9 @@ function toggleAllCandidates() {
 }
 
 /** 基线绑定/关联后同步本地用例集字段，避免再次打开抽屉时状态滞后。 */
-function onRequirementLinked(baselineId: string): void {
-  if (currentSet.value) currentSet.value.requirement_baseline_id = baselineId
+function onRequirementLinked(baselineId: string, setId: string): void {
+  const set = caseSets.value.find(item => item.id === setId)
+  if (set) set.requirement_baseline_id = baselineId
 }
 
 /** 评审工作台回滚后会新建草稿；重新拉列表并选中新集合。 */
@@ -2781,10 +2904,11 @@ async function runCoverageCheck() {
   }
   state.coverageLoading = true
   state.coverage = null
+  const input = state.candidateInput || sourcePayload()
   try {
     state.coverage = await api.cases.checkCoverage({
-      source_text: state.sourceMode === 'text' ? state.prdText.trim() : '',
-      ...(state.sourceMode === 'file' ? { source_doc_id: state.sourceDocId } : {}),
+      source_text: input.source_text,
+      ...(input.source_doc_id ? { source_doc_id: input.source_doc_id } : {}),
       cases: selected.map(candidate => ({
         name: candidate.name.trim(),
         strategy: candidate.strategy,
@@ -2853,7 +2977,7 @@ function finishCandidateRehome() {
 
 /** 新草稿原子创建，当前草稿采纳后保存；失败时保留候选以便核对与重试。 */
 async function commitAiCandidates() {
-  if (aiGen.value.applying || aiGen.value.generating) return
+  if (aiBusy.value) return
   const selected = aiGen.value.candidates.filter(c => c.selected)
   if (!selected.length) return
   const batch = candidateVersion
@@ -2889,6 +3013,10 @@ async function commitAiCandidates() {
     }
     if (!canEditCases.value || !currentSet.value) {
       message.warning('当前用例集已不可编辑，请改为新建草稿')
+      return
+    }
+    if (aiGen.value.supplementSetId && aiGen.value.supplementSetId !== currentSet.value.id) {
+      message.warning('请返回原草稿采纳补生成候选，或改为新建草稿')
       return
     }
     if (aiGen.value.appliedToSetId && aiGen.value.appliedToSetId !== currentSet.value.id) return
@@ -2963,6 +3091,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   loadVersion++
+  supplementRun?.abort()
   window.removeEventListener('keydown', onGlobalKeydown)
   // 拖拽中离开页面时 mouseup 不会到达：主动解绑，避免 window 监听泄漏。
   stopTreeResize?.()

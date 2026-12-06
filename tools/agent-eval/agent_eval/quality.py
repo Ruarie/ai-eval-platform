@@ -1,19 +1,47 @@
-"""L3：真实模型下的用例质量评测。
-
-需要可用的 Agent 协议档（真实 URL / 模型 / API Key）。每条夹具生成一次，
-用规则评分器打分并输出维度明细；分数低于阈值即判失败。
-"""
+"""通过正常异步链路评测固定题库；执行状态与启发式质量分独立记录。"""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from hashlib import sha256
 from typing import Any
 
-from .core import Api, Recorder, expect, expect_status
+from .branch_gold import review_packet
+from .core import Api, Recorder, expect
 from .fixtures import FIXTURES
-from .grader import QualityReport, grade
+from .grader import grade
+from .jobs import JOB_WAIT_S, CaseJobError, error_code, run_case_job
 
 PASS_SCORE = 70.0
+DEFAULT_WEIGHTS = {"positive": 40, "negative": 25, "boundary": 15,
+                   "equivalence": 10, "state": 5, "scenario": 5}
+
+
+def _partial(result: dict) -> bool:
+    """部分批次或来源裁剪不作完整评测通过，不清空仍可复核的候选。"""
+    scope = result.get("generation_scope")
+    batches = scope.get("batches", []) if isinstance(scope, dict) else []
+    checks = result.get("checks")
+    return bool(result.get("source_truncated") or any(
+        isinstance(item, dict) and item.get("code") == "partial_generation" for item in (checks if isinstance(checks, list) else [])
+    ) or any(not isinstance(item, dict) or item.get("status") != "completed"
+             for item in (batches if isinstance(batches, list) else [])))
+
+
+def _record_result(base: dict, fixture: dict, result: dict, *, truncated: bool) -> dict:
+    """仅评价格式有效且确有输出的结果；失败侧保留错误码，不用零分代替。"""
+    items = result.get("items")
+    if not isinstance(items, list) or not items or any(not isinstance(item, dict) for item in items):
+        return {**base, "execution": "invalid_result", "score": None}
+    if not all(isinstance(item.get("name"), str) and item["name"].strip() for item in items):
+        return {**base, "execution": "invalid_result", "score": None}
+    # 去掉服务端标记；不能把它当成模型写出了内部字段。
+    graded = [{key: value for key, value in item.items() if key != "pending_complete"} for item in items]
+    report = grade(graded, source_text=fixture["text"], expected_points=fixture["expected_points"],
+                   weights=base["strategy_weights"], max_count=fixture["max_count"],
+                   ambiguity=bool(fixture.get("ambiguity")), fixture_id=fixture["id"])
+    return {**base, **report.as_dict(), "execution": "partial" if truncated or _partial(result) else "complete",
+            "manual_review": review_packet(fixture, graded, report.stats.get("untraced_case_numbers", []))}
 
 
 def run_quality(
@@ -22,55 +50,70 @@ def run_quality(
     *,
     fixtures: list[dict] | None = None,
     weights: dict[str, int] | None = None,
-    on_report: Callable[[QualityReport], None] | None = None,
-) -> list[QualityReport]:
-    reports: list[QualityReport] = []
-    for fixture in fixtures or FIXTURES:
-        def one(fixture: dict = fixture) -> tuple[str, dict[str, Any]]:
-            resp = api.post(
-                "/api/case-sets/ai-generate",
-                {
-                    "source_text": fixture["text"],
-                    "max_count": fixture["max_count"],
-                    **({"strategy_weights": weights} if weights else {}),
-                },
-                timeout=300,
-            )
-            expect_status(resp, 200, f"{fixture['title']} 生成")
-            body = resp.body if isinstance(resp.body, dict) else {}
-            items = body.get("items") or []
-            # pending_complete 是服务端在返回前打上的待补全标记，不是模型写出的身份字段。
-            graded = [
-                {key: value for key, value in item.items() if key != "pending_complete"}
-                for item in items
-                if isinstance(item, dict)
-            ]
-            report = grade(
-                graded,
-                source_text=fixture["text"],
-                expected_points=fixture["expected_points"],
-                weights=weights or {"positive": 40, "negative": 25, "boundary": 15,
-                                    "equivalence": 10, "state": 5, "scenario": 5},
-                max_count=fixture["max_count"],
-                ambiguity=bool(fixture.get("ambiguity")),
-                fixture_id=fixture["id"],
-            )
-            reports.append(report)
-            if on_report:
-                on_report(report)
-            expect(
-                report.score >= PASS_SCORE,
-                f"质量分 {report.score:.1f}（{report.grade}）低于阈值 {PASS_SCORE}："
-                + "；".join(report.issues[:4]),
-                report=report.as_dict(),
-                checks=body.get("checks"),
-                dropped=body.get("dropped"),
-            )
-            return (
-                f"{report.score:.1f} 分/{report.grade}，{report.total} 条，"
-                f"覆盖 {report.dimensions['coverage']:.0%}",
-                report.as_dict(),
-            )
+    profile_ids: list[str] | None = None,
+    wait_s: float = JOB_WAIT_S,
+    on_report: Callable[[dict[str, Any]], None] | None = None,
+) -> list[dict]:
+    """每篇只提交一个作业；双模型通过平台已有对比链路共享原文、策略和规模。"""
+    if profile_ids is not None and (len(profile_ids) != 2 or len(set(profile_ids)) != 2
+                                    or any(not item.strip() or len(item) > 64 for item in profile_ids)):
+        raise ValueError("需要两个不同的协议档 ID")
+    reports: list[dict] = []
+    strategy = dict(DEFAULT_WEIGHTS if weights is None else weights)
+    for fixture in FIXTURES if fixtures is None else fixtures:
+        sides = list(zip(("A", "B"), profile_ids, strict=True)) if profile_ids else [("默认", None)]
+        source = fixture["text"]
+        basis = {"fixture_id": fixture["id"], "source_sha256": sha256(source.encode()).hexdigest(),
+                 "strategy_weights": strategy, "max_count": fixture["max_count"]}
+        rows: list[dict] = []
 
-        rec.run("quality", f"用例质量 · {fixture['title']}", one, severity="P1")
+        def execute() -> str:
+            """执行错误、部分成功和两侧齐全在报告中区分统计。"""
+            payload = {"source_text": source, "strategy_weights": strategy, "max_count": fixture["max_count"]}
+            if profile_ids:
+                payload.update({"profile_ids": profile_ids, "source_sha256": basis["source_sha256"]})
+            try:
+                job_id, result = run_case_job(api, "compare" if profile_ids else "generate", payload, wait_s=wait_s)
+            except CaseJobError as exc:
+                rows.extend({**basis, "side": side, "profile_id": profile, "execution": exc.evidence["phase"],
+                             "job_id": exc.evidence["job_id"], "error_code": exc.evidence["code"], "score": None}
+                            for side, profile in sides)
+                raise
+            for side, profile in sides:
+                base = {**basis, "side": side, "profile_id": profile, "job_id": job_id}
+                if profile:
+                    runs = result.get("runs")
+                    matching = [run for run in runs if isinstance(run, dict) and run.get("profile_id") == profile
+                                ] if isinstance(runs, list) else []
+                    if len(matching) != 1 or type(matching[0].get("ok")) is not bool:
+                        rows.append({**base, "execution": "invalid_result", "score": None})
+                        continue
+                    run = matching[0]
+                    base["model"] = run.get("model")
+                    base["elapsed_ms"] = run.get("elapsed_ms")
+                    if not run["ok"]:
+                        rows.append({**base, "execution": "execute", "score": None, "error_code": error_code(run.get("error"))})
+                        continue
+                else:
+                    run = result
+                rows.append(_record_result(base, fixture, run, truncated=bool(result.get("source_truncated"))))
+            incomplete = [{key: row[key] for key in ("side", "execution")} for row in rows if row["execution"] != "complete"]
+            expect(not incomplete, "作业输出不完整；部分候选仅供复核，失败侧不评分", job_id=job_id, sides=incomplete)
+            return f"已取得 {len(rows)} 组候选（作业 {job_id}）"
+
+        rec.run("quality_execution", fixture["title"], execute, severity="P1")
+        for row in rows:
+            reports.append(row)
+            if on_report:
+                on_report(row)
+            if row["execution"] != "complete":
+                continue
+
+            def score(item: dict = row) -> str:
+                """沿用原规则阈值，绝不当作人工覆盖或线上入库通过。"""
+                expect(item["score"] >= PASS_SCORE, f"规则分 {item['score']:.1f} 低于 {PASS_SCORE}",
+                       job_id=item["job_id"], issues=item["issues"][:4])
+                return f"规则分 {item['score']:.1f} / {item['grade']}，{item['total']} 条候选"
+
+            rec.run("quality_rules", f"{fixture['title']} · {row['side']}", score, severity="P1")
     return reports

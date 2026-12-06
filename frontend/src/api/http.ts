@@ -1116,7 +1116,7 @@ export const api = {
       return { items: data.items, revision: data.revision, checks: data.checks }
     },
     // 仅生成未落库候选；调用方需要创建用例集并保存候选后才可显示创建成功。
-    async generateCases(payload: CaseGenerateInput & { source_doc_id?: string }): Promise<CaseGenerateResult> {
+    async generateCases(payload: CaseGenerateInput & { source_doc_id?: string }, options?: { signal?: AbortSignal }): Promise<CaseGenerateResult> {
       if (getDataMode() === 'mock') {
         return {
           items: [{
@@ -1134,14 +1134,15 @@ export const api = {
         }
       }
       // 入队后由 Worker 生成。客户端继续等到结果，但每次请求都很短。
-      const posted = await http.post('/api/case-sets/ai-generate', payload, { timeout: 20000 })
-      const data = isQueuedCaseAiJob(posted.data) ? await waitCaseAiJob(posted.data.job_id, CASE_AI_WAIT_MS) : posted.data
+      const posted = await http.post('/api/case-sets/ai-generate', payload, { timeout: 20000, signal: options?.signal })
+      const data = isQueuedCaseAiJob(posted.data) ? await waitCaseAiJob(posted.data.job_id, CASE_AI_WAIT_MS, options?.signal) : posted.data
       const items: TestCase[] = Array.isArray(data) ? data : data.items || []
       return {
         items,
         jobId: isQueuedCaseAiJob(posted.data) ? posted.data.job_id : undefined,
         checks: Array.isArray(data?.checks) ? data.checks : [],
         sourceTruncated: Boolean(data?.source_truncated),
+        generationScope: data?.generation_scope,
         dropped: data?.dropped || { dropped_unknown_strategy: 0, dropped_over_quota: 0 },
       }
     },

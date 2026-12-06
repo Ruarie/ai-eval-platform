@@ -1,6 +1,8 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
+> 版本：V2.72 ｜ 审查日期：2026-12-06（异步质量评测与定向补生成：`agent-eval quality` 复用 Worker 作业，区分入队、执行、超时、部分结果和规则分，同源同策略双模型可选，人工核对前不统计漏测或返工。用例候选展示生成范围、未读来源和关联线索，可从显式选中片段或草稿绑定的已确认基线补生成；保留旧候选和草稿，防止同基线跨草稿及往返时的迟到响应，不自动关联或入库。契约见 API V2.86、PRD V1.84、设计 V1.26；无新增 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。隔离验证见文末；未提交、推送、部署或运行真实模型评测。）
+>
 > 版本：V2.71 ｜ 审查日期：2026-12-05（用例资产与历史报告整理：资产概览/筛选/详情分层，分类和测试策略分开、历史原值保留，标签整体覆盖及多人并发风险明确，查重只提示候选，回填须确认。报告类型/任务 ID 复用服务端筛选，旧评测只读和免登录分享/导出保留；缺失维度不绘制伪零雷达，RAG 未知 K/模式和退化幅度不补造，压测错误率不补零或固定轴截断。列表读取/详情请求代数、资产 401/403 清理，手机内滚及固定详情入口、正文和图表 16px，图表随主题和容器尺寸更新。契约见 PRD V1.83、设计 V1.25，API V2.85 不变；无后端/数据库/迁移/REST/WS 或运行时 Skill/MCP 增量，不改入库门禁。隔离验证见文末；未提交、推送或部署，不访问生产或真实模型，不改生产配置/凭据/业务数据。）
 >
 > 版本：V2.70 ｜ 审查日期：2026-12-04（知识库工作台优化：文档目录与正文/检索/参考问答分层，20 条明确本地分页，正文/控件 16px、明暗成对语义色、手机内部滚动及图谱实际字号补偿。文档复用受限安全解析并保留原件/真实失败状态；参考上传 20MiB/10000 有效行、语法/超限整体拒绝。查询标明真实引擎/降级/文档和参考集版本，精确优先/歧义拒评、缺分母为未知、真零保留，不从 hash 或合成编号猜来源；4xx/坏响应不冒充本地成功。独立读取/旧快照/单飞/取消/请求代数与身份 A→B→A 防护，写入目标固定、未知结果不自动重试、候选保存及放弃须确认。契约见 API V2.85、PRD V1.82、设计 V1.24、LightRAG 方案 V1.2；Agent V1.7.22、全员知识库权限、个人模型隔离、运行时 Skill/MCP、模型接线与入库门禁不变，无新 REST/WS 路径、数据库或迁移。最终隔离验证见文末与知识库优化验证报告；未提交、推送或部署，不访问生产或真实模型，不改生产配置/凭据/业务数据。）
@@ -230,6 +232,8 @@
 | 需求基线与覆盖 | MVP 已交付：编号抽取、基线确认、用例绑定、覆盖率与自动关联候选；不改用例正文与 revision | `backend/shared/requirements.py`、`backend/api/app/routers/requirements.py` |
 | 用例评审与版本 | MVP 已交付：人工评审请求/结论/评论、AI 历史、版本快照/diff/回滚新草稿；评审状态独立于 status | `backend/api/app/routers/case_reviews.py`、`backend/shared/case_review.py` |
 | 用例质量看板 | MVP 已交付：运行/生成/确认/采纳率/成功率/AI 均分与按天/模型/状态/模块分布；只读聚合 | `backend/api/app/routers/metrics.py`、`frontend/src/views/CasegenQuality.vue` |
+| 开发用例质量评测 | `quality` 使用既有异步生成/对比作业；规则分与执行、人工复核分离，不创建评测任务入口或质量门禁 | `tools/agent-eval/agent_eval/{quality,jobs,branch_gold,review}.py` |
+| 用例定向补生成 | 候选范围或已确认绑定基线选取片段，结果仅返回候选，保留选择和人工修改；编号/词面不是覆盖事实 | `backend/shared/case_preview.py`、`frontend/src/components/cases/CaseGenerationGaps.vue`、`views/Cases.vue` |
 | 用例生成记录 | 用例页侧面板统一查询全员 testcase 任务和本人的页面生成/对比/评审，服务端筛选分页；真实结果恢复、二次确认重试、停用历史只读与旧链接兼容；不合并执行队列、不自动采纳或入库 | `backend/api/app/services/generation_records.py`、`frontend/src/components/drawers/GenerationRecordsDrawer.vue` |
 | 双模型用例对比 | 同需求/确认规则/策略/上限/提示下双侧生成，完整八字段与真实扩展对照、原文关联线索、页面人工覆盖及逐条合并新草稿；不自动判胜、合并分支或入库，旧 benchmark 只读保留 | `backend/shared/case_compare_workbench.py`、`case_preview.py`、`backend/worker/app/case_ai.py`、`frontend/src/components/compare/` |
 | 需求变更分析 | MVP 已交付：基线版本链、版本 diff、受影响用例集/用例；只读分析，不自动改用例 | `backend/api/app/requirement_change_service.py`、`frontend/src/components/drawers/RequirementCoverageDrawer.vue` |
@@ -692,3 +696,13 @@ except AppError as exc:
 发布前实际复验：API 隔离全量 2974 passed/92 skipped、Worker 100 passed/1 skipped，API/shared 与 Worker/shared ruff 均通过；前端 typecheck/build、253/253 单测通过，lint 0 error/64 条存量 warning；部署单测 39/39、三份部署脚本逐一语法检查与迁移唯一 head `f1a2b3c4d5e6` 通过。API/Worker 使用独立临时目录、SQLite、空平台模型配置及回环故障端口，不连接生产数据库或真实模型；需 PostgreSQL 等环境的测试按原标记跳过，主干 CI 继续使用隔离 PostgreSQL。前端源码和测试指纹与上文 440/440 全站浏览器回归一致，原生报告确认零跳过、意外失败和不稳定项；本地回归不视为线上验收。
 
 生产只读预检确认服务器源码仍在 `feat/web-login-visual`，原登录页与设计文档两处未提交改动保留并已记录指纹；目标部署脚本对非 main 工作树跳过 reset，镜像由 CI 构建。发布后须复核这两处改动和实际运行镜像，不能把该工作树 HEAD 当作线上构建版本。线上使用 agent-browser 检验，若原地址被浏览器环境限制则如实报告，不通过代理、改协议或隧道绕过；不改生产配置、凭据或业务数据。本节只记录授权和预检，不声明部署已经成功。
+
+## V2.72 异步评测与缺口补生成修改代码文件与作用清单（2026-12-06）
+
+- `backend/shared/{case_preview,casegen,case_compare_workbench}.py`：成功作业增加可选真实批次范围、原文片段和整理后候选的关联线索，不变更提示词、权限与评审/入库规则。
+- `frontend/src/views/Cases.vue`、`components/{cases/CaseGenerationGaps,drawers/RequirementCoverageDrawer}.vue`、`utils/caseSupplement.ts`、`api/{http,types}.ts`：显式选片与预览、补生成单飞、跨草稿及同草稿往返保护，复用默认模型的生成入口，仍需人工采纳保存草稿。
+- `tools/agent-eval/run.py`、`agent_eval/{jobs,quality,grader,branch_gold,report,review}.py`、README：`quality` 兼容 202 与真实终态，允许有权协议档同条件双侧对比，执行失败不记零分，人工计数未知保持空值；未改旧 `gen` stub 套件。
+- `backend/api/tests/test_case_generation_scope.py`、`frontend/tests/{caseSupplement.test.mjs,case-generation-gaps-fixture.html,e2e/casesAudit.spec.ts}`、`tools/agent-eval/tests/test_quality.py`：实际范围与裁剪、选片/在途/人工采纳、双侧归因、等待和错误分类回归。
+- API V2.86、PRD V1.84、设计 V1.26：契约、补漏边界和使用方式。无新增 REST 路径、WS 或数据库迁移，不改生产配置、凭据和业务数据。
+
+最终隔离验证：API 全量 2977 passed/92 skipped，Worker 100 passed/1 skipped，API/shared、Worker/shared 和评测改动文件 Ruff 通过；评测离线 6/6，前端单测 255/255、typecheck/build 通过、lint 0 error（64 条存量 warning），用例页、生成记录、评审及双模型对比浏览器相关回归 144/144。独立 agent-browser 使用纯本地夹具核对 1440px 浅色与 390px 深色：选中原文、16px 正文、无页面横向溢出，夹具无业务请求。未提交、推送或部署，未访问生产或跑真实模型，尚无可据以比较的真实分数、漏测或返工数据。

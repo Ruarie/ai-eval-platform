@@ -2,12 +2,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V1.25 |
-| 对应 PRD | V1.83（唯一产品权威） |
+| 文档版本 | V1.26 |
+| 对应 PRD | V1.84（唯一产品权威） |
 | 对应开发计划 | V1.5 |
 | 撰写日期 | 2026-08-17 |
-| 审查日期 | 2026-12-05 |
-| 本轮修订 | 2026-12-05：用例资产与历史报告按概览、筛选、列表、详情分区，明确真实未知值与历史边界，16px 正文、明暗适配及手机内部滚动。 |
+| 审查日期 | 2026-12-06 |
+| 本轮修订 | 2026-12-06：用例候选分层显示生成范围与原文片段，补生成与人工采纳分开，沿用主题和 16px 正文。 |
 | 图片预览修订 | 2026-09-14：生成图片与图片附件复用工作区图片查看器；支持 1%–500% 缩放、滚轮、拖动、原始像素 1:1、按容器适配及旋转，关闭后重开自动适配。 |
 | 最近修订 | 2026-08-30：协议档新增 xAI Grok 快捷配置、供应商自动归类与本地内联图标；2026-08-26：ToolCard 在 ToolCall 后立即显示执行加载态，ToolResult 的安全投影按帧渐显，并加入卡片弹出与展开动画；动效遵从系统减少动态效果设置。2026-08-26：ToolCard 原生工具收起态统一显示 ToolCall，不回显文件路径、命令和写入内容；展开区继续展示详细参数与行号内容；2026-08-26：ToolCard 原生工具改用英文工具名，展开区统一使用 ToolCall/输出分区，文件、命令和代码/文档结果使用行号展示；2026-08-23：Agent 对话助手消息增加供应商 Logo、模型名、协议档名和时间；2026-08-23：Agent 输入框模型选择器增加供应商 Logo；2026-08-23：协议档供应商卡片改用本地品牌标识并补充 Gemini 归类；2026-08-23：对齐 LangGraph 单轮 Agent、WS 基础事件和 Harness 冻结边界；2026-08-21：协议档增加 Embedding / Reranker 独立 URL、模型 ID、Key 配置，仍按 profile 环境文件隔离持久化 |
 | 技术栈（PRD） | Vue3 + Naive UI、Python FastAPI、PostgreSQL、WebSocket、Docker Compose、go-stress-testing |
@@ -995,3 +995,13 @@ PRD V1.79、API V2.83；实际隔离验证见双模型对比验证报告。未�
 - `frontend/src/api/{http,types}.ts`：已有报告筛选参数与退化字段类型。
 - `frontend/tests/{case-assets-fixture,report-integration-fixture}.html`、`tests/e2e/{caseAssetsWorkbench,reportIntegration,assetsReportsShell}.spec.ts`：隔离交互与真实主布局、分享、图表和明暗/手机回归。
 - PRD V1.83、API V2.85 和 `AGENTS.md`：产品边界与实际验证；不修改生产数据或将隔离截图作为上线证据。
+
+## V1.26 用例候选生成范围与补漏（2026-12-06）
+
+在候选表前单独展示本轮范围：批次状态、未读取来源、候选关联线索分别说明，不以单一百分比或颜色暗示真实覆盖。缺口可折叠分组，勾选或粘贴后按同一内容预览和提交；长原文折行并在片段内滚动，超限拒绝提交并解释拆分方式。已确认基线的无关联条目在覆盖抽屉勾选，和“自动关联候选”保持独立。补生成按钮明确等待状态和追加数量；完成提示仍未入库，原候选/选择不变，离开原草稿时仅保留后台作业记录。
+
+### 修改代码文件与作用清单
+
+- `frontend/src/components/cases/CaseGenerationGaps.vue`、`components/drawers/RequirementCoverageDrawer.vue`：16px 正文、具名复选框、可核对原文、折叠与窄屏内部滚动，区分状态与关联线索。
+- `frontend/src/views/Cases.vue`、`utils/caseSupplement.ts`：快照、单飞、异步目标保护以及补生成与采纳分离。
+- `frontend/tests/{case-generation-gaps-fixture.html,caseSupplement.test.mjs}`、`e2e/casesAudit.spec.ts`：片段拼接边界、真实组件和隔离 HTTP 时序回归。产品与接口见 PRD V1.84、API V2.86。

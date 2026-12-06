@@ -415,6 +415,22 @@ def plan_generation_batches(
     return batches
 
 
+def batch_requirement_excerpt(batch: dict) -> str:
+    """从失败批的已读小节取出关注条目的原行；无法完整还原则保留该小节。"""
+    source = batch["text"]
+    focus = set(batch.get("focus") or ())
+    if not focus:
+        return source
+    lines = []
+    matched: set[str] = set()
+    for line in source.splitlines():
+        hits = focus & {_clean_rule(line), line.strip()[:120]}
+        if hits:
+            matched.update(hits)
+            lines.append(line)
+    return "\n".join(lines) if matched == focus else source
+
+
 def module_label(section_title: str) -> str:
     """把小节标题收敛成 module 字段可用的名字。
 

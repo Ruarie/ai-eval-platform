@@ -19,11 +19,14 @@ from shared.case_compare import compare_case_runs
 from shared.case_compare_workbench import (
     PROMPT_VERSION,
     evidence_prompt,
+    prepare_source,
+    requirement_candidates,
     source_digest,
     validate_evidence,
     workbench_comparison,
 )
 from shared.casegen import (
+    batch_requirement_excerpt,
     build_prompts,
     dedupe_cases,
     generation_token_budget,
@@ -87,6 +90,7 @@ class BatchResult:
     usage_available: bool = False
     target: int = 0
     attempts: int = 0
+    plan_index: int | None = None
 
 
 @dataclass
@@ -99,6 +103,7 @@ class GenerationOutcome:
     deadline_hit: bool = False
     stopped: bool = False
     last_budget: int = 0
+    plan: list[dict] = field(default_factory=list)
 
     @property
     def failures(self) -> list[BatchResult]:
@@ -259,9 +264,9 @@ def run_generation_batches(
       可以安全访问数据库会话。
     """
     plan = batches if batches is not None else plan_generation_batches(source_text, max_count)
-    outcome = GenerationOutcome(total=len(plan))
-    queue = list(plan)
-    pending: dict[Any, dict] = {}
+    outcome = GenerationOutcome(total=len(plan), plan=plan)
+    queue = list(enumerate(plan))
+    pending: dict[Any, int] = {}
     pool = ThreadPoolExecutor(max_workers=max(1, parallelism), thread_name_prefix="casegen")
     try:
         while queue or pending:
@@ -273,17 +278,18 @@ def run_generation_batches(
                     outcome.deadline_hit = True
                     queue.clear()
                     break
-                batch = queue.pop(0)
+                index, batch = queue.pop(0)
                 future = pool.submit(
                     _run_one_batch, batch, weights, invoke, deadline_at, batch_timeout_s,
                 )
-                pending[future] = batch
+                pending[future] = index
             if not pending:
                 break
             done, _ = wait(list(pending), timeout=POLL_INTERVAL_S, return_when=FIRST_COMPLETED)
             for future in done:
-                batch = pending.pop(future)
+                index = pending.pop(future)
                 result = future.result()
+                result.plan_index = index
                 outcome.results.append(result)
                 outcome.last_budget = max(outcome.last_budget, result.budget)
                 if result.cases:
@@ -295,9 +301,10 @@ def run_generation_batches(
                     queue.clear()
             if pending and time.monotonic() > deadline_at + DEADLINE_GRACE_S:
                 outcome.deadline_hit = True
-                for batch in pending.values():
+                for index in pending.values():
                     outcome.results.append(BatchResult(
-                        title=batch["title"], code="TIMEOUT", message="超过整单生成时限",
+                        title=plan[index]["title"], code="TIMEOUT", message="超过整单生成时限",
+                        plan_index=index,
                     ))
                 pending.clear()
                 queue.clear()
@@ -353,6 +360,31 @@ def partial_notice(outcome: GenerationOutcome) -> str:
     return "；".join(parts)
 
 
+def _generation_scope(outcome: GenerationOutcome, source_text: str, cases: list[dict]) -> dict:
+    """按计划标记真实执行状态，并对整理后的候选提供原文关联线索。"""
+    results = {row.plan_index: row for row in outcome.results}
+    batches = []
+    for index, batch in enumerate(outcome.plan):
+        result = results.get(index)
+        if result is None:
+            status = "not_run"
+        elif result.code:
+            status = "failed"
+        else:
+            status = "partial" if result.truncated else "completed"
+        row = {"id": f"batch-{index + 1}", "title": batch["title"][:200], "status": status,
+               "candidate_count": len(result.cases) if result else 0}
+        if status != "completed":
+            row["source_text"] = batch_requirement_excerpt(batch)
+        batches.append(row)
+    source = prepare_source(source_text)
+    rules = [{"id": rule["id"], "title": rule["title"], "evidence": rule["evidence"],
+              "candidate_count": len(requirement_candidates(rule, cases, include_index_id=False))}
+             for rule in source["requirements"]]
+    return {"batches": batches, "requirements": rules,
+            "requirements_truncated": source["requirements_truncated"]}
+
+
 def _finalize(
     outcome: GenerationOutcome,
     source_text: str,
@@ -376,6 +408,7 @@ def _finalize(
         "items": [mark_pending_complete(case) for case in cases],
         "checks": checks,
         "dropped": {**dropped, "dropped_duplicate": dropped_duplicate, **outcome.parse_stats()},
+        "generation_scope": _generation_scope(outcome, source_text, cases),
         "usage": outcome.usage(),
     }
 

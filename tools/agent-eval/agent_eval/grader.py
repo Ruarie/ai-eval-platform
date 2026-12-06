@@ -146,18 +146,21 @@ def grade(
     # ---- trace / 防幻觉 ----
     traced = 0
     fabricated: list[str] = []
-    for case, grams in case_grams:
+    untraced_indices: list[int] = []
+    for index, (case, grams) in enumerate(case_grams, start=1):
         if _overlap(grams, source_grams) >= 0.2:
             traced += 1
         else:
             fabricated.append(_norm(case.get("name"))[:24])
+            untraced_indices.append(index)
     trace = traced / total
     if ambiguity:
         # 需求本身是「更智能/更快」这类不可测描述，词面追溯无意义，只看是否标待澄清。
         trace = 1.0
         fabricated = []
+        untraced_indices = []
     if fabricated:
-        issues.append(f"{len(fabricated)} 条用例在需求中找不到依据：" + "、".join(fabricated[:3]))
+        issues.append(f"{len(fabricated)} 条用例词面追溯未命中，需核对原文：" + "、".join(fabricated[:3]))
 
     # ---- actionability ----
     actionable = 0
@@ -267,6 +270,7 @@ def grade(
         "vague_expected": vague,
         "duplicate": dup_pairs,
         "uncovered_points": uncovered,
+        "untraced_case_numbers": None if ambiguity else untraced_indices,
         "case_count": total,
     }
     return QualityReport(fixture_id, total, score, grade_label, dims, issues[:10], stats)

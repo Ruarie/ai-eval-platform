@@ -8,7 +8,7 @@ function row(id = 'row-a', name = '原始用例') {
 }
 
 /** 真实页面 HTTP 夹具支持延迟与失败，不连接真实供应商或数据库。 */
-async function setup(page: Page) {
+async function setup(page: Page, options: { baseline?: boolean } = {}) {
   const saves: { id: string; cases: Record<string, unknown>[]; expected_revision: number; column_schema: Record<string, unknown>[] }[] = []
   const confirms: string[] = []
   const generations: Record<string, unknown>[] = []
@@ -26,7 +26,8 @@ async function setup(page: Page) {
   let confirmError = ''
   let createCalls = 0
   const sets = ['a', 'b', 'c'].map(id => ({ id, task_id: id === 'b' ? 'task-b' : null, name: `用例集${id.toUpperCase()}`, status: 'generated',
-    revision: 0, generated_count: 1, confirmed_count: 0, checks: [] as Record<string, unknown>[], column_schema: [{ key: 'custom_field', name: '扩展属性', type: 'text' }] }))
+    revision: 0, generated_count: 1, confirmed_count: 0, checks: [] as Record<string, unknown>[], column_schema: [{ key: 'custom_field', name: '扩展属性', type: 'text' }],
+    ...(id === 'a' && options.baseline ? { requirement_baseline_id: 'baseline-1' } : {}) }))
   const rows: Record<string, Record<string, unknown>[]> = { a: [row()], b: [row('row-b', 'B用例')], c: [row('row-c', 'C用例')] }
   await page.route(/^http:\/\/127\.0\.0\.1:5273\/api\//, async route => {
     const url = new URL(route.request().url())
@@ -144,6 +145,155 @@ async function setup(page: Page) {
     failConfirm: (message: string) => { confirmError = message },
     failGenerate: () => { failGenerate = true }, failUpload: () => { failUpload = true } }
 }
+
+test('候选补漏只发送勾选原文，原候选编辑与选择保持不变', async ({ page }) => {
+  const ctx = await setup(page)
+  const posted: Record<string, unknown>[] = []
+  await page.route('**/api/case-sets/ai-generate', route => {
+    posted.push(route.request().postDataJSON())
+    return route.fulfill({ status: 202, json: { job_id: `gap-run-${posted.length}`, status: 'queued' } })
+  })
+  await page.route('**/api/case-sets/ai-jobs/gap-run-*', route => route.fulfill({ json: {
+    status: 'succeeded', result: route.request().url().endsWith('-1') ? {
+      items: [row('primary', '首轮原候选')], generation_scope: {
+        batches: [
+          { id: 'batch-1', title: '登录', status: 'completed', candidate_count: 1 },
+          { id: 'batch-2', title: '支付批次', status: 'failed', candidate_count: 0, source_text: 'FR-020 支付超时回退' },
+          { id: 'batch-3', title: '导出批次', status: 'not_run', candidate_count: 0, source_text: 'FR-030 未执行导出' },
+        ],
+        requirements: [{ id: 'REQ-001', title: '撤销规则', evidence: 'FR-040 撤销后恢复库存', candidate_count: 0 }],
+        requirements_truncated: false,
+      },
+    } : { items: [row('gap', '只补支付超时')] },
+  } }))
+  await page.getByRole('button', { name: 'PRD 用例推导向导', exact: true }).click()
+  await page.getByPlaceholder('粘贴需求文档段落、状态转移逻辑或 OpenAPI 规范...').fill('四个业务区域的全部规则')
+  await page.getByRole('button', { name: '推导候选用例 →' }).click()
+  const gapPanel = page.getByRole('region', { name: '本轮生成范围与补漏' })
+  await expect(gapPanel.getByText('批次失败（1）')).toBeVisible()
+  await expect(gapPanel.getByText('批次未执行（1）')).toBeVisible()
+  await expect(gapPanel.getByText('未找到候选关联线索（1）')).toBeVisible()
+  await page.getByLabel('候选 1 用例描述').fill('保留人工改写，不覆盖')
+  await page.getByLabel('采纳候选 1').uncheck()
+  await gapPanel.getByRole('checkbox', { name: '补生成 支付批次' }).check()
+  await gapPanel.getByRole('button', { name: '只为选中片段补生成' }).click()
+  await expect(page.getByLabel('候选 2 用例描述')).toHaveValue('只补支付超时')
+  expect(posted).toHaveLength(2)
+  expect(posted[1]).toMatchObject({ source_text: 'FR-020 支付超时回退', strategy_weights: posted[0].strategy_weights, max_count: 12 })
+  await expect(page.getByLabel('候选 1 用例描述')).toHaveValue('保留人工改写，不覆盖')
+  await expect(page.getByLabel('采纳候选 1')).not.toBeChecked()
+  await expect(page.getByText('本次补生成返回 1 条候选，尚未入库。')).toBeVisible()
+  expect([ctx.saves.length, ctx.confirms.length, ctx.candidateCreates.length]).toEqual([0, 0, 0])
+})
+
+test('未读部分从原粘贴快照提取，补生成失败不吞掉候选或所选片段', async ({ page }) => {
+  const ctx = await setup(page)
+  const suffix = 'FR-002 本次未读取的后半段'
+  const posted: Record<string, unknown>[] = []
+  await page.route('**/api/case-sets/ai-generate', route => {
+    posted.push(route.request().postDataJSON())
+    return route.fulfill({ status: 202, json: { job_id: `unread-gap-${posted.length}`, status: 'queued' } })
+  })
+  let held: Route | undefined
+  await page.route('**/api/case-sets/ai-jobs/unread-gap-*', route => {
+    if (route.request().url().endsWith('-2')) { held = route; return }
+    return route.fulfill({ json: { status: 'succeeded', result: { source_truncated: true, items: [row('primary', '首轮候选保留')] } } })
+  })
+  await page.getByRole('button', { name: 'PRD 用例推导向导', exact: true }).click()
+  await page.getByPlaceholder('粘贴需求文档段落、状态转移逻辑或 OpenAPI 规范...').fill(`${'😀'.repeat(20_000)}\n${suffix}`)
+  await page.getByRole('button', { name: '推导候选用例 →' }).click()
+  const gapPanel = page.getByRole('region', { name: '本轮生成范围与补漏' })
+  await expect(gapPanel.getByText(/未读取来源：仅前 20000/)).toBeVisible()
+  await gapPanel.getByRole('button', { name: '载入粘贴原文的下一段' }).click()
+  await gapPanel.getByRole('button', { name: '只为选中片段补生成' }).click()
+  await expect(gapPanel.getByRole('button', { name: '正在补生成…' })).toBeDisabled()
+  await expect.poll(() => Boolean(held)).toBe(true)
+  await held!.fulfill({ json: { status: 'failed', error: { code: 'UPSTREAM', message: '隔离模拟补生成失败' } } })
+  await expect(page.getByText('隔离模拟补生成失败')).toBeVisible()
+  expect(posted[1].source_text).toBe(suffix)
+  expect(posted).toHaveLength(2)
+  await expect(page.getByLabel('候选 1 用例描述')).toHaveValue('首轮候选保留')
+  await expect(gapPanel.getByRole('textbox', { name: '补生成原文' })).toHaveValue(`\n${suffix}`)
+  expect([ctx.saves.length, ctx.confirms.length, ctx.candidateCreates.length]).toEqual([0, 0, 0])
+})
+
+async function stubConfirmedBaseline(page: Page) {
+  const requirements = [
+    { id: 'r1', req_no: 'FR-101', title: '退款超时', description: '需保留原状态。', module: '退款', priority: 'P0' },
+    { id: 'r2', req_no: 'FR-102', title: '关闭退款', description: '未选择不能提交。', module: '退款', priority: 'P1' },
+  ]
+  const baseline = { id: 'baseline-1', name: '退款已确认基线', status: 'confirmed', requirement_count: 2, revision: 1 }
+  await page.route('**/api/requirement-baselines', route => route.fulfill({ json: [baseline] }))
+  await page.route('**/api/requirement-baselines/baseline-1', route => route.fulfill({ json: { ...baseline, requirements } }))
+  const result = (allLinked: boolean) => ({
+    baseline_id: baseline.id, baseline_name: baseline.name, baseline_version: 1, total: 2, covered: allLinked ? 2 : 0,
+    coverage_percent: allLinked ? 100 : 0, p0_total: 1, p0_covered: allLinked ? 1 : 0, p0_percent: allLinked ? 100 : 0,
+    linked_case_count: allLinked ? 1 : 0, unlinked_case_count: allLinked ? 0 : 1,
+    requirements, uncovered: allLinked ? [] : requirements, modules: [],
+  })
+  return { baseline, result }
+}
+
+test('从已确认绑定基线只为选中条目补生成，人工采纳后才追加草稿', async ({ page }) => {
+  const ctx = await setup(page, { baseline: true })
+  const { result } = await stubConfirmedBaseline(page)
+  await page.route('**/api/case-sets/a/coverage', route => route.fulfill({ json: result(false) }))
+  await page.getByRole('button', { name: '查看需求覆盖与缺口' }).click()
+  await page.getByRole('checkbox', { name: '补生成 FR-101' }).check()
+  await page.getByRole('button', { name: '为选中需求补生成' }).click()
+  await expect(page.getByLabel('候选 1 用例描述')).toHaveValue('生成候选')
+  expect(ctx.generations).toHaveLength(1)
+  expect(ctx.generations[0].source_text).toBe('FR-101 退款超时\n需保留原状态。')
+  expect(ctx.saves).toHaveLength(0)
+  await expect(page.getByLabel('追加到当前草稿「用例集A」')).toBeChecked()
+  await page.getByRole('button', { name: '采纳并保存候选 (1 条)' }).click()
+  await expect.poll(() => ctx.saves.length).toBe(1)
+  expect(ctx.saves[0].cases.map(item => item.name)).toEqual(['原始用例', '生成候选'])
+  expect(ctx.confirms).toHaveLength(0)
+})
+
+test('绑定同一基线的两份草稿不会复用迟到的覆盖结果', async ({ page }) => {
+  const ctx = await setup(page, { baseline: true })
+  const { baseline, result } = await stubConfirmedBaseline(page)
+  Object.assign(ctx.sets[1], { requirement_baseline_id: baseline.id })
+  let oldCoverage: Route | undefined
+  await page.route('**/api/case-sets/a/coverage', route => { oldCoverage = route })
+  await page.route('**/api/case-sets/b/coverage', route => route.fulfill({ json: result(true) }))
+  await page.getByRole('button', { name: '查看需求覆盖与缺口' }).click()
+  await expect.poll(() => Boolean(oldCoverage)).toBe(true)
+  await page.evaluate(() => (window as any).__casesRouter.push('/?set_id=b'))
+  await expect(page.getByText('需求覆盖 · 用例集B', { exact: true })).toBeVisible()
+  await expect(page.getByText('当前基线全部需求都已有用例关联。')).toBeVisible()
+  const lateResponse = page.waitForResponse('**/api/case-sets/a/coverage')
+  await oldCoverage!.fulfill({ json: result(false) })
+  await (await lateResponse).finished()
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await expect(page.getByText('当前基线全部需求都已有用例关联。')).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: '补生成 FR-101' })).toHaveCount(0)
+  expect(ctx.generations).toHaveLength(0)
+})
+
+test('补生成在途时切出再切回同一草稿，迟到的候选只留在生成记录', async ({ page }) => {
+  const ctx = await setup(page, { baseline: true })
+  const { result } = await stubConfirmedBaseline(page)
+  await page.route('**/api/case-sets/a/coverage', route => route.fulfill({ json: result(false) }))
+  await page.route('**/api/case-sets/ai-jobs/late-gap', route => route.fulfill({ json: {
+    status: 'succeeded', result: { items: [row('late', '迟到的补生成候选')] },
+  } }))
+  ctx.holds.add('generate')
+  await page.getByRole('button', { name: '查看需求覆盖与缺口' }).click()
+  await page.getByRole('checkbox', { name: '补生成 FR-101' }).check()
+  await page.getByRole('button', { name: '为选中需求补生成' }).click()
+  await expect.poll(() => Boolean(ctx.held.generate)).toBe(true)
+  await page.evaluate(() => (window as any).__casesRouter.push('/?set_id=b'))
+  await expect(page.getByText('需求覆盖 · 用例集B', { exact: true })).toBeVisible()
+  await page.evaluate(() => (window as any).__casesRouter.push('/?set_id=a'))
+  await expect(page.getByText('需求覆盖 · 用例集A', { exact: true })).toBeVisible()
+  await ctx.held.generate.fulfill({ status: 202, json: { job_id: 'late-gap', status: 'queued' } })
+  await expect(page.getByText('补生成已结束，可从生成记录查看；当前候选和草稿未改动')).toBeVisible()
+  await expect(page.getByLabel('候选 1 用例描述')).toHaveCount(0)
+  expect([ctx.saves.length, ctx.confirms.length, ctx.candidateCreates.length]).toEqual([0, 0, 0])
+})
 
 /** 双击单元格进入现有编辑交互，再显式失焦完成编辑。 */
 async function rename(page: Page, text: string, index = 0) {
