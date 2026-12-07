@@ -2008,7 +2008,7 @@ export const api = {
     async list(params?: { include_deleted?: boolean }): Promise<UserWorkspaceList> {
       // 选择器需要完整目录；逐页读取，避免后端落实分页后丢失第 101 个工作区。
       const items: UserWorkspace[] = []
-      let total = 0
+      let total: number
       do {
         const { data } = await http.get<UserWorkspaceList>('/api/workspaces', {
           params: { ...params, offset: items.length, limit: 200 },
