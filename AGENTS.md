@@ -763,6 +763,7 @@ except AppError as exc:
 - `backend/shared/case_preview.py`、`backend/worker/app/testcase.py`：页面候选与 Worker 共用整理顺序，并把整理条数写入进度或 `dropped`。
 - `backend/shared/case_compare.py`：结构分只受 error 级自检影响，质量 warning 不把本轮结构分打成零。
 - `backend/api/app/harness/skills/files/skill-testcase/SKILL.md`、`storage.py`：技能正文同步这些边界；未改过的上一版默认模板可以升级，定制副本保留。
-- `backend/api/tests/test_casegen.py`：近似重复、真实分支保留、天数矛盾、税号例外、臆造前提和 30 条旧样本回归。
+- `backend/api/app/routers/cases.py`：保存、导入和确认重算自检时带回任务需求原文，臆造节点和分支缺口在保存后仍保留。必填缺口只认该字段自己被留空且预期为拒绝。
+- `backend/api/tests/test_casegen.py`、`test_cases_audit.py`：近似重复、真实分支保留、天数矛盾、税号例外、无关留空不能勾掉必填缺口、保存后警告仍在。
 - `frontend/src/views/Cases.vue`、`api/types.ts`：候选整理说明增加近似重复条数。
 - API V2.88、PRD V1.86 与本指南：警告不单独阻断入库。无新路径、数据库迁移或运行时 MCP 改动。未运行真实模型。
