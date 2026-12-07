@@ -12,8 +12,8 @@
     </header>
     <p v-if="accessBlocked" class="dispatch-error" role="alert">无权读取调度数据。请确认当前账号权限后刷新。</p>
 
-    <div class="dispatch-grid">
-      <section class="panel dispatch-panel" aria-labelledby="dispatch-workloads-title">
+    <div class="dispatch-grid dispatch-overview">
+      <section class="panel dispatch-panel dispatch-overview-workloads" aria-labelledby="dispatch-workloads-title">
         <h2 id="dispatch-workloads-title">Worker 作业队列</h2>
         <p v-if="overviewRead.error" class="dispatch-error" role="status">
           {{ overviewRead.at ? '队列刷新失败，保留上次数据：' : '队列读取失败：' }}{{ overviewRead.error }}
@@ -30,7 +30,7 @@
         </div>
         <p>页面 AI 作业包含生成、对比和评审；导入的下载、校验和解析计入运行中。</p>
         <p v-if="liveMode && overviewReady && !workloadCounts">当前接口未返回分队列统计。</p>
-        <p v-if="overviewRead.at">最近更新：{{ formatSnapshotTime(overviewRead.at) }}</p>
+        <p v-if="overviewRead.at" class="dispatch-workload-updated">最近更新：{{ formatSnapshotTime(overviewRead.at) }}</p>
       </section>
 
       <section class="panel dispatch-panel" aria-labelledby="dispatch-controls-title">
@@ -1517,6 +1517,10 @@ onBeforeUnmount(() => {
 .dispatch-heading p, .dispatch-panel p, .dispatch-modal-body p { margin: 6px 0; color: var(--text-secondary); }
 .dispatch-snapshot-time { margin: 6px 0; color: var(--text-secondary); }
 .dispatch-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; gap: 16px; }
+.dispatch-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+.dispatch-overview > .dispatch-panel { margin-top: 0; }
+.dispatch-overview-workloads { display: flex; flex-direction: column; }
+.dispatch-overview-workloads .dispatch-workload-updated { margin-top: auto; padding-top: 8px; }
 .dispatch-panel { min-width: 0; padding: 16px; overflow-wrap: anywhere; }
 .dispatch-page .btn, .dispatch-page .input, .dispatch-modal :is(.btn, .input, .select, label, p, strong) { font-size: 16px; }
 .dispatch-table-scroll { overflow: auto; }
