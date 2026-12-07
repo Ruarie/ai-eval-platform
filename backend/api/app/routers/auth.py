@@ -96,23 +96,27 @@ def _validate_password(password: str) -> None:
         raise AppError(ErrorCode.VALIDATION, "密码至少 8 位且包含字母和数字")
 
 
-def _set_access_cookie(response: Response, user: User) -> None:
-    """签发 12 小时 HttpOnly 登录 Cookie，浏览器脚本无法读取其内容。"""
+def _set_access_cookie(response: Response, user: User, *, remember: bool = True) -> None:
+    """签发 HttpOnly 登录 Cookie。记住登录时带 Max-Age；否则为会话 Cookie。
+
+    令牌有效期两种情况都是 ``access_token_expire_minutes``。取消记住只是不把
+    Cookie 写入磁盘，浏览器保持打开时仍会在令牌到期后要求重新登录。
+    """
     token = create_token(
         user.id,
         user.auth_version,
         TOKEN_TYPE_ACCESS,
         settings.access_token_expire_minutes,
     )
-    response.set_cookie(
-        COOKIE_NAME,
-        token,
-        httponly=True,
-        samesite="lax",
-        secure=settings.cookie_secure,
-        max_age=settings.access_token_expire_minutes * 60,
-        path="/",
-    )
+    cookie_kwargs = {
+        "httponly": True,
+        "samesite": "lax",
+        "secure": settings.cookie_secure,
+        "path": "/",
+    }
+    if remember:
+        cookie_kwargs["max_age"] = settings.access_token_expire_minutes * 60
+    response.set_cookie(COOKIE_NAME, token, **cookie_kwargs)
 
 
 @router.post("/login", response_model=UserOut)
@@ -156,7 +160,7 @@ def login(
     )
     db.commit()
     db.refresh(user)
-    _set_access_cookie(response, user)
+    _set_access_cookie(response, user, remember=body.remember)
     return user
 
 
@@ -199,7 +203,8 @@ def change_password(
     )
     db.commit()
     db.refresh(user)
-    _set_access_cookie(response, user)
+    # 改密后沿用持久 Cookie：请求里没有「记住我」，避免把已勾选记住的会话改成关浏览器即退出。
+    _set_access_cookie(response, user, remember=True)
     return {"ok": True}
 
 

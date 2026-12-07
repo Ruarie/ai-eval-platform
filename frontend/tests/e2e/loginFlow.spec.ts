@@ -90,6 +90,71 @@ test('登录成功后进入主工作区，已登录再访问登录页会跳回�
   await expect(page).toHaveURL(/\/agent$/)
 })
 
+test('回车只发起一次登录请求', async ({ page }) => {
+  let loginCalls = 0
+  await setupGuest(page, 'unauthorized')
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().includes('/api/auth/login')) loginCalls += 1
+  })
+  await page.goto('/login')
+  await page.getByPlaceholder('请输入用户名').fill('someone')
+  await page.getByPlaceholder('请输入密码').fill('wrong-password')
+  await page.getByPlaceholder('请输入密码').press('Enter')
+
+  await expect(page.locator('.login-error-banner')).toBeVisible()
+  expect(loginCalls).toBe(1)
+})
+
+test('取消记住我时请求体为 remember=false，失败不清除已记住的用户名', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('aieval_remembered_username', 'qa-user'))
+  let body: { remember?: boolean } | null = null
+  await setupGuest(page, 'unauthorized')
+  await page.route('**/api/auth/login', async route => {
+    body = route.request().postDataJSON()
+    await route.fallback()
+  })
+  await page.goto('/login')
+  await expect(page.getByPlaceholder('请输入用户名')).toHaveValue('qa-user')
+  await expect(page.getByPlaceholder('请输入密码')).toHaveValue('')
+  await page.locator('.remember-label').click()
+  await expect(page.locator('.remember-label input')).not.toBeChecked()
+  await page.getByPlaceholder('请输入密码').fill('wrong-password')
+  await page.locator('.login-submit-btn').click()
+  await expect(page.locator('.login-error-banner')).toBeVisible()
+  expect(body?.remember).toBe(false)
+  expect(await page.evaluate(() => localStorage.getItem('aieval_remembered_username'))).toBe('qa-user')
+})
+
+test('登录成功且记住我时只保存用户名', async ({ page }) => {
+  let body: { remember?: boolean; password?: string } | null = null
+  await setupGuest(page, 'success')
+  await page.route('**/api/auth/login', async route => {
+    body = route.request().postDataJSON()
+    await route.fallback()
+  })
+  await page.goto('/login')
+  await page.getByPlaceholder('请输入用户名').fill('someone')
+  await page.getByPlaceholder('请输入密码').fill('right-password')
+  await page.locator('.login-submit-btn').click()
+  await expect(page).toHaveURL(/\/agent$/)
+  expect(body?.remember).toBe(true)
+  const stored = await page.evaluate(() => JSON.stringify(localStorage))
+  expect(stored).toContain('someone')
+  expect(stored).not.toContain('right-password')
+})
+
+test('登录页不请求外网字体', async ({ page }) => {
+  const fontRequests: string[] = []
+  page.on('request', request => {
+    const url = request.url()
+    if (url.includes('fonts.googleapis.com') || url.includes('fonts.gstatic.com')) fontRequests.push(url)
+  })
+  await setupGuest(page)
+  await page.goto('/login')
+  await expect(page.locator('.login-submit-btn')).toBeVisible()
+  expect(fontRequests).toEqual([])
+})
+
 test('能力中心入口已下线，旧地址落到 404', async ({ page }) => {
   await setupGuest(page, 'success')
   await page.goto('/login')
