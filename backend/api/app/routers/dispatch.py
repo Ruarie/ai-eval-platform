@@ -10,13 +10,24 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
+from shared.dataset_import import DATASET_IMPORT_RUNNING_STATUSES
+from shared.dispatch_config import WORKER_HEARTBEAT_TIMEOUT_SECONDS, max_running_tasks
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..deps import get_current_user
 from ..errors import AppError, ErrorCode
-from ..models import AuditLog, DispatchEvent, DispatchWorker, Setting, Task, User
+from ..models import (
+    AuditLog,
+    CaseAiJob,
+    DatasetImport,
+    DispatchEvent,
+    DispatchWorker,
+    Setting,
+    Task,
+    User,
+)
 from ..schemas import (
     DispatchConfigUpdate,
     DispatchEventOut,
@@ -29,70 +40,118 @@ from ..schemas import (
 
 router = APIRouter(prefix="/api/dispatch", tags=["dispatch"])
 
-# 调度器轮询周期（毫秒），与原型大盘标注一致
+# 兼容旧客户端的原型字段；它不是 Worker 心跳周期。
 HEARTBEAT_INTERVAL_MS = 500
 # 心跳超过该时长未上报的节点视为离线
-HEARTBEAT_TIMEOUT = timedelta(seconds=30)
+HEARTBEAT_TIMEOUT = timedelta(seconds=WORKER_HEARTBEAT_TIMEOUT_SECONDS)
 
 DEFAULT_STRATEGY = "负载均衡"
-DEFAULT_MAX_RUNNING = 3
+GOVERNANCE_STATES = {"offline", "draining", "restarting"}
 
 
 def _load_config(db: Session) -> dict[str, Any]:
     """读取分发策略、全局并发容量和暂停标记；缺省回退默认值。"""
     strategy = DEFAULT_STRATEGY
-    max_running = DEFAULT_MAX_RUNNING
     paused = False
-    row = db.query(Setting).filter(Setting.key == "dispatch").first()
-    if row and isinstance(row.value, dict):
-        strategy = row.value.get("strategy", DEFAULT_STRATEGY)
-        paused = row.value.get("paused") is True
-    admin_row = db.query(Setting).filter(Setting.key == "max_running_tasks").first()
-    if admin_row and isinstance(admin_row.value, int):
-        max_running = admin_row.value
-    return {"strategy": strategy, "max_running_tasks": max_running, "paused": paused}
+    rows = db.query(Setting).filter(Setting.key.in_(("dispatch", "max_running_tasks"))).all()
+    values = {row.key: row.value for row in rows}
+    saved = values.get("dispatch")
+    if isinstance(saved, dict):
+        candidate = saved.get("strategy")
+        if isinstance(candidate, str):
+            strategy = candidate
+        paused = saved.get("paused") is True
+    return {
+        "strategy": strategy, "max_running_tasks": max_running_tasks(values.get("max_running_tasks")),
+        "paused": paused,
+    }
 
 
-def _effective_state(worker: DispatchWorker) -> str:
+def _heartbeat_at(worker: DispatchWorker) -> datetime | None:
+    last = worker.last_heartbeat_at
+    return last.replace(tzinfo=UTC) if last is not None and last.tzinfo is None else last
+
+
+def _heartbeat_alive(last: datetime | None, now: datetime) -> bool:
+    return last is not None and now - last <= HEARTBEAT_TIMEOUT
+
+
+def _effective_state(worker: DispatchWorker, now: datetime | None = None) -> str:
     """心跳超时的 busy/idle 节点按离线对待，排空、离线和重启中保持原状态。"""
-    if worker.state in {"idle", "busy"}:
-        last = worker.last_heartbeat_at
-        if last is None:
-            return "offline"
-        if last.tzinfo is None:
-            last = last.replace(tzinfo=UTC)
-        if datetime.now(UTC) - last > HEARTBEAT_TIMEOUT:
-            return "offline"
+    if worker.state in {"idle", "busy"} and not _heartbeat_alive(
+        _heartbeat_at(worker), now or datetime.now(UTC),
+    ):
+        return "offline"
     return worker.state
 
 
-def _worker_out(worker: DispatchWorker, task: Task | None) -> DispatchWorkerOut:
+def _worker_out(worker: DispatchWorker, task: Task | None, now: datetime | None = None) -> DispatchWorkerOut:
     """组装契约响应；current_task 附带任务类型便于调度大盘展示。"""
-    current_task = None
-    if task is not None:
-        current_task = f"{task.id[:8]} · {task.kind}"
+    now = now or datetime.now(UTC)
+    heartbeat = _heartbeat_at(worker)
+    alive = _heartbeat_alive(heartbeat, now)
+    active_task = task if alive and task and task.kind == "testcase" and task.status == "running" else None
     return DispatchWorkerOut(
         id=worker.id,
         name=worker.name,
         caps=worker.caps or [],
-        state=_effective_state(worker),
+        state=_effective_state(worker, now),
         weight=worker.weight,
         load_percent=worker.load_percent,
-        current_task=current_task,
-        last_heartbeat_at=worker.last_heartbeat_at,
+        current_task=f"{active_task.id[:8]} · {active_task.kind}" if active_task else None,
+        current_task_id=active_task.id if active_task else None,
+        last_heartbeat_at=heartbeat,
+        heartbeat_alive=alive,
+        governance_state=worker.state if worker.state in GOVERNANCE_STATES else None,
     )
+
+
+def _workloads(db: Session) -> dict[str, dict[str, int]]:
+    """只聚合状态、总量；不读取私有用例作业或导入的正文与标识。"""
+    task_statuses = ("queued", "running", "awaiting_case_confirm")
+    tasks = dict(
+        db.query(Task.status, func.count())
+        .filter(Task.kind == "testcase", Task.status.in_(task_statuses))
+        .group_by(Task.status)
+        .all()
+    )
+    jobs = dict(
+        db.query(CaseAiJob.status, func.count())
+        .filter(CaseAiJob.status.in_(("queued", "running")))
+        .group_by(CaseAiJob.status)
+        .all()
+    )
+    imports = dict(
+        db.query(DatasetImport.status, func.count())
+        .filter(DatasetImport.status.in_({"queued", *DATASET_IMPORT_RUNNING_STATUSES}))
+        .group_by(DatasetImport.status)
+        .all()
+    )
+    return {
+        "testcase": {
+            "queued": tasks.get("queued", 0),
+            "running": tasks.get("running", 0),
+            "awaiting_confirmation": tasks.get("awaiting_case_confirm", 0),
+        },
+        "case_ai": {"queued": jobs.get("queued", 0), "running": jobs.get("running", 0)},
+        "dataset_import": {
+            "queued": imports.get("queued", 0),
+            "running": sum(imports.get(status, 0) for status in DATASET_IMPORT_RUNNING_STATUSES),
+        },
+    }
 
 
 @router.get("/overview", response_model=DispatchOverviewOut, summary="调度大盘指标")
 def get_overview(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """聚合 Worker 在线数、排队深度、平均调度耗时与今日已分配量。"""
-    workers = db.query(DispatchWorker).all()
-    online = sum(1 for w in workers if _effective_state(w) in {"idle", "busy"})
+    now = datetime.now(UTC)
+    workers = db.query(DispatchWorker.state, DispatchWorker.last_heartbeat_at).all()
+    online = sum(1 for w in workers if _effective_state(w, now) in {"idle", "busy"})
     queue_depth = db.query(func.count(Task.id)).filter(Task.status == "queued").scalar() or 0
 
-    today_start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     assigned_events = (
-        db.query(DispatchEvent)
+        db.query(DispatchEvent.detail)
         .filter(DispatchEvent.event == "assigned", DispatchEvent.ts >= today_start)
         .all()
     )
@@ -114,17 +173,19 @@ def get_overview(db: Session = Depends(get_db), user: User = Depends(get_current
         max_running_tasks=config["max_running_tasks"],
         heartbeat_interval_ms=HEARTBEAT_INTERVAL_MS,
         paused=config["paused"],
+        workloads=_workloads(db),
     )
 
 
 @router.get("/workers", summary="Worker 节点池状态列表")
 def list_workers(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """返回全部执行节点；current_task 关联任务表取短 ID 与类型。"""
+    now = datetime.now(UTC)
     workers = db.query(DispatchWorker).order_by(DispatchWorker.id).all()
     task_ids = [w.current_task_id for w in workers if w.current_task_id]
     tasks = {t.id: t for t in db.query(Task).filter(Task.id.in_(task_ids)).all()} if task_ids else {}
     return {
-        "items": [_worker_out(w, tasks.get(w.current_task_id)).model_dump(mode="json") for w in workers]
+        "items": [_worker_out(w, tasks.get(w.current_task_id), now).model_dump(mode="json") for w in workers]
     }
 
 
@@ -135,10 +196,10 @@ def create_worker(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """注册新执行节点，初始状态为 offline 等待首次心跳。"""
+    """登记节点，首个心跳到达之前展示离线；不预置离线维护。"""
     if db.query(DispatchWorker).filter(DispatchWorker.id == body.id).first():
         raise AppError(ErrorCode.VALIDATION, "节点 ID 已存在")
-    worker = DispatchWorker(id=body.id, name=body.name, caps=body.caps, weight=body.weight, state="offline")
+    worker = DispatchWorker(id=body.id, name=body.name, caps=body.caps, weight=body.weight, state="idle")
     db.add(worker)
     db.add(
         AuditLog(

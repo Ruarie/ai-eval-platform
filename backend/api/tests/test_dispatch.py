@@ -8,8 +8,24 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from shared.models import JSONB
+from sqlalchemy import Integer, create_engine
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 
+from app.db import get_db
+from app.deps import get_current_user
 from app.main import app
+from app.models import (
+    AuditLog,
+    CaseAiJob,
+    DatasetImport,
+    DispatchEvent,
+    DispatchWorker,
+    Setting,
+    Task,
+)
 from app.routers.dispatch import HEARTBEAT_TIMEOUT, _effective_state
 
 
@@ -64,3 +80,78 @@ def test_dispatch_endpoints_require_auth(method: str, path: str, body) -> None:
     resp = client.request(method, path, json=body)
     assert resp.status_code == 401
     assert resp.json()["code"] == "UNAUTHORIZED"
+
+
+@pytest.fixture
+def dispatch_db(monkeypatch):
+    """用真实 ORM 读写独立内存库，且不启动平台 lifespan。"""
+    compiles(JSONB, "sqlite")(lambda *_args, **_kwargs: "JSON")
+    monkeypatch.setattr(AuditLog.__table__.c.id, "type", Integer())
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool,
+    )
+    for model in (Task, CaseAiJob, DatasetImport, DispatchEvent, DispatchWorker, Setting, AuditLog):
+        model.__table__.create(engine)
+    with Session(engine) as db:
+        monkeypatch.setitem(app.dependency_overrides, get_db, lambda: db)
+        monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: SimpleNamespace(id="ops"))
+        yield db, TestClient(app)
+    engine.dispose()
+
+
+def test_overview_separates_live_workloads_from_history_and_manual_review(dispatch_db):
+    db, client = dispatch_db
+    for index, (kind, status) in enumerate([
+        ("testcase", "queued"), ("testcase", "running"), ("testcase", "awaiting_case_confirm"),
+        ("testcase", "succeeded"), ("benchmark", "queued"), ("stress", "running"),
+    ]):
+        db.add(Task(id=f"task-{index}", kind=kind, status=status, created_by="someone"))
+    for index, (kind, status) in enumerate([
+        ("generate", "queued"), ("compare", "queued"), ("review", "running"), ("review", "failed"),
+    ]):
+        db.add(CaseAiJob(id=f"job-{index}", user_id="private-owner", kind=kind, status=status,
+                         payload={"source_text": "private-body"}))
+    for index, status in enumerate(["queued", "downloading", "validating", "parsing", "review_ready"]):
+        db.add(DatasetImport(id=f"import-{index}", dataset_id="d", catalog_release_id="r",
+                             request_fingerprint=str(index), manifest_hash="m",
+                             status=status, created_by="private-owner"))
+    db.add(Setting(key="max_running_tasks", value=True))
+    db.commit()
+    response = client.get("/api/dispatch/overview")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["workloads"] == {
+        "testcase": {"queued": 1, "running": 1, "awaiting_confirmation": 1},
+        "case_ai": {"queued": 2, "running": 1},
+        "dataset_import": {"queued": 1, "running": 3},
+    }
+    assert body["max_running_tasks"] == 3
+    assert "private-owner" not in response.text and "private-body" not in response.text
+
+
+def test_registered_worker_can_join_and_heartbeat_is_separate_from_governance(dispatch_db):
+    db, client = dispatch_db
+    response = client.post("/api/dispatch/workers", json={"id": "worker-new", "name": "新节点"})
+    assert response.status_code == 201
+    assert response.json()["state"] == "offline"
+    row = db.get(DispatchWorker, "worker-new")
+    assert row.state == "idle"  # 首次 Worker 心跳可接管，不能写成永久维护
+    assert response.json()["heartbeat_alive"] is False
+
+    now = datetime.now(UTC)
+    row.last_heartbeat_at = now
+    row.state = "draining"
+    row.current_task_id = "testcase-123"
+    db.add(Task(id=row.current_task_id, kind="testcase", status="running", created_by="ops"))
+    db.commit()
+    node, = client.get("/api/dispatch/workers").json()["items"]
+    assert node["state"] == "draining"
+    assert node["heartbeat_alive"] is True
+    assert node["current_task_id"] == "testcase-123"
+
+    row.last_heartbeat_at = now - timedelta(minutes=2)
+    db.commit()
+    node, = client.get("/api/dispatch/workers").json()["items"]
+    assert node["state"] == "draining"
+    assert node["heartbeat_alive"] is False
+    assert node["current_task_id"] is None and node["current_task"] is None

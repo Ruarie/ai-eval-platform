@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
@@ -298,7 +299,10 @@ class DispatchWorkerOut(OrmOut):
     weight: int
     load_percent: float | None = None
     current_task: str | None = None
-    last_heartbeat_at: Any | None = None
+    last_heartbeat_at: datetime | None = None
+    heartbeat_alive: bool
+    governance_state: Literal["offline", "draining", "restarting"] | None = None
+    current_task_id: str | None = None
 
 class DispatchConfigUpdate(ApiModel):
     """更新分发策略、全局并发容量或是否暂停领取新任务。"""
@@ -307,6 +311,21 @@ class DispatchConfigUpdate(ApiModel):
     max_running_tasks: int | None = Field(default=None, ge=1, le=64)
     # True 时 Worker 不再领取排队任务和数据集导入；已经在执行的任务继续跑完。
     paused: bool | None = None
+
+class DispatchWorkloadOut(ApiModel):
+    queued: int
+    running: int
+
+
+class DispatchTestcaseWorkloadOut(DispatchWorkloadOut):
+    awaiting_confirmation: int
+
+
+class DispatchWorkloadsOut(ApiModel):
+    testcase: DispatchTestcaseWorkloadOut
+    case_ai: DispatchWorkloadOut
+    dataset_import: DispatchWorkloadOut
+
 
 class DispatchOverviewOut(ApiModel):
     """调度中心大盘指标与内核雷达状态。"""
@@ -320,6 +339,7 @@ class DispatchOverviewOut(ApiModel):
     max_running_tasks: int
     heartbeat_interval_ms: int
     paused: bool = False
+    workloads: DispatchWorkloadsOut
 
 class DispatchEventOut(OrmOut):
     """调度分配日志流中的单条事件。"""

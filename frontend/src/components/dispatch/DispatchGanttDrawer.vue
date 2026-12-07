@@ -1,60 +1,39 @@
 <template>
-  <div class="floating-dock dock-bottom" :class="{ collapsed: collapsed }">
-    <div class="dock-header dock-bottom-header" @click="emit('update:collapsed', !collapsed)">
-      <div class="dock-header-title">
-        <span class="dock-ico">⏱</span>
-        <span class="dock-title-text font-bold">先评后压全链路编排甘特图</span>
-        <span class="dock-subtitle tertiary small">（多阶段流转与父子派生闭环）</span>
-      </div>
-      <div class="row" style="gap: 8px; font-size: var(--font-size-xs); margin-left: auto; margin-right: 12px">
-        <span v-for="lg in legend" :key="lg.label" class="row" style="gap: 4px; align-items: center">
-          <i class="gantt-dot" :style="{ background: lg.color }"></i>
-          <span class="tertiary" style="font-size: var(--font-size-xs)">{{ lg.label }}</span>
-        </span>
-      </div>
-      <button class="dock-toggle-btn" :title="collapsed ? '展开甘特抽屉' : '收折甘特抽屉'">
-        {{ collapsed ? '▲ 展开' : '▼ 收起' }}
-      </button>
+  <section class="panel dispatch-timeline" aria-labelledby="dispatch-timeline-title">
+    <div class="timeline-heading">
+      <h2 id="dispatch-timeline-title">近期任务时间线</h2>
+      <button type="button" class="btn btn-secondary" :aria-expanded="!collapsed" aria-controls="dispatch-timeline-body"
+        @click="emit('update:collapsed', !collapsed)">{{ collapsed ? '展开' : '收起' }}</button>
     </div>
-
-    <div v-show="!collapsed" class="dock-bottom-content">
-      <div v-if="rows.length" class="gantt">
-        <div class="gantt-axis">
-          <span v-for="(tick, i) in props.ticks" :key="i" class="mono">{{ tick }}</span>
-        </div>
-        <div
-          v-for="row in rows"
-          :key="row.id"
-          class="gantt-row"
-          :class="{ child: row.isChild }"
-          :title="`${row.label}\n${props.statusLabel(row.status)} · ${props.fmtTime(row.start)} → ${props.fmtTime(row.end)}\n点击前往生成记录查看详情`"
-          @click="emit('open-task', row.id)"
-        >
-          <div class="gantt-name">
-            <span v-if="row.isChild" class="tertiary" style="font-size: var(--font-size-xs)">↳ 派生压测</span>
-            <KindTag :kind="row.kind" />
-            <span class="mono gantt-tid" style="font-size: var(--font-size-xs)">{{ row.shortId }}</span>
+    <p>最近创建的 12 条平台任务，含停用类型的历史记录。横条为创建至最近更新的区间。</p>
+    <p v-if="updatedAt">最近更新：{{ updatedAt }}</p>
+    <div v-show="!collapsed" id="dispatch-timeline-body">
+      <p v-if="error" class="dispatch-error" role="status">{{ ready ? '历史刷新失败，保留上次数据：' : '历史读取失败：' }}{{ error }}</p>
+      <p v-else-if="!ready">正在等待任务记录。</p>
+      <p v-else-if="!rows.length">暂无近期任务记录。</p>
+      <div v-if="rows.length" class="timeline-scroll">
+        <div class="timeline-chart">
+          <div class="timeline-legend">
+            <span v-for="item in legend" :key="item.label"><i :style="{ background: item.color }"></i>{{ item.label }}</span>
           </div>
-          <div class="gantt-track">
-            <div
-              class="gantt-bar"
-              :class="`st-${row.status}`"
-              :style="{ left: row.left + '%', width: Math.max(10, row.width) + '%' }"
-            >
-              <span class="gantt-bar-text">{{ props.statusLabel(row.status) }}</span>
-            </div>
+          <div class="timeline-axis">
+            <span v-for="(tick, i) in ticks" :key="i">{{ tick }}</span>
           </div>
+          <button v-for="row in rows" :key="row.id" type="button" class="timeline-row"
+            :title="row.label" @click="emit('open-task', row.id)">
+            <span class="timeline-task"><KindTag :kind="row.kind" /><strong>{{ row.shortId }}</strong></span>
+            <span class="timeline-status">{{ statusLabel(row.status) }} · {{ fmtTime(row.start) }} → {{ fmtTime(row.end) }}</span>
+            <span class="timeline-track" aria-hidden="true">
+              <i :class="'timeline-' + row.status" :style="{ left: row.left + '%', width: row.width + '%' }"></i>
+            </span>
+          </button>
         </div>
       </div>
-      <div v-else class="empty" style="padding: 16px 10px">
-        <div class="small tertiary">暂无任务记录，发起评测任务后此处将展示完整阶段编排流转</div>
-      </div>
     </div>
-  </div>
+  </section>
 </template>
 
 <script setup lang="ts">
-/** 底部甘特抽屉：只渲染阶段编排与图例，折叠/展开由页面持有。 */
 interface GanttRow {
   id: string
   kind: string
@@ -64,277 +43,47 @@ interface GanttRow {
   width: number
   start: number
   end: number
-  isChild?: boolean
   shortId?: string
 }
-interface GanttLegendItem {
-  label: string
-  color: string
-}
 
-const props = defineProps<{
+defineProps<{
   collapsed: boolean
   rows: GanttRow[]
-  legend: GanttLegendItem[]
-  /** 时间刻度文案（4 档百分比换算后的时间）。 */
+  legend: { label: string; color: string }[]
   ticks: string[]
   statusLabel: (status: string) => string
   fmtTime: (value: number) => string
+  ready: boolean
+  error: string
+  updatedAt: string
 }>()
 
 const emit = defineEmits<{
   (event: 'update:collapsed', value: boolean): void
   (event: 'open-task', taskId: string): void
 }>()
-void props
 </script>
 
 <style scoped>
-.sector-wedge.dim {
-  opacity: 0.015;
-}
-.wire-core.dim,
-.wire-member.dim,
-.wire-live.dim {
-  opacity: 0.08;
-}
-.floating-dock {
-  position: absolute;
-  z-index: 20;
-  background: rgba(var(--bg-main-rgb, 17, 24, 39), 0.92);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18);
-  transition: all 0.28s cubic-bezier(0.4, 0, 0.2, 1);
-  display: flex;
-  flex-direction: column;
-}
-.dock-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border-subtle);
-  user-select: none;
-  flex-shrink: 0;
-}
-.dock-header-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--font-size-sm);
-  color: var(--text-primary);
-}
-.dock-ico {
-  font-size: 14px;
-}
-
-
-.dock-left.collapsed {
-  width: 44px;
-  overflow: hidden;
-}
-.dock-left.collapsed .dock-header {
-  padding: 8px 6px;
-  justify-content: center;
-}
-.dock-right.collapsed {
-  width: 44px;
-  overflow: hidden;
-}
-.dock-right.collapsed .dock-header {
-  padding: 8px 6px;
-  justify-content: center;
-}
-.dock-bottom {
-  bottom: 14px;
-  left: 14px;
-  right: 14px;
-  max-height: 240px;
-}
-.dock-bottom.collapsed {
-  max-height: 38px;
-  overflow: hidden;
-}
-.dock-bottom-header {
-  cursor: pointer;
-  padding: 6px 12px;
-}
-.dock-bottom-content {
-  padding: 8px 12px;
-  overflow-y: auto;
-  max-height: 180px;
-}
-.worker-rich-card.busy {
-  border-color: color-mix(in srgb, var(--accent-ai) 40%, var(--border-subtle));
-}
-.worker-rich-card.offline {
-  opacity: 0.55;
-}
-.wrc-dot.idle { background: var(--accent-success); }
-.wrc-dot.busy { background: var(--accent-ai); animation: dot-breathe 1.4s ease-in-out infinite; }
-.wrc-dot.draining { background: var(--accent-warning); }
-.wrc-state-tag.idle { color: var(--accent-success); }
-.wrc-state-tag.busy { color: var(--accent-ai); }
-.task-chip.dim,
-.skill-node.dim,
-.worker-node.dim {
-  opacity: 0.18;
-}
-.task-chip.queued .tc-box {
-  stroke-dasharray: 4 3;
-}
-.task-chip.running .tc-box {
-  stroke: color-mix(in srgb, var(--accent-ai) 55%, var(--border-subtle));
-  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent-ai) 30%, transparent));
-}
-.task-chip.flash .tc-box {
-  animation: chip-flash 0.8s ease-in-out 2;
-}
-.task-chip.pinned .tc-box {
-  stroke: var(--accent-ai);
-  stroke-width: 2;
-  stroke-dasharray: none;
-  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent-ai) 45%, transparent));
-}
-.tc-dot.running {
-  fill: var(--accent-ai);
-  animation: dot-breathe 1.4s ease-in-out infinite;
-}
-.tc-dot.awaiting_case_confirm {
-  fill: var(--accent-warning);
-}
-.skill-node.on .sn-halo {
-  opacity: 0.22;
-  animation: halo-breathe 2.2s ease-in-out infinite;
-}
-.skill-node:hover .sn-core,
-.skill-node.on .sn-core {
-  stroke-width: 2.4;
-}
-.worker-node.busy .wn-core {
-  stroke: color-mix(in srgb, var(--accent-ai) 55%, var(--border-subtle));
-  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent-ai) 35%, transparent));
-}
-.worker-node.offline {
-  opacity: 0.4;
-}
-.wn-dot.idle { fill: var(--accent-success); }
-.wn-dot.busy { fill: var(--accent-ai); animation: dot-breathe 1.4s ease-in-out infinite; }
-.wn-dot.draining { fill: var(--accent-warning); }
-.gantt {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.gantt-axis {
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--font-size-xs);
-  color: var(--text-tertiary);
-  padding: 0 4px 2px 160px;
-}
-.gantt-row {
-  display: grid;
-  grid-template-columns: 160px 1fr;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 4px;
-  border-radius: 5px;
-  cursor: pointer;
-  transition: background 0.15s ease;
-}
-.gantt-row:hover {
-  background: var(--row-hover);
-}
-.gantt-row.child .gantt-name {
-  padding-left: 10px;
-}
-.gantt-name {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.gantt-tid {
-  color: var(--text-secondary);
-}
-.gantt-track {
-  position: relative;
-  height: 16px;
-  border-radius: 4px;
-  background: var(--bg-elevated);
-  overflow: hidden;
-  border: 1px solid var(--border-subtle);
-}
-.gantt-bar {
-  position: absolute;
-  top: 1px;
-  bottom: 1px;
-  border-radius: 3px;
-  display: flex;
-  align-items: center;
-  padding-left: 5px;
-  transition: left 0.6s ease, width 0.6s ease;
-}
-.gantt-bar-text {
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  color: #fff;
-  white-space: nowrap;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-}
-.gantt-bar.st-queued { background: #9ca3af; }
-.gantt-bar.st-running {
-  background: repeating-linear-gradient(45deg, var(--accent-ai) 0 8px, color-mix(in srgb, var(--accent-ai) 55%, #fff) 8px 16px);
-  background-size: 23px 100%;
-  animation: bar-stripes 0.9s linear infinite;
-}
-.gantt-bar.st-awaiting_case_confirm { background: var(--accent-warning); }
-.gantt-bar.st-succeeded { background: var(--accent-success); }
-.gantt-bar.st-failed,
-.gantt-bar.st-cancelled { background: var(--accent-error); opacity: 0.75; }
-.gantt-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
-}
-.tab-pill-btn.active {
-  background: var(--bg-main);
-  color: var(--text-primary);
-  font-weight: 600;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-}
-
-/* ── 自父视图补回的基础样式（拆分迁移时遗漏） ── */
-
-@media (max-width: 768px) {
-.dock-bottom-header .row {
-    display: none;
-  }
-}
-
-@media (max-width: 640px) {
-.panel-title .small {
-    display: none;
-  }
-}
-
-/* ── 补回动画关键帧 ── */
-@keyframes chip-flash {
-  0%, 100% { stroke: var(--border-subtle); }
-  50% { stroke: var(--accent-ai); stroke-width: 2.4; }
-}
-@keyframes halo-breathe {
-  0%, 100% { opacity: 0.14; }
-  50% { opacity: 0.28; }
-}
-@keyframes bar-stripes {
-  to { background-position: 23px 0; }
-}
+.dispatch-timeline { min-width: 0; padding: 16px; font-size: 16px; }
+.timeline-heading, .timeline-legend, .timeline-axis, .timeline-task { display: flex; align-items: center; gap: 8px; }
+.timeline-heading, .timeline-axis { justify-content: space-between; }
+.timeline-heading h2 { margin: 0; font-size: 18px; }
+.timeline-heading button { font-size: inherit; }
+.dispatch-timeline p { margin: 8px 0; color: var(--text-secondary); }
+.timeline-legend { flex-wrap: wrap; }
+.timeline-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-inline-end: 5px; }
+.timeline-scroll { max-height: 380px; overflow: auto; }
+.timeline-chart { min-width: 360px; padding: 0 4px 4px 0; }
+.timeline-axis { margin-block: 8px; gap: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.timeline-row { text-align: start; display: block; width: 100%; padding: 8px 4px; border: 0; border-top: 1px solid var(--border-subtle); color: var(--text-primary); background: none; font: inherit; cursor: pointer; }
+.timeline-row:hover { background: var(--row-hover); }
+.timeline-status { display: block; margin-block: 4px; color: var(--text-secondary); }
+.timeline-track { display: block; height: 8px; border-radius: 4px; position: relative; overflow: hidden; background: var(--bg-elevated); }
+.timeline-track i { display: block; position: absolute; height: 100%; background: #9ca3af; }
+.timeline-track .timeline-running { background: var(--accent-ai); }
+.timeline-track .timeline-awaiting_case_confirm { background: var(--accent-warning); }
+.timeline-track .timeline-succeeded { background: var(--accent-success); }
+.timeline-track .timeline-failed, .timeline-track .timeline-cancelled { background: var(--accent-error); }
+.dispatch-timeline .dispatch-error { border-inline-start: 3px solid var(--accent-warning); padding-inline-start: 8px; color: var(--text-primary); }
 </style>

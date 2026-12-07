@@ -20,7 +20,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from shared.dataset_import import SUPPORTED_DATASET_IMPORT_PARSERS
+from shared.dataset_import import DATASET_IMPORT_RUNNING_STATUSES, SUPPORTED_DATASET_IMPORT_PARSERS
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
@@ -40,7 +40,7 @@ IMPORT_MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
 IMPORT_MAX_ROWS = 20_000
 # 兼容已有测试与调用方；注册表唯一事实源在 backend/shared/dataset_import.py。
 SUPPORTED_PARSERS = SUPPORTED_DATASET_IMPORT_PARSERS
-IN_PROGRESS_STATUSES = {"downloading", "validating", "parsing"}
+IN_PROGRESS_STATUSES = DATASET_IMPORT_RUNNING_STATUSES
 
 
 class ImportFailure(Exception):

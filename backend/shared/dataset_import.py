@@ -8,3 +8,5 @@ SUPPORTED_DATASET_IMPORT_PARSERS: dict[str, str] = {
     "jsonl-qa-v1": "jsonl",
     "csv-qa-v1": "csv",
 }
+
+DATASET_IMPORT_RUNNING_STATUSES = frozenset({"downloading", "validating", "parsing"})
