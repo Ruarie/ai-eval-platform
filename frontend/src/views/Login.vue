@@ -214,7 +214,6 @@
                     @focus="handleFieldFocus('user')"
                     @blur="handleFieldBlur('user')"
                     @input="clearFieldError('username')"
-                    @keydown.enter="submitLogin"
                   />
                 </div>
                 <div v-if="inputErrors.username" class="field-error-text">
@@ -245,7 +244,6 @@
                     @focus="handleFieldFocus('pass')"
                     @blur="handleFieldBlur('pass')"
                     @input="clearFieldError('password')"
-                    @keydown.enter="submitLogin"
                   />
                   <button
                     type="button"
@@ -271,8 +269,13 @@
 
               <!-- 记住我与忘记密码 -->
               <div class="form-aux-row">
-                <label class="remember-label" tabindex="3" @keydown.space.prevent="rememberMe = !rememberMe">
-                  <input v-model="rememberMe" type="checkbox" class="native-checkbox" />
+                <label
+                  class="remember-label"
+                  tabindex="3"
+                  title="勾选后关闭浏览器仍保持本次登录，直到登录过期；取消后关闭浏览器即需要重新登录。只记住用户名，不保存密码。"
+                  @keydown.space.prevent="rememberMe = !rememberMe"
+                >
+                  <input v-model="rememberMe" type="checkbox" class="native-checkbox" tabindex="-1" />
                   <span class="custom-checkbox" :class="{ 'is-checked': rememberMe }">
                     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
                       <polyline points="20 6 9 17 4 12"></polyline>
@@ -436,11 +439,32 @@ const buildTimeLabel = Number.isNaN(buildDate.getTime())
 const buildTag = buildTimeLabel ? `${buildCommit.slice(0, 8)} · ${buildTimeLabel.slice(5, 10)}` : buildCommit.slice(0, 8)
 const buildTooltip = `前端构建\n版本：${buildCommit}\n构建时间：${buildTimeLabel || '未知'}（北京时间）`
 
+/** 只在本机记住用户名，密码绝不写入存储。 */
+const REMEMBERED_USERNAME_KEY = 'aieval_remembered_username'
+
+function readRememberedUsername(): string {
+  try {
+    return (localStorage.getItem(REMEMBERED_USERNAME_KEY) || '').trim()
+  } catch {
+    return ''
+  }
+}
+
+function persistRememberedUsername(name: string, remember: boolean) {
+  try {
+    if (remember) localStorage.setItem(REMEMBERED_USERNAME_KEY, name)
+    else localStorage.removeItem(REMEMBERED_USERNAME_KEY)
+  } catch {
+    // 隐私模式或存储被禁用时仍允许本次登录。
+  }
+}
+
 /** 表单输入数据 */
-// 仅开发环境预填默认账号，避免生产登录页公开默认凭据。
+// 仅开发环境、且没有已记住用户名时预填默认账号，避免生产登录页公开默认凭据。
 const isDev = import.meta.env.DEV
-const username = ref(isDev ? 'admin' : '')
-const password = ref(isDev ? 'admin123' : '')
+const rememberedUsername = readRememberedUsername()
+const username = ref(rememberedUsername || (isDev ? 'admin' : ''))
+const password = ref(isDev && !rememberedUsername ? 'admin123' : '')
 const rememberMe = ref(true)
 const showPassword = ref(false)
 
@@ -546,8 +570,9 @@ function wait(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-/** 核心登录提交 */
+/** 核心登录提交。回车由表单统一触发，进行中再次调用直接忽略。 */
 async function submitLogin() {
+  if (loading.value || isLoginSuccess.value) return
   let hasError = false
   const trimmedUser = username.value.trim()
 
@@ -578,11 +603,13 @@ async function submitLogin() {
   aiStepText.value = '正在验证身份...'
 
   try {
-    const loginPromise = auth.login(trimmedUser, password.value)
+    const loginPromise = auth.login(trimmedUser, password.value, rememberMe.value)
     await wait(120)
 
     aiStepText.value = '正在连接 Agent 服务...'
     const user = await loginPromise
+    // 失败时保留原记住的用户名，避免一次输错就把本机记录清掉。
+    persistRememberedUsername(trimmedUser, rememberMe.value)
     await wait(120)
 
     aiStepText.value = '正在加载工作空间...'
