@@ -478,7 +478,7 @@ const isLoginSuccess = ref(false)
 const isShaking = ref(false)
 const isSuccessExit = ref(false)
 const globalErrorMsg = ref('')
-const aiStepText = ref('正在验证身份...')
+const aiStepText = ref('正在登录...')
 
 /** 输入错误字段映射 */
 const inputErrors = reactive({
@@ -600,27 +600,20 @@ async function submitLogin() {
   globalErrorMsg.value = ''
   loading.value = true
   isLoginSuccess.value = false
-  aiStepText.value = '正在验证身份...'
+  // 只展示真实登录请求，不再插入「连接 Agent / 加载工作空间」这类尚未发生的步骤。
+  aiStepText.value = '正在登录...'
 
   try {
-    const loginPromise = auth.login(trimmedUser, password.value, rememberMe.value)
-    await wait(120)
-
-    aiStepText.value = '正在连接 Agent 服务...'
-    const user = await loginPromise
+    const user = await auth.login(trimmedUser, password.value, rememberMe.value)
     // 失败时保留原记住的用户名，避免一次输错就把本机记录清掉。
     persistRememberedUsername(trimmedUser, rememberMe.value)
-    await wait(120)
-
-    aiStepText.value = '正在加载工作空间...'
-    await wait(120)
 
     loading.value = false
     isLoginSuccess.value = true
     message.success(`欢迎回来，${user.username}`)
 
-    // V1.83 起机制废除：登录后直接进入系统，不再拦截强制改密。
-    await wait(320)
+    // 成功勾与离场过渡仍保留，时长对齐卡片 opacity 过渡，不再额外空等。
+    await wait(160)
     isSuccessExit.value = true
     await wait(300)
     router.push('/agent')

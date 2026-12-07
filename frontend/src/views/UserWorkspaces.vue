@@ -767,6 +767,7 @@ import WorkspaceVideoViewer from '../components/workspace/WorkspaceVideoViewer.v
 import { formatBytes, formatDateTime } from '../utils/format'
 import { clearSshPassword, hasSshPassword, setSshPassword } from '../utils/sshPasswordVault'
 import { getErrorMessage } from '../utils/error'
+import { WORKSPACE_NAME_MAX } from '../utils/workspaceName'
 
 interface FlattenedNode extends UserWorkspaceTreeNode {
   _depth: number
@@ -850,9 +851,6 @@ const currentWorkspace = computed(() => {
 })
 
 /** 远程工作区：命令走 SFTP/SSH，本地专属操作（上传/新建）不展示。 */
-// 与后端 _NameBody.name 保持一致：工作区名只用于列表展示，超长会撑坏布局。
-const WORKSPACE_NAME_MAX = 60
-
 const isRemoteWorkspace = computed(() => currentWorkspace.value?.kind === 'ssh')
 // 远程（SSH）工作区本轮只做浏览：新建/重命名/上传/下载原文件在后端都被 _require_local 拦截，
 // 这里统一收口，避免按钮可点但必然失败。

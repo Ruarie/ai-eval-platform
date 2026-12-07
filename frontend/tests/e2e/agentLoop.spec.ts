@@ -40,7 +40,8 @@ async function setup(page: Page, holdNewReplay = false) {
     else if(path==='/api/profiles') body=[{id:'p',name:'测试模型',model:'deepseek-chat',usages:['agent'],protocol:'openai_chat'}]
     else if(path==='/api/admin/settings') body={agent_profile_id:'p'}
     else if(['/api/datasets','/api/kb','/api/tasks'].includes(path)) body=[]
-    else if(path==='/api/workspaces') body=[{id:'ws-default',name:'默认工作区'}]
+    else if(path==='/api/workspaces' && route.request().method()==='GET') body={items:[{id:'ws-default',name:'默认工作区',deleted:false}],total:1}
+    else if(path==='/api/workspaces' && route.request().method()==='POST') body={id:'ws-new',name:'新建工作区',deleted:false}
     else if(path==='/api/files' && route.request().method()==='POST') { await new Promise<void>(resolve=>{releaseUpload=resolve});body={id:'f',filename:'draft.txt',size:5,content_type:'text/plain'} }
     await route.fulfill({json:body})
   })
@@ -618,6 +619,39 @@ test('多步工具内审批、attempt 结束不解锁发送、切会话不取消
   await page.locator('.session-title-text').filter({hasText:'另一个会话'}).click()
   await expect.poll(()=>ctx.commands.some(c=>c.type==='trace.unsubscribe' && c.session_id==='s')).toBe(true)
   expect(ctx.submits).toBe(1)
+})
+
+test('草稿会话新建工作区遵守 60 字，列表失败不伪装成空目录', async ({ page }) => {
+  await setup(page)
+  let failList = true
+  await page.route(url => new URL(url).pathname === '/api/workspaces', async route => {
+    if (route.request().method() === 'GET' && failList) {
+      await route.fulfill({ status: 500, json: { code: 'UPSTREAM', message: '工作区服务暂不可用' } })
+      return
+    }
+    await route.fallback()
+  })
+  await page.getByRole('button', { name: '新建会话' }).click()
+  await page.locator('.composer-ws-btn').first().click()
+  const popover = page.locator('.ws-popover-card')
+  await expect(popover.locator('.ws-popover-error')).toContainText('工作区服务暂不可用')
+  await expect(popover.locator('.ws-popover-empty')).toHaveCount(0)
+
+  failList = false
+  await popover.locator('.ws-popover-retry').click()
+  await expect(popover.locator('.ws-popover-error')).toHaveCount(0)
+  await expect(popover.getByText('默认工作区', { exact: true })).toBeVisible()
+
+  const input = popover.locator('.ws-popover-input')
+  await expect(input).toHaveAttribute('maxlength', '60')
+  await expect(popover.locator('.ws-name-count')).toHaveText('0 / 60 字')
+  await input.evaluate((el, value) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    setter.call(el, value)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  }, '名'.repeat(61))
+  await popover.locator('.ws-popover-create-btn').click()
+  await expect(page.locator('.n-message')).toContainText('工作区名称最多 60 个字符')
 })
 
 for(const width of [375,768,1440]) test(`宽度 ${width}：思考键盘、IME、上传移除不复活`,async({page})=>{
