@@ -190,6 +190,10 @@
                   </p>
 
                   <template v-if="!sessionId">
+                    <p v-if="workspaceLoadError" class="ws-popover-error" role="alert">
+                      {{ workspaceLoadError }}
+                      <button type="button" class="ws-popover-retry" @click="loadWorkspaces(false)">重试</button>
+                    </p>
                     <div v-if="loadingWorkspaces" class="ws-popover-loading">加载工作区中…</div>
                     <div v-else class="ws-popover-list">
                       <!-- 选项 1：不绑定工作区（默认沙箱） -->
@@ -235,20 +239,24 @@
                         </span>
                       </button>
 
-                      <div v-if="workspaces.length === 0" class="ws-popover-empty">
+                      <div v-if="!workspaceLoadError && workspaces.length === 0" class="ws-popover-empty">
                         暂无自定义工作区，可在下方新建
                       </div>
                     </div>
 
                     <footer class="ws-popover-footer">
-                      <input
-                        v-model="newWorkspaceName"
-                        class="ws-popover-input"
-                        placeholder="新建工作区名称…"
-                        :disabled="creatingWorkspace"
-                        maxlength="80"
-                        @keydown.enter.prevent="handleCreateWorkspace"
-                      />
+                      <label class="ws-popover-name">
+                        <input
+                          v-model="newWorkspaceName"
+                          class="ws-popover-input"
+                          placeholder="新建工作区名称…"
+                          :disabled="creatingWorkspace"
+                          :maxlength="WORKSPACE_NAME_MAX"
+                          aria-describedby="agent-ws-name-count"
+                          @keydown.enter.prevent="handleCreateWorkspace"
+                        />
+                        <span id="agent-ws-name-count" class="ws-name-count">{{ newWorkspaceName.length }} / {{ WORKSPACE_NAME_MAX }} 字</span>
+                      </label>
                       <button
                         type="button"
                         class="ws-popover-create-btn"
@@ -411,6 +419,7 @@ import { calculateTurnSummaries, formatDuration, formatTokens, getTurnIdentifier
 import { mediaPreviewsFor, type MediaPreview } from '../../../agent/loop/mediaPresentation'
 import { assistantKeysByTurn, contextMeterFrom, conversationMetricsFrom, effortPreferenceKey, finishLabels, firstAssistantInTurn, latestRequestSummary, phaseStatusText, pickAgent, pickProfile, preferenceKey, taskForToolRow } from '../../../agent/loop/workspaceDerived'
 import { getErrorMessage } from '../../../utils/error'
+import { isWorkspaceNameTooLong, WORKSPACE_NAME_MAX } from '../../../utils/workspaceName'
 import { taskRecordLocation } from '../../../utils/generationRecords'
 
 const props = withDefaults(
@@ -432,6 +441,7 @@ const auth = useAuthStore(), tab = ref('chat')
 const message = useMessage()
 const workspaces = ref<Array<{ id: string; name: string }>>([])
 const loadingWorkspaces = ref(false)
+const workspaceLoadError = ref('')
 const workspacePopoverOpen = ref(false)
 const workspacePopoverEpoch = ref(0)
 const workspacePopoverRef = ref<{ syncPosition: () => void } | null>(null)
@@ -473,6 +483,7 @@ const activeWorkspaceName = computed<string>(() => {
 async function loadWorkspaces(autoSelect = true) {
   if (loadingWorkspaces.value) return
   loadingWorkspaces.value = true
+  workspaceLoadError.value = ''
   try {
     const payload = await api.workspaces.list()
     const items = Array.isArray(payload) ? payload : (payload as any)?.items || []
@@ -490,8 +501,9 @@ async function loadWorkspaces(autoSelect = true) {
         }
       }
     }
-  } catch {
-    // 忽略加载异常
+  } catch (err: unknown) {
+    // 保留已读到的列表。失败不能显示成「暂无工作区」，否则会让人再建一个同名目录。
+    workspaceLoadError.value = getErrorMessage(err, '工作区列表加载失败，请重试')
   } finally {
     loadingWorkspaces.value = false
   }
@@ -550,6 +562,10 @@ function handleSelectWorkspace(ws: { id: string; name: string } | null) {
 async function handleCreateWorkspace() {
   const name = newWorkspaceName.value.trim()
   if (!name || creatingWorkspace.value || props.sessionId) return
+  if (isWorkspaceNameTooLong(name)) {
+    message.warning(`工作区名称最多 ${WORKSPACE_NAME_MAX} 个字符`)
+    return
+  }
   creatingWorkspace.value = true
   try {
     const created = await api.workspaces.create(name)
@@ -1592,12 +1608,41 @@ async function hydrateAttachments() {
   color: #1f5947;
   flex-shrink: 0;
 }
+.ws-popover-error {
+  margin: 0 0 8px;
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+  color: #b45309;
+}
+.ws-popover-retry {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #1f5947;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  text-decoration: underline;
+}
 .ws-popover-footer {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   padding-top: 8px;
   border-top: 1px solid #e7eee9;
+}
+.ws-popover-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ws-name-count {
+  font-size: var(--font-size-xs);
+  color: #8c9e94;
+  line-height: 1.3;
 }
 .ws-popover-input {
   flex: 1;
@@ -1691,6 +1736,15 @@ async function hydrateAttachments() {
 }
 [data-theme='dark'] .ws-item-check {
   color: #34d399;
+}
+[data-theme='dark'] .ws-popover-error {
+  color: #fbbf24;
+}
+[data-theme='dark'] .ws-popover-retry {
+  color: #6ee7b7;
+}
+[data-theme='dark'] .ws-name-count {
+  color: #94a3b8;
 }
 [data-theme='dark'] .ws-popover-footer {
   border-top-color: rgba(255, 255, 255, 0.1);

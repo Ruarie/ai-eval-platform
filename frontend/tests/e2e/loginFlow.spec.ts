@@ -90,6 +90,25 @@ test('登录成功后进入主工作区，已登录再访问登录页会跳回�
   await expect(page).toHaveURL(/\/agent$/)
 })
 
+test('登录等待只反映真实请求，不展示尚未发生的步骤', async ({ page }) => {
+  let releaseLogin: (() => void) | undefined
+  const gate = new Promise<void>(resolve => { releaseLogin = resolve })
+  await setupGuest(page, 'success')
+  await page.route('**/api/auth/login', async route => {
+    await gate
+    await route.fallback()
+  })
+  await page.goto('/login')
+  await page.getByPlaceholder('请输入用户名').fill('someone')
+  await page.getByPlaceholder('请输入密码').fill('right-password')
+  await page.locator('.login-submit-btn').click()
+  await expect(page.locator('.login-submit-btn')).toContainText('正在登录')
+  await expect(page.locator('.login-submit-btn')).not.toContainText('正在连接 Agent')
+  await expect(page.locator('.login-submit-btn')).not.toContainText('正在加载工作空间')
+  releaseLogin?.()
+  await expect(page).toHaveURL(/\/agent$/)
+})
+
 test('回车只发起一次登录请求', async ({ page }) => {
   let loginCalls = 0
   await setupGuest(page, 'unauthorized')

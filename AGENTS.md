@@ -1,6 +1,8 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
+> 版本：V2.74 ｜ 审查日期：2026-12-07（补齐已有入口：智能体草稿里新建工作区与工作区页共用 60 字上限，列表失败不再显示成空目录；登录按钮只等待真实登录请求。API V2.87、PRD V1.85 不变，无新路径、数据库迁移或运行时 Skill/MCP 改动。）
+>
 > 版本：V2.73 ｜ 审查日期：2026-12-07（登录入口可靠性：`remember` 决定持久或会话 Cookie，省略时保持旧客户端的持久登录；只在本机记住用户名，不保存密码。回车与重复点击只提交一次，避免失败计数被双倍消耗。入口页去掉未使用的 Google Fonts 阻塞样式。契约见 API V2.87、PRD V1.85；无新路径、数据库迁移或运行时 Skill/MCP 改动。未改生产配置、凭据或业务数据。）
 >
 > 版本：V2.72 ｜ 审查日期：2026-12-06（异步质量评测与定向补生成：`agent-eval quality` 复用 Worker 作业，区分入队、执行、超时、部分结果和规则分，同源同策略双模型可选，人工核对前不统计漏测或返工。用例候选展示生成范围、未读来源和关联线索，可从显式选中片段或草稿绑定的已确认基线补生成；保留旧候选和草稿，防止同基线跨草稿及往返时的迟到响应，不自动关联或入库。契约见 API V2.86、PRD V1.84、设计 V1.26；无新增 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。隔离验证见文末；未提交、推送、部署或运行真实模型评测。）
@@ -716,3 +718,13 @@ except AppError as exc:
 - `frontend/index.html`：移除未进入设计令牌的 Google Fonts 阻塞样式，正文继续使用系统字体栈。
 - `backend/api/tests/test_auth.py`、`frontend/tests/entryShell.test.mjs`、`frontend/tests/e2e/loginFlow.spec.ts`：持久/会话 Cookie、单次回车、记住用户名与入口页字体回归。
 - API V2.87、PRD V1.85 与本指南：同步登录契约。无新路径、数据库迁移或运行时 Skill/MCP 改动，不改生产配置、凭据或业务数据。
+
+## V2.74 已有入口补齐修改代码文件与作用清单（2026-12-07）
+
+- `frontend/src/utils/workspaceName.ts`：工作区名称 60 字上限的单一来源，供工作区页和智能体草稿共用。
+- `frontend/src/api/http.ts`：工作区列表缺 `items` 时返回可理解的失败，不再把脚本异常原文展示出来。
+- `frontend/src/components/agent/loop/AgentWorkspace.vue`：草稿里新建工作区补上字数与粘贴兜底；列表失败保留已有目录并提示重试，不再显示成空目录。
+- `frontend/src/views/UserWorkspaces.vue`：改用同一上限常量，原有 60 字校验不变。
+- `frontend/src/views/Login.vue`：登录按钮只等待真实登录请求，去掉尚未发生的「连接 Agent / 加载工作空间」步骤。
+- `frontend/tests/workspaceName.test.mjs`、`tests/e2e/agentLoop.spec.ts`、`tests/e2e/loginFlow.spec.ts`：上限、失败提示和登录等待文案回归。
+- 本指南登记。API V2.87、PRD V1.85 不变，无新路径、数据库迁移或运行时 Skill/MCP 改动。

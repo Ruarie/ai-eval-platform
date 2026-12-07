@@ -2008,14 +2008,19 @@ export const api = {
     async list(params?: { include_deleted?: boolean }): Promise<UserWorkspaceList> {
       // 选择器需要完整目录；逐页读取，避免后端落实分页后丢失第 101 个工作区。
       const items: UserWorkspace[] = []
-      let total: number
+      let total = 0
       do {
         const { data } = await http.get<UserWorkspaceList>('/api/workspaces', {
           params: { ...params, offset: items.length, limit: 200 },
         })
-        items.push(...data.items)
-        total = data.total
-        if (!data.items.length) break
+        const page = data?.items
+        // 缺 items 时给出可理解的失败，避免把「data.items is not iterable」直接展示给用户。
+        if (!Array.isArray(page)) {
+          throw new ApiError('工作区列表读取失败', ErrorCode.UPSTREAM)
+        }
+        items.push(...page)
+        total = typeof data?.total === 'number' ? data.total : items.length
+        if (!page.length) break
       } while (items.length < total)
       return { items, total }
     },
