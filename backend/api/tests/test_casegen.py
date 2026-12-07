@@ -777,6 +777,18 @@ def test_quality_warnings_flag_contradiction_gap_and_invented_constraint():
     ]
     gap_codes = {item["code"] for item in casegen.quality_warnings(covered, source)}
     assert "requirement_branch_gap" not in gap_codes
+    # 同一条里写了开始日期，又因别的字段留空被拒绝，不能把目的地缺项一起勾掉。
+    coincidental = cases + [_branch(
+        "明细合计超过110%且未填写超支原因时提交被拒绝",
+        strategy="反向", priority="YC",
+        steps="1. 填写开始日期为 2025-03-01\n2. 超支原因留空并点击提交",
+        expected="提交失败，提示必须填写超支原因",
+    )]
+    still_open = " ".join(
+        item["message"] for item in casegen.quality_warnings(coincidental, source)
+        if item["code"] == "requirement_branch_gap"
+    )
+    assert "目的地" in still_open
 
 
 def test_near_duplicate_tax_id_cases_are_flagged_not_deleted():

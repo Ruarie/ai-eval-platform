@@ -1039,7 +1039,6 @@ _QUALIFIER = re.compile(r"（([^）]{2,24})）")
 _QUALIFIER_HINT = re.compile(r"复核|加签|节点|专审|特批")
 _EXHAUSTED_SERIAL = re.compile(r"00000\d\s*[至到~\-—]+\s*999999|流水号已全部|全部占用|均已用完")
 _FIELD_LIST = re.compile(r"字段(?:包含|包括|有)\s*[:：]\s*([^。\n]{4,160})")
-_OMISSION = re.compile(r"未填|留空|为空|不填|未录入|缺少|缺填|不填写|未填写")
 _RELAX = re.compile(r"不强制|不必|无需|可以不|可不|不要求|允许不|不用|不必填|可以留空|允许为空|不校验|不限制")
 _MUST = re.compile(r"([^，。；\n|｜]{0,40})必须([^，。；\n|｜]{1,40})")
 _SLASH_GROUP = re.compile(r"([\u4e00-\u9fffA-Za-z0-9]{2,24}(?:[/／][\u4e00-\u9fffA-Za-z0-9]{2,24})+)")
@@ -1331,16 +1330,28 @@ def _field_names(source_text: str) -> list[str]:
     return names
 
 
-def _covers_omission(case_text: str, field_name: str) -> bool:
-    return field_name in case_text and _OMISSION.search(case_text) is not None
+def _rejects_blank_field(case: dict, field_name: str) -> bool:
+    """该字段自己被留空，且标题或预期是拒绝，才算覆盖了必填缺项。
+
+    同条里「填写开始日期」和「未填写超支原因」不能把目的地的缺项一起勾掉。
+    测试点常整段复制规则，不参与这次判断。
+    """
+    body = "\n".join(str(case.get(key) or "") for key in ("name", "precondition", "steps", "expected"))
+    escaped = re.escape(field_name)
+    nearby = re.compile(
+        rf"{escaped}.{{0,12}}(?:留空|为空|不填|未填|未填写|未录入|缺填|不填写|缺少)"
+        rf"|(?:留空|为空|不填|未填|未填写|未录入|缺填|不填写|缺少).{{0,12}}{escaped}"
+    )
+    if nearby.search(body) is None:
+        return False
+    return _polarity(f"{case.get('name') or ''}\n{case.get('expected') or ''}") == "fail"
 
 
 def _requirement_gap_messages(source_text: str, cases: list[dict]) -> list[str]:
     """检查必填字段缺项，以及「只约束 A」时有没有 B 不受约束的分支。"""
-    blobs = [_case_blob(case) for case in cases]
     messages: list[str] = []
     fields = _field_names(source_text)
-    if len(fields) >= 2 and not any(_covers_omission(blob, field) for blob in blobs for field in fields):
+    if len(fields) >= 2 and not any(_rejects_blank_field(case, field) for case in cases for field in fields):
         shown = "、".join(fields[:4])
         messages.append(f"必填字段未见留空被拒绝的分支：{shown}")
     for group in _SLASH_GROUP.findall(source_text or ""):
