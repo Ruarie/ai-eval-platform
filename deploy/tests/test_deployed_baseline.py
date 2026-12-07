@@ -16,8 +16,9 @@ const find = require(process.argv[1]).findLastDeployment;
 const data = JSON.parse(process.argv[2]);
 const github = {rest: {actions: {
   listWorkflowRuns: async (args) => {
-    if (args.workflow_id !== 'deploy.yml' || args.branch !== 'main' || args.status !== 'success') throw Error('wrong query');
-    return {data: {workflow_runs: data.runs}};
+    if (args.workflow_id !== 'deploy.yml' || args.branch !== 'main') throw Error('wrong query');
+    return {data: {workflow_runs: data.runs.filter(run =>
+      !run.conclusion || args.status === 'completed' || run.conclusion === args.status)}};
   },
   listJobsForWorkflowRun: async (args) => ({data: {jobs: data.jobs[args.run_id] || []}}),
 }}};
@@ -28,11 +29,11 @@ find(github, 'owner', 'repo').then(result => console.log(JSON.stringify(result))
                                 capture_output=True, text=True, check=True)
         return json.loads(result.stdout)
 
-    def test_ignores_skipped_or_failed_deploy_jobs_and_uses_actual_target(self):
+    def test_ignores_skipped_deploy_jobs_and_uses_actual_target(self):
         actual = "a" * 40
         result = self.call([{"id": 3, "head_sha": "f" * 40}, {"id": 2}, {"id": 1}], {
             "3": [{"name": f"Deploy {'f' * 40}", "status": "completed", "conclusion": "skipped"}],
-            "2": [{"name": f"Deploy {'e' * 40}", "status": "completed", "conclusion": "failure"}],
+            "2": [{"name": f"Deploy {'e' * 40}", "status": "completed", "conclusion": "skipped"}],
             "1": [{"name": f"Deploy {actual}", "status": "completed", "conclusion": "success",
                    "completed_at": "2026-12-07T10:00:00Z", "steps": VERIFIED}],
         })
@@ -76,6 +77,37 @@ find(github, 'owner', 'repo').then(result => console.log(JSON.stringify(result))
         result = self.call([{"id": 2}, {"id": 1}], {
             "2": [{"name": f"Deploy {'b' * 40}", "status": "completed", "conclusion": "success",
                    "completed_at": "2026-12-07T10:01:00Z"}],
+            "1": [{"name": f"Deploy {'a' * 40}", "status": "completed", "conclusion": "success",
+                   "completed_at": "2026-12-07T10:00:00Z", "steps": VERIFIED}],
+        })
+        self.assertEqual(result, "")
+
+    def test_newer_failed_or_cancelled_deploy_invalidates_older_success(self):
+        for conclusion in ("failure", "cancelled"):
+            with self.subTest(conclusion=conclusion):
+                result = self.call([{"id": 2, "conclusion": conclusion},
+                                    {"id": 1, "conclusion": "success"}], {
+                    "2": [{"name": f"Deploy {'b' * 40}", "status": "completed",
+                           "conclusion": conclusion, "completed_at": "2026-12-07T10:01:00Z"}],
+                    "1": [{"name": f"Deploy {'a' * 40}", "status": "completed",
+                           "conclusion": "success", "completed_at": "2026-12-07T10:00:00Z",
+                           "steps": VERIFIED}],
+                })
+                self.assertEqual(result, "")
+
+    def test_newer_verified_success_restores_baseline_after_failure(self):
+        result = self.call([{"id": 2, "conclusion": "success"},
+                            {"id": 1, "conclusion": "failure"}], {
+            "2": [{"name": f"Deploy {'b' * 40}", "status": "completed", "conclusion": "success",
+                   "completed_at": "2026-12-07T10:01:00Z", "steps": VERIFIED}],
+            "1": [{"name": f"Deploy {'a' * 40}", "status": "completed", "conclusion": "failure",
+                   "completed_at": "2026-12-07T10:00:00Z"}],
+        })
+        self.assertEqual(result, "b" * 40)
+
+    def test_incomplete_deploy_job_in_completed_run_is_not_trusted(self):
+        result = self.call([{"id": 2}, {"id": 1}], {
+            "2": [{"name": f"Deploy {'b' * 40}", "status": "in_progress", "conclusion": None}],
             "1": [{"name": f"Deploy {'a' * 40}", "status": "completed", "conclusion": "success",
                    "completed_at": "2026-12-07T10:00:00Z", "steps": VERIFIED}],
         })

@@ -56,6 +56,7 @@ class DeployTargetGuardTest(unittest.TestCase):
             "DEPLOY_LOCK_ACQUIRED": "1",
             "DEPLOY_SCRIPT_RELOADED": "1",
             "FORCE_REDEPLOY": "0",
+            "PYTHONIOENCODING": "utf-8",
             "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
         }
         env.pop("DEPLOY_COMMIT", None)
