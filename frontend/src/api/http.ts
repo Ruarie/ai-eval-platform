@@ -338,7 +338,7 @@ export const api = {
 
   // 1. 鉴权与账号
   auth: {
-    async login(credentials: { username: string; password: string }): Promise<AuthUser> {
+    async login(credentials: { username: string; password: string; remember?: boolean }): Promise<AuthUser> {
       if (getDataMode() === 'mock') {
         const u = mockStore.users.find((x) => x.username === credentials.username) || mockStore.users[0]
         localStorage.setItem('ae_user', u.username)

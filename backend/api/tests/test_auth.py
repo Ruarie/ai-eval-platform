@@ -77,16 +77,23 @@ def _fake_user(**overrides):
     return SimpleNamespace(**values)
 
 
-def _login_with(user) -> tuple:
-    """用替身 DB 发起登录，返回（响应, 替身 DB）。"""
+def _login_with(user, **extra) -> tuple:
+    """用替身 DB 发起登录，返回（响应, 替身 DB）。extra 合并进请求体。"""
     fake = _FakeDb(user)
+    payload = {"username": "alice", "password": "abcd1234"}
+    payload.update(extra)
     app.dependency_overrides[get_db] = lambda: fake
     try:
         client = TestClient(app)
-        resp = client.post("/api/auth/login", json={"username": "alice", "password": "abcd1234"})
+        resp = client.post("/api/auth/login", json=payload)
     finally:
         app.dependency_overrides.clear()
     return resp, fake
+
+
+def _set_cookie_header(resp) -> str:
+    """取出登录响应的 Set-Cookie，供断言持久或会话 Cookie。"""
+    return resp.headers.get("set-cookie", "")
 
 
 class TestPasswordPolicy:
@@ -186,6 +193,36 @@ def test_login_failure_tracker_stays_bounded(monkeypatch):
     # 最近失败的身份仍在限流中，不会因为淘汰而误删。
     assert auth_module._recent_login_failures("user199|10.0.0.1")
     _reset_login_rate_limits()
+
+
+class TestRememberMeCookie:
+    """「记住我」只决定 Cookie 是否跨浏览器重启保留，不改变令牌有效期。"""
+
+    def test_omitted_remember_keeps_persistent_cookie(self) -> None:
+        """旧客户端不传 remember 时仍写 Max-Age，避免升级后全部变成关浏览器即掉线。"""
+        resp, _ = _login_with(_fake_user())
+        assert resp.status_code == 200
+        header = _set_cookie_header(resp)
+        assert "Max-Age=" in header
+        assert COOKIE_NAME in header
+
+    def test_remember_false_is_session_cookie(self) -> None:
+        """取消记住我时不写 Max-Age，关闭浏览器后 Cookie 消失。"""
+        resp, _ = _login_with(_fake_user(), remember=False)
+        assert resp.status_code == 200
+        header = _set_cookie_header(resp)
+        assert "Max-Age" not in header
+        assert "Expires=" not in header
+        assert COOKIE_NAME in header
+
+    def test_remember_true_sets_max_age(self) -> None:
+        """显式记住我时 Max-Age 等于访问令牌分钟数换算的秒数。"""
+        from app.config import settings
+
+        resp, _ = _login_with(_fake_user(), remember=True)
+        assert resp.status_code == 200
+        header = _set_cookie_header(resp)
+        assert f"Max-Age={settings.access_token_expire_minutes * 60}" in header
 
 
 def test_token_without_subject_is_401_not_500():

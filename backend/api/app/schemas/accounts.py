@@ -21,10 +21,12 @@ class OrmOut(ApiModel):
     model_config = ConfigDict(from_attributes=True)
 
 class LoginRequest(ApiModel):
-    """登录请求的用户名和密码。"""
+    """登录请求。remember 省略时保持旧客户端的持久 Cookie。"""
 
     username: str = Field(min_length=1, max_length=128)
     password: str = Field(min_length=1, max_length=512)
+    # 勾选「记住我」写持久 Cookie；取消则只在本次浏览器进程内保持登录。
+    remember: bool = True
 
 class ChangePasswordRequest(ApiModel):
     """当前成员的密码变更请求。"""
