@@ -1,9 +1,12 @@
 """在真实临时 Git 历史中验证增量部署，覆盖移动、共享依赖及失败轮次累积差异。"""
 
 import importlib.util
+import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -59,8 +62,34 @@ class PlanServicesTest(unittest.TestCase):
         self.assertFalse(result["has_services"])
         self.assertFalse(result["needs_deploy"])
 
-    def test_watch_document_filter_matches_real_git_pathspec(self) -> None:
-        """巡检的 Git 排除规则跳过说明文档，但不能跳过工具提示词。"""
+    def test_explicit_redeploy_builds_every_service_even_without_runtime_changes(self) -> None:
+        """手动恢复不能因只有评测工具变化而变成成功但未执行的空操作。"""
+        self.change("tools/agent-eval/agent_eval/review.py")
+        target = self.commit()
+        normal = PLANNER.plan(self.root, self.base, target)
+        forced = PLANNER.plan(self.root, self.base, target, force=True)
+        self.assertFalse(normal["needs_deploy"])
+        self.assertTrue(forced["needs_deploy"])
+        self.assertEqual(forced["build_services"], forced["all_services"])
+        self.assertEqual(set(forced["deploy_services"]),
+                         set(forced["all_services"]) | set(forced["config_services"]))
+
+    def test_forced_github_matrix_matches_server_plan(self) -> None:
+        """同一环境变量必须同时作用于 Actions 输出和服务端 JSON 计划。"""
+        self.change("tools/agent-eval/review.py")
+        target = self.commit()
+        output = self.root / "github-output.txt"
+        env = dict(os.environ, FORCE_REDEPLOY="1", GITHUB_OUTPUT=str(output))
+        cmd = [sys.executable, "-B", str(ROOT / "deploy/plan_services.py"), "--base", self.base, "--target", target]
+        server = json.loads(subprocess.check_output(cmd, env=env, cwd=self.root))
+        subprocess.run([*cmd, "--format", "github"], env=env, cwd=self.root, check=True, capture_output=True)
+        entries = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+        self.assertEqual(json.loads(entries["matrix"]), server["matrix"])
+        self.assertEqual(json.loads(entries["needs_deploy"]), server["needs_deploy"])
+        self.assertTrue(server["needs_deploy"])
+
+    def test_watch_filter_skips_tools_and_docs_but_keeps_runtime_inputs(self) -> None:
+        """仅改开发评测工具、文档时不能误报上线；混有运行时改动仍需处理。"""
         # 从实际 Shell 脚本提取过滤参数，避免测试内维护第二份规则。
         script = (ROOT / "deploy/auto-deploy-watch.sh").read_text(encoding="utf-8")
         block = script.split('&& git diff --quiet "$LAST_DEPLOYED" "$REMOTE_SHA" -- .', 1)[1].split("; then", 1)[0]
@@ -68,6 +97,8 @@ class PlanServicesTest(unittest.TestCase):
         self.change("docs/guide.md")
         self.change("AGENTS.md")
         self.change("backend/media_mcp/README.md")
+        self.change("tools/agent-eval/agent_eval/quality.py")
+        self.change(".github/workflows/agent-eval.yml")
         self.commit()
         command = ["git", "diff", "--quiet", self.base, "HEAD", "--", ".", *filters]
         self.assertEqual(subprocess.run(command, cwd=self.root, check=False).returncode, 0)

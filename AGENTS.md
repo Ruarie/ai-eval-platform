@@ -1,6 +1,8 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
+> 版本：V2.74 ｜ 审查日期：2026-12-07（I0 用例质量试点：提供合成复核演练与脱敏试点模板；双侧完整、同条件且对应指标均经人工复核才输出配对计数，单侧事实另列。离线评测独立进 CI，工具单改不触发应用发布或备用巡检。手动部署可基于本仓库成功主干 CI 及逐提交安全路径核验，可显式全量恢复；异常业务字段和非契约错误码不作为质量证据。无业务 API、Worker、数据库、运行时 Skill/MCP 改动，未运行真实模型。）
+>
 > 版本：V2.73 ｜ 审查日期：2026-12-07（登录入口可靠性：`remember` 决定持久或会话 Cookie，省略时保持旧客户端的持久登录；只在本机记住用户名，不保存密码。回车与重复点击只提交一次，避免失败计数被双倍消耗。入口页去掉未使用的 Google Fonts 阻塞样式。契约见 API V2.87、PRD V1.85；无新路径、数据库迁移或运行时 Skill/MCP 改动。未改生产配置、凭据或业务数据。）
 >
 > 版本：V2.72 ｜ 审查日期：2026-12-06（异步质量评测与定向补生成：`agent-eval quality` 复用 Worker 作业，区分入队、执行、超时、部分结果和规则分，同源同策略双模型可选，人工核对前不统计漏测或返工。用例候选展示生成范围、未读来源和关联线索，可从显式选中片段或草稿绑定的已确认基线补生成；保留旧候选和草稿，防止同基线跨草稿及往返时的迟到响应，不自动关联或入库。契约见 API V2.86、PRD V1.84、设计 V1.26；无新增 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。隔离验证见文末；未提交、推送、部署或运行真实模型评测。）
@@ -331,7 +333,7 @@ main（保护，仅 PR 合入）
 1. **一模块一分支**（或一 Task 一分支）。Agent、前端、Worker 不要堆在同一条长期分支上。  
 2. 从最新 `origin/main` 拉出：`git fetch origin && git checkout -b feat/agent-xxx origin/main`。  
 3. 推送功能分支：`git push -u origin HEAD`。合入用 **Pull Request**，禁止把功能分支 `push --force` 到 `main`。  
-4. **仅 `push main` 自动触发 GitHub Actions CI/CD，纯说明文档除外**。功能分支和 Pull Request 不运行 Actions；代码提交、开 PR、合入前按 §2.1 完成本地门禁，文档按下述例外自检。
+4. **功能分支直接推送不跑 Actions；PR 按路径运行适用检查，生产只跟 `main`**。应用 CI 与评测工具离线检查独立；提交、开 PR、合入前按 §2.1 及 §3.2 完成本地门禁。
 5. 允许直接在 `main` 的例外：**无代码、无迁移**的错别字级文档（仍建议开 `docs/` 分支）。契约变更（API.md / PRD / Agent 说明书）按模块开 `docs/` 分支。  
 6. 合并后删除远程功能分支，不在本地长期占用 `main` 做开发。
 
@@ -357,8 +359,9 @@ main（保护，仅 PR 合入）
 ## 4. 自动部署与 CI/CD (CI/CD & DevOps)
 
 ```text
-功能分支 Push / Pull Request ──► 不触发 GitHub Actions（本地完成构建、自检、测试）
-push main ──► CI 与 Deploy 各自按路径触发（纯说明文档跳过）
+功能分支 Push    ──► 不触发 GitHub Actions
+Pull Request    ──► 按路径运行应用 CI 和/或 Agent Eval Offline，不发布
+push main       ──► 按路径运行应用 CI；成功后才触发 Deploy 规划
                   │ Plan：对比上次成功部署提交，计算需要重建的服务
                   │ Build：GitHub Runner 构建镜像并推送 GHCR（ghcr.io/rue1218/ai-eval-platform-<服务>:<提交>）
                   ▼
@@ -368,7 +371,7 @@ push main ──► CI 与 Deploy 各自按路径触发（纯说明文档跳过�
              deploy.sh：reset 到精确提交 → 仅拉取变化服务镜像（并发上限 DEPLOY_PULL_PARALLEL=2）→ 滚动替换
 ```
 
-**生产只跟 `main`。** 功能分支与 Pull Request 不自动触发 GitHub Actions；`push main` 按路径过滤运行 CI/CD。Deploy 保留 `main` 上的手动触发入口。
+**生产只跟 `main`。** 应用 `CI` 按路径在 PR 和主干运行；`Deploy` 自动入口只接受本仓库主干推送成功的应用 CI。手动入口可使用成功主干 CI 的同一提交或之后逐提交仅改离线工具及说明文档的目标，目标需在该主干历史上；显式 `force_redeploy` 才全量构建并重建运行中的业务服务。`tools/agent-eval/**` 及其独立工作流单改时仅走离线评测，不触发应用 CI 或常规备用发布巡检；混有应用差异时仍走应用门禁。纯说明文档按既有路径规则跳过，运行时提示词不按说明文档处理。
 
 **增量部署单一事实源**：Actions 和服务器统一调用 `deploy/plan_services.py`，对比上次成功部署与目标提交（包含失败轮次的累积改动）。按 Dockerfile 的 COPY/ADD 输入选择服务；`backend/*_mcp/Dockerfile` 自动发现工具。取消 runner 常驻构建、部署脚本改动强制构建全部 MCP。无变化服务复用上次成功镜像；首次部署/基准丢失或 Compose 构建输入变化时保守全量构建。不得把运行时 Markdown 提示词误当纯说明文档过滤。
 
@@ -494,7 +497,7 @@ except AppError as exc:
 1. **先查后改、先开分支**：查阅 PRD、API.md、Agent 开发文档；从 `origin/main` 拉出 `<type>/<scope>-简述` 再写代码；
 2. **中文注释**：编写规范的中文 docstring 与代码注释；
 3. **本地先构建与自检**：代码提交前执行 §2.1 的门禁命令；纯说明文档与部署配置按 §3.2 的例外验证，禁止为纯说明文档运行应用构建；
-4. **规范中文提交**：严格采用 `<type>(<scope>): <中文描述>` 格式在**功能分支**上原子化提交；需要评审时可开 PR，但 PR 不运行 GitHub Actions；
+4. **规范中文提交**：严格采用 `<type>(<scope>): <中文描述>` 格式在**功能分支**上原子化提交；开 PR 后核对当前头提交适用的路径检查；
 5. **监控部署**：`push main` 后关注 GitHub Actions CI/CD 流水线，异常时按 SOP 处置。
 
 ## V2.58 修改代码文件与作用清单（2026-12-02）
@@ -716,3 +719,13 @@ except AppError as exc:
 - `frontend/index.html`：移除未进入设计令牌的 Google Fonts 阻塞样式，正文继续使用系统字体栈。
 - `backend/api/tests/test_auth.py`、`frontend/tests/entryShell.test.mjs`、`frontend/tests/e2e/loginFlow.spec.ts`：持久/会话 Cookie、单次回车、记住用户名与入口页字体回归。
 - API V2.87、PRD V1.85 与本指南：同步登录契约。无新路径、数据库迁移或运行时 Skill/MCP 改动，不改生产配置、凭据或业务数据。
+
+## V2.74 试点手册与离线门禁修改文件与作用清单（2026-12-07）
+
+- `.github/workflows/{agent-eval,ci,deploy}.yml`、`deploy/{manual_ci_gate.py,last_deployment.cjs}` 和部署测试：评测工具 PR 与主干离线检查；自动发布核对同仓库主干推送的成功应用 CI，手动发布逐提交核验可忽略路径；构建基准只采用实际成功部署作业记录的目标，旧记录或结果不明时保守全量构建。
+- `deploy/auto-deploy-watch.sh` 与 `deploy/tests/test_plan_services.py`：已有真实成功基准时跳过只改评测工具或说明文档的累计差异；保留强制模式及混有运行时内容的累计处理。以真实临时 Git 仓库验证。
+- `deploy/{deploy.sh,plan_services.py,compose-update.sh}`：CI 与服务器共用可选全量恢复计划；重建选定业务容器时不因依赖重建数据库，停止或暂停服务仍保留原状态。
+- `tools/agent-eval/{agent_eval/jobs,agent_eval/quality,agent_eval/review,synthetic_pilot}.py` 及测试：仅公开契约错误码，拒绝非文本业务字段，异常模型元数据保留未知；人工汇总区分单侧事实和同作业双侧完整、分项人工核对后的配对计数。
+- [用例质量试点手册](docs/AI测试与评估平台-用例质量试点手册.md) 与部署说明：交付运行方法、真实试点前置条件和人工口径。无业务/迁移变更；未执行真实质量基线、远端 CI 或部署。
+
+最终隔离验证：Python 3.12 离线评测 17/17、部署单测 57/57；修改文件 Ruff、部署脚本 Shell 语法、工作流 YAML 与路径分流静态检查、迁移唯一 head 和空白检查通过。合成演练与人工汇总使用内存夹具，手动部署基准与强制重建使用临时 Git 仓库及模拟 Docker，未登录、访问平台或调用真实模型；该记录为提交前的隔离验证；真实样本和模型质量尚未验证。

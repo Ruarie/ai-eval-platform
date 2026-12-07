@@ -15,6 +15,13 @@ BRANCH=${BRANCH:-main}
 DEPLOY_COMMIT=${DEPLOY_COMMIT:-}
 # CI 传入上次成功部署的提交，用于只构建真正发生变化的服务。
 DEPLOY_BASE_COMMIT=${DEPLOY_BASE_COMMIT:-}
+# 仅显式选择时全量构建并重新创建运行中的业务容器。
+FORCE_REDEPLOY=${FORCE_REDEPLOY:-0}
+if [[ "$FORCE_REDEPLOY" != "0" && "$FORCE_REDEPLOY" != "1" ]]; then
+    echo "错误：FORCE_REDEPLOY 必须为 0 或 1" >&2
+    exit 1
+fi
+export FORCE_REDEPLOY
 # CI 构建完成后传入 GHCR 镜像前缀与短期令牌；手动部署未传入时仍保留本机构建能力。
 IMAGE_PREFIX=${IMAGE_PREFIX:-}
 IMAGE_TAG=${IMAGE_TAG:-}
@@ -489,19 +496,15 @@ else
         bash "$APP_DIR/deploy/gen-selfsigned.sh" \
             || echo "警告：自签证书生成失败，HTTPS 入口可能不可用"
     fi
-    UP_ARGS=(--no-build --remove-orphans)
-    if [ -z "$IMAGE_PREFIX" ] && [ "${#BUILD_SERVICES[@]}" -gt 0 ]; then
-        # 本地构建路径（手动部署回退）：镜像名固定不变（ai-eval-platform-api 等），
-        # compose 判定容器 config 未变时不 recreate，新代码将不生效（历史事故：
-        # api 容器长期跑 2 天前旧镜像）。强制重建以加载本次构建产物。
-        UP_ARGS+=(--force-recreate)
-        echo "==> 本地构建路径：强制重建 ${DEPLOY_SERVICES[*]} 以加载新镜像"
-    fi
-    if ! docker compose up -d "${UP_ARGS[@]}" "${DEPLOY_SERVICES[@]}"; then
+    if ! BUILD_COUNT="${#BUILD_SERVICES[@]}" bash deploy/compose-update.sh "${DEPLOY_SERVICES[@]}"; then
         echo "警告：业务服务平滑更新异常，尝试安全按序自愈拉起：${DEPLOY_SERVICES[*]}"
         # PostgreSQL 已独立验证健康，自愈阶段只处理本次计划更新的业务应用。
         docker compose stop "${DEPLOY_SERVICES[@]}" 2>/dev/null || true
-        docker compose up -d --no-build "${DEPLOY_SERVICES[@]}"
+        if [ "$FORCE_REDEPLOY" = "1" ]; then
+            docker compose up -d --no-build --no-deps "${DEPLOY_SERVICES[@]}"
+        else
+            docker compose up -d --no-build "${DEPLOY_SERVICES[@]}"
+        fi
     fi
 fi
 

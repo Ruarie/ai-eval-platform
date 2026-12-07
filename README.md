@@ -193,7 +193,7 @@ npm run build
 
 ## 部署说明
 
-生产环境使用 Docker Compose。代码推送到 `main` 后，CI/CD 会按路径和 Dockerfile 输入决定是否构建、构建哪些镜像；纯说明文档提交会跳过构建与部署。
+生产环境使用 Docker Compose。PR 按变更路径运行检查；主干应用 CI 成功后，Deploy 按 Dockerfile 输入规划镜像。纯说明文档跳过应用构建；`tools/agent-eval` 单独变更仅运行离线评测，不发布应用。
 
 当 GitHub Actions 不可用时，服务器可以使用备用巡检在本地增量构建。详细配置、密钥要求、回滚和故障排查见 [备用自动部署方案](docs/AI测试与评估平台-备用自动部署方案.md) 与 [AGENTS.md](AGENTS.md)。
 
@@ -213,6 +213,7 @@ bash deploy/auto-deploy-watch.sh --force
 - [LightRAG 接入技术方案](docs/AI测试与评估平台-LightRAG接入技术方案.md)
 - [备用自动部署方案](docs/AI测试与评估平台-备用自动部署方案.md)
 - [代码质量报告](docs/AI测试与评估平台-代码质量报告.md)
+- [用例质量试点手册](docs/AI测试与评估平台-用例质量试点手册.md)
 - [开发计划](https://github.com/Rue1218/ai-eval-platform/blob/45a7f49260c37b986d19c3b880e5d2d9cf1a1692/docs/AI%E6%B5%8B%E8%AF%95%E4%B8%8E%E8%AF%84%E4%BC%B0%E5%B9%B3%E5%8F%B0-%E5%BC%80%E5%8F%91%E8%AE%A1%E5%88%92.md)
 
 ## 贡献约定
