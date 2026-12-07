@@ -105,7 +105,9 @@ def score_cases(
     actionable = actionable_count / total
     strategy = _strategy_fit(cases, weights)
     checks = selfcheck(cases, weights=weights, source_text=source_text)
-    review = 1.0 if not checks else 0.0
+    # 质量提示是 warning，不把结构分打成零；只有策略/P0 等 error 才压低本轮结构分。
+    blocking = [check for check in checks if check.get("level") == "error"]
+    review = 1.0 if not blocking else 0.0
     dimensions = {
         "complete": round(complete, 3),
         "actionable": round(actionable, 3),
@@ -120,9 +122,9 @@ def score_cases(
         issues.append(f"字段完整度 {complete:.0%}")
     if actionable < 0.8:
         issues.append(f"仅 {actionable_count}/{total} 条步骤可执行且预期可观察")
-    issues.extend(check["message"] for check in checks)
+    issues.extend(check["message"] for check in blocking)
     # error 级自检表示还不能当作成品，不能靠其余维度把等级维持在 A。
-    if any(check.get("level") == "error" for check in checks):
+    if blocking:
         score = min(score, 84.9)
     grade = "A" if score >= 85 else "B" if score >= 70 else "C" if score >= 55 else "D"
     return {

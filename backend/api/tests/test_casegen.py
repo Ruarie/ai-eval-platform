@@ -656,3 +656,163 @@ def test_build_prompts_focus_limits_batch_scope():
     _, user = casegen.build_prompts(source, 5, focus=["FR-002 注册"])
     assert "本批只负责以下条目" in user and "FR-002 注册" in user
     assert "- FR-001" not in user
+
+
+def _branch(name: str, **extra) -> dict:
+    """构造一条结构完整的用例，缺省策略不触发自检红字。"""
+    case = {
+        "name": name,
+        "strategy": "正向",
+        "priority": "HX",
+        "module": "报销",
+        "feature_point": extra.pop("feature_point", name),
+        "steps": "1. 打开页面\n2. 提交",
+        "expected": "提交成功",
+    }
+    case.update(extra)
+    return case
+
+
+def test_prepare_generated_cases_drops_wording_duplicates_and_warns():
+    """同一分支只改日期和按钮名称时去掉后一条，并留下 warning，不升成入库错误。"""
+    feature = "开票日期不得晚于报销提交日，也不得早于出差开始日期前 7 天"
+    first = _branch(
+        "开票日期晚于报销提交日时校验失败",
+        strategy="反向", priority="YC", feature_point=feature,
+        steps="1. 上传开票日期为2024-06-21的发票\n2. 点击发票校验",
+        expected="校验失败，提示「开票日期不得晚于报销提交日」，发票未保存",
+    )
+    second = _branch(
+        "开票日期晚于报销提交日时拒绝提交",
+        strategy="反向", priority="YC", feature_point=feature,
+        steps="1. 录入发票，开票日期填写2024-03-21\n2. 点击提交报销单",
+        expected="提交被拒绝，提示开票日期不得晚于报销提交日",
+    )
+    kept, checks, dropped = casegen.prepare_generated_cases(
+        [first, second, _branch("核心登录成功", expected="登录成功并进入首页")],
+        10,
+        weights={"positive": 50, "negative": 50},
+    )
+    assert [item["name"] for item in kept] == [
+        "开票日期晚于报销提交日时校验失败", "核心登录成功",
+    ]
+    assert dropped["dropped_wording_duplicate"] == 1
+    assert dropped["dropped_duplicate"] == 0
+    wording = next(item for item in checks if item["code"] == "wording_duplicate_reduced")
+    assert wording["level"] == "warning"
+    assert all(item["level"] != "error" for item in checks)
+
+
+def test_reduce_wording_duplicates_keeps_real_branch_differences():
+    """比较关系、关键数字、互斥动作、英文大小写和内部空格都不是措辞重复。"""
+    items = [
+        _branch("结束日期晚于开始日期时提交成功", expected="提交成功，状态为已提交"),
+        _branch("结束日期早于开始日期时提交被拒绝", strategy="反向", priority="YC",
+                expected="提交失败，提示结束日期不得早于开始日期"),
+        _branch("出差结束后第 15 个自然日提交报销单成功", expected="提交成功"),
+        _branch("出差结束后第 16 个自然日提交被拒绝", strategy="反向", priority="YC",
+                expected="提交被拒绝，提示已超过期限"),
+        _branch("待审批单据操作记录", strategy="状态迁移",
+                steps="1. 打开待审批单据\n2. 点击同意", expected="状态变为已通过"),
+        _branch("待审批单据操作记录", strategy="状态迁移",
+                steps="1. 打开待审批单据\n2. 点击撤回", expected="状态变为已撤回"),
+        _branch("FR-301 用户名边界校验", strategy="反向", priority="YC",
+                steps='1. 输入用户名 "Admin"\n2. 登录', expected="返回 400 且登录被拒绝"),
+        _branch("FR-301 用户名边界校验", strategy="反向", priority="YC",
+                steps='1. 输入用户名 "admin"\n2. 登录', expected="返回 400 且登录被拒绝"),
+        _branch("FR-301 输入含内部空格", strategy="反向", priority="YC",
+                steps='1. 输入 "a b"\n2. 搜索', expected="返回 400 且搜索被拒绝"),
+        _branch("FR-301 输入含内部空格", strategy="反向", priority="YC",
+                steps='1. 输入 "ab"\n2. 搜索', expected="返回 400 且搜索被拒绝"),
+    ]
+    kept, dropped = casegen.reduce_wording_duplicates(items)
+    assert dropped == 0
+    assert len(kept) == len(items)
+
+
+def test_quality_warnings_flag_contradiction_gap_and_invented_constraint():
+    """天数矛盾、缺必填分支、普通发票税号和臆造节点都只作提示。"""
+    source = (
+        "员工起草出差申请，字段包含：目的地、开始日期、结束日期、费用承担部门。"
+        "发票可为增值税普通发票/增值税专用发票。增值税专用发票必须填写税号。"
+        "付款成功后生成凭证号，格式为 PZ-YYYYMMDD-6 位流水。"
+    )
+    cases = [
+        _branch(
+            "跨自然年单日边界出差天数计算为 1 天",
+            strategy="边界", priority="BJ",
+            steps="1. 填写开始日期为 2024-12-31\n2. 填写结束日期为 2025-01-01\n3. 点击提交",
+            expected="提交成功，系统显示出差天数为 2 天",
+        ),
+        _branch(
+            "超支后再次进入财务初审",
+            steps="1. 填写超支原因\n2. 点击提交\n3. 查看审批流",
+            expected="审批流显示「财务初审（超支复核）」节点，状态为审批中",
+        ),
+        _branch(
+            "同日凭证流水用尽后的边界",
+            strategy="边界", priority="BJ",
+            precondition="当日已生成流水号 000001 至 999999 中的多笔凭证",
+            steps="1. 执行付款成功\n2. 查看新凭证号",
+            expected="凭证号仍为 6 位流水",
+        ),
+        _branch("核心登录成功", expected="登录成功并进入首页"),
+        _branch("密码错误被拒绝", strategy="反向", priority="YC",
+                expected="提示密码错误，登录失败", steps="1. 输入错误密码\n2. 点击登录"),
+    ]
+    warnings = {item["code"]: item for item in casegen.quality_warnings(cases, source)}
+    assert warnings["inconsistent_case"]["level"] == "warning"
+    assert "1天" in warnings["inconsistent_case"]["message"].replace(" ", "")
+    assert "2天" in warnings["inconsistent_case"]["message"].replace(" ", "")
+    assert "超支复核" in warnings["invented_constraint"]["message"]
+    assert "流水" in warnings["invented_constraint"]["message"]
+    assert "目的地" in warnings["requirement_branch_gap"]["message"]
+    assert "增值税普通发票" in warnings["requirement_branch_gap"]["message"]
+    covered = cases + [
+        _branch("目的地留空时提交被拒绝", strategy="反向", priority="YC",
+                steps="1. 目的地留空\n2. 点击提交", expected="提交失败，提示目的地为必填"),
+        _branch("普通发票不填写税号时允许保存", strategy="反向", priority="FHX",
+                steps="1. 上传增值税普通发票\n2. 税号留空并保存",
+                expected="保存成功，普通发票不强制填写税号"),
+    ]
+    gap_codes = {item["code"] for item in casegen.quality_warnings(covered, source)}
+    assert "requirement_branch_gap" not in gap_codes
+
+
+def test_near_duplicate_tax_id_cases_are_flagged_not_deleted():
+    """18 位税号的两种写法保留给人工看，但自检要指出来。"""
+    feature = "增值税专用发票必须填写税号，税号为 15、17、18 或 20 位数字/大写字母"
+    items = [
+        _branch("专用发票填写18位数字大写字母税号校验通过", feature_point=feature,
+                steps="1. 上传专用发票\n2. 填写18位税号\n3. 点击校验", expected="校验通过，发票保存成功"),
+        _branch("增值税专用发票填写 18 位合法税号时校验通过", feature_point=feature,
+                steps="1. 填写 18 位税号\n2. 点击提交", expected="税号校验通过，报销单提交成功"),
+    ]
+    kept, dropped = casegen.reduce_wording_duplicates(items)
+    assert dropped == 0 and len(kept) == 2
+    warnings = casegen.quality_warnings(items)
+    assert warnings[0]["code"] == "near_duplicate"
+    assert warnings[0]["level"] == "warning"
+
+
+def test_build_prompts_states_consistency_and_branch_limits():
+    """生成提示要约束矛盾数字、臆造节点和必填/例外分支，而不是只要求凑满条数。"""
+    system, user = casegen.build_prompts("字段包含：目的地。增值税专用发票必须填写税号。", 12)
+    assert "同一测试分支只保留一条" in system
+    assert "必须使用同一套数字" in system
+    assert "流水号已全部占用" in system
+    assert "留空并预期被拒绝" in system
+    assert "自相矛盾" in user
+    review, _prompt = casegen.build_review_prompt("增值税专用发票必须填写税号", [{
+        "name": "税号通过", "steps": "1. 填写税号", "expected": "校验通过",
+    }])
+    assert "互相矛盾" in review
+    assert "不强制" in review or "某一类对象" in review
+
+
+def test_real_30_case_golden_is_not_flagged_by_quality_warnings():
+    """真实 30 条样本没有这些质量问题，不能被新提示误伤。"""
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "casegen_branch_golden.json").read_text(encoding="utf-8"))
+    kept, dropped = casegen.reduce_wording_duplicates(fixture["cases"])
+    assert dropped == 0 and len(kept) == 30
+    assert casegen.quality_warnings(fixture["cases"], fixture["source_text"]) == []

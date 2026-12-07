@@ -785,7 +785,7 @@
               需求超过 20000 字符，仅前 20000 字符参与生成；未读取部分可在下方补选原文。
             </p>
             <p v-if="aiDroppedTotal" class="candidate-notice check-warning">
-              按所选策略整理：<template v-if="aiGen.droppedDuplicate">完全相同用例去重 {{ aiGen.droppedDuplicate }} 条，</template>策略不匹配丢弃 {{ aiGen.droppedUnknown }} 条，超出配额丢弃 {{ aiGen.droppedOverQuota }} 条。
+              按所选策略整理：<template v-if="aiGen.droppedDuplicate">完全相同用例去重 {{ aiGen.droppedDuplicate }} 条，</template><template v-if="aiGen.droppedWording">仅措辞不同的近似重复整理 {{ aiGen.droppedWording }} 条，</template>策略不匹配丢弃 {{ aiGen.droppedUnknown }} 条，超出配额丢弃 {{ aiGen.droppedOverQuota }} 条。
             </p>
             <p v-for="check in aiGen.checks" :key="check.code" class="candidate-notice" :class="`check-${check.level}`">{{ check.message }}</p>
           </div>
@@ -2407,6 +2407,7 @@ const aiGen = ref({
   droppedUnknown: 0,
   droppedOverQuota: 0,
   droppedDuplicate: 0,
+  droppedWording: 0,
   // 需求覆盖自检按需触发（额外一次模型调用），结果只做提示
   coverage: null as CaseCoverageResult | null,
   coverageLoading: false,
@@ -2426,7 +2427,7 @@ const DIMENSION_LABELS: Record<string, string> = {
 
 const presetOptions = computed(() => PRD_PRESETS.map(p => ({ label: `${p.name} · ${p.desc.slice(0, 30)}...`, value: p.desc })))
 const aiSelectedCount = computed(() => aiGen.value.candidates.filter(c => c.selected).length)
-const aiDroppedTotal = computed(() => aiGen.value.droppedUnknown + aiGen.value.droppedOverQuota + aiGen.value.droppedDuplicate)
+const aiDroppedTotal = computed(() => aiGen.value.droppedUnknown + aiGen.value.droppedOverQuota + aiGen.value.droppedDuplicate + aiGen.value.droppedWording)
 const strategyWeightTotal = computed(() => Object.values(aiGen.value.strategyWeights).reduce((sum, weight) => sum + Number(weight || 0), 0))
 const strategyWeightsValid = computed(() => Object.values(aiGen.value.strategyWeights).every(weight => Number.isInteger(weight) && weight >= 0 && weight <= 100)
   && strategyWeightTotal.value === 100)
@@ -2542,6 +2543,7 @@ function resumeRecordedJob(job: CaseAiJobDetail) {
     aiGen.value.droppedUnknown = result.dropped?.dropped_unknown_strategy || 0
     aiGen.value.droppedOverQuota = result.dropped?.dropped_over_quota || 0
     aiGen.value.droppedDuplicate = result.dropped?.dropped_duplicate || 0
+    aiGen.value.droppedWording = result.dropped?.dropped_wording_duplicate || 0
     aiGen.value.candidates = job.kind === 'generate' ? casesToCandidates(result.items!) : []
     aiGen.value.comparison = job.kind === 'compare'
       ? { jobId: job.job_id, sourceTruncated: aiGen.value.sourceTruncated, runs: result.runs!, comparison: result.comparison! }
@@ -2704,6 +2706,7 @@ function adoptCompareRun(index: number, replaceExisting = false) {
   aiGen.value.droppedUnknown = run.dropped?.dropped_unknown_strategy || 0
   aiGen.value.droppedOverQuota = run.dropped?.dropped_over_quota || 0
   aiGen.value.droppedDuplicate = run.dropped?.dropped_duplicate || 0
+  aiGen.value.droppedWording = run.dropped?.dropped_wording_duplicate || 0
   aiGen.value.coverage = null
   aiGen.value.candidates = candidates
   aiGen.value.sourceTruncated = aiGen.value.comparison?.sourceTruncated || false
@@ -2797,6 +2800,7 @@ async function runAiGenerateCases(replaceExisting = false) {
     aiGen.value.droppedUnknown = generatedResult?.dropped.dropped_unknown_strategy || 0
     aiGen.value.droppedOverQuota = generatedResult?.dropped.dropped_over_quota || 0
     aiGen.value.droppedDuplicate = generatedResult?.dropped.dropped_duplicate || 0
+    aiGen.value.droppedWording = generatedResult?.dropped.dropped_wording_duplicate || 0
     aiGen.value.coverage = null
     aiGen.value.comparison = null
     aiGen.value.comparisonInput = null
@@ -2849,7 +2853,7 @@ async function runCandidateSupplement(text: string, target?: { setId: string; ba
       state.sourceJobId = result.jobId || ''
       state.sourceTruncated = result.sourceTruncated
       state.checks = []
-      state.droppedUnknown = state.droppedOverQuota = state.droppedDuplicate = 0
+      state.droppedUnknown = state.droppedOverQuota = state.droppedDuplicate = state.droppedWording = 0
       coverageOpen.value = false
       state.show = true
       state.step = 2

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
 
 # ─── 规模与配比口径（PRD 5.4.1） ───
 TARGET_COUNT = 45  # 目标条数：中等复杂度
@@ -490,6 +491,14 @@ def build_prompts(
         "不得只写「正常」「成功」。"
         "生成后自检：逐个模块核对是否有对应用例，缺失的模块必须补齐再输出。"
         "不同用例的 name 与 feature_point 不得只是同一规则的改写。"
+        "同一测试分支只保留一条：只改措辞、样例日期、样例金额或按钮名称，"
+        "而比较关系、关键数字、角色和成败相同的，不要再写第二条。"
+        "每条用例的 name、steps 与 expected 必须使用同一套数字和同一成败；"
+        "按自然日计算天数时含首尾，标题写几天，预期就必须写几天。"
+        "不要发明需求原文没有的审批节点、复核岗、角色，也不要写「流水号已全部占用」这类难以构造的前提；"
+        "阈值、状态名和提示文案沿用原文。"
+        "需求用「必须/不得」只约束某一类对象时，补一条同类其他对象不受该约束的用例；"
+        "原文列出的必填字段，至少写一条将该字段留空并预期被拒绝的分支。"
         "同一需求编号下不同角色、状态、输入、预期或策略是不同测试分支，须分别保留。"
         "不要输出 id、case_set_id、mapped、pending_complete、extras、sort_order。"
         "需求未给出确定预期时不要编造；expected 留空，并在 test_type 标记“待澄清”。"
@@ -531,7 +540,9 @@ def build_prompts(
         )
     user = (
         f"请按以下策略配比生成不超过 {target_count} 条测试用例：{ratio_desc}。\n"
-        "每条需求规则都要落到用例上，不要用多条近似用例重复同一规则。\n\n"
+        "每条需求规则都要落到用例上。同一分支不要换措辞重复；"
+        "不同比较关系、角色、状态和关键数字要分开。"
+        "输出前核对标题、步骤和预期是否自相矛盾，并删掉需求没写的节点。\n\n"
         f"需求文档：\n{source_text}{rule_block}"
     )
     return system, user
@@ -770,10 +781,14 @@ def build_review_prompt(
     system = (
         "你是资深测试评审专家，负责评审一份已生成的测试用例集。"
         "从四个维度打分（0–100）并给出可执行的问题清单：\n"
-        "1. coverage 覆盖度：需求里明确的功能点、业务规则、异常分支是否有对应用例；\n"
+        "1. coverage 覆盖度：需求里明确的功能点、业务规则、异常分支是否有对应用例；"
+        "原文没有的审批节点、复核岗或难以构造的前提算臆造，不算需求覆盖；"
+        "只约束某一类对象的「必须/不得」，要看同类其他对象是否被单独覆盖；\n"
         "2. executability 可执行性：步骤是否可操作（含前置数据）、预期是否含可判定信号"
-        "（文案/状态码/字段值/数量/时序），是否出现「正常」「成功」这类无法判定的写法；\n"
-        "3. dedup 去重与冗余：是否存在同一规则换个说法的重复用例、为凑数的低价值用例；\n"
+        "（文案/状态码/字段值/数量/时序），是否出现「正常」「成功」这类无法判定的写法；"
+        "同一条用例的标题、步骤和预期若在天数、金额、笔数或通过/拒绝上互相矛盾，必须指出；\n"
+        "3. dedup 去重与冗余：是否存在同一规则换个说法的重复用例、为凑数的低价值用例；"
+        "只改措辞、样例日期或按钮名称而比较关系和成败相同的，算重复。\n"
         "4. distribution 策略分布：正向/反向/边界/等价类/状态迁移/场景是否失衡，"
         "边界与异常是否明显偏少。\n"
         "只针对给定的需求与用例判断，不要臆造需求中不存在的内容；措辞不同不算缺失。\n"
@@ -993,6 +1008,413 @@ def missing_p0_ids(source_text: str, cases: list[dict]) -> list[str]:
     return missing
 
 
+# 比较关系按长词优先抹掉，避免「不超过」再被看成「超过」。
+_RELATIONS = (
+    "不超过", "不低于", "不高于", "不等于", "不包含", "早于", "晚于",
+    "超过", "大于", "小于", "等于", "至少", "至多", "恰好", "恰为", "包含", "为空",
+)
+# 这些动作不同就不是同一分支。成败词先剥离，避免「拒绝提交」挡住真正的操作差异。
+_EXCLUSIVE_ACTIONS = ("不同意", "作废", "撤回", "驳回", "锁定", "解锁", "删除", "同意")
+_OUTCOME_WORD = re.compile(
+    r"(?:校验|提交|保存|上传|申请|付款)?(?<![不未])"
+    r"(?:失败|被拒绝|拒绝提交|拒绝|不通过|未通过|被拦截|成功|通过|允许保存|允许提交|允许)"
+)
+_FAIL_MARK = re.compile(r"失败|拒绝|不允许|无权|不通过|未通过|被拦截|禁止|失效")
+# 「未提交成功」里「成功」前面是「交」，单字否定看不住，要挡住紧邻的否定前缀。
+_PASS_MARK = re.compile(r"(?<!不)(?<!未)(?<!未提交)(?<!不提交)(?<!未能)(?:成功|通过|允许)")
+# 日期后的空白不能吃掉换行，否则下一步的编号会粘进日期里。
+_DATE_TOKEN = re.compile(
+    r"(20\d{2})[ \t]*[-/.年][ \t]*(\d{1,2})[ \t]*[-/.月][ \t]*(\d{1,2})(?:[ \t]*日)?"
+)
+# 「1. 」是步骤序号。「100.00」的小数点后面不是空白，不能当成序号删掉。
+_STEP_MARK = re.compile(r"(?:(?<=^)|(?<=\s))\d+[.、．)](?=\s)")
+_CLOCK_TOKEN = re.compile(r"\d{1,2}:\d{2}(?::\d{2})?")
+_STEP_INDEX = re.compile(r"(?m)^\s*\d+[.、．)]\s*")
+_QUOTED = re.compile(r"「([^」]{1,80})」|\"([^\"]{1,80})\"")
+_RESULT_QTY = re.compile(
+    r"(?:计算出差天数为|出差天数为|显示(?:出差)?天数为|天数(?:计算)?为|计算为|合计为|金额为|(?<![作])为)"
+    r"\s*(\d+(?:\.\d+)?)\s*(天|小时|元)"
+)
+_QUALIFIER = re.compile(r"（([^）]{2,24})）")
+_QUALIFIER_HINT = re.compile(r"复核|加签|节点|专审|特批")
+_EXHAUSTED_SERIAL = re.compile(r"00000\d\s*[至到~\-—]+\s*999999|流水号已全部|全部占用|均已用完")
+_FIELD_LIST = re.compile(r"字段(?:包含|包括|有)\s*[:：]\s*([^。\n]{4,160})")
+_OMISSION = re.compile(r"未填|留空|为空|不填|未录入|缺少|缺填|不填写|未填写")
+_RELAX = re.compile(r"不强制|不必|无需|可以不|可不|不要求|允许不|不用|不必填|可以留空|允许为空|不校验|不限制")
+_MUST = re.compile(r"([^，。；\n|｜]{0,40})必须([^，。；\n|｜]{1,40})")
+_SLASH_GROUP = re.compile(r"([\u4e00-\u9fffA-Za-z0-9]{2,24}(?:[/／][\u4e00-\u9fffA-Za-z0-9]{2,24})+)")
+_LATIN_FORM = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:[ \t]+[A-Za-z0-9_]+)*")
+
+
+def _jaccard(left: set[str], right: set[str]) -> float:
+    """两个词袋的 Jaccard 相似度；任一侧为空时视为不像。"""
+    if not left or not right:
+        return 0.0
+    return len(left & right) / len(left | right)
+
+
+def _marked_terms(text: str, words: tuple[str, ...]) -> frozenset[str]:
+    """按长词优先抽取比较关系或互斥动作，抽走后不再重复命中短词。"""
+    remaining = text
+    found: list[str] = []
+    for word in sorted(words, key=len, reverse=True):
+        if word and word in remaining:
+            found.append("驳回" if word == "不同意" else word)
+            remaining = remaining.replace(word, "")
+    return frozenset(found)
+
+
+def _skeleton(name: str) -> str:
+    """去掉样例日期、成败措辞和标点，保留区分分支的比较关系和数字。
+
+    英文大小写与英文内部空格保留：``Admin`` 和 ``admin``、``a b`` 和 ``ab``
+    仍可能是不同输入边界，不能在这里被收成同一个指纹。
+    """
+    text = _DATE_TOKEN.sub("", name)
+    text = _CLOCK_TOKEN.sub("", text)
+    text = _OUTCOME_WORD.sub("", text)
+    text = re.sub(r"(?<![A-Za-z0-9])\s+|\s+(?![A-Za-z0-9])", "", text)
+    text = re.sub(r"[，。；、,.!！?？:：\"“”'‘’（）()\[\]【】《》<>]", "", text)
+    return text.strip()
+
+
+def _significant_numbers(text: str) -> tuple[str, ...]:
+    """抽出步骤编号和日期之外的数字，用来区分 15 天与 16 天、100 元与 150 元。"""
+    scrubbed = _STEP_INDEX.sub("", text)
+    scrubbed = _STEP_MARK.sub(" ", scrubbed)
+    scrubbed = _DATE_TOKEN.sub(" ", scrubbed)
+    scrubbed = _CLOCK_TOKEN.sub(" ", scrubbed)
+    values: list[str] = []
+    for raw in re.findall(r"\d+(?:\.\d+)?", scrubbed):
+        if "." in raw:
+            raw = raw.rstrip("0").rstrip(".") or "0"
+        values.append(raw)
+    unique = sorted(set(values), key=lambda item: (float(item), item))
+    return tuple(unique)
+
+
+def _quoted_texts(text: str) -> tuple[str, ...]:
+    """收集提示文案。两侧都写了不同文案时，不应当成同一条预期。"""
+    found = [left or right for left, right in _QUOTED.findall(text)]
+    return tuple(sorted(part.strip() for part in found if part.strip()))
+
+
+def _polarity(text: str) -> str:
+    """判断标题和预期整体是通过、拒绝，还是两种结果都写到了。"""
+    failed = _FAIL_MARK.search(text) is not None
+    passed = _PASS_MARK.search(text) is not None
+    if failed and passed:
+        return "mixed"
+    if failed:
+        return "fail"
+    if passed:
+        return "pass"
+    return "unknown"
+
+
+def _case_blob(case: dict) -> str:
+    return "\n".join(str(case.get(key) or "") for key in ("name", "precondition", "steps", "expected", "feature_point"))
+
+
+def _quality_view(case: dict) -> dict | None:
+    """抽取一条用例的分支指纹。标题太短时无法判断，调用方保留原条目。"""
+    name = str(case.get("name") or "").strip()
+    skeleton = _skeleton(name)
+    if len(skeleton) < 8:
+        return None
+    blob = _case_blob(case)
+    # 测试点常整段复制规则，里面的阈值不能把不同分支收成同一个数字指纹。
+    branch_text = "\n".join(str(case.get(key) or "") for key in ("name", "precondition", "steps", "expected"))
+    action_text = _OUTCOME_WORD.sub("", f"{name}\n{case.get('steps') or ''}")
+    return {
+        "skeleton": skeleton,
+        "polarity": _polarity(f"{name}\n{case.get('expected') or ''}"),
+        "numbers": _significant_numbers(branch_text),
+        "relations": _marked_terms(name, _RELATIONS),
+        "latin": tuple(_LATIN_FORM.findall(blob)),
+        "quotes": _quoted_texts(blob),
+        "actions": _marked_terms(action_text, _EXCLUSIVE_ACTIONS),
+        "ids": case_requirement_ids(case),
+        "feature": _skeleton(str(case.get("feature_point") or "")),
+    }
+
+
+def _same_branch(left: dict, right: dict) -> bool:
+    """比较关系、关键数字、英文输入、需求编号或互斥动作不同，就不是同一分支。"""
+    if left["polarity"] != right["polarity"]:
+        return False
+    if left["numbers"] != right["numbers"] or left["relations"] != right["relations"]:
+        return False
+    if left["latin"] != right["latin"] or left["actions"] != right["actions"]:
+        return False
+    if left["ids"] and right["ids"] and left["ids"].isdisjoint(right["ids"]):
+        return False
+    if left["quotes"] and right["quotes"] and left["quotes"] != right["quotes"]:
+        return False
+    return True
+
+
+def _longest_common_substring(left: str, right: str) -> int:
+    """中文标题不长，用普通动态规划取最长公共子串即可。"""
+    if not left or not right:
+        return 0
+    best = 0
+    previous = [0] * (len(right) + 1)
+    for char in left:
+        current = [0] * (len(right) + 1)
+        for index, other in enumerate(right, start=1):
+            if char == other:
+                current[index] = previous[index - 1] + 1
+                if current[index] > best:
+                    best = current[index]
+        previous = current
+    return best
+
+
+def _near_duplicate(left: dict, right: dict) -> bool:
+    """标题几乎相同，或功能点相同且标题有较长公共说法，视为近似重复。"""
+    if not _same_branch(left, right):
+        return False
+    if left["skeleton"] == right["skeleton"]:
+        return True
+    name_score = _jaccard(_bigrams(left["skeleton"]), _bigrams(right["skeleton"]))
+    feature_score = _jaccard(_bigrams(left["feature"]), _bigrams(right["feature"]))
+    # 公共子串要落在同一条规则上，避免只因为都写了「预估总额 5000 元」就判重复。
+    if _longest_common_substring(left["skeleton"], right["skeleton"]) >= 8 and feature_score >= 0.75:
+        return True
+    return name_score >= 0.5 and feature_score >= 0.82
+
+
+def reduce_wording_duplicates(items: list[dict]) -> tuple[list[dict], int]:
+    """去掉标题指纹完全相同、且输入边界也相同的后出现条目。
+
+    只处理「同一分支换了说法」。步骤里的同意/驳回、大小写、内部空格、
+    不同数字和不同需求编号都保留。相似度较高但标题指纹不同的条目不删，
+    留给自检提示人工看。
+    """
+    kept: list[dict] = []
+    seen: list[dict] = []
+    dropped = 0
+    for item in items:
+        view = _quality_view(item)
+        if view is None:
+            kept.append(item)
+            seen.append({})
+            continue
+        duplicate = False
+        for previous in seen:
+            if previous and previous.get("skeleton") == view["skeleton"] and _same_branch(previous, view):
+                duplicate = True
+                break
+        if duplicate:
+            dropped += 1
+            continue
+        kept.append(item)
+        seen.append(view)
+    return kept, dropped
+
+
+def _clip_label(name: str, limit: int = 28) -> str:
+    text = re.sub(r"\s+", " ", name).strip() or "未命名用例"
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def _asserted_quantities(text: str) -> dict[str, set[str]]:
+    """只认「计算为/显示为 N 天」这类结果断言，不把规则里的阈值当成结果。"""
+    found: dict[str, set[str]] = {}
+    for number, unit in _RESULT_QTY.findall(text):
+        if "." in number:
+            number = number.rstrip("0").rstrip(".") or "0"
+        found.setdefault(unit, set()).add(number)
+    return found
+
+
+def _trip_day_span(text: str) -> int | None:
+    """步骤里同时给出开始和结束日期、且恰好两个日期时，按自然日含首尾计算。"""
+    if "开始" not in text or "结束" not in text:
+        return None
+    found: list[date] = []
+    for year, month, day in _DATE_TOKEN.findall(text):
+        try:
+            found.append(date(int(year), int(month), int(day)))
+        except ValueError:
+            return None
+    if len(found) != 2:
+        return None
+    start, end = sorted(found)
+    return (end - start).days + 1
+
+
+def _inconsistency_messages(cases: list[dict]) -> list[str]:
+    """找出标题、预期和起止日期互相打架的用例。"""
+    messages: list[str] = []
+    for index, case in enumerate(cases, start=1):
+        name = str(case.get("name") or "")
+        expected = str(case.get("expected") or "")
+        reasons: list[str] = []
+        name_qty = _asserted_quantities(name)
+        expected_qty = _asserted_quantities(expected)
+        for unit in ("天", "小时", "元"):
+            if name_qty.get(unit) and expected_qty.get(unit) and name_qty[unit] != expected_qty[unit]:
+                reasons.append(
+                    f"标题{_join_numbers(name_qty[unit])}{unit}，预期{_join_numbers(expected_qty[unit])}{unit}"
+                )
+        span = _trip_day_span("\n".join((name, str(case.get("steps") or ""), str(case.get("precondition") or ""))))
+        if span is not None:
+            for label, quantities in (("标题", name_qty), ("预期", expected_qty)):
+                days = quantities.get("天")
+                if days and str(span) not in days:
+                    reasons.append(f"{label}写{_join_numbers(days)}天，起止日期跨度{span}天")
+        name_outcome = _polarity(name)
+        expected_outcome = _polarity(expected)
+        if name_outcome in {"pass", "fail"} and expected_outcome in {"pass", "fail"} and name_outcome != expected_outcome:
+            reasons.append("标题与预期的通过/拒绝不一致")
+        if not reasons:
+            continue
+        messages.append(f"第{index}条「{_clip_label(name)}」" + "；".join(dict.fromkeys(reasons)))
+    return messages
+
+
+def _join_numbers(values: set[str]) -> str:
+    return "、".join(sorted(values, key=lambda item: (len(item), item)))
+
+
+def _near_duplicate_messages(cases: list[dict]) -> list[str]:
+    """列出仍保留的近似重复对。精确措辞重复应先被整理掉。"""
+    views = [_quality_view(case) for case in cases]
+    messages: list[str] = []
+    for left in range(len(cases)):
+        if not views[left]:
+            continue
+        for right in range(left + 1, len(cases)):
+            if not views[right] or not _near_duplicate(views[left], views[right]):
+                continue
+            messages.append(
+                f"第{left + 1}条「{_clip_label(str(cases[left].get('name') or ''))}」与"
+                f"第{right + 1}条「{_clip_label(str(cases[right].get('name') or ''))}」"
+            )
+            if len(messages) >= 4:
+                return messages
+    return messages
+
+
+def _invented_constraint_messages(source_text: str, cases: list[dict]) -> list[str]:
+    """原文没有的复核节点，或把流水号耗尽当成前提的用例。"""
+    messages: list[str] = []
+    source = source_text or ""
+    for index, case in enumerate(cases, start=1):
+        blob = _case_blob(case)
+        for qualifier in _QUALIFIER.findall(blob):
+            if not _QUALIFIER_HINT.search(qualifier) or qualifier in source:
+                continue
+            messages.append(f"第{index}条使用了原文没有的「{qualifier}」")
+            break
+        else:
+            if _EXHAUSTED_SERIAL.search(blob) and not _EXHAUSTED_SERIAL.search(source):
+                messages.append(f"第{index}条把原文没有的流水耗尽当成了前提")
+        if len(messages) >= 3:
+            break
+    return messages
+
+
+def _field_names(source_text: str) -> list[str]:
+    """从「字段包含：A、B、C」抽出字段名，括号里的说明不单独当字段。"""
+    match = _FIELD_LIST.search(source_text or "")
+    if match is None:
+        return []
+    body = re.sub(r"（[^）]*）|\([^)]*\)", "", match.group(1))
+    names = []
+    for part in re.split(r"[、，,/／]", body):
+        name = part.strip(" ：:；;.")
+        if 2 <= len(name) <= 16:
+            names.append(name)
+    return names
+
+
+def _covers_omission(case_text: str, field_name: str) -> bool:
+    return field_name in case_text and _OMISSION.search(case_text) is not None
+
+
+def _requirement_gap_messages(source_text: str, cases: list[dict]) -> list[str]:
+    """检查必填字段缺项，以及「只约束 A」时有没有 B 不受约束的分支。"""
+    blobs = [_case_blob(case) for case in cases]
+    messages: list[str] = []
+    fields = _field_names(source_text)
+    if len(fields) >= 2 and not any(_covers_omission(blob, field) for blob in blobs for field in fields):
+        shown = "、".join(fields[:4])
+        messages.append(f"必填字段未见留空被拒绝的分支：{shown}")
+    for group in _SLASH_GROUP.findall(source_text or ""):
+        members = [part.strip() for part in re.split(r"[/／]", group) if part.strip()]
+        if len(members) < 2:
+            continue
+        for before, action in _MUST.findall(source_text or ""):
+            if any(sep in before for sep in "/／"):
+                continue
+            matched = [member for member in members if member in before]
+            if len(matched) != 1:
+                continue
+            keyword = re.sub(r"^(?:填写|录入|提供|上传|包含|为)", "", action).strip()[:12]
+            if len(keyword) < 2:
+                continue
+            for other in members:
+                if other == matched[0]:
+                    continue
+                short = other[-4:] if len(other) >= 4 else other
+                covered = any(
+                    (other in text or short in text) and keyword in text and _RELAX.search(text)
+                    for text in (_case_blob(case) for case in cases)
+                )
+                if not covered:
+                    messages.append(f"原文只要求「{matched[0]}」必须{action.strip()}，未见「{other}」不强制该约束的用例")
+            if len(messages) >= 3:
+                return messages
+    return messages[:3]
+
+
+def quality_warnings(cases: list[dict], source_text: str = "") -> list[dict]:
+    """生成质量提示。级别固定为 warning，不作为入库门禁。
+
+    结构自检仍只对策略缺项和 P0 编号给 error。这里的近似重复、前后矛盾、
+    臆造前提和分支缺口都可能误报，只提示人工复核。
+    """
+    warnings: list[dict] = []
+    inconsistent = _inconsistency_messages(cases)
+    if inconsistent:
+        extra = len(inconsistent) - 3
+        shown = "；".join(inconsistent[:3])
+        if extra > 0:
+            shown += f"；另有 {extra} 条"
+        warnings.append({
+            "level": "warning",
+            "code": "inconsistent_case",
+            "message": f"质量检查：用例描述与预期不一致：{shown}",
+        })
+    duplicates = _near_duplicate_messages(cases)
+    if duplicates:
+        warnings.append({
+            "level": "warning",
+            "code": "near_duplicate",
+            "message": "质量检查：近似重复（同一分支仅措辞不同）：" + "；".join(duplicates),
+        })
+    if not str(source_text or "").strip():
+        return warnings
+    invented = _invented_constraint_messages(source_text, cases)
+    if invented:
+        warnings.append({
+            "level": "warning",
+            "code": "invented_constraint",
+            "message": "质量检查：用例写了需求原文没有的约束：" + "；".join(invented),
+        })
+    gaps = _requirement_gap_messages(source_text, cases)
+    if gaps:
+        warnings.append({
+            "level": "warning",
+            "code": "requirement_branch_gap",
+            "message": "质量检查：需求分支可能未覆盖：" + "；".join(gaps),
+        })
+    return warnings
+
+
 def selfcheck(
     cases: list[dict],
     weights: dict[str, int] | None = None,
@@ -1005,6 +1427,7 @@ def selfcheck(
     再要求反向用例属于拿默认配比否定用户的显式配置。
     ``source_text`` 给定时，需求原文里标了 P0 且带编号的条目必须在用例名称或
     功能点中出现；只写了规则、没带编号的 P1 不在这里报缺。
+    近似重复、前后矛盾和分支缺口是 warning，只提示人工复核，不单独阻断入库。
     """
     weights = validate_strategy_weights(weights)
     checks: list[dict] = []
@@ -1048,4 +1471,32 @@ def selfcheck(
                 "code": "missing_p0",
                 "message": f"自检未通过：P0 需求没有对应用例：{shown}",
             })
+    checks.extend(quality_warnings(cases, source_text))
     return checks
+
+
+def prepare_generated_cases(
+    cases: list[dict],
+    max_count: int,
+    weights: dict[str, int] | None = None,
+    source_text: str = "",
+) -> tuple[list[dict], list[dict], dict[str, int]]:
+    """生成后的统一整理：精确去重、措辞重复、配比裁剪，再做结构自检和质量提示。
+
+    页面候选与 Worker 任务必须走同一份顺序，避免一侧删掉的近似重复在另一侧留下。
+    """
+    prepared, dropped_duplicate = dedupe_cases(cases)
+    prepared, dropped_wording = reduce_wording_duplicates(prepared)
+    prepared, dropped = rebalance_with_stats(prepared, max_count, weights=weights)
+    checks = selfcheck(prepared, weights=weights, source_text=source_text, target_count=max_count)
+    if dropped_wording:
+        checks.append({
+            "level": "warning",
+            "code": "wording_duplicate_reduced",
+            "message": f"质量检查：已去掉 {dropped_wording} 条测试分支相同、仅措辞或样例日期不同的近似重复",
+        })
+    return prepared, checks, {
+        **dropped,
+        "dropped_duplicate": dropped_duplicate,
+        "dropped_wording_duplicate": dropped_wording,
+    }

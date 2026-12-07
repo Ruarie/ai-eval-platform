@@ -6,6 +6,7 @@
 2. 规模口径：目标中等 45 条，硬上限 80（PRD：简单/中/复杂 20/45/80）；
    分批计划总数受 80 约束，合并后按配比裁剪到目标条数；
 3. 自检红字（P0）：无核心正向、缺约束反向 → 写入 ``case_sets.checks``；
+   质量警告（矛盾、近似重复、臆造前提、分支缺口）一并写入，不单独阻断入库；
 4. 落库用例集（generated）与用例行，任务转 ``awaiting_case_confirm``，
    ``expires_at = now + 72h``；确认/废弃由 api 侧 confirm/cancel 联动任务终态，
    72h 未确认由主循环扫描器取消；
@@ -38,11 +39,9 @@ from shared.casegen import (
     SOURCE_MAX_CHARS,
     TARGET_COUNT,
     clip_source,
-    dedupe_cases,
     incomplete_case_fields,
     plan_generation_batches,
-    rebalance_with_stats,
-    selfcheck,
+    prepare_generated_cases,
     validate_strategy_weights,
 )
 from shared.document_text import MAX_DOCUMENT_BYTES, DocumentTextError, extract_document_text
@@ -368,20 +367,24 @@ def run_testcase(task_id: str) -> None:
         parse_stats = outcome.parse_stats()
 
         # ─── 去重与配比裁剪 ───
-        # 先去重再裁剪：重复项属于灌水，不应按配额挤掉真正不同的用例。
+        # 先去掉完全相同和仅措辞不同的重复，再按配比裁剪，避免灌水挤掉真正的分支。
         # 计划总数已受 MAX_COUNT 约束，配比裁剪再收敛到 max_count，不会再因
         # 「多批合计略超 80」把已经生成的用例整单判失败。
-        cases, dropped_duplicate = dedupe_cases(cases)
-        cases, dropped = rebalance_with_stats(cases, max_count, weights=weights)
+        cases, checks, dropped = prepare_generated_cases(
+            cases, max_count, weights=weights, source_text=source_text,
+        )
         if not cases:
             _fail(db, task, "UPSTREAM", "模型输出经配比校正后无有效用例")
             return
-        if (dropped_duplicate or dropped["dropped_unknown_strategy"]
-                or dropped["dropped_over_quota"] or parse_stats["dropped_missing_name"]):
+        if (dropped["dropped_duplicate"] or dropped["dropped_wording_duplicate"]
+                or dropped["dropped_unknown_strategy"] or dropped["dropped_over_quota"]
+                or parse_stats["dropped_missing_name"]):
             # 去重与裁剪都是静默行为，必须让用户知道实际保留数与丢弃原因。
             parts = []
-            if dropped_duplicate:
-                parts.append(f"同一测试分支重复去重 {dropped_duplicate} 条")
+            if dropped["dropped_duplicate"]:
+                parts.append(f"同一测试分支重复去重 {dropped['dropped_duplicate']} 条")
+            if dropped["dropped_wording_duplicate"]:
+                parts.append(f"仅措辞不同的近似重复整理 {dropped['dropped_wording_duplicate']} 条")
             if parse_stats["dropped_missing_name"]:
                 parts.append(f"缺少用例名称丢弃 {parse_stats['dropped_missing_name']} 条")
             if dropped["dropped_unknown_strategy"]:
@@ -408,7 +411,7 @@ def run_testcase(task_id: str) -> None:
             status="generated",
             generated_count=len(cases),
             confirmed_count=0,
-            checks=selfcheck(cases, weights=weights, source_text=source_text, target_count=max_count),
+            checks=checks,
             expires_at=expires_at,
         )
         db.add(case_set)

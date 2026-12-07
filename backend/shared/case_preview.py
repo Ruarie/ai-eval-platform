@@ -28,14 +28,12 @@ from shared.case_compare_workbench import (
 from shared.casegen import (
     batch_requirement_excerpt,
     build_prompts,
-    dedupe_cases,
     generation_token_budget,
     mark_pending_complete,
     parse_cases_with_stats,
     plan_generation_batches,
-    rebalance_with_stats,
+    prepare_generated_cases,
     salvage_cases,
-    selfcheck,
 )
 from shared.reasoning_templates import (
     TemplateConfigError,
@@ -395,11 +393,11 @@ def _finalize(
     if not outcome.cases:
         code, message = describe_failure(outcome, GENERATION_TIMEOUT_S)
         raise PreviewError(code, message)
-    cases, dropped_duplicate = dedupe_cases(outcome.cases)
-    cases, dropped = rebalance_with_stats(cases, max_count, weights=weights)
+    cases, checks, dropped = prepare_generated_cases(
+        outcome.cases, max_count, weights=weights, source_text=source_text,
+    )
     if not cases:
         raise PreviewError("UPSTREAM", "模型未返回符合所选策略的有效用例")
-    checks = selfcheck(cases, weights=weights, source_text=source_text, target_count=max_count)
     notice = partial_notice(outcome)
     if notice:
         # 部分批次失败时候选不完整，必须在采纳前提示，而不是静默少几条。
@@ -407,7 +405,7 @@ def _finalize(
     return {
         "items": [mark_pending_complete(case) for case in cases],
         "checks": checks,
-        "dropped": {**dropped, "dropped_duplicate": dropped_duplicate, **outcome.parse_stats()},
+        "dropped": {**dropped, **outcome.parse_stats()},
         "generation_scope": _generation_scope(outcome, source_text, cases),
         "usage": outcome.usage(),
     }
