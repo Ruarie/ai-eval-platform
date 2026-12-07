@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# DEPLOY_SAFETY_CONTRACT=1
+# 保证精确目标、已跟踪改动及显式空基准的保护；契约变更时同步更新工作流检查。
 
 # ============================================================
 # 部署脚本：同步精确提交 -> 增量准备镜像 -> 替换变化服务。
@@ -14,6 +16,8 @@ BRANCH=${BRANCH:-main}
 # CI 会传入精确提交；手动部署未传入时仍保持部署 main 分支的原有行为。
 DEPLOY_COMMIT=${DEPLOY_COMMIT:-}
 # CI 传入上次成功部署的提交，用于只构建真正发生变化的服务。
+# 显式传入空值代表基准不可信，不能回退到服务器可能已污染的成功标记。
+DEPLOY_BASE_COMMIT_IS_SET=${DEPLOY_BASE_COMMIT+x}
 DEPLOY_BASE_COMMIT=${DEPLOY_BASE_COMMIT:-}
 # 仅显式选择时全量构建并重新创建运行中的业务容器。
 FORCE_REDEPLOY=${FORCE_REDEPLOY:-0}
@@ -55,6 +59,25 @@ if [ "${DEPLOY_LOCK_ACQUIRED:-0}" != "1" ]; then
     export DEPLOY_LOCK_ACQUIRED=1
 fi
 
+# 精确部署只允许 main 或游离 HEAD，且不能丢弃任何已跟踪文件的修改。
+# 在清理旧锁、同步代码和推进成功标记之前检查，保护正在使用的开发工作区。
+assert_safe_exact_target() {
+    [ -n "$DEPLOY_COMMIT" ] || return 0
+    [ -d "$APP_DIR/.git" ] || return 0
+    local branch
+    branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || true)
+    if [ -n "$branch" ] && [ "$branch" != "main" ]; then
+        echo "错误：精确目标部署要求 main 或游离 HEAD，当前分支为 $branch；请先保留工作区内容并切回 main" >&2
+        return 1
+    fi
+    if ! git diff --quiet -- || ! git diff --cached --quiet --; then
+        echo "错误：精确目标部署的工作区存在未提交的已跟踪文件修改，请先保留并清理" >&2
+        return 1
+    fi
+}
+
+assert_safe_exact_target
+
 # 已持有部署互斥锁：此时不应再有其它 git 写操作。被取消的 SSH 会话
 # 可能在 git reset 中途留下 HEAD.lock / index.lock，必须先清掉再同步。
 if [ -d "$APP_DIR/.git" ]; then
@@ -89,9 +112,10 @@ if [ ! -d .git ]; then
     echo "首次部署：初始化 clone 仓库"
     git clone "$GIT_REPO" .
 fi
+assert_safe_exact_target
 
 # 优先使用工作流解析出的上次成功部署提交；手动部署则回退到本机成功标记。
-if [ -z "$DEPLOY_BASE_COMMIT" ] && [ -s "$DEPLOY_MARKER" ]; then
+if [ -z "$DEPLOY_BASE_COMMIT_IS_SET" ] && [ -s "$DEPLOY_MARKER" ]; then
     DEPLOY_BASE_COMMIT=$(cat "$DEPLOY_MARKER")
     export DEPLOY_BASE_COMMIT
 fi
@@ -124,6 +148,12 @@ else
             git reset --hard "origin/$BRANCH"
         fi
     fi
+fi
+
+if [ -n "$DEPLOY_COMMIT" ] && \
+    [ "$(git rev-parse HEAD)" != "$(git rev-parse "${DEPLOY_COMMIT}^{commit}")" ]; then
+    echo "错误：同步后的 HEAD 与精确目标不一致，停止部署" >&2
+    exit 1
 fi
 
 # 手动部署没有传入精确 SHA 时，以同步后的 HEAD 作为本次目标提交。

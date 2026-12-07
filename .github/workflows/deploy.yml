@@ -72,7 +72,12 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            const { findLastDeployment } = require(`${process.env.GITHUB_WORKSPACE}/deploy/last_deployment.cjs`)
+            const { findLastDeployment, hasDeploymentSafetyContract } = require(`${process.env.GITHUB_WORKSPACE}/deploy/last_deployment.cjs`)
+            const script = require('fs').readFileSync(`${process.env.GITHUB_WORKSPACE}/deploy/deploy.sh`, 'utf8')
+            if (typeof hasDeploymentSafetyContract !== 'function' || !hasDeploymentSafetyContract(script)) {
+              core.setFailed('目标提交缺少精确部署安全契约，请部署通过 CI 的最新主干')
+              return
+            }
             const sha = await findLastDeployment(github, context.repo.owner, context.repo.repo)
             core.info(sha ? `上次成功部署提交：${sha}` : '未找到成功部署记录，本次构建全部业务服务')
             core.setOutput('sha', sha)
@@ -159,7 +164,7 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Deploy to server
+      - name: Deploy verified target
         if: steps.check.outputs.skip != 'true'
         # 直接使用 runner 自带的 ssh：appleboy/ssh-action 每次运行都要从
         # GitHub Releases 下载 drone-ssh，网络抖动时 504 直接失败（run 42572630521）。
@@ -193,6 +198,15 @@ jobs:
           # 只 fetch，不在锁外 reset 工作区；从目标提交提取脚本后由脚本持锁完成同步。
           if [ -d "$APP_DIR/.git" ]; then
             cd "$APP_DIR"
+            current_branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || true)
+            if [ -n "$current_branch" ] && [ "$current_branch" != main ]; then
+              echo "错误：精确目标部署要求 main 或游离 HEAD，当前分支为 $current_branch" >&2
+              exit 1
+            fi
+            if ! git diff --quiet -- || ! git diff --cached --quiet --; then
+              echo "错误：部署工作区存在未提交的已跟踪文件修改" >&2
+              exit 1
+            fi
             # 被取消的旧部署可能留下 HEAD.lock；超过 20s 视为过期后再 fetch。
             find "$APP_DIR/.git" -name '*.lock' -type f ! -newermt "-20 seconds" -delete 2>/dev/null || true
             git fetch origin main
@@ -200,10 +214,16 @@ jobs:
             DEPLOY_ENTRY=$(mktemp)
             git show "${DEPLOY_COMMIT}:deploy/deploy.sh" > "$DEPLOY_ENTRY"
             chmod +x "$DEPLOY_ENTRY"
-            exec env DEPLOY_COMMIT="$DEPLOY_COMMIT" DEPLOY_BASE_COMMIT="$DEPLOY_BASE_COMMIT" FORCE_REDEPLOY="$FORCE_REDEPLOY" \
+            env DEPLOY_COMMIT="$DEPLOY_COMMIT" DEPLOY_BASE_COMMIT="$DEPLOY_BASE_COMMIT" FORCE_REDEPLOY="$FORCE_REDEPLOY" \
               GHCR_TOKEN="$GHCR_TOKEN" GHCR_ACTOR="$GHCR_ACTOR" \
               IMAGE_PREFIX="$IMAGE_PREFIX" IMAGE_TAG="$IMAGE_TAG" \
               bash "$DEPLOY_ENTRY"
+            if [ "$(git rev-parse HEAD)" != "$(git rev-parse "${DEPLOY_COMMIT}^{commit}")" ] \
+              || [ "$(cat "$APP_DIR/.deploy-success-sha")" != "$DEPLOY_COMMIT" ]; then
+              echo "错误：部署完成后工作区或成功标记与目标提交不一致" >&2
+              exit 1
+            fi
+            exit 0
           fi
           echo "错误：部署目录不存在或尚未初始化：$APP_DIR"
           exit 1
