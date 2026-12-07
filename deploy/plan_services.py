@@ -76,14 +76,14 @@ def matches(path: str, source: str) -> bool:
     return path == source or path.startswith(source + "/") or fnmatch.fnmatchcase(path, source)
 
 
-def plan(root: Path, base: str, target: str) -> dict:
+def plan(root: Path, base: str, target: str, *, force: bool = False) -> dict:
     """基于上次成功部署到目标提交的完整差异生成构建及更新计划。"""
     services = definitions(root)
     valid = bool(base) and subprocess.run(
         ["git", "cat-file", "-e", f"{base}^{{commit}}"], cwd=root,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
     ).returncode == 0
-    if not valid:
+    if force or not valid:
         selected = list(services)
         changed = []
         deploy = selected
@@ -123,9 +123,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", default=os.environ.get("BASE_SHA", ""))
     parser.add_argument("--target", default=os.environ.get("TARGET_SHA", "HEAD"))
+    parser.add_argument("--force", action="store_true", default=os.environ.get("FORCE_REDEPLOY") == "1",
+                        help="显式全量重建并重新应用服务")
     parser.add_argument("--format", choices=("json", "github", "build", "deploy", "all"), default="json")
     args = parser.parse_args()
-    result = plan(Path.cwd(), args.base, args.target)
+    result = plan(Path.cwd(), args.base, args.target, force=args.force)
     if args.format == "github":
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             for name in ("matrix", "has_services", "needs_deploy"):

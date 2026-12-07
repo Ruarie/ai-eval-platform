@@ -9,7 +9,7 @@ from typing import Any
 from .branch_gold import review_packet
 from .core import Api, Recorder, expect
 from .fixtures import FIXTURES
-from .grader import grade
+from .grader import REQUIRED_FIELDS, grade
 from .jobs import JOB_WAIT_S, CaseJobError, error_code, run_case_job
 
 PASS_SCORE = 70.0
@@ -22,16 +22,22 @@ def _partial(result: dict) -> bool:
     scope = result.get("generation_scope")
     batches = scope.get("batches", []) if isinstance(scope, dict) else []
     checks = result.get("checks")
-    return bool(result.get("source_truncated") or any(
-        isinstance(item, dict) and item.get("code") == "partial_generation" for item in (checks if isinstance(checks, list) else [])
-    ) or any(not isinstance(item, dict) or item.get("status") != "completed"
-             for item in (batches if isinstance(batches, list) else [])))
+    return bool(
+        result.get("source_truncated")
+        or any(isinstance(item, dict) and item.get("code") == "partial_generation"
+               for item in (checks if isinstance(checks, list) else []))
+        or any(not isinstance(item, dict) or item.get("status") != "completed"
+               for item in (batches if isinstance(batches, list) else []))
+    )
 
 
 def _record_result(base: dict, fixture: dict, result: dict, *, truncated: bool) -> dict:
     """仅评价格式有效且确有输出的结果；失败侧保留错误码，不用零分代替。"""
     items = result.get("items")
     if not isinstance(items, list) or not items or any(not isinstance(item, dict) for item in items):
+        return {**base, "execution": "invalid_result", "score": None}
+    if any(item.get(key) is not None and not isinstance(item[key], str)
+           for item in items for key in REQUIRED_FIELDS):
         return {**base, "execution": "invalid_result", "score": None}
     if not all(isinstance(item.get("name"), str) and item["name"].strip() for item in items):
         return {**base, "execution": "invalid_result", "score": None}
@@ -89,15 +95,18 @@ def run_quality(
                         rows.append({**base, "execution": "invalid_result", "score": None})
                         continue
                     run = matching[0]
-                    base["model"] = run.get("model")
-                    base["elapsed_ms"] = run.get("elapsed_ms")
+                    model, elapsed = run.get("model"), run.get("elapsed_ms")
+                    base["model"] = model if isinstance(model, str) else None
+                    base["elapsed_ms"] = elapsed if type(elapsed) is int and elapsed >= 0 else None
                     if not run["ok"]:
-                        rows.append({**base, "execution": "execute", "score": None, "error_code": error_code(run.get("error"))})
+                        rows.append({**base, "execution": "execute", "score": None,
+                                     "error_code": error_code(run.get("error"))})
                         continue
                 else:
                     run = result
                 rows.append(_record_result(base, fixture, run, truncated=bool(result.get("source_truncated"))))
-            incomplete = [{key: row[key] for key in ("side", "execution")} for row in rows if row["execution"] != "complete"]
+            incomplete = [{"side": row["side"], "execution": row["execution"]}
+                          for row in rows if row["execution"] != "complete"]
             expect(not incomplete, "作业输出不完整；部分候选仅供复核，失败侧不评分", job_id=job_id, sides=incomplete)
             return f"已取得 {len(rows)} 组候选（作业 {job_id}）"
 

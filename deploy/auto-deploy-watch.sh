@@ -149,14 +149,16 @@ if [ "$COMPARE_BASE" = "$REMOTE_SHA" ] && [ "$FORCE" != "1" ]; then
     exit 0
 fi
 
-# 文档发布不会触发 Actions；已有成功基准且累计差异全是说明文档时直接跳过。
+# 说明文档与离线评测工具不触发应用 CI；已有成功基准且累计差异仅含这些路径时跳过。
 # 不推进成功标记，后续代码发布仍基于真实上线版本计算；强制巡检保留原有语义。
 if [ -n "$LAST_DEPLOYED" ] && [ "$FORCE" != "1" ] \
     && git diff --quiet "$LAST_DEPLOYED" "$REMOTE_SHA" -- . \
         ':(top,glob,exclude)docs/**' \
         ':(top,glob,exclude)*.md' \
-        ':(top,glob,exclude)**/README.md'; then
-    _log "巡检正常：${REMOTE_SHA:0:8} 仅更新说明文档，无需构建或部署"
+        ':(top,glob,exclude)**/README.md' \
+        ':(top,glob,exclude)tools/agent-eval/**' \
+        ':(top,exclude).github/workflows/agent-eval.yml'; then
+    _log "巡检正常：${REMOTE_SHA:0:8} 仅更新说明文档或离线评测工具，无需构建或部署"
     exit 0
 fi
 

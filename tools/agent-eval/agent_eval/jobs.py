@@ -12,6 +12,11 @@ from .core import Api, CheckFailed
 
 JOB_WAIT_S = 360.0
 POLL_S = 1.0
+# 与 API 错误契约同口径；不把形似错误码的任意上游值写入报告。
+PUBLIC_ERROR_CODES = frozenset({
+    "UNAUTHORIZED", "VALIDATION", "NOT_FOUND", "BUDGET_EXCEEDED", "CONCURRENCY",
+    "WHITELIST", "NEED_APPROVAL", "UPSTREAM", "TIMEOUT", "INTERNAL", "DENIED", "RATE_LIMITED",
+})
 
 
 class CaseJobError(CheckFailed):
@@ -25,7 +30,7 @@ class CaseJobError(CheckFailed):
 def error_code(error: Any) -> str | None:
     """只透出规范错误码，不把未经检查的上游字符串写进报告。"""
     code = error.get("code") if isinstance(error, dict) else None
-    return code if isinstance(code, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{1,39}", code) else None
+    return code if isinstance(code, str) and code in PUBLIC_ERROR_CODES else None
 
 
 def run_case_job(

@@ -56,7 +56,7 @@ class QualitySuite(TestCase):
         """只发一份来源和策略；服务端倒序返回 A/B 时仍按请求归因。"""
         self.api.get.return_value = response({"job_id": "job-abc", "kind": "compare", "status": "succeeded", "result": {
             "runs": [{"profile_id": "right", "ok": False, "error": {"code": "UPSTREAM", "message": "不回显"}},
-                     {"profile_id": "left", "ok": True, "model": "demo-a", "items": [candidate()]}],
+                     {"profile_id": "left", "ok": True, "model": "demo-a", "elapsed_ms": 123, "items": [candidate()]}],
         }})
         lhs, rhs = run_quality(self.recorder, self.api, fixtures=[self.fixture], profile_ids=["left", "right"])
         path, payload = self.api.post.call_args.args
@@ -65,7 +65,7 @@ class QualitySuite(TestCase):
         self.assertEqual(payload["source_text"], self.fixture["text"])
         self.assertEqual(payload["source_sha256"], sha256(self.fixture["text"].encode()).hexdigest())
         self.assertEqual(lhs["strategy_weights"], rhs["strategy_weights"])
-        self.assertEqual((lhs["side"], lhs["model"]), ("A", "demo-a"))
+        self.assertEqual((lhs["side"], lhs["model"], lhs["elapsed_ms"]), ("A", "demo-a", 123))
         self.assertEqual((rhs["side"], rhs["error_code"], rhs["score"]), ("B", "UPSTREAM", None))
         self.assertEqual(self.recorder.checks[0].status, "fail")
 

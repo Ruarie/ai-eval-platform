@@ -10,6 +10,9 @@ on:
       - 'docs/**'
       - '*.md'
       - '**/README.md'
+      # 评测开发工具由 Agent Eval Offline 单独检查；不触发应用部署。
+      - 'tools/agent-eval/**'
+      - '.github/workflows/agent-eval.yml'
   pull_request:
     # 只覆盖可能影响构建/测试的区域；纯文档 PR 不启动 workflow。
     paths:
@@ -20,6 +23,9 @@ on:
       - '**/Dockerfile*'
       - 'tools/check_migration_heads.py'
       - '.github/workflows/ci.yml'
+      - '.github/workflows/deploy.yml'
+      # 即使开发工具目录新增 Dockerfile，也只走独立离线检查。
+      - '!tools/agent-eval/**'
 
 jobs:
   # PR 专用：按改动文件决定后面哪些作业要跑；push 时本作业跳过，各作业自行放行。
@@ -76,6 +82,7 @@ jobs:
         # 不接触服务器；验证 Shell 语法与 Dockerfile 静态资源分层的完整性。
         run: |
           bash -n deploy/deploy.sh
+          bash -n deploy/compose-update.sh
           bash -n deploy/drain-agents.sh
           bash -n deploy/auto-deploy-watch.sh
           python3 -m unittest discover -s deploy/tests -v
