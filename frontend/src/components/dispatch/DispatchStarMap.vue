@@ -92,7 +92,7 @@
                 <text x="-52" y="-3.5" class="tc-id">{{ p.t.shortId }}</text>
                 <text x="68" y="-3.5" class="tc-status" text-anchor="end">{{ props.statusLabel(p.t.status) }}</text>
                 <text x="-66" y="10" class="tc-label">{{ props.truncate(p.t.label, 16) }}</text>
-                <g v-if="p.t.status === 'running'">
+                <g v-if="p.t.status === 'running' && p.t.progress !== null">
                   <rect x="-66" y="13.5" width="132" height="3" rx="1.5" class="tc-progress-bg" />
                   <rect x="-66" y="13.5" :width="132 * (p.t.progress ?? 0) / 100" height="3" rx="1.5" class="tc-progress" />
                 </g>
@@ -130,7 +130,7 @@
                 @click="onNodeClick(() => emit('worker-click', pw.w))"
               >
                 <circle r="21" class="wn-ring-bg" />
-                <circle
+                <circle v-if="!props.liveMode"
                   r="21"
                   class="wn-load"
                   :class="{ hot: pw.w.load >= 80 }"
@@ -138,7 +138,7 @@
                   transform="rotate(-90)"
                 />
                 <circle r="15" class="wn-core" />
-                <text y="3.5" class="wn-pct" text-anchor="middle">{{ pw.w.load }}</text>
+                <text v-if="!props.liveMode" y="3.5" class="wn-pct" text-anchor="middle">{{ pw.w.load }}</text>
                 <text y="37" class="wn-id" text-anchor="middle">{{ pw.w.id }}</text>
                 <circle cx="13" cy="-13" r="4" class="wn-dot" :class="pw.w.state" />
               </g>
@@ -148,12 +148,12 @@
                 <circle r="88" fill="url(#core-glow)" />
                 <g class="spin-a"><circle r="66" class="core-ring" /></g>
                 <g class="spin-b"><circle r="53" class="core-ring2" /></g>
-                <g v-if="props.isRunning" class="core-sweep">
+                <g v-if="props.ready && props.isRunning" class="core-sweep">
                   <path d="M 0 0 L 62 0 A 62 62 0 0 1 44 44 Z" fill="url(#sweep-grad)" />
                 </g>
                 <circle r="34" class="core-center" :class="{ halt: !props.isRunning }" />
                 <text y="-1" class="core-ico" text-anchor="middle">🛰</text>
-                <text y="14" class="core-status" text-anchor="middle">{{ props.isRunning ? 'LIVE' : 'HALT' }}</text>
+                <text y="14" class="core-status" text-anchor="middle">{{ !props.ready ? '未知' : props.isRunning ? '可领取' : '已暂停' }}</text>
                 <text y="58" class="core-name" text-anchor="middle">调度内核</text>
               </g>
             </g>
@@ -198,6 +198,7 @@ const props = defineProps<{
   /** 任务完成涟漪（坐标由页面在派发完成时写入）。 */
   ripples: { id: number; x: number; y: number }[]
   liveMode: boolean
+  ready: boolean
   /** 调度内核是否处于运行态（核心脉冲动画与文案）。 */
   isRunning: boolean
 }>()
@@ -573,5 +574,9 @@ const emit = defineEmits<{
 @keyframes halo-breathe {
   0%, 100% { opacity: 0.14; }
   50% { opacity: 0.28; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .particle, .ripple-c { display: none; }
+  .topo-svg * { animation: none !important; transition: none !important; }
 }
 </style>

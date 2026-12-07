@@ -2,12 +2,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V1.26 |
-| 对应 PRD | V1.84（唯一产品权威） |
+| 文档版本 | V1.27 |
+| 对应 PRD | V1.87（唯一产品权威） |
 | 对应开发计划 | V1.5 |
 | 撰写日期 | 2026-08-17 |
-| 审查日期 | 2026-12-06 |
-| 本轮修订 | 2026-12-06：用例候选分层显示生成范围与原文片段，补生成与人工采纳分开，沿用主题和 16px 正文。 |
+| 审查日期 | 2026-12-07 |
+| 本轮修订 | 2026-12-07：调度中心分层呈现作业、领取设置、节点心跳和近期记录。 |
 | 图片预览修订 | 2026-09-14：生成图片与图片附件复用工作区图片查看器；支持 1%–500% 缩放、滚轮、拖动、原始像素 1:1、按容器适配及旋转，关闭后重开自动适配。 |
 | 最近修订 | 2026-08-30：协议档新增 xAI Grok 快捷配置、供应商自动归类与本地内联图标；2026-08-26：ToolCard 在 ToolCall 后立即显示执行加载态，ToolResult 的安全投影按帧渐显，并加入卡片弹出与展开动画；动效遵从系统减少动态效果设置。2026-08-26：ToolCard 原生工具收起态统一显示 ToolCall，不回显文件路径、命令和写入内容；展开区继续展示详细参数与行号内容；2026-08-26：ToolCard 原生工具改用英文工具名，展开区统一使用 ToolCall/输出分区，文件、命令和代码/文档结果使用行号展示；2026-08-23：Agent 对话助手消息增加供应商 Logo、模型名、协议档名和时间；2026-08-23：Agent 输入框模型选择器增加供应商 Logo；2026-08-23：协议档供应商卡片改用本地品牌标识并补充 Gemini 归类；2026-08-23：对齐 LangGraph 单轮 Agent、WS 基础事件和 Harness 冻结边界；2026-08-21：协议档增加 Embedding / Reranker 独立 URL、模型 ID、Key 配置，仍按 profile 环境文件隔离持久化 |
 | 技术栈（PRD） | Vue3 + Naive UI、Python FastAPI、PostgreSQL、WebSocket、Docker Compose、go-stress-testing |
@@ -688,15 +688,15 @@ Agent 页允许的 Dialog **只有**：取消当前长任务、退出登录。�
 
 ---
 
-## 17. 调度中心组件设计规范（Dispatch Topology & Node Governance）
+## 17. 调度中心组件设计规范
 
-| 组件 | 结构与视觉类名 | 交互与动态规范 |
-| --- | --- | --- |
-| **调度内核雷达** | `.radar` + `.radar-core` + `.radar-blip` | 绿色同心环扫描光束；光斑（blip）按心跳周期（500ms）随机闪烁，代表活跃 Worker 节点探测 |
-| **实时分发拓扑** | `.topo` + `<svg class="wires">` + `.wire.live` | 待分发队列（左）到目标 Worker（右）之间绘制三次贝塞尔曲线（`M x1 y1 C mx y1, mx y2, x2 y2`）；带流光动画 |
-| **Worker 节点卡片** | `.agent-node` (`.idle` / `.busy` / `.offline` / `.draining`) | 顶部节点名与状态徽章；中部专精能力标签（`benchmark`, `rag`, `testcase`, `stress`）；双指标条（CPU 负载 / RAM 显存占用）；底部活跃任务槽位 |
-| **节点治理弹窗** | `AE.modal` / `n-modal` | 点击 Worker 节点弹出；支持切换运行状态（上线/排水/下线）、调节调度权重（Weight 10~500）、维护专精标签、一键软重启 |
-| **AI 调度优化卡** | `.ai-card` + `.ai-badge` + `#ai-advice` | 基于实时队列深度与节点倾斜度输出建议；支持「采纳建议」一键动态应用分发策略与并发容量 |
+| 区域 | 设计 |
+| --- | --- |
+| 作业与领取 | 先呈现真实排队、运行、待确认值；不可计和缺失显示横线。并发输入与当前生效值分离，暂停、恢复、重启须确认。 |
+| Worker 节点 | 节点卡显示登记身份、活动和心跳；详情用独立字段修改治理状态、权重、能力。状态变化不伪装 CPU 或 RAM。 |
+| 用例任务星图 | 保留有限样本和缩放、平移，说明未显示数量。执行线以有效心跳和完整 ID 为依据。未知进度不绘制假零条，减少动态效果时停用流光。 |
+| 最近记录 | 时间线与事件列表置于画布外，独立显示错误和空态；事件原文转义并消毒，任务 ID 可跳转生成记录。 |
+| 响应式 | 关键操作与正文采用 16px 并匹配主题。窄屏各区块顺序排列，表格与列表在容器内部滚动。 |
 
 ## 18. 评测报告中心设计规范（Report Center UI Specifications）
 
@@ -1005,3 +1005,10 @@ PRD V1.79、API V2.83；实际隔离验证见双模型对比验证报告。未�
 - `frontend/src/components/cases/CaseGenerationGaps.vue`、`components/drawers/RequirementCoverageDrawer.vue`：16px 正文、具名复选框、可核对原文、折叠与窄屏内部滚动，区分状态与关联线索。
 - `frontend/src/views/Cases.vue`、`utils/caseSupplement.ts`：快照、单飞、异步目标保护以及补生成与采纳分离。
 - `frontend/tests/{case-generation-gaps-fixture.html,caseSupplement.test.mjs}`、`e2e/casesAudit.spec.ts`：片段拼接边界、真实组件和隔离 HTTP 时序回归。产品与接口见 PRD V1.84、API V2.86。
+
+## 本次修订代码文件与作用清单（2026-12-07 · 调度中心）
+
+| 修改文件 | 作用 |
+| --- | --- |
+| `frontend/src/views/Dispatch.vue` | 工作台布局、独立读取、设置草稿和写入状态提示；拆除星图上的旧控制坞。 |
+| `frontend/src/components/dispatch/{DispatchStarMap,DispatchAuditDock,DispatchGanttDrawer}.vue` | 真实拓扑与进度、顺序事件列表、日期时间及近期任务区间。 |

@@ -1,7 +1,87 @@
 <template>
   <div class="dispatch-page" data-od-id="dispatch-page">
-    <!-- ═══ 1. 调度大盘 KPI 趋势带（数字滚动 + 迷你趋势线 + 发光描边） ═══ -->
-    <DispatchKpiBand
+    <header class="dispatch-heading">
+      <div>
+        <h1>调度中心</h1>
+        <p>查看队列积压、Worker 心跳和当前领取设置。</p>
+      </div>
+      <button v-if="liveMode" type="button" class="btn btn-secondary" :disabled="refreshing" @click="refreshLive(true)">
+        {{ refreshing ? '刷新中…' : '刷新数据' }}
+      </button>
+      <span v-else class="tag-soft">演示模式 · 模拟数据</span>
+    </header>
+    <p v-if="accessBlocked" class="dispatch-error" role="alert">无权读取调度数据。请确认当前账号权限后刷新。</p>
+
+    <div class="dispatch-grid">
+      <section class="panel dispatch-panel" aria-labelledby="dispatch-workloads-title">
+        <h2 id="dispatch-workloads-title">Worker 作业队列</h2>
+        <p v-if="overviewRead.error" class="dispatch-error" role="status">
+          {{ overviewRead.at ? '队列刷新失败，保留上次数据：' : '队列读取失败：' }}{{ overviewRead.error }}
+        </p>
+        <div class="dispatch-table-scroll">
+          <table class="dispatch-table">
+            <thead><tr><th scope="col">工作类型</th><th scope="col">排队</th><th scope="col">运行中</th><th scope="col">待确认</th></tr></thead>
+            <tbody>
+              <tr><td>Agent 用例任务</td><td>{{ workloadCounts?.testcase.queued ?? '—' }}</td><td>{{ workloadCounts?.testcase.running ?? '—' }}</td><td>{{ workloadCounts?.testcase.awaiting_confirmation ?? '—' }}</td></tr>
+              <tr><td>页面 AI 作业</td><td>{{ workloadCounts?.case_ai.queued ?? '—' }}</td><td>{{ workloadCounts?.case_ai.running ?? '—' }}</td><td>—</td></tr>
+              <tr><td>数据集导入</td><td>{{ workloadCounts?.dataset_import.queued ?? '—' }}</td><td>{{ workloadCounts?.dataset_import.running ?? '—' }}</td><td>—</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>页面 AI 作业包含生成、对比和评审；导入的下载、校验和解析计入运行中。</p>
+        <p v-if="liveMode && overviewReady && !workloadCounts">当前接口未返回分队列统计。</p>
+        <p v-if="overviewRead.at">最近更新：{{ formatSnapshotTime(overviewRead.at) }}</p>
+      </section>
+
+      <section class="panel dispatch-panel" aria-labelledby="dispatch-controls-title">
+        <h2 id="dispatch-controls-title">领取设置</h2>
+        <p><strong>{{ kernelStateLabel }}</strong> · 设置在 Worker 下一次检查时生效，已领取的作业继续执行。</p>
+        <n-popconfirm positive-text="确认" negative-text="取消" @positive-click="toggleScheduler">
+          <template #trigger>
+            <button type="button" class="btn btn-secondary" :disabled="!canConfigure">{{ isRunning ? '暂停领取' : '恢复领取' }}</button>
+          </template>
+          {{ isRunning ? '确认暂停三类作业的领取？' : '确认恢复领取作业？' }}
+        </n-popconfirm>
+        <form class="dispatch-capacity" @submit.prevent="handleCapacityChange">
+          <label for="dispatch-capacity">用例并发阈值</label>
+          <div class="dispatch-action-row">
+            <input id="dispatch-capacity" v-model="capacityDraft" class="input" type="number" min="1" max="64" step="1" :disabled="!canConfigure" />
+            <button type="submit" class="btn btn-sign" :disabled="!canConfigure || !capacityChanged">保存阈值</button>
+          </div>
+          <p>当前生效：{{ overviewReady ? capacity : '—' }}。作用于 Agent 用例任务和页面 AI 作业；数据集导入单独控制。领取前检查运行数，多节点同时领取时可能超过阈值。</p>
+        </form>
+        <p v-if="liveMode">旧策略「{{ overviewData?.strategy || '—' }}」仅作兼容记录；领取顺序按队列规则执行。</p>
+        <p v-if="writeError" class="dispatch-error" role="status">{{ writeError }}</p>
+      </section>
+    </div>
+
+    <section class="panel dispatch-panel" aria-labelledby="dispatch-workers-title">
+      <div class="dispatch-section-heading">
+        <div>
+          <h2 id="dispatch-workers-title">Worker 节点</h2>
+          <p v-if="liveMode && workersRead.at">有心跳：{{ heartbeatCount ?? '未知' }} / 已登记：{{ workerPool.length }} · 最近更新 {{ formatSnapshotTime(workersRead.at) }}</p>
+          <p v-else-if="!liveMode">{{ workerPool.length }} 个模拟节点</p>
+        </div>
+        <button type="button" class="btn btn-secondary" :disabled="!canManageWorkers" @click="showRegisterModal = true">登记节点</button>
+      </div>
+      <p v-if="workersRead.error" class="dispatch-error" role="status">
+        {{ workersRead.at ? '节点刷新失败，保留上次数据：' : '节点读取失败：' }}{{ workersRead.error }}
+      </p>
+      <p v-if="liveMode && !workersRead.at && !workersRead.error && !accessBlocked">正在读取节点…</p>
+      <p v-else-if="(!liveMode || workersRead.at) && !workerPool.length">暂无已登记的节点。</p>
+      <ul v-else-if="workerPool.length" class="dispatch-worker-list">
+        <li v-for="w in workerPool" :key="w.id">
+          <button type="button" class="dispatch-worker" @click="openWorkerModal(w)">
+            <strong>{{ w.name }}</strong>
+            <span class="dispatch-worker-state">{{ workerStateLabel(w) }}</span>
+            <span class="dispatch-worker-meta">{{ w.id }} · {{ heartbeatLabel(w) }}</span>
+            <span v-if="w.task" class="dispatch-worker-meta">{{ w.task }}</span>
+          </button>
+        </li>
+      </ul>
+    </section>
+
+    <DispatchKpiBand v-if="!liveMode"
       :ready="overviewReady"
       :online="onlineDisplay"
       :total-workers="totalWorkers"
@@ -23,11 +103,10 @@
       <!-- 顶栏快速操作与视口控制条 -->
       <div class="row-between mb12" style="flex-wrap: wrap; gap: 8px">
         <div class="panel-title" style="margin: 0">
-          调度编排星图
-          <span class="small tertiary mono" style="font-weight: 400">内核 → 技能 Agent → Worker · 实时拓扑</span>
+          用例任务星图
+          <span class="small tertiary mono" style="font-weight: 400">Agent 用例任务与 Worker 的代表样本</span>
         </div>
         <div class="row" style="gap: 6px; align-items: center">
-          <span class="tag-soft">历史任务调度</span>
           <span class="zoom-ctrl">
             <button class="zoom-btn" title="缩小" @click="zoomBy(0.85)">−</button>
             <button class="zoom-btn mono" title="重置视图（双击画布同效）" @click="resetView">{{ Math.round(view.k * 100) }}%</button>
@@ -37,14 +116,18 @@
         </div>
       </div>
 
-      <!-- 全画幅主视口容器 -->
+      <p v-if="tasksRead.error" class="dispatch-error" role="status">
+        {{ tasksRead.at ? '任务刷新失败，保留上次数据：' : '任务读取失败：' }}{{ tasksRead.error }}
+      </p>
+      <p v-if="liveMode && tasksRead.at" class="dispatch-snapshot-time">任务最近更新：{{ formatSnapshotTime(tasksRead.at) }}</p>
+      <!-- 星图仅连接由有效心跳确认的执行节点。 -->
       <div ref="wrapRef" class="immersive-topo-wrap">
         <!-- SVG 大星图 -->
         <DispatchStarMap
           ref="starMap"
           :topo="topo"
           :cx="CX" :cy="CY" :r-skill="R_SKILL" :r-worker="R_WORKER"
-          :view="view" :ripples="ripples" :live-mode="liveMode" :is-running="isRunning"
+          :view="view" :ripples="ripples" :live-mode="liveMode" :is-running="isRunning" :ready="overviewReady && !overviewRead.error"
           :focused-skill="focusedSkill" :flash-task-id="flashTaskId"
           :pinned-task-id="pinnedTask?.id || null"
           :kind-color="(k: string) => kindColor(k as TaskKind)" :status-label="(v: string) => statusLabel(v)" :truncate="(t: string, n: number) => trunc(t, n)"
@@ -55,65 +138,17 @@
           @tip-leave="hideTip"
           @task-click="(t: any) => pinTask(t as TaskNode)" @skill-click="(k: string) => toggleFocus(k as TaskKind)" @worker-click="(v: any) => openWorkerModal(v as WorkerNode)"
         />
-        <!-- ═══ 左侧悬浮控制坞 (可收折) ═══ -->
-        <DispatchControlDock
-          :collapsed="isLeftDockCollapsed"
-          :overview-ready="overviewReady"
-          :is-running="isRunning"
-          :strategy="strategy"
-          :capacity="capacity"
-          :scheduler-busy="schedulerBusy"
-          :workers="workerPool.slice(0, 4)"
-          :online-count="onlineCount"
-          :total-workers="totalWorkers"
-          :running-count="runningDisplay"
-          :heartbeat-ms="heartbeatMs"
-          :kernel-state-label="kernelStateLabel"
-          :advice="currentAiAdvice"
-          :state-label="(s: string) => stateLabel(s)"
-          @update:collapsed="isLeftDockCollapsed = $event"
-          @capacity-change="onCapacityChange"
-          @strategy-change="handleStrategyChange"
-          @toggle-scheduler="toggleScheduler"
-          @register-worker="showRegisterModal = true"
-          @open-worker="(w: any) => openWorkerModal(w as WorkerNode)"
-          @next-advice="nextAiAdvice"
-          @apply-advice="applyAiAdvice"
-        />
-        <!-- ═══ 右侧悬浮审计坞 (可收折) ═══ -->
-        <DispatchAuditDock
-          :collapsed="isRightDockCollapsed"
-          :categories="logCats"
-          :category="logCat"
-          :logs="filteredLogs"
-          @update:collapsed="isRightDockCollapsed = $event"
-          @update:category="setLogCategory"
-          @clear="logs = []"
-          @flash-task="flashTask"
-        />
-        <!-- ═══ 底部悬浮甘特图抽屉 (可展开/收起) ═══ -->
-        <DispatchGanttDrawer
-          :collapsed="isBottomDockCollapsed"
-          :rows="ganttRows"
-          :legend="ganttLegend"
-          :ticks="ganttTicks"
-          :status-label="(v: string) => statusLabel(v)"
-          :fmt-time="(v: number) => fmtTime(v)"
-          @update:collapsed="isBottomDockCollapsed = $event"
-          @open-task="goToTaskDetail"
-        />
         <DispatchOverlays
           :tooltip="tooltip"
           :pinned-task="pinnedTask"
           :pinned-pos="pinnedPos"
           :kind-color="(k: string) => kindColor(k as TaskKind)"
           :status-label="(v: string) => statusLabel(v)"
+          :task-worker-label="taskWorkerLabel"
           @unpin="unpinTask"
           @open-task="goToTaskDetail"
           @open-report="goToReport"
         />
-        <!-- 扫描线装饰 -->
-        <div class="scanline" aria-hidden="true"></div>
       </div>
 
       <!-- 图例 -->
@@ -122,96 +157,92 @@
         <span class="row" style="gap: 5px; align-items: center"><i class="legend-line" style="background: var(--accent-ai)"></i><span class="tertiary">执行分发链路</span></span>
         <span class="row" style="gap: 5px; align-items: center"><i class="legend-dot" style="background: var(--accent-ai)"></i><span class="tertiary">数据流粒子</span></span>
         <span class="row" style="gap: 5px; align-items: center"><i class="legend-dot" style="background: var(--accent-success)"></i><span class="tertiary">完成涟漪</span></span>
-        <span class="tertiary" style="margin-left: auto">滚轮缩放 · 拖拽平移 · 双击复位 · 浮窗面板可折叠</span>
+        <span class="tertiary" style="margin-left: auto">Shift + 滚轮缩放 · 拖拽平移 · 双击复位</span>
       </div>
-      <div v-if="liveMode && (topo.queueOverflow || topo.runningOverflow || topo.awaitingOverflow)" class="small tertiary mt8">
+      <div v-if="liveMode && tasksRead.at && (topo.queueOverflow || topo.runningOverflow || topo.awaitingOverflow)" class="mt8">
         星图仅展示代表任务；未显示：排队 {{ topo.queueOverflow }}、运行中 {{ topo.runningOverflow }}、待确认 {{ topo.awaitingOverflow }}。
       </div>
     </div>
 
-    <!-- 节点治理弹窗 -->
-    <n-modal
-      v-model:show="showWorkerModal"
-      preset="card"
-      :title="`Worker 节点详情 · ${selectedWorker?.id} (${selectedWorker?.name || 'Worker Node'})`"
-      style="width: 580px"
-    >
-      <div v-if="selectedWorker">
-        <div class="form-row mb12">
-          <div class="field">
-            <span class="field-label">节点状态</span>
-            <select v-model="selectedWorker.state" class="select">
-              <option value="idle">在线空闲 (IDLE)</option>
-              <option value="busy">执行中 (BUSY)</option>
-              <option value="draining">排空下线 (DRAINING · 不接新单)</option>
-              <option value="offline">离线维护 (OFFLINE)</option>
-            </select>
-          </div>
-          <div class="field">
-            <span class="field-label">调度权重 (Weight)</span>
-            <input v-model.number="selectedWorker.weight" class="input num" type="number" min="10" max="500" />
-          </div>
-        </div>
+    <div class="dispatch-grid dispatch-history">
+      <DispatchAuditDock
+        :categories="logCats" :category="logCat" :logs="filteredLogs"
+        :ready="!liveMode || !!eventsRead.at" :error="eventsRead.error"
+        :updated-at="liveMode && eventsRead.at ? formatSnapshotTime(eventsRead.at) : ''"
+        @update:category="setLogCategory" @open-task="goToTaskDetail"
+      />
+      <DispatchGanttDrawer
+        :collapsed="isBottomDockCollapsed" :rows="ganttRows" :legend="ganttLegend" :ticks="ganttTicks"
+        :status-label="statusLabel" :fmt-time="fmtTime"
+        :ready="!liveMode || !!recentRead.at" :error="recentRead.error"
+        :updated-at="liveMode && recentRead.at ? formatSnapshotTime(recentRead.at) : ''"
+        @update:collapsed="isBottomDockCollapsed = $event" @open-task="goToTaskDetail"
+      />
+    </div>
 
+    <n-modal v-model:show="showWorkerModal" preset="card" title="Worker 节点详情"
+      class="dispatch-modal" style="width: min(580px, calc(100vw - 32px))" :mask-closable="!schedulerBusy" :closable="!schedulerBusy" :close-on-esc="!schedulerBusy">
+      <div v-if="selectedWorker" class="dispatch-modal-body">
+        <strong>{{ selectedWorker.name }} · {{ selectedWorker.id }}</strong>
+        <p v-if="selectedWorkerLive">最近读取：{{ workerStateLabel(selectedWorkerLive) }} · {{ heartbeatLabel(selectedWorkerLive) }}</p>
+        <p v-if="selectedWorkerLive?.lastHeartbeat">最后心跳：{{ formatSnapshotTime(selectedWorkerLive.lastHeartbeat) }}</p>
+        <p v-if="selectedWorkerLive?.task">活动用例任务：{{ selectedWorkerLive.task }}</p>
         <div class="field">
-          <span class="field-label">专精能力标签 (Capabilities，逗号分隔)</span>
-          <input v-model="capsInput" class="input mono" />
-          <span class="field-hint">可选能力: benchmark, judge, rag, vector, chunking, testcase, prd, openapi, stress, load, sse</span>
+          <label for="dispatch-worker-state">调整领取状态</label>
+          <select id="dispatch-worker-state" v-model="workerStateDraft" class="select" :disabled="!canManageWorkers">
+            <option value="">保持当前设置</option>
+            <option value="idle">允许领取</option>
+            <option value="draining">排空（完成当前作业，停止领取）</option>
+            <option value="offline">离线维护（停止领取）</option>
+          </select>
         </div>
-
-        <div class="grid-2 mt12" style="gap: 8px; background: var(--bg-elevated); padding: 12px; border-radius: 8px">
-          <div>
-            <div class="small tertiary">当前执行任务</div>
-            <div class="small font-bold" style="margin-top: 2px">{{ selectedWorker.task || '空闲待命中' }}</div>
-          </div>
-          <div>
-            <div class="small tertiary">资源占用</div>
-            <div class="small font-bold mono" style="margin-top: 2px">CPU {{ selectedWorker.load }}% · RAM {{ selectedWorker.ram }}</div>
-          </div>
-          <div style="margin-top: 6px">
-            <div class="small tertiary">心跳周期</div>
-            <div class="small font-bold" style="margin-top: 2px">
-              <span v-if="selectedWorker.state === 'offline'" style="color: var(--accent-error)">丢失（心跳超时）</span>
-              <span v-else style="color: var(--accent-success)">正常 · {{ heartbeatMs }}ms</span>
-            </div>
-          </div>
-          <div style="margin-top: 6px">
-            <div class="small tertiary">权重系数</div>
-            <div class="small font-bold mono" style="margin-top: 2px">{{ selectedWorker.weight }}</div>
-          </div>
+        <p>权重和能力标签仅作登记记录，当前 Worker 不按它们分流。</p>
+        <div class="field">
+          <label for="dispatch-worker-weight">登记权重</label>
+          <input id="dispatch-worker-weight" v-model="workerWeightDraft" class="input num" type="number" min="1" max="1000" :disabled="!canManageWorkers" />
         </div>
+        <div class="field">
+          <label for="dispatch-worker-caps">能力标签</label>
+          <input id="dispatch-worker-caps" v-model="capsInput" class="input" placeholder="用逗号分隔" :disabled="!canManageWorkers" />
+        </div>
+        <p v-if="writeError" class="dispatch-error" role="status">{{ writeError }}</p>
       </div>
-
       <template #footer>
-        <div style="display: flex; justify-content: space-between; width: 100%">
-          <button class="btn btn-secondary" @click="handleRebootWorker">重启节点</button>
-          <div style="display: flex; gap: 8px">
-            <button class="btn btn-secondary" @click="showWorkerModal = false">关闭</button>
-            <button class="btn btn-sign" @click="handleSaveWorker">保存配置</button>
-          </div>
+        <div class="dispatch-action-row">
+          <n-popconfirm positive-text="确认重启" negative-text="取消" @positive-click="handleRebootWorker">
+            <template #trigger>
+              <button type="button" class="btn btn-secondary" :disabled="!canRestartWorker">重启节点</button>
+            </template>
+            当前作业完成后进程退出，由容器重启策略拉起。确认请求重启？
+          </n-popconfirm>
+          <button type="button" class="btn btn-secondary" :disabled="schedulerBusy" @click="showWorkerModal = false">关闭</button>
+          <button type="button" class="btn btn-sign" :disabled="!canManageWorkers || !Object.keys(workerPatch).length" @click="handleSaveWorker">保存节点配置</button>
         </div>
       </template>
     </n-modal>
 
-    <!-- 注册 Worker 节点弹窗（对齐原型 dispatch.html：ID/名称/能力） -->
-    <n-modal v-model:show="showRegisterModal" preset="card" title="注册 Worker 节点" style="width: 460px">
-      <div class="field mb12">
-        <span class="field-label">节点 ID <span style="color: var(--accent-error)">*</span></span>
-        <input v-model="registerForm.id" class="input mono" placeholder="例如 worker-11" />
-      </div>
-      <div class="field mb12">
-        <span class="field-label">节点名称</span>
-        <input v-model="registerForm.name" class="input" placeholder="例如 GPU-Node-B1" />
-      </div>
-      <div class="field">
-        <span class="field-label">专精能力标签（逗号分隔）</span>
-        <input v-model="registerForm.caps" class="input mono" placeholder="benchmark, judge" />
-        <span class="field-hint">可选能力: benchmark, judge, rag, vector, chunking, testcase, prd, openapi, stress, load, sse</span>
-      </div>
+    <n-modal v-model:show="showRegisterModal" preset="card" title="登记 Worker 节点"
+      class="dispatch-modal" style="width: min(460px, calc(100vw - 32px))" :mask-closable="!schedulerBusy" :closable="!schedulerBusy" :close-on-esc="!schedulerBusy">
+      <form id="dispatch-register" class="dispatch-modal-body" @submit.prevent="handleRegisterWorker">
+        <p>填写与 Worker 进程配置一致的节点 ID。登记后等进程首次上报心跳。</p>
+        <div class="field">
+          <label for="dispatch-register-id">节点 ID（必填）</label>
+          <input id="dispatch-register-id" v-model="registerForm.id" class="input" maxlength="64" required :disabled="!canManageWorkers" />
+        </div>
+        <div class="field">
+          <label for="dispatch-register-name">节点名称</label>
+          <input id="dispatch-register-name" v-model="registerForm.name" class="input" maxlength="128" :disabled="!canManageWorkers" />
+        </div>
+        <div class="field">
+          <label for="dispatch-register-caps">能力标签</label>
+          <input id="dispatch-register-caps" v-model="registerForm.caps" class="input" placeholder="用逗号分隔" :disabled="!canManageWorkers" />
+        </div>
+        <p v-if="writeError" class="dispatch-error" role="status">{{ writeError }}</p>
+      </form>
       <template #footer>
-        <div style="display: flex; gap: 8px; justify-content: flex-end">
-          <button class="btn btn-secondary" @click="showRegisterModal = false">取消</button>
-          <button class="btn btn-sign" @click="handleRegisterWorker">注册</button>
+        <div class="dispatch-action-row">
+          <button type="button" class="btn btn-secondary" :disabled="schedulerBusy" @click="showRegisterModal = false">取消</button>
+          <button type="submit" form="dispatch-register" class="btn btn-sign" :disabled="!canManageWorkers">登记</button>
         </div>
       </template>
     </n-modal>
@@ -219,10 +250,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import type { Ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useMessage } from 'naive-ui'
-import { api } from '../api/http'
+import { ApiError, api } from '../api/http'
+import { useAuthStore } from '../stores/auth'
 import { usePollingLoop } from '../composables/usePollingLoop'
 import { buildGanttRows, buildGanttTicks } from '../utils/dispatchGantt'
 import {
@@ -245,35 +278,34 @@ import { escapeHtml } from '../utils/render'
 import { buildTopo } from '../utils/dispatchTopo'
 import DispatchKpiBand from '../components/dispatch/DispatchKpiBand.vue'
 import DispatchOverlays from '../components/dispatch/DispatchOverlays.vue'
-import DispatchControlDock from '../components/dispatch/DispatchControlDock.vue'
 import DispatchAuditDock from '../components/dispatch/DispatchAuditDock.vue'
 import DispatchStarMap from '../components/dispatch/DispatchStarMap.vue'
-import type { DispatchOverview, DispatchWorker, Task, TaskKind, TaskStatus } from '../api/types'
+import type { DispatchConfig, DispatchOverview, DispatchWorker, Task, TaskKind, TaskStatus } from '../api/types'
 import { getErrorMessage } from '../utils/error'
 import { taskRecordLocation } from '../utils/generationRecords'
 
 const message = useMessage()
 const router = useRouter()
 const route = useRoute()
+const auth = useAuthStore()
 // live 模式接真实调度 API（§3.13）；mock 模式保留本地仿真演示
 const liveMode = !api.isMock()
 
 // 沉浸式大星图悬浮控制坞展开/收折状态；移动端默认收折左右浮坞，避免遮住星图
 const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 700
-const isLeftDockCollapsed = ref(isMobileViewport)
-const isRightDockCollapsed = ref(isMobileViewport)
 const isBottomDockCollapsed = ref(isMobileViewport)
 
-const isRunning = ref(true)
+const isRunning = ref(!liveMode)
 const schedulerBusy = ref(false)
 const strategy = ref('负载均衡')
 const capacity = ref(4)
+const capacityDraft = ref<number | string>(liveMode ? '' : 4)
+const capacityChanged = computed(() => capacityDraft.value !== capacity.value)
 // mock 演示计数只在演示模式预置；live 模式等 overview 返回后再展示。
 const assignedToday = ref(liveMode ? 0 : 126)
 const assignCosts = ref([72, 85, 94, 68, 88])
 // live 模式大盘快照：KPI 与策略/容量以服务端返回为准
 const overviewData = ref<DispatchOverview | null>(null)
-const heartbeatMs = computed(() => overviewData.value?.heartbeat_interval_ms ?? 500)
 const avgDispatchCost = computed(() => {
   if (liveMode) return overviewData.value?.avg_dispatch_cost_ms ?? 0
   if (!assignCosts.value.length) return 81
@@ -281,7 +313,8 @@ const avgDispatchCost = computed(() => {
 })
 
 /* ─── KPI 数字滚动（count-up）与迷你趋势线 ─── */
-function useCountUp(source: { value: number }) {
+function useCountUp(source: Readonly<Ref<number>>): Readonly<Ref<number>> {
+  if (liveMode) return source
   const display = ref(source.value)
   let raf = 0
   watch(
@@ -323,6 +356,10 @@ interface WorkerNode {
   ram: string
   task: string | null
   weight: number
+  heartbeatAlive?: boolean
+  lastHeartbeat?: string | null
+  governance?: DispatchWorker['governance_state']
+  taskId?: string | null
 }
 
 // 演示节点只在 mock 模式作为初值；live 模式必须等 /api/dispatch/workers 返回，
@@ -340,6 +377,8 @@ const MOCK_WORKERS: WorkerNode[] = [
   { id: 'worker-10', name: 'Case-Node-C2', caps: ['testcase', 'openapi'], state: 'idle', load: 9, ram: '1.5GB/16GB', task: null, weight: 90 },
 ]
 const workerPool = ref<WorkerNode[]>(liveMode ? [] : MOCK_WORKERS.map(w => ({ ...w })))
+const heartbeatCount = computed(() => workerPool.value.some(w => w.heartbeatAlive === undefined)
+  ? null : workerPool.value.filter(w => w.heartbeatAlive).length)
 
 // 任务工单：统一 mock 仿真项与 live 任务的星图展示模型
 interface TaskNode {
@@ -378,8 +417,7 @@ const liveActiveTasks = ref<Task[]>([])
 const liveRecentTasks = ref<Task[]>([])
 const liveRunningTotal = ref(0)
 const liveAwaitingTotal = ref(0)
-// live 模式任务→节点映射：由 assigned 事件维护，终态事件解除
-const taskWorkerMap = ref<Record<string, string>>({})
+const liveQueuedTotal = ref(0)
 
 /** 任务业务上下文标签：基准=模型×数据集；RAG=知识库×黄金QA×模式；用例=PRD 来源；压测=父任务+env/QPS */
 function taskLabel(t: Task): string {
@@ -406,17 +444,14 @@ function taskLabel(t: Task): string {
   return [parent, env, qps].filter(Boolean).join(' · ') || '共享压测'
 }
 
-/** live 任务 → 星图工单；workerId 优先取事件映射，兜底用节点 current_task 短号前缀匹配 */
+/** 仅用有效心跳投影的完整 ID 连线，历史事件与任务短号都不作为证据。 */
 function mapLiveTask(t: Task): TaskNode {
-  const short = t.id.substring(0, 6)
-  let workerId = taskWorkerMap.value[t.id] || null
-  if (!workerId && t.status === 'running') {
-    const w = workerPool.value.find(x => x.task && x.task.includes(short))
-    workerId = w?.id || null
-  }
-  const pct = t.progress
-    ? Math.round(t.progress.percent ?? (t.progress.total ? (t.progress.done / t.progress.total) * 100 : 0))
+  const workerId = t.status === 'running' && !workersRead.error
+    ? workerPool.value.find(w => w.taskId === t.id && w.heartbeatAlive === true)?.id ?? null
     : null
+  const rawPct = t.progress?.percent ?? (t.progress?.total ? (t.progress.done / t.progress.total) * 100 : null)
+  const pct = typeof rawPct === 'number' && Number.isFinite(rawPct)
+    ? Math.max(0, Math.min(100, Math.round(rawPct))) : null
   return {
     id: t.id,
     shortId: t.id.substring(0, 8),
@@ -446,7 +481,7 @@ const taskNodes = computed<TaskNode[]>(() => {
 
 /* ─── 星图几何：中心内核 + 技能内环 + Worker 业务扇区外环 ─── */
 const VB_W = 1200
-const VB_H = 680
+const VB_H = 760
 const CX = 600
 const CY = 330
 const R_QUEUE = 96    // 排队工单环绕内核的轨道半径
@@ -495,7 +530,7 @@ const totalWorkers = computed(() =>
   liveMode && overviewData.value ? overviewData.value.total_workers : workerPool.value.length,
 )
 const queueDepth = computed(() =>
-  liveMode && overviewData.value ? overviewData.value.queue_depth : queue.value.filter(q => !q.workerId).length,
+  liveMode ? liveQueuedTotal.value : queue.value.filter(q => !q.workerId).length,
 )
 const runningCount = computed(() => liveMode ? liveRunningTotal.value : taskNodes.value.filter(t => t.status === 'running').length)
 const assignedTodayNum = computed(() =>
@@ -503,8 +538,12 @@ const assignedTodayNum = computed(() =>
 )
 // live 模式在 overview 首次返回前没有任何真实大盘数据，KPI 必须显示占位符而不是 0/演示值。
 const overviewReady = computed(() => !liveMode || overviewData.value !== null)
-// live 模式的暂停/恢复能力未在 API 契约中定义，徽标只表达"实时接入"，不宣称可控制调度器。
-const kernelStateLabel = computed(() => (isRunning.value ? (liveMode ? '实时接入' : '调度中') : '已暂停'))
+const kernelStateLabel = computed(() => !overviewReady.value ? '领取状态未读取'
+  : isRunning.value ? '允许领取' : '已暂停领取')
+const workloadCounts = computed<DispatchOverview['workloads']>(() => liveMode
+  ? overviewData.value?.workloads
+  : { testcase: { queued: queueDepth.value, running: runningCount.value, awaiting_confirmation: 0 },
+    case_ai: { queued: 0, running: 0 }, dataset_import: { queued: 0, running: 0 } })
 
 // KPI 数字滚动显示值
 const onlineDisplay = useCountUp(onlineCount)
@@ -522,12 +561,14 @@ const view = ref({ x: 0, y: 0, k: 1 })
 
 /** 屏幕坐标 → viewBox 坐标换算（依赖容器实际渲染尺寸） */
 function toViewBox(e: { clientX: number; clientY: number }): { x: number; y: number } {
-  const rect = svgRef.value?.getBoundingClientRect()
-  if (!rect) return { x: 0, y: 0 }
-  return { x: ((e.clientX - rect.left) / rect.width) * VB_W, y: ((e.clientY - rect.top) / rect.height) * VB_H }
+  const matrix = svgRef.value?.getScreenCTM()
+  if (!matrix) return { x: 0, y: 0 }
+  const position = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
+  return { x: position.x, y: position.y }
 }
 
 function onWheel(e: WheelEvent) {
+  if (!e.shiftKey) return
   e.preventDefault()
   const s = toViewBox(e)
   const k0 = view.value.k
@@ -616,18 +657,33 @@ function hideTip() {
   tooltip.value = null
 }
 
-function stateLabel(s: string): string {
-  const map: Record<string, string> = { idle: '在线空闲', busy: '执行中', draining: '排空下线', offline: '离线维护', restarting: '等待重启' }
-  return map[s] || s
+function workerStateLabel(w: WorkerNode) {
+  if (w.governance === 'offline') return '离线维护'
+  if (w.state === 'draining') return '排空中'
+  if (w.state === 'restarting') return '已请求重启'
+  if (w.state === 'idle') return '空闲'
+  if (w.state === 'busy') return '执行中'
+  return w.state === 'offline' ? '未在线' : w.state
+}
+
+function heartbeatLabel(w: WorkerNode) {
+  if (!liveMode) return '模拟节点'
+  if (w.heartbeatAlive === true) return '心跳正常'
+  if (w.heartbeatAlive === false) return w.lastHeartbeat ? '心跳超时' : '尚无心跳'
+  return '心跳状态未知'
+}
+
+function formatSnapshotTime(at: number | string) {
+  const value = new Date(at)
+  return Number.isFinite(value.getTime()) ? value.toLocaleString() : '—'
 }
 
 function showWorkerTip(e: MouseEvent, w: WorkerNode) {
   placeTip(e, `${w.id} · ${w.name}`, [
-    ['状态', stateLabel(w.state)],
-    ['负载', `CPU ${w.load}% · RAM ${w.ram}`],
-    ['能力', w.caps.join(', ') || '—'],
-    ['当前任务', w.task || '空闲待命中'],
-    ['权重', String(w.weight)],
+    ['状态', workerStateLabel(w)],
+    ['心跳', heartbeatLabel(w)],
+    ['登记能力', w.caps.join(', ') || '—'],
+    ['活动用例任务', w.task || '—'],
   ])
 }
 
@@ -640,11 +696,17 @@ function showSkillTip(e: MouseEvent, s: { fullName: string; desc: string; runnin
   ])
 }
 
+function taskWorkerLabel(task: { status: string; workerId?: string | null }) {
+  if (task.workerId) return task.workerId
+  if (task.status === 'queued') return '排队待领取'
+  return task.status === 'running' ? '未知' : '—'
+}
+
 function showTaskTip(e: MouseEvent, t: TaskNode) {
   placeTip(e, `工单 ${t.shortId}`, [
     ['业务', t.label],
     ['状态', statusLabel(t.status) + (t.progress != null ? ` · ${t.progress}%` : '')],
-    ['执行节点', t.workerId || '排队待分发'],
+    ['执行节点', taskWorkerLabel(t)],
     ['操作', '点击锁定详情卡'],
   ])
 }
@@ -685,7 +747,10 @@ const pinnedPos = computed(() => {
 
 // 锁定的工单完成/消失（离开活跃列表）时自动解锁
 watch(taskNodes, (list) => {
-  if (pinnedTask.value && !list.some(t => t.id === pinnedTask.value!.id)) unpinTask()
+  if (!pinnedTask.value) return
+  const current = list.find(t => t.id === pinnedTask.value!.id)
+  if (current) pinnedTask.value = current
+  else unpinTask()
 })
 
 /** Esc 解锁锁定卡 */
@@ -700,6 +765,8 @@ interface LogItem {
   cat: 'assign' | 'done' | 'error' | 'node'
   html: string
   tid?: string
+  id?: number
+  workerId?: string
 }
 
 // 演示日志只在 mock 模式出现；live 模式日志只允许来自 /api/dispatch/events。
@@ -767,117 +834,99 @@ function goToReport(taskId?: string) {
 /** 处理从记录或通知传入的任务高亮聚焦参数。 */
 function handleRouteTaskFocus() {
   const tid = (route.query.task_id || route.query.highlight_task) as string | undefined
-  if (tid) {
+  if (typeof tid === 'string' && tid) {
     const match = taskNodes.value.find(t => t.id === tid || t.shortId === tid || t.id.startsWith(tid))
     if (match) {
       pinTask(match)
       flashTask(match.id)
       focusedSkill.value = match.kind
-      message.info(`已聚焦任务 ${match.shortId} 调度拓扑链路`)
     } else {
       flashTask(tid)
     }
   }
 }
 
-/* AI 建议结构化：携带建议动作（策略切换/容量调整），采纳时按内容生效（对齐原型 dispatch.html） */
-interface AiAdvice {
-  text: string
-  strategy?: string
-  cap?: number
-}
-
-const aiAdvices: AiAdvice[] = [
-  { text: '当前 GPU-Node-A1 负载偏高（62%），建议切换「负载均衡」策略分流 judge 任务。', strategy: '负载均衡' },
-  { text: '排队深度上升，建议将并发容量提升至 6 以消化积压任务。', cap: 6 },
-  { text: '亲和性策略下 RAG 评测排队时间缩短 34%，建议持续保持该模式。', strategy: '亲和性' },
-]
-const aiAdviceIdx = ref(0)
-const currentAiAdvice = computed(() => aiAdvices[aiAdviceIdx.value].text)
-
-function nextAiAdvice() {
-  aiAdviceIdx.value = (aiAdviceIdx.value + 1) % aiAdvices.length
-}
-
-/** 采纳建议：按建议内容切换策略/调整容量，并写入调度日志 */
-function applyAiAdvice() {
-  const advice = aiAdvices[aiAdviceIdx.value]
-  const actions: string[] = []
-  if (advice.strategy) {
-    strategy.value = advice.strategy
-    actions.push(`策略切换为「${advice.strategy}」`)
-  }
-  if (advice.cap) {
-    capacity.value = advice.cap
-    actions.push(`并发容量调整为 ${advice.cap}`)
-  }
-  if (!actions.length) actions.push('无参数变更')
-  addLog('AI', `采纳调度建议：${actions.join('；')}`)
-  message.success(`已采纳 AI 优化建议（${actions.join('；')}）`)
-}
-
-// 节点治理弹窗
 const showWorkerModal = ref(false)
 const selectedWorker = ref<WorkerNode | null>(null)
+const selectedWorkerLive = computed(() => workerPool.value.find(w => w.id === selectedWorker.value?.id) ?? null)
+const workerStateDraft = ref('')
+const workerWeightDraft = ref<number | string>('')
 const capsInput = ref('')
+const writeError = ref('')
+const writeUncertain = ref(false)
+const showRegisterModal = ref(false)
+const registerForm = ref({ id: '', name: '', caps: '' })
+
+const workerPatch = computed(() => {
+  const node = selectedWorker.value
+  const patch: { state?: string; weight?: number; caps?: string[] } = {}
+  if (!node) return patch
+  const capsEdited = capsInput.value !== node.caps.join(', ')
+  if (workerStateDraft.value) patch.state = workerStateDraft.value
+  if (workerWeightDraft.value !== node.weight) patch.weight = Number(workerWeightDraft.value)
+  if (capsEdited) patch.caps = parseCaps(capsInput.value)
+  return patch
+})
+
+function parseCaps(value: string) {
+  return [...new Set(value.split(',').map(s => s.trim()).filter(Boolean))]
+}
 
 function openWorkerModal(w: WorkerNode) {
+  if (schedulerBusy.value || accessBlocked.value) return
   selectedWorker.value = { ...w }
-  capsInput.value = (w.caps || []).join(', ')
+  workerStateDraft.value = ''
+  workerWeightDraft.value = w.weight
+  capsInput.value = w.caps.join(', ')
+  if (!writeUncertain.value) writeError.value = ''
   showWorkerModal.value = true
 }
 
+function replaceWorker(row: DispatchWorker | null, targetId: string) {
+  if (!row || row.id !== targetId || typeof row.state !== 'string') throw new Error('节点响应无法确认操作结果')
+  cancelRead(workersRead)
+  const worker = mapWorker(row)
+  const pool = workerPool.value.filter(w => w.id !== worker.id)
+  workerPool.value = [...pool, worker].sort((a, b) => a.id.localeCompare(b.id))
+}
+
 async function handleRebootWorker() {
-  if (!selectedWorker.value) return
-  if (liveMode) {
-    try {
-      await api.dispatch.restartWorker(selectedWorker.value.id)
-      message.success('已请求重启。当前任务会先跑完，然后进程退出并由容器重新拉起。')
-      showWorkerModal.value = false
-      await loadLiveAll()
-    } catch (err: unknown) {
-      message.error(getErrorMessage(err, '重启请求失败'))
+  const node = selectedWorker.value
+  if (!node || !canRestartWorker.value) return
+  await runWrite(async (scope) => {
+    if (liveMode) {
+      const row = await api.dispatch.restartWorker(node.id)
+      if (scope !== identityGeneration) return
+      replaceWorker(row, node.id)
+    } else {
+      const target = workerPool.value.find(w => w.id === node.id)
+      if (target) Object.assign(target, { state: 'idle', load: 4, task: null })
     }
-    return
-  }
-  const target = workerPool.value.find(w => w.id === selectedWorker.value?.id)
-  if (target) {
-    target.state = 'idle'
-    target.load = 4
-    target.task = null
-  }
-  addLog('NODE', `管理员重启了节点 <span class="la">${selectedWorker.value.id}</span>`)
-  message.success(`节点 ${selectedWorker.value.id} 已重启完毕`)
-  showWorkerModal.value = false
+    showWorkerModal.value = false
+    message.success(liveMode ? '已请求重启，完成情况请查看后续心跳。' : '演示节点已重启')
+  }, '重启请求失败')
 }
 
 async function handleSaveWorker() {
-  if (!selectedWorker.value) return
-  const caps = capsInput.value.split(',').map(s => s.trim()).filter(Boolean)
-  if (liveMode) {
-    try {
-      await api.dispatch.updateWorker(selectedWorker.value.id, {
-        state: selectedWorker.value.state,
-        weight: selectedWorker.value.weight,
-        caps,
-      })
-      message.success(`已保存 ${selectedWorker.value.id} 节点配置`)
-      showWorkerModal.value = false
-      await loadLiveAll()
-    } catch (err: unknown) {
-      message.error(getErrorMessage(err, '节点配置保存失败'))
-    }
+  const node = selectedWorker.value
+  const patch = workerPatch.value
+  if (!node || !canManageWorkers.value || !Object.keys(patch).length) return
+  if (patch.weight !== undefined && (!Number.isInteger(patch.weight) || patch.weight < 1 || patch.weight > 1000)) {
+    writeError.value = '登记权重需为 1–1000 的整数。'
     return
   }
-  const target = workerPool.value.find(w => w.id === selectedWorker.value?.id)
-  if (target) {
-    target.state = selectedWorker.value.state
-    target.weight = selectedWorker.value.weight
-    target.caps = caps
-  }
-  addLog('CONFIG', `更新节点 <span class="la">${selectedWorker.value.id}</span> 配置 · 状态=${selectedWorker.value.state} · 权重=${selectedWorker.value.weight}`)
-  message.success(`已保存 ${selectedWorker.value.id} 节点配置`)
-  showWorkerModal.value = false
+  await runWrite(async (scope) => {
+    if (liveMode) {
+      const row = await api.dispatch.updateWorker(node.id, patch)
+      if (scope !== identityGeneration) return
+      replaceWorker(row, node.id)
+    } else {
+      const target = workerPool.value.find(w => w.id === node.id)
+      if (target) Object.assign(target, patch)
+    }
+    showWorkerModal.value = false
+    message.success('节点配置已保存')
+  }, '节点配置保存失败')
 }
 
 /* ─── 完成涟漪：任务终态时在 Worker 节点位置扩散一圈（SVG 坐标系直取布局坐标） ─── */
@@ -1013,180 +1062,299 @@ function dispatchTick() {
   }
 }
 
-/** 暂停/恢复调度：暂停后已有任务继续执行，只停止领取新的排队任务和导入。 */
 async function toggleScheduler() {
-  if (liveMode) {
-    schedulerBusy.value = true
-    const paused = isRunning.value
-    try {
-      await api.dispatch.updateConfig({ paused })
-      isRunning.value = !paused
-      message.success(paused ? '已暂停领取新任务，正在执行的任务会继续跑完' : '已恢复领取新任务')
-    } catch (err: unknown) {
-      message.error(getErrorMessage(err, '调度状态更新失败'))
-    } finally {
-      schedulerBusy.value = false
-    }
-    return
-  }
-  isRunning.value = !isRunning.value
-  addLog('CONFIG', isRunning.value ? '调度器已恢复运行' : '调度器已暂停（已有任务继续执行）')
-  message.info(isRunning.value ? '调度器已恢复' : '调度器已暂停（已有任务继续执行）')
-}
-
-/** 切换分发策略：live 模式即写 PUT /api/dispatch/config */
-async function handleStrategyChange(s: string) {
-  strategy.value = s
-  if (!liveMode) return
-  try {
-    await api.dispatch.updateConfig({ strategy: s as '负载均衡' | '优先级抢占' | '亲和性' })
-    message.success(`分发策略已切换为「${s}」`)
-  } catch (err: unknown) {
-    message.error(getErrorMessage(err, '策略更新失败'))
-  }
-}
-
-/** 调整全局并发容量：live 模式在滑块释放时落库 */
-/** 子组件上报新容量：先落本地再复用原有保存流程。 */
-async function onCapacityChange(value: number) {
-  capacity.value = value
-  await handleCapacityChange()
+  if (!canConfigure.value) return
+  const paused = isRunning.value
+  await saveConfig({ paused }, paused ? '已暂停领取新作业' : '已恢复领取新作业')
 }
 
 async function handleCapacityChange() {
-  if (!liveMode) return
-  try {
-    await api.dispatch.updateConfig({ max_running_tasks: capacity.value })
-    message.success(`并发容量已调整为 ${capacity.value}`)
-  } catch (err: unknown) {
-    message.error(getErrorMessage(err, '并发容量更新失败'))
+  if (!canConfigure.value || !capacityChanged.value) return
+  const parsed = Number(capacityDraft.value)
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 64) {
+    writeError.value = '用例并发阈值需为 1–64 的整数。'
+    return
   }
+  await saveConfig({ max_running_tasks: parsed }, '用例并发阈值已保存')
 }
 
-// 注册节点弹窗
-const showRegisterModal = ref(false)
-const registerForm = ref({ id: '', name: '', caps: '' })
-
-/** 注册新 Worker 节点：live 模式走 POST /api/dispatch/workers，mock 本地入池 */
-async function handleRegisterWorker() {
-  const id = registerForm.value.id.trim()
-  if (!id) {
-    message.warning('请输入节点 ID')
-    return
-  }
-  if (workerPool.value.some(w => w.id === id)) {
-    message.error(`节点 ${id} 已存在`)
-    return
-  }
-  const caps = registerForm.value.caps.split(',').map(s => s.trim()).filter(Boolean)
-  if (liveMode) {
-    try {
-      await api.dispatch.createWorker({ id, name: registerForm.value.name.trim() || id, caps })
-      message.success(`节点 ${id} 已注册，等待首次心跳上报`)
-      registerForm.value = { id: '', name: '', caps: '' }
-      showRegisterModal.value = false
-      await loadLiveAll()
-    } catch (err: unknown) {
-      message.error(getErrorMessage(err, '节点注册失败'))
+async function saveConfig(payload: Partial<DispatchConfig>, success: string) {
+  await runWrite(async (scope) => {
+    if (liveMode) {
+      const config = await api.dispatch.updateConfig(payload)
+      if (scope !== identityGeneration) return
+      if (!config || !overviewData.value || !Number.isInteger(config.max_running_tasks)
+        || typeof config.paused !== 'boolean') throw new Error('配置响应无法确认操作结果')
+      cancelRead(overviewRead)
+      applyOverview({ ...overviewData.value, ...config }, payload.max_running_tasks !== undefined)
+    } else {
+      if (payload.paused !== undefined) isRunning.value = !payload.paused
+      if (payload.max_running_tasks !== undefined) {
+        capacity.value = payload.max_running_tasks
+        capacityDraft.value = payload.max_running_tasks
+      }
     }
-    return
-  }
-  workerPool.value.push({
-    id,
-    name: registerForm.value.name.trim() || id,
-    caps,
-    state: 'idle',
-    load: 2,
-    ram: '0.5GB/16GB',
-    task: null,
-    weight: 100,
-  })
-  addLog('NODE', `注册新节点 <span class="la">${id}</span>，状态 IDLE 待接单`)
-  message.success(`节点 ${id} 已注册`)
-  registerForm.value = { id: '', name: '', caps: '' }
-  showRegisterModal.value = false
+    message.success(success)
+  }, '领取设置保存失败')
 }
 
-/* ─── live 模式数据接入：大盘/节点/任务周期拉取 + 调度事件增量轮询（§3.13） ─── */
-let lastEventId = 0
+async function handleRegisterWorker() {
+  if (!canManageWorkers.value) return
+  const id = registerForm.value.id.trim()
+  if (!id) return
+  const name = registerForm.value.name.trim() || id
+  const caps = parseCaps(registerForm.value.caps)
+  await runWrite(async (scope) => {
+    if (liveMode) {
+      const row = await api.dispatch.createWorker({ id, name, caps })
+      if (scope !== identityGeneration) return
+      replaceWorker(row, id)
+    } else {
+      if (workerPool.value.some(w => w.id === id)) throw new ApiError('节点 ID 已登记', undefined, 400)
+      workerPool.value.push({ id, name, caps, state: 'idle', load: 2, ram: '—', task: null, weight: 100 })
+    }
+    registerForm.value = { id: '', name: '', caps: '' }
+    showRegisterModal.value = false
+    message.success(liveMode ? '节点已登记，等待首次心跳上报' : '演示节点已登记')
+  }, '节点登记失败')
+}
+
+interface DispatchRead {
+  at: number | null
+  error: string
+  controller: AbortController | null
+  pending: Promise<boolean> | null
+}
+
+function makeRead() {
+  return reactive<DispatchRead>({ at: null, error: '', controller: null, pending: null })
+}
+
+const overviewRead = makeRead()
+const workersRead = makeRead()
+const tasksRead = makeRead()
+const recentRead = makeRead()
+const eventsRead = makeRead()
+const reads = [overviewRead, workersRead, tasksRead, recentRead, eventsRead]
+const refreshing = computed(() => reads.some(read => read.pending))
+const accessBlocked = ref(false)
+const validIdentity = computed(() => !liveMode || !!auth.user && !auth.user.disabled)
+const canConfigure = computed(() => validIdentity.value && overviewReady.value && !accessBlocked.value
+  && !schedulerBusy.value && !overviewRead.error && !writeUncertain.value)
+const canManageWorkers = computed(() => validIdentity.value && (!liveMode || !!workersRead.at)
+  && !accessBlocked.value && !workersRead.error && !schedulerBusy.value && !writeUncertain.value)
+const canRestartWorker = computed(() => {
+  const current = workerPool.value.find(w => w.id === selectedWorker.value?.id)
+  return canManageWorkers.value && !!current && current.state !== 'restarting'
+    && (!liveMode || current.heartbeatAlive === true)
+})
+let identityGeneration = 0
+let disposed = false
+let lastEventId: number | undefined
 let pollRound = 0
 
-/** 服务端 Worker 快照映射为星图节点模型；RAM 用量契约未提供时显示占位。 */
 function mapWorker(w: DispatchWorker): WorkerNode {
-  return mapWorkerRow(w as unknown as Parameters<typeof mapWorkerRow>[0]) as unknown as WorkerNode
-}
-
-let liveLoadRequestId = 0
-
-/** 刷新大盘指标、节点池与任务域；状态总量来自分页契约，星图只取有限代表任务。 */
-async function loadLiveAll() {
-  const requestId = ++liveLoadRequestId
-  try {
-    const [ov, workers, recentPage, queuedPage, runningPage, awaitingPage] = await Promise.all([
-      api.dispatch.overview(),
-      api.dispatch.workers(),
-      api.tasks.listPage({ limit: 12, offset: 0 }),
-      api.tasks.listPage({ status: 'queued', limit: 8, offset: 0 }),
-      api.tasks.listPage({ status: 'running', limit: 64, offset: 0 }),
-      api.tasks.listPage({ status: 'awaiting_case_confirm', limit: 8, offset: 0 }),
-    ])
-    if (requestId !== liveLoadRequestId) return
-    if (ov) {
-      overviewData.value = ov
-      strategy.value = ov.strategy
-      capacity.value = ov.max_running_tasks
-      isRunning.value = ov.paused !== true
-    }
-    if (workers) workerPool.value = workers.map(mapWorker)
-    liveRunningTotal.value = runningPage.total
-    liveAwaitingTotal.value = awaitingPage.total
-    liveActiveTasks.value = mergeActiveTasks(queuedPage.items, runningPage.items, awaitingPage.items)
-    liveRecentTasks.value = recentPage.items
-    nowTs.value = Date.now()
-    pushHist(histQueue.value, queueDepth.value)
-    pushHist(histRunning.value, runningCount.value)
-    pushHist(histCost.value, avgDispatchCost.value)
-    pushHist(histAssigned.value, assignedTodayNum.value)
-  } catch (err: unknown) {
-    if (requestId !== liveLoadRequestId) return
-    message.error(getErrorMessage(err, '调度数据加载失败'))
+  return {
+    ...mapWorkerRow(w), state: w.state, weight: w.weight, heartbeatAlive: w.heartbeat_alive,
+    lastHeartbeat: w.last_heartbeat_at, governance: w.governance_state, taskId: w.current_task_id,
   }
 }
 
-/** 增量拉取调度事件流：维护任务→节点映射与终态涟漪；日志只能由调度器/Worker 写入，浏览器不生成不改写。 */
-async function pollLiveEvents() {
-  try {
-    const page = await api.dispatch.events(lastEventId || undefined)
-    if (!page) return
-    if (page.items.length) {
-      page.items.forEach(e => {
-        const ev = e.event.toLowerCase()
-        // assigned 事件建立任务→节点映射，终态事件解除并在节点上触发涟漪
-        if (ev === 'assigned' && e.task_id && e.worker_id) taskWorkerMap.value[e.task_id] = e.worker_id
-        if (['succeeded', 'failed', 'cancelled'].includes(ev) && e.task_id) {
-          addRippleAtWorker(taskWorkerMap.value[e.task_id])
-          delete taskWorkerMap.value[e.task_id]
-        }
-      })
-      const mapped = page.items.map(e => ({
-        time: new Date(e.ts).toTimeString().slice(0, 8),
-        kind: e.event.toUpperCase(),
-        cat: eventCat(e.event),
-        html: escapeHtml(e.message),
-        tid: e.task_id || undefined,
-      }))
-      logs.value = [...mapped.reverse(), ...logs.value].slice(0, 50)
+function cancelRead(read: DispatchRead) {
+  read.controller?.abort()
+  read.controller = null
+  read.pending = null
+}
+
+function resetSnapshots() {
+  identityGeneration++
+  for (const read of reads) {
+    cancelRead(read)
+    read.at = null
+    read.error = ''
+  }
+  overviewData.value = null
+  capacityDraft.value = ''
+  isRunning.value = false
+  workerPool.value = []
+  liveActiveTasks.value = []
+  liveRecentTasks.value = []
+  liveQueuedTotal.value = liveRunningTotal.value = liveAwaitingTotal.value = 0
+  logs.value = []
+  lastEventId = undefined
+  pollRound = 0
+  writeError.value = ''
+  writeUncertain.value = false
+  schedulerBusy.value = false
+  selectedWorker.value = null
+  showWorkerModal.value = showRegisterModal.value = false
+  registerForm.value = { id: '', name: '', caps: '' }
+  ripples.value = []
+  hideTip()
+  unpinTask()
+}
+
+function handleReadAccess(err: unknown) {
+  if (!(err instanceof ApiError) || (err.status !== 401 && err.status !== 403)) return false
+  accessBlocked.value = true
+  resetSnapshots()
+  return true
+}
+
+function readSnapshot<T>(
+  read: DispatchRead, fetch: (signal: AbortSignal) => Promise<T>, apply: (data: T) => void,
+) {
+  if (read.pending) return read.pending
+  if (disposed || accessBlocked.value || !validIdentity.value) return Promise.resolve(false)
+  const controller = new AbortController()
+  const scope = identityGeneration
+  read.controller = controller
+  const current = () => !disposed && scope === identityGeneration && read.controller === controller
+  read.pending = Promise.resolve().then(async () => {
+    try {
+      const result = await fetch(controller.signal)
+      if (!current()) return false
+      apply(result)
+      read.at = Date.now()
+      read.error = ''
+      return true
+    } catch (err: unknown) {
+      if (current() && !handleReadAccess(err)) read.error = getErrorMessage(err, '服务暂不可用')
+      return false
+    } finally {
+      if (current()) {
+        read.pending = null
+        read.controller = null
+      }
     }
+  })
+  return read.pending
+}
+
+async function runWrite(action: (scope: number) => Promise<void>, fallback: string) {
+  if (schedulerBusy.value || accessBlocked.value || writeUncertain.value || !validIdentity.value) return
+  schedulerBusy.value = true
+  writeError.value = ''
+  const scope = identityGeneration
+  try {
+    await action(scope)
+  } catch (err: unknown) {
+    if (scope !== identityGeneration || handleReadAccess(err)) return
+    const status = err instanceof ApiError ? err.status : undefined
+    writeUncertain.value = liveMode && (status === undefined || status >= 500 || status === 408)
+    writeError.value = writeUncertain.value
+      ? '操作结果待确认。请刷新数据核对现状，再决定是否重新提交。'
+      : getErrorMessage(err, fallback)
+  } finally {
+    if (scope === identityGeneration) schedulerBusy.value = false
+  }
+}
+
+function applyOverview(ov: DispatchOverview, forceDraft = false) {
+  if (!overviewData.value || !capacityChanged.value || forceDraft) capacityDraft.value = ov.max_running_tasks
+  overviewData.value = ov
+  strategy.value = ov.strategy
+  capacity.value = ov.max_running_tasks
+  isRunning.value = ov.paused !== true
+}
+
+function readOverview() {
+  if (schedulerBusy.value) return Promise.resolve(false)
+  return readSnapshot(overviewRead, api.dispatch.overview, ov => {
+    if (!ov || typeof ov.paused !== 'boolean' || !Number.isInteger(ov.max_running_tasks)) {
+      throw new Error('领取设置响应格式不正确')
+    }
+    const counts = ov.workloads
+    if (counts && [
+      counts.testcase?.queued, counts.testcase?.running, counts.testcase?.awaiting_confirmation,
+      counts.case_ai?.queued, counts.case_ai?.running, counts.dataset_import?.queued, counts.dataset_import?.running,
+    ].some(value => value === undefined || !Number.isSafeInteger(value) || value < 0)) {
+      throw new Error('队列统计响应格式不正确')
+    }
+    applyOverview(ov)
+  })
+}
+
+function readWorkers() {
+  if (schedulerBusy.value) return Promise.resolve(false)
+  return readSnapshot(workersRead, api.dispatch.workers, workers => {
+    if (!workers || workers.some(w => !w || typeof w.id !== 'string' || typeof w.name !== 'string'
+      || typeof w.state !== 'string' || !Array.isArray(w.caps) || !Number.isInteger(w.weight))) {
+      throw new Error('节点响应格式不正确')
+    }
+    workerPool.value = workers.map(mapWorker)
+  })
+}
+
+async function readTaskPage(params: Parameters<typeof api.tasks.listPage>[0], signal: AbortSignal) {
+  const result = await api.tasks.listPage(params, signal)
+  if (!Array.isArray(result.items) || !Number.isSafeInteger(result.total) || result.total < 0) {
+    throw new Error('任务响应格式不正确')
+  }
+  return result
+}
+
+function readActiveTasks() {
+  return readSnapshot(tasksRead, signal => Promise.all([
+    readTaskPage({ kind: 'testcase', status: 'queued', limit: 8, offset: 0 }, signal),
+    readTaskPage({ kind: 'testcase', status: 'running', limit: 64, offset: 0 }, signal),
+    readTaskPage({ kind: 'testcase', status: 'awaiting_case_confirm', limit: 8, offset: 0 }, signal),
+  ]), ([queued, running, awaiting]) => {
+    liveQueuedTotal.value = queued.total
+    liveRunningTotal.value = running.total
+    liveAwaitingTotal.value = awaiting.total
+    liveActiveTasks.value = mergeActiveTasks(queued.items, running.items, awaiting.items)
+    if (!pinnedTask.value) handleRouteTaskFocus()
+  })
+}
+
+function readRecentTasks() {
+  return readSnapshot(recentRead, signal => readTaskPage({ limit: 12, offset: 0 }, signal), page => {
+    liveRecentTasks.value = page.items
+  })
+}
+
+function pollLiveEvents() {
+  return readSnapshot(eventsRead, signal => api.dispatch.events(lastEventId, 50, signal), page => {
+    if (!page || !Array.isArray(page.items) || !Number.isSafeInteger(page.next_after_id)
+      || page.next_after_id < (lastEventId ?? 0) || page.items.some(e =>
+        !e || !Number.isSafeInteger(e.id) || e.id > page.next_after_id || typeof e.event !== 'string'
+        || typeof e.ts !== 'string' || typeof e.message !== 'string')) {
+      throw new Error('调度事件响应格式不正确')
+    }
+    const cursor = lastEventId
+    const rows = new Map(page.items.filter(e => e.id > (cursor ?? 0)).map(e => [e.id, e]))
+    const mapped = [...rows.values()].sort((a, b) => b.id - a.id).map(e => {
+      if (cursor !== undefined && ['succeeded', 'failed', 'cancelled'].includes(e.event) && e.worker_id) {
+        addRippleAtWorker(e.worker_id)
+      }
+      return {
+        id: e.id, time: formatSnapshotTime(e.ts), kind: e.event, cat: eventCat(e.event),
+        html: escapeHtml(e.message), tid: e.task_id || undefined, workerId: e.worker_id || undefined,
+      }
+    })
+    logs.value = [...mapped, ...logs.value].slice(0, 50)
     lastEventId = page.next_after_id
-  } catch {
-    // 事件轮询失败不打断页面，等待下一轮
+  })
+}
+
+async function refreshLive(manual = false) {
+  if (!liveMode || !validIdentity.value) return
+  if (manual) accessBlocked.value = false
+  const scope = identityGeneration
+  const [overviewOk, workersOk] = await Promise.all([
+    readOverview(), readWorkers(), readActiveTasks(), readRecentTasks(), pollLiveEvents(),
+  ])
+  if (manual && scope === identityGeneration && overviewOk && workersOk && writeUncertain.value) {
+    writeUncertain.value = false
+    writeError.value = '已刷新当前状态，请核对后再操作。'
   }
 }
 
 async function liveTick() {
   pollRound++
-  await pollLiveEvents()
-  if (pollRound % 2 === 0) await loadLiveAll()
+  if (pollRound % 2 === 0) await refreshLive()
+  else await pollLiveEvents()
 }
 
 /* ─── 任务编排时间线（甘特）：先评后压父子关联、运行中条形随时间延展 ─── */
@@ -1202,7 +1370,6 @@ const ganttLegend = [
 const ganttBase = computed<Omit<GanttRow, 'left' | 'width'>[]>(() => {
   if (liveMode) {
     return liveRecentTasks.value.map(t => {
-      const active = ['queued', 'running', 'awaiting_case_confirm'].includes(t.status)
       return {
         id: t.id,
         shortId: t.id.substring(0, 8),
@@ -1210,7 +1377,7 @@ const ganttBase = computed<Omit<GanttRow, 'left' | 'width'>[]>(() => {
         label: taskLabel(t),
         status: t.status,
         start: +new Date(t.created_at),
-        end: active ? nowTs.value : +new Date(t.updated_at || t.created_at),
+        end: +new Date(t.updated_at || t.created_at),
         parentId: t.parent_task_id || t.config?.parent_task_id || null,
         isChild: !!(t.parent_task_id || t.config?.parent_task_id),
       }
@@ -1277,38 +1444,35 @@ function syncWrapSize() {
   if (el) wrapSize.value = { w: el.clientWidth, h: el.clientHeight }
 }
 
-onMounted(async () => {
-  // 滚轮缩放需 preventDefault，必须以非 passive 方式注册
+onMounted(() => {
   svgRef.value?.addEventListener('wheel', onWheel, { passive: false })
   window.addEventListener('resize', syncWrapSize)
   window.addEventListener('keydown', onKeydown)
   syncWrapSize()
   document.addEventListener('visibilitychange', onVisibilityChange)
-  // 甘特时间游标：运行中条形每秒延展；后台标签页自动暂停
   nowPoll.start()
   if (liveMode) {
-    // 真实模式：首屏全量加载后按 3s 节拍轮询事件，6s 全量刷新，不启动本地仿真
-    await loadLiveAll()
-    await pollLiveEvents()
-    handleRouteTaskFocus()
+    if (!document.hidden) void refreshLive()
     livePoll.start()
-    return
+  } else {
+    handleRouteTaskFocus()
+    simLoadPoll.start()
+    simDispatchPoll.start()
   }
-  handleRouteTaskFocus()
-  // 仿真模式：负载抖动 + 派单节拍
-  simLoadPoll.start()
-  simDispatchPoll.start()
 })
 
-/**
- * 后台标签页暂停轮询：调度页有 1s/2s/2.6s/3s 多路定时器，切到后台仍全速打接口
- * 会白白占用连接与服务端资源。回到前台立即补一轮，避免数据停留在旧值。
- */
 function onVisibilityChange() {
   if (document.hidden) return
   nowTs.value = Date.now()
-  if (liveMode) void liveTick()
+  if (liveMode) void refreshLive()
 }
+
+watch(() => JSON.stringify([auth.user?.id, auth.user?.role, auth.user?.disabled]), () => {
+  if (!liveMode) return
+  accessBlocked.value = false
+  resetSnapshots()
+  if (!document.hidden) void refreshLive()
+}, { flush: 'sync' })
 
 // 监听路由参数变化（如由生成记录跳转过来时）
 watch(() => route.query.task_id || route.query.highlight_task, () => {
@@ -1316,6 +1480,9 @@ watch(() => route.query.task_id || route.query.highlight_task, () => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
+  identityGeneration++
+  reads.forEach(cancelRead)
   document.removeEventListener('visibilitychange', onVisibilityChange)
   nowPoll.stop()
   simLoadPoll.stop()
@@ -1331,129 +1498,68 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-/* ═══ 沉浸式调度星图画布 ═══ */
-.immersive-monitor-panel {
-  overflow: hidden;
-  border-radius: 14px;
+.dispatch-page {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  font-size: 16px;
 }
+.dispatch-heading, .dispatch-section-heading, .dispatch-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 12px;
+}
+.dispatch-heading h1 { margin: 0; font-size: 24px; }
+.dispatch-panel h2 { margin: 0 0 8px; font-size: 18px; }
+.dispatch-heading p, .dispatch-panel p, .dispatch-modal-body p { margin: 6px 0; color: var(--text-secondary); }
+.dispatch-snapshot-time { margin: 6px 0; color: var(--text-secondary); }
+.dispatch-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; gap: 16px; }
+.dispatch-panel { min-width: 0; padding: 16px; overflow-wrap: anywhere; }
+.dispatch-page .btn, .dispatch-page .input, .dispatch-modal :is(.btn, .input, .select, label, p, strong) { font-size: 16px; }
+.dispatch-table-scroll { overflow: auto; }
+.dispatch-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.dispatch-table :is(td, th) { text-align: end; padding: 7px 5px; border-bottom: 1px solid var(--border-subtle); }
+.dispatch-table :is(th, td):first-child { text-align: start; }
+.dispatch-table th { color: var(--text-secondary); }
+.dispatch-capacity { display: grid; gap: 6px; margin-top: 12px; }
+.dispatch-capacity .dispatch-action-row { justify-content: start; }
+.dispatch-capacity input { width: 96px; }
+.dispatch-panel .dispatch-error, .dispatch-error { border-inline-start: 3px solid var(--accent-warning); color: var(--text-primary); padding-inline-start: 8px; }
+.dispatch-worker-list {
+  margin: 10px 0 0; padding: 2px; list-style: none;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 8px;
+  max-height: 280px; overflow: auto;
+}
+.dispatch-worker {
+  width: 100%; height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 8px; padding: 9px; text-align: start; font: inherit; cursor: pointer; overflow-wrap: anywhere;
+  border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-elevated); color: var(--text-primary);
+}
+.dispatch-worker:hover { background: var(--row-hover); }
+.dispatch-worker-meta { grid-column: 1 / -1; color: var(--text-secondary); }
+.dispatch-worker-state { font-weight: 600; }
+.dispatch-modal-body { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.dispatch-modal-body .field { display: grid; gap: 4px; margin: 0; }
+.immersive-monitor-panel { min-width: 0; padding: 16px; margin-bottom: 0; }
 .immersive-topo-wrap {
-  position: relative;
-  border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  overflow: hidden;
-  height: calc(100vh - 270px);
-  min-height: 740px;
-  /* 底部甘特坞占位高度：左/右悬浮坞据此收边，避免被甘特面板覆盖 */
-  --dock-bottom-reserve: 254px;
-  background:
-    radial-gradient(60% 55% at 50% 48%, color-mix(in srgb, var(--accent-ai) 6%, transparent), transparent 70%),
-    var(--bg-elevated);
+  position: relative; height: clamp(330px, 52vw, 610px); overflow: hidden;
+  border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-elevated);
 }
-/* 甘特坞收起时只占约 66px（38 高 + 14 底距），左右坞可多占一些高度 */
-.immersive-topo-wrap:has(.dock-bottom.collapsed) {
-  --dock-bottom-reserve: 66px;
-}
-.scanline {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 140px;
-  pointer-events: none;
-  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--accent-ai) 5%, transparent), transparent);
-  animation: scan-sweep 8s linear infinite;
-}
-@keyframes scan-sweep {
-  from { transform: translateY(-160px); }
-  to { transform: translateY(1100px); }
-}
-.legend-line {
-  display: inline-block;
-  width: 18px;
-  height: 2px;
-  border-radius: 2px;
-}
-.legend-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-}
-
-/* 星图缩放控件：调度页自带样式，避免按钮退化成原生灰底 */
-.zoom-ctrl {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  height: 30px;
-  box-sizing: border-box;
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  background: var(--bg-main);
-}
-.zoom-btn {
-  min-width: 24px;
-  height: 24px;
-  padding: 0 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-  transition: background .12s ease, color .12s ease;
-}
-.zoom-btn:hover {
-  background: var(--row-hover);
-  color: var(--text-primary);
-}
-.zoom-btn.mono {
-  min-width: 46px;
-  font-family: var(--font-mono);
-}
-
-@media (max-width: 1024px) {
-  .kpi-grid {
-    grid-template-columns: repeat(3, 1fr);
-    gap: 10px;
-  }
-}
-@media (max-width: 768px) {
-  .dispatch-page {
-    padding-bottom: 20px;
-  }
-  .kpi-grid {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 8px;
-  }
-  .immersive-topo-wrap {
-    height: 62vh;
-    min-height: 420px;
-  }
+.legend-line, .legend-dot { display: inline-block; border-radius: 4px; }
+.legend-line { width: 18px; height: 2px; }
+.legend-dot { width: 7px; height: 7px; }
+.zoom-ctrl { display: inline-flex; border: 1px solid var(--border-subtle); border-radius: 8px; }
+.zoom-btn { color: var(--text-primary); background: none; border: none; padding: 6px 8px; font: inherit; cursor: pointer; }
+.zoom-btn:hover { background: var(--row-hover); }
+@media (max-width: 980px) {
+  .dispatch-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
-  .kpi-grid {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 6px;
-  }
-  .immersive-topo-wrap {
-    height: 56vh;
-    min-height: 380px;
-    border-radius: 10px;
-  }
-  .panel-title {
-    font-size: var(--font-size-lg);
-  }
-  .panel-title .small {
-    display: none;
-  }
-  .zoom-ctrl {
-    display: none;
-  }
+  .immersive-topo-wrap { height: 360px; }
+  .immersive-topo-wrap :deep(.topo-svg) { touch-action: pan-y; }
+  .dispatch-panel, .immersive-monitor-panel { padding: 12px; }
 }
-
 </style>

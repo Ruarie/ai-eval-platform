@@ -6,8 +6,10 @@
   <script type="module">
     import { createApp, h } from 'vue'
     import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
+    import { createPinia } from 'pinia'
     import naive, { NMessageProvider } from 'naive-ui'
     import Dispatch from '../src/views/Dispatch.vue'
+    import { useAuthStore } from '../src/stores/auth'
     import '../src/styles/tokens.css'
     import '../src/styles/base.css'
     // 挂载真实调度页，HTTP 响应由 Playwright 拦截提供。
@@ -16,7 +18,9 @@
       { path: '/tasks', component: { render: () => h('div') } },
     ] })
     const app = createApp({ render: () => h(NMessageProvider, {}, { default: () => h(RouterView) }) })
-    router.push('/dispatch').then(() => app.use(router).use(naive).mount('#app'))
+    const pinia = createPinia()
+    useAuthStore(pinia).user = { id: 'fixture', username: 'fixture', role: 'member', disabled: false }
+    router.push('/dispatch').then(() => app.use(pinia).use(router).use(naive).mount('#app'))
   </script>
 </body>
 </html>

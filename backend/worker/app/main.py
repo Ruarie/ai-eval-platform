@@ -16,6 +16,9 @@ import time
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+from shared.dispatch_config import DEFAULT_MAX_RUNNING_TASKS as DEFAULT_MAX_RUNNING_TASKS
+from shared.dispatch_config import max_running_tasks
+
 from .case_ai import claim_next_case_ai_job, recover_expired_case_ai_jobs, run_case_ai_job
 from .dataset_import import (
     claim_next_dataset_import,
@@ -40,9 +43,6 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("worker")
 
 TERMINAL = {"succeeded", "failed", "cancelled"}
-
-# 平台并发上限默认值（PRD 3.4 / 后端计划 W4）：与 api 侧 DEFAULT_SETTINGS 保持一致
-DEFAULT_MAX_RUNNING_TASKS = 3
 
 # 72h 超时扫描节流间隔（秒）：主循环 1s 一轮，扫描器每 60s 实际执行一次
 EXPIRE_SCAN_INTERVAL_S = 60.0
@@ -78,16 +78,7 @@ def _dispatch_settings(db) -> tuple[bool, int]:
     values = {row.key: row.value for row in rows}
     dispatch = values.get("dispatch")
     paused = isinstance(dispatch, dict) and dispatch.get("paused") is True
-    raw = values.get("max_running_tasks")
-    if isinstance(raw, bool):
-        limit = DEFAULT_MAX_RUNNING_TASKS
-    elif isinstance(raw, int) and raw >= 1:
-        limit = raw
-    elif isinstance(raw, float) and raw >= 1:
-        limit = int(raw)
-    else:
-        limit = DEFAULT_MAX_RUNNING_TASKS
-    return paused, limit
+    return paused, max_running_tasks(values.get("max_running_tasks"))
 
 
 def _dispatch_paused(db) -> bool:

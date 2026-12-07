@@ -21,7 +21,7 @@
       <i :style="{ width: `${pinnedTask.progress}%` }"></i>
     </div>
     <div class="pc-lines">
-      <div class="tt-line"><span class="tertiary">执行节点</span><span class="tt-val mono">{{ pinnedTask.workerId || '排队待分发' }}</span></div>
+      <div class="tt-line"><span class="tertiary">执行节点</span><span class="tt-val mono">{{ props.taskWorkerLabel(pinnedTask) }}</span></div>
       <div v-if="pinnedTask.progress != null" class="tt-line"><span class="tertiary">进度</span><span class="tt-val mono">{{ pinnedTask.progress }}%</span></div>
       <div v-if="pinnedTask.parentId" class="tt-line"><span class="tertiary">派生自</span><span class="tt-val mono">{{ pinnedTask.parentId.substring(0, 8) }}</span></div>
     </div>
@@ -57,6 +57,7 @@ const props = defineProps<{
   pinnedPos: { x: number; y: number } | null
   kindColor: (kind: string) => string
   statusLabel: (status: string) => string
+  taskWorkerLabel: (task: PinnedTask) => string
 }>()
 
 const emit = defineEmits<{

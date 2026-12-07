@@ -12,13 +12,15 @@ import socket
 from datetime import UTC, datetime
 from threading import Event, Lock, Thread
 
+from shared.dispatch_config import WORKER_HEARTBEAT_INTERVAL_SECONDS
+
 from .db import SessionLocal
 from .models import DispatchWorker
 
 logger = logging.getLogger("worker.presence")
 
 # 调度页把超过 30 秒没有心跳的 idle/busy 显示为离线，因此刷新间隔必须更短。
-PRESENCE_INTERVAL_SECONDS = 10
+PRESENCE_INTERVAL_SECONDS = WORKER_HEARTBEAT_INTERVAL_SECONDS
 NODE_CAPS = ["testcase"]
 _GOVERNED_STATES = {"offline", "draining", "restarting"}
 

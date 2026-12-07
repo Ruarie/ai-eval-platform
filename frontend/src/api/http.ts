@@ -588,14 +588,14 @@ export const api = {
 
   // 5. 任务管理
   tasks: {
-    async listPage(params: { status?: string; kind?: string; limit: number; offset: number }): Promise<{ items: Task[]; total: number }> {
+    async listPage(params: { status?: string; kind?: string; limit: number; offset: number }, signal?: AbortSignal): Promise<{ items: Task[]; total: number }> {
       if (getDataMode() === 'mock') {
         const filtered = mockStore.tasks.filter((task) =>
           (!params.status || task.status === params.status) && (!params.kind || task.kind === params.kind),
         )
         return { items: filtered.slice(params.offset, params.offset + params.limit), total: filtered.length }
       }
-      const { data } = await http.get('/api/tasks', { params })
+      const { data } = await http.get('/api/tasks', { params, signal })
       return { items: data.items, total: data.total }
     },
     async list(params: { status?: string; kind?: string } = {}): Promise<Task[]> {
@@ -710,15 +710,17 @@ export const api = {
 
   // 5.5 调度中心（API V1.3 §3.13；mock 模式返回 null，由页面本地仿真接管）
   dispatch: {
-    async overview(): Promise<DispatchOverview | null> {
+    async overview(signal?: AbortSignal): Promise<DispatchOverview | null> {
       if (getDataMode() === 'mock') return null
-      const { data } = await http.get('/api/dispatch/overview')
+      const { data } = await http.get('/api/dispatch/overview', { signal })
       return data
     },
-    async workers(): Promise<DispatchWorker[] | null> {
+    async workers(signal?: AbortSignal): Promise<DispatchWorker[] | null> {
       if (getDataMode() === 'mock') return null
-      const { data } = await http.get('/api/dispatch/workers')
-      return Array.isArray(data) ? data : data.items || []
+      const { data } = await http.get('/api/dispatch/workers', { signal })
+      const items = Array.isArray(data) ? data : data?.items
+      if (!Array.isArray(items)) throw new ApiError('节点响应格式不正确')
+      return items
     },
     async createWorker(payload: { id: string; name: string; caps: string[]; weight?: number }): Promise<DispatchWorker | null> {
       if (getDataMode() === 'mock') return null
@@ -727,12 +729,12 @@ export const api = {
     },
     async updateWorker(id: string, payload: { state?: string; weight?: number; caps?: string[] }): Promise<DispatchWorker | null> {
       if (getDataMode() === 'mock') return null
-      const { data } = await http.put(`/api/dispatch/workers/${id}`, payload)
+      const { data } = await http.put(`/api/dispatch/workers/${encodeURIComponent(id)}`, payload)
       return data
     },
     async restartWorker(id: string): Promise<DispatchWorker | null> {
       if (getDataMode() === 'mock') return null
-      const { data } = await http.post(`/api/dispatch/workers/${id}/restart`)
+      const { data } = await http.post(`/api/dispatch/workers/${encodeURIComponent(id)}/restart`)
       return data
     },
     async updateConfig(payload: Partial<DispatchConfig>): Promise<DispatchConfig | null> {
@@ -740,10 +742,11 @@ export const api = {
       const { data } = await http.put('/api/dispatch/config', payload)
       return data
     },
-    async events(afterId?: number, limit = 50): Promise<DispatchEventPage | null> {
+    async events(afterId?: number, limit = 50, signal?: AbortSignal): Promise<DispatchEventPage | null> {
       if (getDataMode() === 'mock') return null
       const { data } = await http.get('/api/dispatch/events', {
-        params: afterId ? { after_id: afterId, limit } : { limit },
+        params: afterId === undefined ? { limit } : { after_id: afterId, limit },
+        signal,
       })
       return data
     },

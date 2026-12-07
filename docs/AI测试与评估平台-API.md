@@ -6,12 +6,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V2.88 |
-| 本轮审查日期 | 2026-12-07（用例生成质量提示与近似重复整理） |
+| 文档版本 | V2.89 |
+| 本轮审查日期 | 2026-12-07（调度中心作业统计与节点心跳） |
 | 上一轮审查 | 2026-12-01（V2.75 同步调用模型接口与远程命令并发上限） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
-| 对应 PRD | V1.86（功能唯一权威） |
-| 对应设计规范 | V1.26（用例候选生成范围与补漏） |
+| 对应 PRD | V1.87（功能唯一权威） |
+| 对应设计规范 | V1.27（调度中心工作台） |
 | 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.22（AgentLoop 单入口；JSON 仍以本文为准） |
 | 对应前端计划 | AgentLoop 前端计划 V0.5 |
 | 对应后端计划 | V1.5 |
@@ -291,7 +291,7 @@ WS `error` 事件 payload 与上表同一套 `code` + `message`（可带 `fields
 | --- | --- | --- | --- | --- |
 | **登录 (login.html)** | 账号登录 / 自助修改密码 | `/api/auth/login`, `/api/auth/change-password` | POST | 免登录 / 成员 |
 | **智能体 (agent.html)** | 会话列表 / 意图识别 / TaskSpec 下单 / 迷你拓扑坞 / 斜杠面板 / 上下文仪表 | `/api/sessions`, `/api/sessions/{id}/messages`, `/api/agent/prefs`, `/api/slash-commands`, `/ws/agent`, `/api/profiles`, `/api/datasets`, `/api/kb`, `/api/tasks`, `/api/dispatch/overview` | GET/POST/DELETE/WS | 成员 · 全员同权 |
-| **调度中心 (dispatch.html)** | 调度大盘 / Worker 节点池 / 策略治理 / 分配日志流 | `/api/dispatch/overview`, `/api/dispatch/workers`, `/api/dispatch/workers/{id}`, `/api/dispatch/events`, `/api/dispatch/config`, `/api/tasks?status=queued` | GET/POST/PUT | 成员 · 全员同权 |
+| **调度中心 (dispatch.html)** | 作业队列 / Worker 心跳 / 领取设置 / 近期事件 | `/api/dispatch/overview`, `/api/dispatch/workers`, `/api/dispatch/workers/{id}`, `/api/dispatch/events`, `/api/dispatch/config`, `/api/tasks?status=queued` | GET/POST/PUT | 成员 · 全员同权 |
 | **用例生成记录（`/cases` 内嵌）** | 服务端统一筛选分页 / 真实进度与安全失败原因 / 详情 / 候选恢复 / 确认后重试 / 停用历史只读 | `/api/case-sets/generation-records`, `/api/case-sets/ai-jobs/{id}`, `/api/case-sets/ai-jobs/{id}/retry`, `/api/tasks`, `/api/tasks/{id}`, `/api/tasks/{id}/cancel`, `/api/tasks/{id}/rerun` | GET/POST | testcase 任务全员可读、操作限创建者；页面 AI 作业仅本人 |
 | **报告中心 (report.html)** | 历史评测与压测报告只读查询、Markdown 导出；既有分享链接继续可读 | `/api/reports`, `/api/reports/{id}`, `/api/reports/{id}/samples` | GET | 成员 · 全员同权 |
 | **数据集工作台 (datasets.html)** | 数据集目录树 / 行内即点即改网格 / 自定义列扩展 / AI 数据集生成 / 已发布版本对比 | `/api/dataset-folders`, `/api/datasets`, `/api/datasets/{id}`, `/api/datasets/{id}/rows`, `/api/datasets/{id}/versions`, `/api/datasets/{id}/versions/diff`, `/api/datasets/ai-generate`, `/api/kb` | GET/POST/PUT/DELETE | 成员 · 全员同权 |
@@ -2125,7 +2125,7 @@ Agent Loop v2 在执行会改动工作区的工具（`write`/`edit`/`bash` 等�
 
 #### `GET /api/dispatch/overview`
 
-获取调度中心大盘指标与内核雷达状态。
+获取调度设置和 Worker 作业状态汇总。调度中心仍沿用已登录成员权限。
 
 ```json
 {
@@ -2137,9 +2137,17 @@ Agent Loop v2 在执行会改动工作区的工具（`write`/`edit`/`bash` 等�
   "strategy": "负载均衡",
   "max_running_tasks": 4,
   "heartbeat_interval_ms": 500,
-  "paused": false
+  "paused": false,
+  "workloads": {
+    "testcase": { "queued": 3, "running": 2, "awaiting_confirmation": 1 },
+    "case_ai": { "queued": 7, "running": 1 },
+    "dataset_import": { "queued": 0, "running": 1 }
+  }
 }
 ```
+
+- `workloads` 只按状态计数：`testcase` 过滤停用类型，待确认单列；`case_ai` 涵盖生成、对比和评审；导入的 `downloading`、`validating`、`parsing` 计入运行中，`review_ready` 不计。聚合不返回作业 ID、属主、正文等个人记录。
+- 旧字段保持兼容：`queue_depth` 是 Task 表排队总数，`online_workers` 仅计有效心跳且状态为 idle/busy 的节点；`assigned_today` 按 UTC 日期数已记录的 assigned 事件。当前 Worker 不为所有作业生产分配事件或延迟样本，旧 `avg_dispatch_cost_ms` 无样本返回 0，`heartbeat_interval_ms` 为旧原型值。真实页面不使用这些字段推断吞吐、延迟或心跳频率。
 
 #### `GET /api/dispatch/workers`
 
@@ -2150,13 +2158,16 @@ Agent Loop v2 在执行会改动工作区的工具（`write`/`edit`/`bash` 等�
   "items": [
     {
       "id": "worker-01",
-      "name": "GPU-Node-A1",
-      "caps": ["benchmark", "judge"],
+      "name": "用例 Worker 一",
+      "caps": ["testcase"],
       "state": "busy",
-      "load_percent": 62,
-      "ram_usage": "4.8GB/16GB",
-      "current_task": "a1f3c2 · smoke-20 v3 (shard 2/5)",
-      "weight": 100
+      "load_percent": 100,
+      "current_task": "bbbbbbbb · testcase",
+      "current_task_id": "bbbbbbbb-1111-2222-3333-444444444444",
+      "weight": 100,
+      "last_heartbeat_at": "2026-12-07T08:00:00Z",
+      "heartbeat_alive": true,
+      "governance_state": null
     }
   ]
 }
@@ -2164,7 +2175,7 @@ Agent Loop v2 在执行会改动工作区的工具（`write`/`edit`/`bash` 等�
 
 #### `POST /api/dispatch/workers`
 
-注册新 Worker 执行节点：`{ "id", "name", "caps": [], "weight": 100 }`。
+登记新 Worker 节点：`{ "id", "name", "caps": [], "weight": 100 }`。登记后先显示未在线，首次有效心跳才能接管状态；登记不等于设置离线维护。
 
 #### `PUT /api/dispatch/workers/{id}`
 
@@ -2172,24 +2183,26 @@ Agent Loop v2 在执行会改动工作区的工具（`write`/`edit`/`bash` 等�
 
 运行中的 Worker 进程用环境变量 `WORKER_NODE_ID` / `WORKER_NODE_NAME` 登记或刷新自己的一行，约每 10 秒更新 `last_heartbeat_at`。执行中为 `busy` 且 `load_percent=100`，空闲为 `idle` 且 `load_percent=0`。心跳不改管理员设置的权重、能力、`draining`、`offline` 和 `restarting`。这三种状态不再领取新任务；任务选择仍是 `testcase` 队列的 `SKIP LOCKED`，不按权重或策略挑节点。超过 30 秒没有心跳的 `idle` / `busy` 仍按离线展示。预览种子不再插入演示节点。
 
+`heartbeat_alive` 基于最近一次上报独立计算（约 10 秒上报、超过 30 秒为超时）。`governance_state` 为实际登记的维护、排空或待重启状态，普通领取模式为 null；维护中的进程仍可能有心跳。仅在心跳有效且关联当前 running 的 testcase 任务时，才返回 `current_task_id` 与短摘要。页面 AI 作业和导入不得借此公开私有 ID；`load_percent` 为兼容字段，只表示忙闲信号，不是 CPU 指标。
+
 #### `POST /api/dispatch/workers/{id}/restart`
 
 把已登记节点标为 `restarting` 并写一条调度事件。空闲的 Worker 进程在下一轮循环退出，由容器 `restart: unless-stopped` 重新拉起；正在执行的任务先跑完。节点不存在返回 `NOT_FOUND`。平台不在 API 进程里杀容器。
 
 #### `PUT /api/dispatch/config`
 
-更新分发策略、全局并发容量或暂停领取：`{ "strategy": "负载均衡" | "优先级抢占" | "亲和性", "max_running_tasks": 4, "paused": false }`。`paused=true` 时 Worker 不再领取排队的用例任务和数据集导入，已经在执行的任务继续跑完。大盘响应带 `paused`。
+更新旧策略记录、用例并发阈值或暂停领取：`{ "strategy": "负载均衡" | "优先级抢占" | "亲和性", "max_running_tasks": 4, "paused": false }`。Worker 每轮检查暂停设置；检查到 `paused=true` 后停止领取 Agent 用例任务、页面 AI 作业与数据集导入，已领取的作业继续执行。正常领取先检查具有独立容量的导入队列，再在 1–64 的用例并发阈值下优先领取页面 AI 作业；Agent 用例任务按创建时间领取。阈值在领取前检查运行数，多副本并发领取不是跨进程原子上限。策略标签、节点权重和能力标签均不参与分配；保留兼容字段和既有 PUT 路径。
 
 #### `GET /api/dispatch/events?after_id=&limit=`
 
-调度中心的分配日志流。按单调 `id` 升序返回，`after_id` 缺省时返回最近记录；轮询只拉增量。日志由调度器/worker 写入，浏览器不得生成或改写。
+调度中心的分配日志流。按单调 `id` 升序返回，`after_id` 缺省时返回最近记录；轮询只拉增量。真实页面以已有服务端事件为准；当前运行链路主要产生排空/重启等治理事件，不能替代任务状态或完整执行日志。浏览器不得生成或改写真实事件。
 
 ```json
 {
   "items": [
     {
       "id": 1042,
-      "at": "2026-08-18T10:22:00Z",
+      "ts": "2026-08-18T10:22:00Z",
       "event": "assigned | started | draining | succeeded | failed",
       "task_id": "uuid?",
       "worker_id": "worker-01?",
@@ -5535,3 +5548,12 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - `tools/agent-eval/agent_eval/{jobs,quality}.py`、`run.py`：对 202 回执轮询终态后再评分，双模型复用已存在的对比作业；测试在隔离环境执行，实际模型评测与发布状态不从测试推断。
 - `backend/api/tests/test_case_generation_scope.py`、前端 `e2e/casesAudit.spec.ts` 与 `tools/agent-eval/tests/test_quality.py`：原文证据、批次状态、候选采纳/迟到保护及异步执行和评分分离。
 
+
+## V2.89 调度中心作业统计与心跳（2026-12-07）
+
+| 修改文件 | 作用 |
+| --- | --- |
+| `backend/api/app/routers/dispatch.py`、`schemas/datasets.py` | 既有总览追加三队列计数；节点响应区分心跳与治理状态、提供精确活动用例 ID；登记等待首次心跳，不预置维护。 |
+| `backend/shared/{dispatch_config,dataset_import}.py`、`backend/worker/app/{main,dispatch_presence,dataset_import}.py` | 统一有效并发配置与导入状态口径，复用实际心跳周期；保留任务领取路径与权限。 |
+| `frontend/src/api/{http,types}.ts` | 接入新增只读字段、增量游标及可中止读取。 |
+| `backend/api/tests/test_dispatch.py` | 隔离 ORM/HTTP 验证计数、首次登记与心跳投影。 |

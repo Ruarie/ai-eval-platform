@@ -314,6 +314,11 @@ export interface TaskSpec {
 }
 
 // 调度中心（API V1.3 §3.13）
+export interface DispatchWorkload {
+  queued: number
+  running: number
+}
+
 export interface DispatchOverview {
   online_workers: number
   total_workers: number
@@ -324,6 +329,11 @@ export interface DispatchOverview {
   max_running_tasks: number
   heartbeat_interval_ms: number
   paused?: boolean
+  workloads?: {
+    testcase: DispatchWorkload & { awaiting_confirmation: number }
+    case_ai: DispatchWorkload
+    dataset_import: DispatchWorkload
+  }
 }
 
 export interface DispatchWorker {
@@ -335,6 +345,9 @@ export interface DispatchWorker {
   load_percent?: number | null
   current_task?: string | null
   last_heartbeat_at?: string | null
+  heartbeat_alive?: boolean
+  governance_state?: 'offline' | 'draining' | 'restarting' | null
+  current_task_id?: string | null
 }
 
 export interface DispatchEvent {
