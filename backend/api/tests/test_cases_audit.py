@@ -514,6 +514,29 @@ def test_candidates_write_failure_rolls_back_entire_draft(cases_db, monkeypatch)
     assert cases_db.query(AuditLog).count() == 0
 
 
+def test_save_keeps_source_quality_warnings(cases_db):
+    """保存重算自检时要带回任务里的需求原文，臆造节点和必填缺口不能在保存后消失。"""
+    cases_db.add(Task(
+        id="task-quality", kind="testcase", status="awaiting_case_confirm", created_by="owner",
+        config={"case_source": {"text": "字段包含：目的地、开始日期、费用承担部门。审批只有财务初审。"}},
+    ))
+    case_set = cases_db.get(CaseSet, "set")
+    case_set.task_id = "task-quality"
+    case_set.status = "generated"
+    cases_db.commit()
+    saved = routes.save_cases("set", CasesPayload(expected_revision=0, cases=[
+        {"name": "超支后进入财务初审", "strategy": "正向", "priority": "HX",
+         "steps": "1. 填写超支原因\n2. 查看审批流", "expected": "审批流显示「财务初审（超支复核）」节点"},
+        {"name": "密码错误被拒绝", "strategy": "反向", "priority": "YC",
+         "steps": "1. 输入错误密码\n2. 点击登录", "expected": "提示密码错误"},
+    ]), cases_db, _actor())
+    by_code = {check["code"]: check for check in saved["checks"]}
+    assert by_code["invented_constraint"]["level"] == "warning"
+    assert "超支复核" in by_code["invented_constraint"]["message"]
+    assert by_code["requirement_branch_gap"]["level"] == "warning"
+    assert "目的地" in by_code["requirement_branch_gap"]["message"]
+
+
 def test_save_reorders_ids_recomputes_checks_and_ignores_workflow_fields(cases_db):
     """保存响应跟随提交顺序，真实状态不受客户端平铺的保留字段覆盖。"""
     _add_case(cases_db, "first", sort_order=0)

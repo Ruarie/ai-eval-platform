@@ -341,11 +341,18 @@ def _generation_strategy(task: Task | None) -> tuple[dict[str, int] | None, int 
     return weights, target
 
 
-def _refresh_case_checks(db: Session, case_set: CaseSet, items: list[dict]) -> list[dict]:
-    """重算策略提示但保留旧 AI 评审修订，保存/导入不能清除失败评审绕过门禁。"""
+def _refresh_case_checks(
+    db: Session, case_set: CaseSet, items: list[dict], user_id: str = "",
+) -> list[dict]:
+    """重算策略与质量提示，但保留旧 AI 评审修订，保存不能借此绕过失败评审。
+
+    生成任务的需求原文要传回自检。否则保存一次后，臆造节点和分支缺口会从确认页消失。
+    入库门禁仍只看 error，这里多算的 warning 不改变能否确认。
+    """
     task = db.query(Task).filter(Task.id == case_set.task_id).first() if case_set.task_id else None
     weights, target = _generation_strategy(task)
-    checks = (selfcheck(items, weights=weights, target_count=target)
+    source_text = _generation_source_text(db, case_set, user_id) if user_id else ""
+    checks = (selfcheck(items, weights=weights, target_count=target, source_text=source_text)
               if weights is not None else _selfcheck_items(items))
     reviews = [check for check in (case_set.checks or [])
                if isinstance(check, dict) and check.get("kind") == "ai_review"]
@@ -1028,7 +1035,7 @@ def save_cases(
     db.flush()
     _refresh_generated_count(db, case_set)
     cases = _list_cases(db, case_set)
-    case_set.checks = _refresh_case_checks(db, case_set, [_case_to_item(case) for case in cases])
+    case_set.checks = _refresh_case_checks(db, case_set, [_case_to_item(case) for case in cases], user.id)
     case_set.revision += 1
     record_adoption(source_job, case_set.id)
     db.commit()
@@ -1103,7 +1110,7 @@ def confirm_case_set(
         cases = _require_case_quality(db, case_set, task)
         _require_p0_waiver(db, case_set, user.id, body.p0_waiver_reason)
         case_set.generated_count = len(cases)
-        case_set.checks = _refresh_case_checks(db, case_set, [_case_to_item(case) for case in cases])
+        case_set.checks = _refresh_case_checks(db, case_set, [_case_to_item(case) for case in cases], user.id)
         if (body.p0_waiver_reason or "").strip():
             case_set.p0_waiver_reason = body.p0_waiver_reason.strip()[:500]
         # 入库即形成不可变版本；后续回滚只新建草稿，不改写该快照。
@@ -1324,7 +1331,9 @@ def _write_imported_cases(
         imported += 1
     db.flush()
     _refresh_generated_count(db, case_set)
-    case_set.checks = _refresh_case_checks(db, case_set, [_case_to_item(case) for case in _list_cases(db, case_set)])
+    case_set.checks = _refresh_case_checks(
+        db, case_set, [_case_to_item(case) for case in _list_cases(db, case_set)], user.id,
+    )
     case_set.revision += 1
     db.add(
         AuditLog(

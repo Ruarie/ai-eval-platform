@@ -31,6 +31,8 @@ _LEGACY_TEMPLATE_DIGESTS: Final[dict[str, frozenset[str]]] = {
         "94ce908bad6253d73a759f60bcef7e6ae99d49261aefd0b12cb81048840667fc",
         # 线上存量完整匹配 f8b9844 首次发布的默认模板，不以版本号猜测定制内容。
         "dbeb34efe8f6b945b1c50227a36d362bc397104731afd4a3eaa3de42febe40ee",
+        # 2026-12-07 质量提示写入前的默认 2.0 全文。只改一字的定制副本不在此列。
+        "3cd16deec2017800b76db04b14e9130feddb4bc1f7ca929d4dbc46d1e1ec67c5",
     }),
 }
 _SKILL_ID_RE: Final[re.Pattern[str]] = re.compile(r"^skill-[a-z0-9-]{1,56}$")

@@ -816,6 +816,8 @@ export interface CaseGenerateResult {
     dropped_unknown_strategy: number
     dropped_over_quota: number
     dropped_duplicate?: number
+    /** 标题指纹相同、仅措辞或样例日期不同而被整理掉的条数。 */
+    dropped_wording_duplicate?: number
   }
 }
 
