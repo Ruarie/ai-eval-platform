@@ -2,13 +2,13 @@
 
 > **文档地位**：本文件是平台部署链路的配套技术方案，规定 GitHub Actions CD 因用量上限停摆时，
 > 生产环境 `47.119.132.83` 的备用自动化部署机制。与 [`AI测试与评估平台-API.md`](AI测试与评估平台-API.md) 无契约交集。
-> 版本：V1.5 ｜ 审查日期：2026-09-14
+> 版本：V1.6 ｜ 审查日期：2026-12-07
 
 ---
 
 ## 1. 背景与目标
 
-- **主链路**：推送 `main` → GitHub Actions CI → CD 构建变化服务的 GHCR 镜像 → `appleboy/ssh-action` 登录服务器 → 执行 `deploy/deploy.sh` 拉取镜像、平滑滚动更新。
+- **主链路**：推送 `main` → GitHub Actions CI → CD 构建变化服务的 GHCR 镜像 → Runner 原生 SSH 登录服务器 → 执行 `deploy/deploy.sh` 拉取镜像、平滑滚动更新。
 - **故障场景**：GitHub 组织/账号触发 **Actions 用量上限**（免费额度分钟数耗尽或计费额度封顶）后，工作流不再运行——代码合入 `main` 后生产不再更新，且无告警。
 - **目标**：提供一条**不依赖 GitHub Actions** 的自动化部署备用链路，一键启用、一键回切，且与主链路共用同一套部署脚本与安全边界（生产只跟 `main`）。
 
@@ -132,7 +132,7 @@ DEPLOY_NOTIFY_WEBHOOK=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxxx
 2. **不新增服务器公网入口**：纯出站轮询，无需放行新端口（SSH 22 与既有服务端口维持现状）；
 3. **部署互斥**：巡检层 `flock -n`（`.auto-deploy.lock`）防巡检堆积；部署层复用 `deploy.sh` 的 `.deploy.lock` 防双链路并发构建；
 4. **宝塔 Nginx 与平台 Web 共存**：若面板 Nginx 占用 80，平台 Web 需改绑其他端口并同步修正 `WEB_HEALTH_URL`（端口规划属运维操作，不在本方案展开）；
-5. **本方案不改动 CI**：Actions 恢复后无需任何代码变更，回切开关即可。
+5. **回切主链路**：Actions 恢复后按现行 CI 与 Deploy 规则执行，回切开关即可；现行规则见 §11。
 
 ---
 
@@ -321,3 +321,19 @@ CI 和 Deploy 的 push 入口均忽略 `docs/**`、根目录 `*.md`、各级 `RE
 | `deploy/auto-deploy-watch.sh` | 说明文档巡检直接跳过，保留真实成功基准 |
 | `deploy/tests/test_plan_services.py` | 真实临时 Git 仓库覆盖新增工具、共享依赖、移动文件及累计改动 |
 | `deploy/tests/test_build_artifacts.py` | 补齐 Windows Git Bash 的 coreutils 搜索路径 |
+
+## 11. V1.6 现行 CI 与旧巡检说明更新（2026-12-07）
+
+本节覆盖 §10 中“PR 不触发 Actions”和“Deploy 有独立 push 触发”的旧说明。功能分支直接推送不跑检查，PR 按路径运行适用作业；合入 `main` 后，仅本仓库主干推送的应用 CI 成功才触发 Deploy 规划。手动入口检查最近 100 条成功主干 CI：目标必须位于该成功提交的主干后续历史上，且其间每次提交只能改离线评测工具、独立工作流或说明文档；运行时内容即使先改后还原也不能跳过验证。无符合记录时拒绝部署。发布核对 PR 当前头提交、主干 CI、Deploy 以及生产 Web/API 实际版本，分别记录；没有生产证据则保持未验证。
+
+手动 Deploy 默认仍按差异部署；若需要恢复并重建运行中的业务服务，显式选择 `force_redeploy`。该选项全量构建目标提交的业务镜像，并强制重建所选运行中的业务服务；已停止或暂停的服务保持原状态，不因依赖关系重建 PostgreSQL 或 Redis。它不会跳过 CI 校验或部署前检查。
+
+增量构建基准只取最近成功执行的 Deploy 作业所记录的实际目标提交；仅成功结束但跳过部署的工作流不能推进基准。旧工作流没有记录目标、记录不明或完成时间冲突时，CI 保守全量构建，服务器仍按自身成功标记核验计划。
+
+`Agent Eval Offline` 验证 `tools/agent-eval/**` 的代码与其工作流，覆盖 PR 和主干，不启动应用、调用模型或上传评测产物。单独修改评测工具不触发应用 CI 或常规备用部署；巡检在已知成功部署基准时同时跳过工具与纯说明文档，并保留真实部署标记。若累计差异还有运行时变化，应用 CI 与备用流程保留原处理规则。纯说明文档仍免应用构建；镜像中的运行时 Skill 不在排除范围内。
+
+### 修改代码文件与作用清单（V1.6）
+
+- `.github/workflows/{ci,agent-eval,deploy}.yml`、`deploy/{manual_ci_gate.py,last_deployment.cjs}` 及相关测试：工具门禁单独触发；手动部署核验成功主干 CI、逐提交的安全路径与显式重建选项；部署基准只使用真实完成作业的目标。
+- `deploy/plan_services.py`、`deploy/compose-update.sh`：CI 与服务器共用强制恢复计划，明确重建容器且不通过依赖重建数据库。
+- `deploy/auto-deploy-watch.sh`、`deploy/tests/test_plan_services.py`：工具独立变更不误报上线，混合差异及累计应用输入照旧处理。

@@ -23,7 +23,10 @@ python3 -m venv .venv && ./.venv/bin/pip install requests   # 一次性
 # 在本地安全注入隔离环境的测试账号和 AE_PASSWORD，勿把口令放进命令历史。
 
 # 离线单测：不连接平台或模型
-./.venv/bin/python -m unittest discover -s tests
+./.venv/bin/python -B -m unittest discover -s tests -v
+
+# 合成演练：输出目录须为新目录，无需账号、平台或模型
+./.venv/bin/python -B synthetic_pilot.py --output-dir reports/i0-synthetic
 
 # 使用默认模型，先测一个固定需求
 ./.venv/bin/python run.py --suites quality --quality-fixture login-sms
@@ -36,9 +39,11 @@ python3 -m venv .venv && ./.venv/bin/pip install requests   # 一次性
 
 ```
 reports/20261102-112300/
-├── report.md      # 缺陷清单 + 用例明细 + 质量评分表，可直接贴 issue
-└── results.json   # 机器可读，供 CI 断言
+├── report.md      # 缺陷清单、用例明细与评分表，先复核再决定可分享范围
+└── results.json   # 机器可读；人工复核材料可能含原文引文和候选正文
 ```
+
+离线单测由 GitHub Actions 的 **Agent Eval Offline** 独立运行，不上传评测报告或调用供应商。工具代码的 PR 和主干更新会触发，单独改本目录的 README 不触发。混有应用代码时，另按应用 CI 的规则检查。复现合成演练、规划脱敏样本和使用人工复核表，见[用例质量试点手册](../../docs/AI测试与评估平台-用例质量试点手册.md)。
 
 退出码：0 全部通过；1 存在失败/异常；2 环境不可用（登录失败、无协议档等）。
 
@@ -100,7 +105,7 @@ Worker 容器的 `/run/config/.env` 是只读挂载，无法临时改写，所�
 ./.venv/bin/python -m agent_eval.review reports/<时间戳>/reviewed.json
 ```
 
-该命令只读本地报告，汇总人工确认的关键分支缺口、无来源依据、修改和新增条数。未核对或执行不完整时对应计数保持 `null`，不把一次结果当成模型长期排名。
+该命令只读本地报告。顶层计数是各侧已确认的事实；比较效果时只使用 `comparison` 下的计数。`comparison.status` 为 `comparable` 表示两侧执行完整、作业与来源条件一致；每项还须两侧均已核对，且分支或候选清单完整，才会显示对应计数。`incomplete`、`invalid_pair` 和 `single` 的配对计数均为 `null`。未核对保持未知，不把一次结果当成模型长期排名。
 
 ## 5. 上游直连诊断
 

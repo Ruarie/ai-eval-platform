@@ -1,12 +1,17 @@
 name: Deploy
 
 # 自动部署只在 CI 成功之后开始。文档变更不会跑 CI，因此也不会部署。
-# workflow_dispatch 仍可用，但要求该提交已经有一次成功的 CI。
+# 手动入口核验最近成功 CI 的主干祖先与目标之间只有非运行时变化。
 on:
   workflow_run:
     workflows: ["CI"]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      force_redeploy:
+        description: '全量重建并重新创建运行中的业务服务（用于恢复）'
+        type: boolean
+        default: false
 
 # 部署只需读取仓库与历史工作流；SSH 凭据仍由仓库 Secrets 注入。
 permissions:
@@ -23,7 +28,7 @@ jobs:
   plan:
     name: Plan changed services
     if: >-
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main') ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     outputs:
@@ -47,13 +52,19 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               workflow_id: 'ci.yml',
-              head_sha: context.sha,
-              status: 'completed',
-              per_page: 5,
+              event: 'push',
+              branch: 'main',
+              status: 'success',
+              per_page: 100,
             })
-            const ok = runs.data.workflow_runs.some((run) => run.conclusion === 'success')
-            if (!ok) {
-              core.setFailed('该提交还没有成功的 CI，不部署')
+            const { spawnSync } = require('child_process')
+            const gate = spawnSync('python3', ['deploy/manual_ci_gate.py', context.sha, `${context.repo.owner}/${context.repo.repo}`], {
+              input: JSON.stringify(runs.data.workflow_runs), encoding: 'utf8',
+            })
+            if (gate.status !== 0) {
+              core.setFailed('没有与目标运行时内容一致的成功主干 CI；请先完成应用 CI')
+            } else {
+              core.info(`已验证主干 CI 基准：${gate.stdout.trim()}`)
             }
 
       - name: Resolve last successful deploy
@@ -61,15 +72,8 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            const runs = await github.rest.actions.listWorkflowRuns({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              workflow_id: 'deploy.yml',
-              status: 'success',
-              branch: 'main',
-              per_page: 1,
-            })
-            const sha = runs.data.workflow_runs[0]?.head_sha || ''
+            const { findLastDeployment } = require(`${process.env.GITHUB_WORKSPACE}/deploy/last_deployment.cjs`)
+            const sha = await findLastDeployment(github, context.repo.owner, context.repo.repo)
             core.info(sha ? `上次成功部署提交：${sha}` : '未找到成功部署记录，本次构建全部业务服务')
             core.setOutput('sha', sha)
 
@@ -78,6 +82,7 @@ jobs:
         env:
           BASE_SHA: ${{ steps.base.outputs.sha }}
           TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          FORCE_REDEPLOY: ${{ github.event_name == 'workflow_dispatch' && inputs.force_redeploy && '1' || '0' }}
         run: python3 deploy/plan_services.py --format github
 
   build:
@@ -127,6 +132,7 @@ jobs:
             BUILD_TIME=${{ env.BUILD_TIME_REAL }}
 
   deploy:
+    name: Deploy ${{ github.event.workflow_run.head_sha || github.sha }}
     needs: [plan, build]
     if: >-
       always() &&
@@ -160,6 +166,7 @@ jobs:
         env:
           DEPLOY_COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
           DEPLOY_BASE_COMMIT: ${{ needs.plan.outputs.base_sha }}
+          FORCE_REDEPLOY: ${{ github.event_name == 'workflow_dispatch' && inputs.force_redeploy && '1' || '0' }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_ACTOR: ${{ github.actor }}
           IMAGE_PREFIX: ghcr.io/${{ github.repository }}
@@ -180,7 +187,7 @@ jobs:
             -o ConnectTimeout=20 \
             -o ServerAliveInterval=30 -o ServerAliveCountMax=120 \
             "$SSH_USER@$SSH_HOST" \
-            "env DEPLOY_COMMIT='$DEPLOY_COMMIT' DEPLOY_BASE_COMMIT='$DEPLOY_BASE_COMMIT' GHCR_TOKEN='$GHCR_TOKEN' GHCR_ACTOR='$GHCR_ACTOR' IMAGE_PREFIX='$IMAGE_PREFIX' IMAGE_TAG='$IMAGE_TAG' bash -s" <<'REMOTE'
+            "env DEPLOY_COMMIT='$DEPLOY_COMMIT' DEPLOY_BASE_COMMIT='$DEPLOY_BASE_COMMIT' FORCE_REDEPLOY='$FORCE_REDEPLOY' GHCR_TOKEN='$GHCR_TOKEN' GHCR_ACTOR='$GHCR_ACTOR' IMAGE_PREFIX='$IMAGE_PREFIX' IMAGE_TAG='$IMAGE_TAG' bash -s" <<'REMOTE'
           set -e
           APP_DIR=/opt/ai-eval-platform
           # 只 fetch，不在锁外 reset 工作区；从目标提交提取脚本后由脚本持锁完成同步。
@@ -193,7 +200,7 @@ jobs:
             DEPLOY_ENTRY=$(mktemp)
             git show "${DEPLOY_COMMIT}:deploy/deploy.sh" > "$DEPLOY_ENTRY"
             chmod +x "$DEPLOY_ENTRY"
-            exec env DEPLOY_COMMIT="$DEPLOY_COMMIT" DEPLOY_BASE_COMMIT="$DEPLOY_BASE_COMMIT" \
+            exec env DEPLOY_COMMIT="$DEPLOY_COMMIT" DEPLOY_BASE_COMMIT="$DEPLOY_BASE_COMMIT" FORCE_REDEPLOY="$FORCE_REDEPLOY" \
               GHCR_TOKEN="$GHCR_TOKEN" GHCR_ACTOR="$GHCR_ACTOR" \
               IMAGE_PREFIX="$IMAGE_PREFIX" IMAGE_TAG="$IMAGE_TAG" \
               bash "$DEPLOY_ENTRY"
