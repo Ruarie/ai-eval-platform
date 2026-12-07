@@ -1278,8 +1278,15 @@ test('用例表格在工作台内部滚动，长列表不会被裁掉', async ({
     ...row(`row-${index}`, `用例 ${index + 1}`),
     code: `TC-${String(index + 1).padStart(3, '0')}`,
   }))
+  // 模拟较慢的详情响应，确保滚动检查发生在真实用例渲染之后。
+  await page.route('**/api/case-sets/a', async route => {
+    await new Promise(resolve => setTimeout(resolve, 250))
+    await route.fulfill({ json: { ...ctx.sets[0], cases: ctx.rows.a } })
+  })
   await page.goto('/cases')
   await expect(page.locator('.table-container')).toBeVisible()
+  await expect(page.locator('.pagination-total strong')).toHaveText('40')
+  await expect(page.locator('.data-row')).toHaveCount(20)
 
   const before = await page.evaluate(() => {
     const el = document.querySelector('.table-container')
