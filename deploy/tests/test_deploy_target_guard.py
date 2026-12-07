@@ -101,6 +101,61 @@ class DeployTargetGuardTest(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", "HEAD"), self.target)
         self.assertEqual(self.marker.read_text(encoding="utf-8"), "previous-success\n")
 
+    def assert_untracked_file_is_preserved(self, ignored):
+        self.git("switch", "-c", "other")
+        (self.root / "collision.txt").write_text("target\n", encoding="utf-8")
+        self.git("add", "collision.txt")
+        self.git("commit", "-m", "target file")
+        target = self.git("rev-parse", "HEAD")
+        self.git("switch", "main")
+        (self.root / "collision.txt").write_text("user data\n", encoding="utf-8")
+
+        if ignored:
+            (self.root / ".git" / "info" / "exclude").write_text("collision.txt\n", encoding="utf-8")
+        result = self.deploy(target=target)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.root / "collision.txt").read_text(encoding="utf-8"), "user data\n")
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.target)
+        self.assertEqual(self.marker.read_text(encoding="utf-8"), "previous-success\n")
+
+    def test_exact_target_does_not_overwrite_untracked_files(self):
+        self.assert_untracked_file_is_preserved(ignored=False)
+
+    def test_exact_target_does_not_overwrite_ignored_files(self):
+        self.assert_untracked_file_is_preserved(ignored=True)
+
+    def test_exact_target_does_not_replace_untracked_parent_file(self):
+        self.git("switch", "-c", "other")
+        (self.root / "folder").mkdir()
+        (self.root / "folder" / "target.txt").write_text("target\n", encoding="utf-8")
+        self.git("add", "folder")
+        self.git("commit", "-m", "target path")
+        target = self.git("rev-parse", "HEAD")
+        self.git("switch", "main")
+        (self.root / "folder").write_text("user data\n", encoding="utf-8")
+
+        result = self.deploy(target=target)
+
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.root / "folder").read_text(encoding="utf-8"), "user data\n")
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.target)
+        self.assertEqual(self.marker.read_text(encoding="utf-8"), "previous-success\n")
+
+    def test_exact_target_with_new_files_can_be_deployed(self):
+        self.git("switch", "-c", "other")
+        (self.root / "folder").mkdir()
+        (self.root / "folder" / "target.txt").write_text("target\n", encoding="utf-8")
+        self.git("add", "folder")
+        self.git("commit", "-m", "target path")
+        target = self.git("rev-parse", "HEAD")
+        self.git("switch", "main")
+
+        result = self.deploy(target=target)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.root / "folder" / "target.txt").read_text(encoding="utf-8"), "target\n")
+        self.assertEqual(self.git("rev-parse", "HEAD"), target)
+
     def test_explicit_empty_base_does_not_fall_back_to_server_marker(self):
         result = self.deploy(target=self.target, base="")
 

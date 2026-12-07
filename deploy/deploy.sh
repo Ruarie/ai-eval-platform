@@ -107,6 +107,32 @@ git_fetch_with_retry() {
     done
 }
 
+safe_reset_to() {
+    # reset --hard 会覆盖目标新增路径上的未跟踪或忽略文件；逐项检查并保留这些内容。
+    python3 - "$1" <<'PY'
+import os
+import subprocess
+import sys
+
+target = sys.argv[1]
+added = subprocess.check_output([
+    "git", "diff", "--no-renames", "--name-only", "--diff-filter=A", "-z", "HEAD", target, "--",
+]).split(b"\0")
+tracked = set(subprocess.check_output(["git", "ls-files", "-z"]).split(b"\0"))
+for path in filter(None, added):
+    if os.path.lexists(path):
+        sys.exit("错误：目标新增路径与现有未跟踪或忽略文件冲突，请先保留并移走")
+    parent = os.path.dirname(path)
+    while parent:
+        if os.path.islink(parent) or (
+            os.path.lexists(parent) and not os.path.isdir(parent) and parent not in tracked
+        ):
+            sys.exit("错误：目标路径的父目录与现有文件或符号链接冲突，请先保留并移走")
+        parent = os.path.dirname(parent)
+PY
+    git reset --hard "$1"
+}
+
 echo "==> [1/4] 同步最新代码 (分支: $BRANCH)"
 if [ ! -d .git ]; then
     echo "首次部署：初始化 clone 仓库"
@@ -137,15 +163,15 @@ else
         echo "==> 工作区已在目标提交 ${DEPLOY_COMMIT:0:8}，跳过 fetch"
     elif [ -n "$DEPLOY_COMMIT" ] && git cat-file -e "${DEPLOY_COMMIT}^{commit}" 2>/dev/null; then
         echo "==> 目标提交已在本地对象库，跳过 fetch：${DEPLOY_COMMIT:0:8}"
-        git reset --hard "$DEPLOY_COMMIT"
+        safe_reset_to "$DEPLOY_COMMIT"
     else
         git_fetch_with_retry origin "$BRANCH"
         # CI 必须部署触发提交，避免旧工作流在 fetch 后误部署更晚推送的 main。
         if [ -n "$DEPLOY_COMMIT" ]; then
             git cat-file -e "${DEPLOY_COMMIT}^{commit}"
-            git reset --hard "$DEPLOY_COMMIT"
+            safe_reset_to "$DEPLOY_COMMIT"
         else
-            git reset --hard "origin/$BRANCH"
+            safe_reset_to "origin/$BRANCH"
         fi
     fi
 fi
