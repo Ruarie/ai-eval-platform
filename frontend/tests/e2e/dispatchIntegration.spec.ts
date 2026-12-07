@@ -46,9 +46,38 @@ async function interceptDispatch(page: Page, options: { failWorkers?: boolean; r
   return writes
 }
 
+test('桌面端队列和领取设置卡片等宽等高，队列更新时间贴底', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await interceptDispatch(page)
+  const cards = page.locator('.dispatch-grid').first().locator(':scope > .dispatch-panel')
+  const workloadCard = cards.nth(0)
+  const controlsCard = cards.nth(1)
+  await expect(workloadCard.getByRole('heading', { name: 'Worker 作业队列' })).toBeVisible()
+  await expect(controlsCard.getByRole('heading', { name: '领取设置' })).toBeVisible()
+  await expect(workloadCard.getByText(/最近更新：/)).toBeVisible()
+
+  const workloadBox = await workloadCard.boundingBox()
+  const controlsBox = await controlsCard.boundingBox()
+  const updatedBox = await workloadCard.getByText(/最近更新：/).boundingBox()
+  expect(workloadBox).not.toBeNull()
+  expect(controlsBox).not.toBeNull()
+  expect(updatedBox).not.toBeNull()
+  expect(Math.abs(workloadBox!.width - controlsBox!.width)).toBeLessThanOrEqual(1)
+  expect(Math.abs(workloadBox!.height - controlsBox!.height)).toBeLessThanOrEqual(1)
+  const updateBottomGap = workloadBox!.y + workloadBox!.height - (updatedBox!.y + updatedBox!.height)
+  expect(updateBottomGap).toBeGreaterThanOrEqual(0)
+  expect(updateBottomGap).toBeLessThanOrEqual(24)
+})
+
 test('隔离的节点读取失败不会抹掉真实队列和事件，手机控件保持可用', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await interceptDispatch(page, { failWorkers: true })
+  const cards = page.locator('.dispatch-grid').first().locator(':scope > .dispatch-panel')
+  const workloadBox = await cards.nth(0).boundingBox()
+  const controlsBox = await cards.nth(1).boundingBox()
+  expect(workloadBox).not.toBeNull()
+  expect(controlsBox).not.toBeNull()
+  expect(workloadBox!.y + workloadBox!.height).toBeLessThanOrEqual(controlsBox!.y)
   const workload = page.getByRole('row').filter({ hasText: '页面 AI 作业' })
   await expect(workload.getByRole('cell')).toHaveText(['页面 AI 作业', '7', '4', '—'])
   await expect(page.getByRole('row').filter({ hasText: '数据集导入' }).getByRole('cell')).toHaveText(['数据集导入', '0', '1', '—'])
