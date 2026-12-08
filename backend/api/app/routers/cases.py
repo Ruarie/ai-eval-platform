@@ -161,6 +161,35 @@ def _get_case_set_or_404(db: Session, set_id: str, *, lock: bool = False) -> Cas
     return case_set
 
 
+def _agent_generation_scope(db: Session, case_set: CaseSet) -> dict | None:
+    """只投影本集合关联任务的有效批次摘要，不返回原文、标题或错误。"""
+    if not case_set.task_id:
+        return None
+    task = db.get(Task, case_set.task_id)
+    if task is None or task.kind != "testcase" or not isinstance(task.result, dict):
+        return None
+    result = task.result
+    if result.get("case_set_id") != case_set.id:
+        return None
+    scope = result.get("generation_scope")
+    if not isinstance(scope, dict) or type(scope.get("source_truncated")) is not bool:
+        return None
+    batches = scope.get("batches")
+    if not isinstance(batches, list) or not 1 <= len(batches) <= 80:
+        return None
+    safe = []
+    for row in batches:
+        if not isinstance(row, dict):
+            return None
+        status, count = row.get("status"), row.get("candidate_count")
+        if not isinstance(status, str) or status not in {"completed", "partial", "failed", "not_run"}:
+            return None
+        if type(count) is not int or count < 0:
+            return None
+        safe.append({"status": status, "candidate_count": count})
+    return {"source_truncated": scope["source_truncated"], "batches": safe}
+
+
 def _assert_editable(case_set: CaseSet) -> None:
     """终态或超过确认期限的用例集不能再修改或确认。"""
     if case_set.status in {"confirmed", "cancelled"}:
@@ -953,6 +982,7 @@ def get_case_set(
     case_set = _get_case_set_or_404(db, set_id)
     detail = CaseSetDetailOut.model_validate(case_set)
     detail.cases = [_case_to_item(case) for case in _list_cases(db, case_set)]
+    detail.agent_generation_scope = _agent_generation_scope(db, case_set)
     return detail
 
 

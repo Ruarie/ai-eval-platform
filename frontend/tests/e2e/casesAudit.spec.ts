@@ -8,7 +8,7 @@ function row(id = 'row-a', name = '原始用例') {
 }
 
 /** 真实页面 HTTP 夹具支持延迟与失败，不连接真实供应商或数据库。 */
-async function setup(page: Page, options: { baseline?: boolean } = {}) {
+async function setup(page: Page, options: { baseline?: boolean; agentScope?: Record<string, unknown> } = {}) {
   const saves: { id: string; cases: Record<string, unknown>[]; expected_revision: number; column_schema: Record<string, unknown>[] }[] = []
   const confirms: string[] = []
   const generations: Record<string, unknown>[] = []
@@ -25,7 +25,7 @@ async function setup(page: Page, options: { baseline?: boolean } = {}) {
   let failUpload = false
   let confirmError = ''
   let createCalls = 0
-  const sets = ['a', 'b', 'c'].map(id => ({ id, task_id: id === 'b' ? 'task-b' : null, name: `用例集${id.toUpperCase()}`, status: 'generated',
+  const sets = ['a', 'b', 'c'].map(id => ({ id, task_id: id === 'b' ? 'task-b' : id === 'a' && options.agentScope ? 'task-a' : null, name: `用例集${id.toUpperCase()}`, status: 'generated',
     revision: 0, generated_count: 1, confirmed_count: 0, checks: [] as Record<string, unknown>[], column_schema: [{ key: 'custom_field', name: '扩展属性', type: 'text' }],
     ...(id === 'a' && options.baseline ? { requirement_baseline_id: 'baseline-1' } : {}) }))
   const rows: Record<string, Record<string, unknown>[]> = { a: [row()], b: [row('row-b', 'B用例')], c: [row('row-c', 'C用例')] }
@@ -132,7 +132,7 @@ async function setup(page: Page, options: { baseline?: boolean } = {}) {
     if (url.pathname === `/api/case-sets/${id}`) {
       if (route.request().method() === 'PUT') return route.fulfill({ json: { ...sets.find(s => s.id === id), ...route.request().postDataJSON() } })
       if (holds.has(id)) { held[id] = route; return }
-      return route.fulfill({ json: { ...sets.find(s => s.id === id), cases: rows[id] } })
+      return route.fulfill({ json: { ...sets.find(s => s.id === id), cases: rows[id], ...(id === 'a' && options.agentScope ? { agent_generation_scope: options.agentScope } : {}) } })
     }
     return route.fulfill({ json: { items: [] } })
   })
@@ -145,6 +145,89 @@ async function setup(page: Page, options: { baseline?: boolean } = {}) {
     failConfirm: (message: string) => { confirmError = message },
     failGenerate: () => { failGenerate = true }, failUpload: () => { failUpload = true } }
 }
+
+test('智能体草稿显示真实批次及截断，切到历史草稿后不沿用旧范围', async ({ page }) => {
+  await setup(page, { agentScope: { source_truncated: true, batches: [
+    { status: 'completed', candidate_count: 2 }, { status: 'failed', candidate_count: 0 },
+    { status: 'partial', candidate_count: 1 }, { status: 'not_run', candidate_count: 0 },
+  ] } })
+  const scope = page.getByRole('region', { name: '智能体生成范围' })
+  await expect(scope).toContainText('1 / 4 批完整返回')
+  await expect(scope).toContainText('部分可审')
+  await expect(scope).toContainText('来源仅前 20000 字符参与生成')
+  await expect(scope).toContainText('不代表业务分支覆盖')
+  await page.getByText('用例集B', { exact: true }).click()
+  await expect(page.locator('.data-row')).toContainText('B用例')
+  await expect(scope).toContainText('历史任务没有生成范围明细')
+  await expect(scope).not.toContainText('1 / 4 批完整返回')
+})
+
+test('智能体草稿可提供选定原文补生成，人工采纳前不改草稿', async ({ page }) => {
+  const ctx = await setup(page, { agentScope: { source_truncated: true, batches: [{ status: 'partial', candidate_count: 1 }] } })
+  const scope = page.getByRole('region', { name: '智能体生成范围' })
+  await scope.getByRole('button', { name: '提供原文补生成' }).click()
+  await scope.getByRole('textbox', { name: '需要补生成的需求原文' }).fill('FR-999 未处理的支付超时规则')
+  await scope.getByRole('button', { name: '只为此原文补生成' }).click()
+  await expect(page.getByLabel('候选 1 用例描述')).toHaveValue('生成候选')
+  expect(ctx.generations).toHaveLength(1)
+  expect(ctx.generations[0].source_text).toBe('FR-999 未处理的支付超时规则')
+  expect(ctx.saves).toHaveLength(0)
+  await expect(page.getByLabel('追加到当前草稿「用例集A」')).toBeChecked()
+  await page.getByRole('button', { name: '采纳并保存候选 (1 条)' }).click()
+  await expect.poll(() => ctx.saves.length).toBe(1)
+  expect(ctx.saves[0].cases.map(item => item.name)).toEqual(['原始用例', '生成候选'])
+  expect(ctx.confirms).toHaveLength(0)
+})
+
+test('智能体原文补生成在切出再切回后不会接管草稿', async ({ page }) => {
+  const ctx = await setup(page, { agentScope: { source_truncated: true, batches: [{ status: 'partial', candidate_count: 1 }] } })
+  await page.route('**/api/case-sets/ai-jobs/late-agent-gap', route => route.fulfill({ json: {
+    status: 'succeeded', result: { items: [row('late', '迟到的智能体补生成候选')] },
+  } }))
+  ctx.holds.add('generate')
+  const scope = page.getByRole('region', { name: '智能体生成范围' })
+  await scope.getByRole('button', { name: '提供原文补生成' }).click()
+  await scope.getByRole('textbox', { name: '需要补生成的需求原文' }).fill('未处理的原文')
+  await scope.getByRole('button', { name: '只为此原文补生成' }).click()
+  await expect.poll(() => Boolean(ctx.held.generate)).toBe(true)
+  await page.evaluate(() => (window as any).__casesRouter.push('/?set_id=b'))
+  await expect(page.locator('.main-dataset-title')).toHaveText('用例集B')
+  await page.evaluate(() => (window as any).__casesRouter.push('/?set_id=a'))
+  await expect(page.locator('.main-dataset-title')).toHaveText('用例集A')
+  await expect(page.locator('.data-row')).toContainText('原始用例')
+  await ctx.held.generate.fulfill({ status: 202, json: { job_id: 'late-agent-gap', status: 'queued' } })
+  await expect(page.getByText('补生成已结束，可从生成记录查看；当前候选和草稿未改动')).toBeVisible()
+  await expect(page.getByLabel('候选 1 用例描述')).toHaveCount(0)
+  expect([ctx.generations.length, ctx.saves.length, ctx.confirms.length, ctx.candidateCreates.length]).toEqual([1, 0, 0, 0])
+})
+
+test('智能体原文补生成按 Unicode 码点限制输入，不发送超限请求', async ({ page }) => {
+  const ctx = await setup(page, { agentScope: { source_truncated: false, batches: [{ status: 'completed', candidate_count: 1 }] } })
+  const scope = page.getByRole('region', { name: '智能体生成范围' })
+  await scope.getByRole('button', { name: '提供原文补生成' }).click()
+  const source = scope.getByRole('textbox', { name: '需要补生成的需求原文' })
+  const submit = scope.getByRole('button', { name: '只为此原文补生成' })
+  await source.fill('😀'.repeat(20_000))
+  await expect(submit).toBeEnabled()
+  await source.fill('😀'.repeat(20_001))
+  await expect(scope.getByText('内容超出 20000 字符，请分次补充。')).toBeVisible()
+  await expect(submit).toBeDisabled()
+  expect(ctx.generations).toHaveLength(0)
+})
+
+test('智能体补充原文输入框随明暗主题切换并保持窄屏可读', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await setup(page, { agentScope: { source_truncated: false, batches: [{ status: 'completed', candidate_count: 1 }] } })
+  const scope = page.getByRole('region', { name: '智能体生成范围' })
+  await scope.getByRole('button', { name: '提供原文补生成' }).click()
+  const source = scope.getByRole('textbox', { name: '需要补生成的需求原文' })
+  await expect(source).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
+  await expect(source).toHaveCSS('background-color', 'rgb(31, 41, 55)')
+  await expect(source).toHaveCSS('color', 'rgb(249, 250, 251)')
+  await expect(source).toHaveCSS('font-size', '16px')
+  expect(await scope.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+})
 
 test('候选补漏只发送勾选原文，原候选编辑与选择保持不变', async ({ page }) => {
   const ctx = await setup(page)

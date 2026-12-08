@@ -178,6 +178,7 @@ class CaseSetDetailOut(CaseSetOut):
     """用例集详情额外返回的用例行数组（固定字段 + 扩展列平铺）。"""
 
     cases: list[dict[str, Any]] = Field(default_factory=list)
+    agent_generation_scope: dict[str, Any] | None = None
 
 class CaseIn(ApiModel):
     """单条用例保存输入：固定字段之外的扩展列 key 进入 CaseItem.extras。"""

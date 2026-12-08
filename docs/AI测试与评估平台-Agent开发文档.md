@@ -2,11 +2,11 @@
 
 > ⚠️ **文档维护提示（2026-09-11）**：本文部分章节含历史实现引用（`agent/react.py`、`plan_solve.py`、`reflect.py`、`clarify.py` 等模块已删除，ReAct / Plan-Solve 图已由 AgentLoop v2 取代）；当前实现与契约以 `AGENTS.md` 状态地图及本文最新修订为准。
 
-> 版本：V1.7.22
+> 版本：V1.7.23
 > 状态：新建会话统一使用 AgentLoop v2；历史 legacy 行仅保留审计与显式回放路径。此前骨架化与混合引擎说明属于 legacy 路径及其历史阶段，不能据此认定新路径仍为纯对话。前端输入栏按每回合协议档选择模型和思考强度，完整真实供应商/Linux Runner 联调验收仍未结束。
-> 审查日期：2026-12-04
-> 对应需求：`AI测试与评估平台-PRD.md` V1.77
-> 对应接口：`AI测试与评估平台-API.md` V2.82
+> 审查日期：2026-12-08
+> 对应需求：`AI测试与评估平台-PRD.md` V1.88
+> 对应接口：`AI测试与评估平台-API.md` V2.90
 
 ## 1. legacy 骨架化运行链路（历史基线）
 
@@ -815,3 +815,16 @@ Worker 评审投影补充子模块、测试类型及真实 `extras`，共享提�
 - `frontend/src/components/drawers/CaseReviewDrawer.vue`、`views/Cases.vue`、`api/types.ts`：已保存版本保护、历史事实与结构检查分离。
 - API/Worker 相关测试、前端内存夹具与评审/用例页 E2E：不调用真实供应商，不修改生产或用户数据。
 - 产品/API/设计文档、`AGENTS.md` 和项目优化验证报告：记录边界与实际门禁。未改运行时 Skill 正文、AgentLoop 工具目录或权限，无 REST/WS/数据库增量。
+
+## V1.7.23 智能体任务与用例草稿连接（2026-12-08）
+
+确认卡显示冻结来源类型和生成规格，实际处理范围待 Worker 执行后核对。任务卡仅从成功工具回执获取任务 ID，关联同任务 Worker 事实；有权威集合 ID 时打开集合，待确认时可走既有任务深链，其他情况打开生成记录。参数预览不构造结果链接；跳转不改变任务或确认状态。
+
+Worker 在原有终态锁及事务内保存来源裁剪和分批状态、整理前候选数；API 仅对与集合双向关联的 `testcase` 任务投影安全摘要，历史和非法记录为未知。用户自行提供需要补充的原文，沿用作业和人工采纳，切换视图后的迟到结果不接管草稿。任务百分比、批次返回及编号线索均不能证明业务分支覆盖。
+
+### 修改代码文件与作用清单
+
+- `frontend/src/agent/loop/taskPresentation.ts`、`components/agent/loop/{TaskRunCard,ToolInteraction}.vue`：可信跳转与确认规格展示。
+- `backend/shared/case_preview.py`、`backend/worker/app/testcase.py`、`backend/api/app/{routers,schemas}/cases.py`：共享批次状态、安全持久化与详情白名单。
+- `frontend/src/views/Cases.vue`、`components/cases/AgentGenerationScopePanel.vue`、`api/types.ts`：范围、原文补生成和草稿目标保护。
+- Worker/API 对应测试、`frontend/tests/agentLoop.test.mjs` 和浏览器回归：用隔离夹具验证，不修改运行时 Skill/MCP、模型接线或入库门禁。
