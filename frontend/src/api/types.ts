@@ -922,6 +922,11 @@ export interface CaseImportResult {
   checks: TestCaseCheck[]
 }
 
+export interface AgentGenerationScope {
+  source_truncated: boolean
+  batches: Array<{ status: 'completed' | 'partial' | 'failed' | 'not_run'; candidate_count: number }>
+}
+
 export interface CaseSet {
   id: string
   task_id?: string | null
@@ -939,6 +944,7 @@ export interface CaseSet {
   column_schema?: ColumnSchemaItem[]
   checks: TestCaseCheck[]
   cases?: TestCase[]
+  agent_generation_scope?: AgentGenerationScope | null
   created_at?: string
 }
 

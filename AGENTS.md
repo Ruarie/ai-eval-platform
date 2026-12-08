@@ -1,6 +1,8 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
+> 版本：V2.80 ｜ 审查日期：2026-12-08（智能体任务到用例草稿的基础闭环：确认卡展示冻结来源类别、数量和策略，任务卡依据可信回执及关联 Worker 状态打开集合或生成记录；Worker 保存不含原文的裁剪及批次摘要，集合详情按双向关联和白名单投影，草稿支持人工提供原文补生成并保护迟到响应。契约见 API V2.90、PRD V1.88、设计 V1.29、Agent 文档 V1.7.23；无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。真实脱敏试点及 I2/I3 未执行。）
+>
 > 版本：V2.79 ｜ 审查日期：2026-12-07（调度中心首屏队列与领取设置卡片桌面等宽等高、队列更新时间贴底；修正全局相邻面板上边距造成的错位，窄屏仍上下堆叠。仅前端布局和回归测试，无接口或业务逻辑变化，设计见 V1.28。）
 >
 > 版本：V2.78 ｜ 审查日期：2026-12-07（调度中心工作台：区分 Agent 用例、页面 AI、导入三类真实队列；节点心跳与治理状态分开、首次登记可接管、完整活动用例 ID 才连线。保留暂停/恢复、并发阈值与节点操作；去掉未接线策略按钮和无数据来源的指标、AI 建议。独立快照、写入确认和权限清理；契约见 API V2.89、PRD V1.87、设计 V1.27。无新 REST/WS 路径、迁移或 Skill/MCP 改动。）
@@ -247,7 +249,7 @@
 | 用例评审与版本 | MVP 已交付：人工评审请求/结论/评论、AI 历史、版本快照/diff/回滚新草稿；评审状态独立于 status | `backend/api/app/routers/case_reviews.py`、`backend/shared/case_review.py` |
 | 用例质量看板 | MVP 已交付：运行/生成/确认/采纳率/成功率/AI 均分与按天/模型/状态/模块分布；只读聚合 | `backend/api/app/routers/metrics.py`、`frontend/src/views/CasegenQuality.vue` |
 | 开发用例质量评测 | `quality` 使用既有异步生成/对比作业；规则分与执行、人工复核分离，不创建评测任务入口或质量门禁 | `tools/agent-eval/agent_eval/{quality,jobs,branch_gold,review}.py` |
-| 用例定向补生成 | 候选范围或已确认绑定基线选取片段，结果仅返回候选，保留选择和人工修改；编号/词面不是覆盖事实 | `backend/shared/case_preview.py`、`frontend/src/components/cases/CaseGenerationGaps.vue`、`views/Cases.vue` |
+| 用例定向补生成 | 候选范围、智能体草稿中人工提供的原文或已确认绑定基线选取片段；结果仅返回候选，保留选择和人工修改，编号/词面不是覆盖事实 | `backend/shared/case_preview.py`、`frontend/src/components/cases/CaseGenerationGaps.vue`、`views/Cases.vue` |
 | 用例生成记录 | 用例页侧面板统一查询全员 testcase 任务和本人的页面生成/对比/评审，服务端筛选分页；真实结果恢复、二次确认重试、停用历史只读与旧链接兼容；不合并执行队列、不自动采纳或入库 | `backend/api/app/services/generation_records.py`、`frontend/src/components/drawers/GenerationRecordsDrawer.vue` |
 | 双模型用例对比 | 同需求/确认规则/策略/上限/提示下双侧生成，完整八字段与真实扩展对照、原文关联线索、页面人工覆盖及逐条合并新草稿；不自动判胜、合并分支或入库，旧 benchmark 只读保留 | `backend/shared/case_compare_workbench.py`、`case_preview.py`、`backend/worker/app/case_ai.py`、`frontend/src/components/compare/` |
 | 需求变更分析 | MVP 已交付：基线版本链、版本 diff、受影响用例集/用例；只读分析，不自动改用例 | `backend/api/app/requirement_change_service.py`、`frontend/src/components/drawers/RequirementCoverageDrawer.vue` |
@@ -796,3 +798,22 @@ except AppError as exc:
 - `docs/AI测试与评估平台-设计规范.md`：设计规范升至 V1.28，记录双卡布局规则；API V2.89 契约与 PRD V1.87 不变。
 
 隔离验证：调度浏览器专项 9/9，前端单测 257/257，typecheck/build、`Dispatch.vue` ESLint 与 `git diff --check` 通过。未提交、推送或部署，未访问生产或改动配置、凭据及业务数据。
+
+## V2.80 智能体任务基础闭环修改文件与作用清单（2026-12-08）
+
+- `frontend/src/agent/loop/taskPresentation.ts`、`components/agent/loop/{TaskRunCard,ToolInteraction}.vue`：成功回执和关联任务状态驱动新标签导航；确认卡显示来源类别及待核实范围。
+- `backend/shared/case_preview.py`、`backend/worker/app/testcase.py`：复用页面生成的批次状态算法，仅在任务原有终态锁和事务内保存来源裁剪、批次状态及整理前候选数。
+- `backend/api/app/{routers,schemas}/cases.py`、`frontend/src/api/types.ts`：用例集详情按任务类型、双向关联及结构校验后投影白名单，历史或异常返回未知。
+- `frontend/src/views/Cases.vue`、`components/cases/AgentGenerationScopePanel.vue`：显示范围、裁剪和人工核对提示，提供原文补生成，保护已编辑候选、草稿目标和迟到响应；文本输入随明暗主题切换。
+- `backend/worker/tests/test_testcase.py`、`backend/api/tests/test_case_set_delete.py`、`frontend/tests/{agentLoop.test.mjs,e2e/agentLoop.spec.ts,e2e/casesAudit.spec.ts}`：部分结果、安全投影、任务深链、人工采纳、长度限制、主题及跨草稿回归。
+- PRD V1.88、API V2.90、设计 V1.29、Agent 文档 V1.7.23、智能体优化方案与实施计划：同步现有接口、范围和后续依赖。
+
+隔离验证：Worker 100 passed/1 skipped，API 涉及的集合、生成范围和生成记录专项 44 passed，API/shared 与 Worker/shared Ruff 通过；前端单测 259/259，typecheck/build 通过，lint 0 error、64 条存量 warning；全站浏览器回归 465/465；离线评测工具 17/17 和合成演练通过。Windows Python 3.14 API 全量当前 2916 passed/102 skipped/65 failed，基线同环境 2914 passed/102 skipped/65 failed，按测试名和参数数量对比无新增失败；附件测试已复现 Windows 缺少 `os.O_DIRECTORY`，API 全量未通过，需在项目 CI 的 Linux 环境进一步核验。
+
+未访问生产或真实模型，未提交、推送或部署；真实脱敏试点、质量收益和 I2/I3 仍待后续证据。
+
+### V2.80 用户授权发布前复验（2026-12-08）
+
+上述未发布说明为开发验收时的快照。用户随后要求提交、推送并部署；发布按功能分支 PR、当前提交检查、主干 CI、Deploy 和线上版本核验执行。
+
+Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量 100 passed/1 skipped；API/shared 与 Worker/shared Ruff 通过。容器断网、源码只读，使用临时 SQLite 和数据目录，未连接生产或真实模型；依赖外部环境的测试按原条件跳过。15 个修改的应用和测试文件与隔离测试快照 SHA-256 一致。前端再次通过 typecheck 和 build；已有全站浏览器回归 465/465 和单测 259/259。真实脱敏试点、质量收益及 I2/I3 仍待后续验证。

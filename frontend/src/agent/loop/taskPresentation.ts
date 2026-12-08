@@ -96,6 +96,33 @@ export function taskCardSnapshot(tool: ToolRun, task: LoopRecord | null | undefi
   }
 }
 
+/** 跳转只使用成功工具回执或与其同任务的持久事件，绝不信任模型参数。 */
+export function taskNavigation(tool: ToolRun, task: LoopRecord | null | undefined): { path: string; query: Record<string, string> } | null {
+  if (tool.event !== 'tool.result' || tool.status !== 'succeeded') return null
+  const result = parsePreview(tool.display.result_preview)
+  const taskId = taskIdFrom(result)
+  if (!taskId || result.kind !== 'testcase') return null
+  const relatedTask = task?.correlation?.task_id === taskId ? task : null
+  const caseSetId = typeof relatedTask?.case_set_id === 'string' ? relatedTask.case_set_id.trim()
+    : canonicalTaskToolName(tool.name) === 'task.status' && typeof result.case_set_id === 'string' ? result.case_set_id.trim() : ''
+  if (caseSetId) return { path: '/cases', query: { set_id: caseSetId } }
+  // 已进入待确认说明集合已持久化；用既有任务深链由用例页再次解析并核验。
+  if (relatedTask?.status === 'awaiting_case_confirm') return { path: '/cases', query: { task_id: taskId } }
+  return { path: '/cases', query: { view: 'records', record_task_id: taskId } }
+}
+
+/** 冻结规格中的原文不放进确认卡参数详情；处理范围以 Worker 实际结果为准。 */
+export function taskConfirmationSummary(display: Data): { source: string; range: string; details: string } {
+  const spec = display.spec && typeof display.spec === 'object' && !Array.isArray(display.spec) ? display.spec : {}
+  const caseSource = spec.case_source && typeof spec.case_source === 'object' && !Array.isArray(spec.case_source) ? spec.case_source : {}
+  const source = typeof caseSource.file_id === 'string' && caseSource.file_id.trim() ? '已上传需求文件'
+    : typeof caseSource.text === 'string' && caseSource.text.trim() ? '需求文本' : '未知'
+  const safeSource = { ...caseSource }
+  if ('text' in safeSource) safeSource.text = '（原文已省略）'
+  const safeSpec = { ...spec, ...('case_source' in spec ? { case_source: safeSource } : {}) }
+  return { source, range: '实际处理范围待生成后确认', details: JSON.stringify({ ...display, spec: safeSpec }, null, 2) }
+}
+
 /** 非法、缺失和越界进度均不渲染为完成，防止视觉状态先于 Worker 终态。 */
 export function taskProgressPercent(progress: Data | null): number | null {
   const value = progress?.percent

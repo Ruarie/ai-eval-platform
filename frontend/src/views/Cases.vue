@@ -252,6 +252,11 @@
           </div>
         </div>
 
+        <AgentGenerationScopePanel v-if="currentSet.task_id && loadedSetId === activeSetId && !loadingCases"
+          :key="currentSet.id" :scope="currentSet.agent_generation_scope" :can-edit="canEditCases"
+          :disabled="!canSupplementBaseline && !aiGen.supplementing" :busy="aiGen.supplementing"
+          @coverage="coverageOpen = true" @supplement="requestManualSupplement" />
+
         <!-- 2. 六大策略分布可交互胶囊筛选条 -->
         <div class="metrics-strip">
           <div class="strip-left">
@@ -1011,6 +1016,7 @@ import RequirementCoverageDrawer from '../components/drawers/RequirementCoverage
 import ImportCasesExcelModal from '../components/modals/ImportCasesExcelModal.vue'
 import GenerationRecordsDrawer from '../components/drawers/GenerationRecordsDrawer.vue'
 import CaseGenerationGaps from '../components/cases/CaseGenerationGaps.vue'
+import AgentGenerationScopePanel from '../components/cases/AgentGenerationScopePanel.vue'
 import { getErrorMessage, getErrorStatus, getErrorFields } from '../utils/error'
 import { caseClassificationLabel, caseClassificationOptions, type CaseClassification } from '../utils/caseClassification'
 import { supplementSource, SUPPLEMENT_MAX_CASES, SUPPLEMENT_SOURCE_LIMIT } from '../utils/caseSupplement'
@@ -2816,15 +2822,16 @@ async function runAiGenerateCases(replaceExisting = false) {
 }
 
 /** 已确认基线的补漏与候选内补漏共用入队路径，不写用例或更改需求关联。 */
-async function runCandidateSupplement(text: string, target?: { setId: string; baselineId: string }) {
+async function runCandidateSupplement(text: string, target?: { setId: string; baselineId?: string }) {
   const state = aiGen.value
   if (aiBusy.value || state.appliedToSetId || state.coverageLoading) return
   const scope = supplementSource([text])
   const maxCount = Math.min(SUPPLEMENT_MAX_CASES, 80 - state.candidates.length)
   if (!scope.valid || maxCount < 1) return
   const view = coverageViewVersion
-  const targetMatches = () => !target || (view === coverageViewVersion && coverageOpen.value && currentSet.value?.id === target.setId
-    && currentSet.value?.requirement_baseline_id === target.baselineId && canEditCases.value)
+  const load = loadVersion
+  const targetMatches = () => !target || (view === coverageViewVersion && load === loadVersion && currentSet.value?.id === target.setId
+    && (!target.baselineId || (coverageOpen.value && currentSet.value.requirement_baseline_id === target.baselineId)) && canEditCases.value)
   if (target ? (!canSupplementBaseline.value || !targetMatches()) : (!state.show || !state.candidates.length)) return
 
   const controller = new AbortController()
@@ -2877,6 +2884,11 @@ async function runCandidateSupplement(text: string, target?: { setId: string; ba
 /** 锁定触发补漏的基线和草稿；未在原目标时只保留作业记录。 */
 function requestBaselineSupplement(selection: { setId: string; baselineId: string; source: string }) {
   void runCandidateSupplement(selection.source, selection)
+}
+
+/** 原文补漏固定当前草稿和读取代数；迟到响应仅留在生成记录。 */
+function requestManualSupplement(source: string) {
+  if (currentSet.value) void runCandidateSupplement(source, { setId: currentSet.value.id })
 }
 
 function toggleAllCandidates() {

@@ -31,6 +31,7 @@
       </dl>
 
       <router-link v-if="snapshot.reportId" class="task-run-report" :to="`/reports/${snapshot.reportId}`">查看评测报告</router-link>
+      <router-link v-if="navigation" class="task-run-report" :to="navigation" target="_blank" rel="noopener">{{ navigation.query.set_id || navigation.query.task_id ? '查看用例集' : '查看生成记录' }}</router-link>
 
       <details class="task-run-details">
         <summary>调用详情</summary>
@@ -54,7 +55,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Data, InteractionRecord, LoopRecord, ToolRun } from '../../../api/agentLoopTypes'
-import { taskActionLabels, taskCardSnapshot, taskProgressPercent, taskStatusLabels } from '../../../agent/loop/taskPresentation'
+import { taskActionLabels, taskCardSnapshot, taskNavigation, taskProgressPercent, taskStatusLabels } from '../../../agent/loop/taskPresentation'
 import { statusLabels } from '../../../agent/loop/toolPresentation'
 import ToolIcon from './ToolIcon.vue'
 import ToolInteraction from './ToolInteraction.vue'
@@ -71,6 +72,7 @@ const emit = defineEmits<{ respond: [InteractionRecord, Data] }>()
 /** 任务卡片用持久 Worker 事实刷新，不把一次工具调用的旧结果误认为最终状态。 */
 const snapshot = computed(() => taskCardSnapshot(props.tool, props.task))
 const percent = computed(() => taskProgressPercent(snapshot.value.progress))
+const navigation = computed(() => taskNavigation(props.tool, props.task))
 </script>
 
 <style scoped>

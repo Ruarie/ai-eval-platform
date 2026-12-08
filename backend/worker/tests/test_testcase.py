@@ -348,6 +348,12 @@ def test_unheaded_60_case_request_is_split_and_keeps_partial_success(worker_db_f
         task = db.get(Task, "task")
         assert task.status == "awaiting_case_confirm"
         assert db.query(CaseItem).count() == 15
+        scope = task.result["generation_scope"]
+        assert scope["source_truncated"] is False
+        assert [row["status"] for row in scope["batches"]].count("failed") == 1
+        assert [row["status"] for row in scope["batches"]].count("completed") == 3
+        assert sum(row["candidate_count"] for row in scope["batches"]) == 15
+        assert all(set(row) == {"status", "candidate_count"} for row in scope["batches"])
         messages = [row.message for row in db.query(TaskEvent)]
         assert any("3/4 批成功" in message and "TIMEOUT" in message for message in messages)
 
@@ -384,7 +390,9 @@ def test_truncated_batch_keeps_complete_objects_when_retry_also_truncates(worker
     ))
     testcase.run_testcase("task")
     with worker_db_factory() as db:
-        assert db.get(Task, "task").status == "awaiting_case_confirm"
+        task = db.get(Task, "task")
+        assert task.status == "awaiting_case_confirm"
+        assert task.result["generation_scope"]["batches"] == [{"status": "partial", "candidate_count": 1}]
         assert [row.name for row in db.query(CaseItem)] == ["正向1"]
         assert any("长度上限截断" in row.message for row in db.query(TaskEvent))
 

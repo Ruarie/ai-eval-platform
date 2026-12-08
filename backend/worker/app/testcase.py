@@ -30,6 +30,7 @@ from shared.case_preview import (
     BATCH_PARALLELISM,
     BATCH_TIMEOUT_S,
     describe_failure,
+    generation_batch_summary,
     partial_notice,
     run_generation_batches,
 )
@@ -423,6 +424,10 @@ def run_testcase(task_id: str) -> None:
         task.result = {
             "case_set_id": case_set.id,
             "generated_count": len(cases),
+            "generation_scope": {
+                "source_truncated": source_truncated,
+                "batches": generation_batch_summary(outcome),
+            },
             # 质量看板需要按模型聚合；只记录 ID/名称/模型，不记录密钥或端点。
             "profile_id": getattr(profile, "id", "") or "",
             "profile_name": getattr(profile, "name", "") or "",

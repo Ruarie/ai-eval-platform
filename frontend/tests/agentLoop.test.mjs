@@ -4,6 +4,7 @@ import { createLoopState, applyFrame, conversationRows, restoreSnapshot } from '
 import { createTrace, applyTrace, safePacket, schemaRef, semanticTraceRows, category } from '../src/agent/loop/trace.ts'
 import { safeLink } from '../src/agent/loop/toolPresentation.ts'
 import { canonicalTaskToolName, isTaskTool, taskCardSnapshot, taskProgressPercent } from '../src/agent/loop/taskPresentation.ts'
+import * as taskPresentation from '../src/agent/loop/taskPresentation.ts'
 import { conversationMetricsFrom } from '../src/agent/loop/workspaceDerived.ts'
 
 /** 夹具遵循生产信封，持久 cursor 与 source seq 从各自起点计数。 */
@@ -208,6 +209,34 @@ test('任务卡片只接纳登记的三层名称，并用 Worker 事实刷新工
   assert.equal(snapshot.reportId,'report-1')
   assert.equal(taskProgressPercent(snapshot.progress),42)
   assert.equal(taskProgressPercent({percent:180}),100)
+})
+test('任务导航仅使用成功回执和关联 Worker 事实，保留查询参数原值', () => {
+  assert.equal(typeof taskPresentation.taskNavigation, 'function')
+  const { taskNavigation } = taskPresentation
+  const tool = { name:'task.create', event:'tool.result', status:'succeeded', display:{
+    arguments_preview:'{"task_id":"伪造","case_set_id":"伪造"}',
+    result_preview:'{"task_id":"task /1","kind":"testcase","status":"queued"}',
+  }}
+  assert.deepEqual(taskNavigation(tool, null), {path:'/cases', query:{view:'records', record_task_id:'task /1'}})
+  assert.deepEqual(taskNavigation(tool, {correlation:{task_id:'task /1'}, status:'awaiting_case_confirm'}), {path:'/cases', query:{task_id:'task /1'}})
+  assert.deepEqual(taskNavigation(tool, {correlation:{task_id:'other'}, status:'awaiting_case_confirm'}), {path:'/cases', query:{view:'records', record_task_id:'task /1'}})
+  const task = {correlation:{task_id:'task /1'}, status:'awaiting_case_confirm', case_set_id:'set /1'}
+  assert.deepEqual(taskNavigation(tool, task), {path:'/cases', query:{set_id:'set /1'}})
+  assert.deepEqual(taskNavigation({...tool, status:'failed'}, null), null)
+  assert.deepEqual(taskNavigation({...tool, display:{arguments_preview:'{"task_id":"伪造"}'}}, null), null)
+  assert.deepEqual(taskNavigation({...tool, display:{result_preview:'{"task_id":"task /1","kind":"benchmark"}'}}, null), null)
+})
+test('确认卡只说明冻结来源类型和未知范围，不在参数详情暴露原文', () => {
+  assert.equal(typeof taskPresentation.taskConfirmationSummary, 'function')
+  const { taskConfirmationSummary } = taskPresentation
+  const input = {kind:'testcase',spec:{case_source:{text:'敏感需求正文'},max_count:12}}
+  const summary = taskConfirmationSummary(input)
+  assert.equal(summary.source, '需求文本')
+  assert.match(summary.range, /生成后/)
+  assert.ok(!summary.details.includes('敏感需求正文'))
+  assert.equal(input.spec.case_source.text, '敏感需求正文')
+  assert.equal(taskConfirmationSummary({kind:'testcase',spec:{case_source:{file_id:'file-1'}}}).source, '已上传需求文件')
+  assert.equal(taskConfirmationSummary({kind:'testcase',spec:{}}).source, '未知')
 })
 test('trace seq=0 独立去重，复制脱敏及安全链接',()=>{
   const s=createTrace(),f=fixture();const event=f('trace.event',{event:{seq:0,type:'tool/call',data:{}}},{},'control')

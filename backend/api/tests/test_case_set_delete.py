@@ -125,6 +125,49 @@ def test_delete_hides_from_list_and_detail(case_set_case):
     assert [row["id"] for row in listed["items"]] == ["set-2"]
 
 
+def test_case_detail_returns_safe_generation_scope_for_its_task(case_set_case):
+    """只投影本集合任务的批次事实，过滤来源正文和其他私有字段。"""
+    with case_set_case.factory.begin() as db:
+        db.add(Task(id="task-1", kind="testcase", status="awaiting_case_confirm", created_by="u-1", result={
+            "case_set_id": "set-1",
+            "generation_scope": {"source_truncated": True, "source_text": "敏感原文", "batches": [
+                {"status": "completed", "candidate_count": 3, "title": "敏感标题"},
+                {"status": "failed", "candidate_count": 0},
+            ]},
+        }))
+        db.get(CaseSet, "set-1").task_id = "task-1"
+    detail = case_set_case.client.get("/api/case-sets/set-1")
+    assert detail.status_code == 200
+    assert detail.json()["agent_generation_scope"] == {"source_truncated": True, "batches": [
+        {"status": "completed", "candidate_count": 3}, {"status": "failed", "candidate_count": 0},
+    ]}
+    assert "敏感" not in detail.text
+
+
+def test_case_detail_keeps_legacy_and_invalid_generation_scope_unknown(case_set_case):
+    """历史、跨集合、错误类型或坏状态不能伪装成完整范围。"""
+    client = case_set_case.client
+    assert client.get("/api/case-sets/set-1").json()["agent_generation_scope"] is None
+    with case_set_case.factory.begin() as db:
+        db.add(Task(id="task-1", kind="testcase", status="awaiting_case_confirm", created_by="u-1", result={
+            "case_set_id": "set-2", "generation_scope": {"source_truncated": False, "batches": [
+                {"status": "completed", "candidate_count": 1},
+            ]},
+        }))
+        db.get(CaseSet, "set-1").task_id = "task-1"
+    assert client.get("/api/case-sets/set-1").json()["agent_generation_scope"] is None
+    with case_set_case.factory.begin() as db:
+        task = db.get(Task, "task-1")
+        task.result = {"case_set_id": "set-1", "generation_scope": {"source_truncated": False, "batches": [
+            {"status": "invented", "candidate_count": True},
+        ]}}
+    assert client.get("/api/case-sets/set-1").json()["agent_generation_scope"] is None
+    with case_set_case.factory.begin() as db:
+        db.get(Task, "task-1").result = {"case_set_id": "set-1", "generation_scope": {"source_truncated": False,
+            "batches": [{"status": {"invalid": "completed"}, "candidate_count": 1}]}}
+    assert client.get("/api/case-sets/set-1").json()["agent_generation_scope"] is None
+
+
 def test_delete_keeps_rows_and_writes_audit(case_set_case):
     assert case_set_case.client.delete("/api/case-sets/set-1").status_code == 204
 

@@ -14,7 +14,8 @@
         生成数量：{{ testcaseSpec.max_count ?? 45 }} 条
         <span> · 策略配比：{{ strategySummary || '默认配比' }}</span>
       </p>
-      <pre v-if="interaction.display">{{ JSON.stringify(interaction.display, null, 2) }}</pre>
+      <p v-if="confirmationSummary" class="interaction-meta">来源：{{ confirmationSummary.source }} · {{ confirmationSummary.range }}</p>
+      <details v-if="interaction.display"><summary>查看参数详情</summary><pre>{{ confirmationSummary?.details ?? JSON.stringify(interaction.display, null, 2) }}</pre></details>
       <form v-if="interaction.kind === 'question' && !interaction.resolved" @submit.prevent="answer">
         <fieldset v-for="q in interaction.questions || []" :key="q.id" :disabled="disabled">
           <legend>{{ q.question || q.title }}{{ q.required === false ? '（选填）' : '' }}</legend>
@@ -38,6 +39,7 @@
 import { computed, reactive, ref, onBeforeUnmount } from 'vue'
 import type { Data, InteractionRecord } from '../../../api/agentLoopTypes'
 import type { TaskSpec } from '../../../api/types'
+import { taskConfirmationSummary } from '../../../agent/loop/taskPresentation'
 const props = defineProps<{ interaction: InteractionRecord; canControl: boolean; online: boolean }>()
 const emit = defineEmits<{ respond: [InteractionRecord, Data] }>()
 const now = ref(Date.now()), timer = setInterval(() => { now.value = Date.now() }, 1000)
@@ -69,6 +71,8 @@ const testcaseSpec = computed<TaskSpec | null>(() => {
   const display = props.interaction.display as { kind?: string; spec?: TaskSpec } | undefined
   return display?.kind === 'testcase' && display.spec ? display.spec : null
 })
+const confirmationSummary = computed(() => testcaseSpec.value && props.interaction.display
+  ? taskConfirmationSummary(props.interaction.display) : null)
 const strategyLabels: Record<string, string> = {
   positive: '正向', negative: '反向', boundary: '边界',
   equivalence: '等价类', state: '状态迁移', scenario: '场景',

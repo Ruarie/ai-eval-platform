@@ -69,18 +69,21 @@ async function setup(page: Page, holdNewReplay = false) {
         socket.send(JSON.stringify({protocol_version:2,type:'command.accepted',durability:'control',session_id:sid,request_id:cmd.request_id,data:{accepted:true},correlation:c}))
         send('assistant.start',{request_summary:{model:'deepseek-chat',reasoning_effort:cmd.data.reasoning_effort,profile_version:'v1'}},c,true,sid)
         // 第一步明确携带工具调用身份，是 ReAct 执行过程而不是可操作的本轮总结。
-        const processTool = cmd.data.content === '创建评测任务' ? 'platform.tasks.task.create' : 'read'
-        const processCallId = cmd.data.content === '创建评测任务' ? 'task-create' : 'c'
+        const isTaskFixture = ['创建评测任务', '创建用例任务'].includes(cmd.data.content)
+        const processTool = isTaskFixture ? 'platform.tasks.task.create' : 'read'
+        const processCallId = isTaskFixture ? 'task-create' : 'c'
         send('assistant.message',{content:'准备读取文件',reasoning_preview:'检查工作区',tool_calls:[{id:processCallId,name:processTool}],usage:{prompt_tokens:1500,completion_tokens:320,total_tokens:1820,cache_read_input_tokens:600},latency_ms:800},c,true,sid)
         send('assistant.end',{outcome:'committed'},c,true,sid)
-        if (cmd.data.content === '创建评测任务') {
+        if (isTaskFixture) {
           // 夹具直接采用后端允许的 MCP 全名，验证前端不依赖某一种模型 wire 名。
           const taskCorrelation = {turn:1,turn_id:`${sid}:1`,step:1,attempt_id:'a',call_id:'task-create'}
           send('tool.call',{name:'platform.tasks.task.create',display:{version:1,registry_name:'task.create',wire_name:'platform.tasks.task.create',arguments_preview:'{"kind":"benchmark"}'}},taskCorrelation,true,sid)
           send('tool.dispatch',{name:'platform.tasks.task.create',registry_name:'task.create',wire_name:'platform.tasks.task.create'},taskCorrelation,true,sid)
-          send('tool.result',{name:'platform.tasks.task.create',status:'succeeded',display:{version:1,registry_name:'task.create',wire_name:'platform.tasks.task.create',format:'json',result_preview:'{"task_id":"task-1","kind":"benchmark","status":"queued"}'}},taskCorrelation,true,sid)
+          const taskKind = cmd.data.content === '创建用例任务' ? 'testcase' : 'benchmark'
+          send('tool.result',{name:'platform.tasks.task.create',status:'succeeded',display:{version:1,registry_name:'task.create',wire_name:'platform.tasks.task.create',format:'json',result_preview:JSON.stringify({task_id:'task-1',kind:taskKind,status:'queued'})}},taskCorrelation,true,sid)
           send('task.queued',{status:'queued'}, {task_id:'task-1'},true,sid)
           send('task.progress',{status:'running',progress:{percent:42,message:'正在执行第 42 项'}}, {task_id:'task-1'},true,sid)
+          if (taskKind === 'testcase') send('task.progress',{status:'awaiting_case_confirm',progress:{percent:100,message:'用例已生成，等待确认入库'}}, {task_id:'task-1'},true,sid)
           send('turn.end',{reason:'completed'},c,true,sid)
         } else {
           send('tool.call',{name:'read',display:{version:1,target:'test.txt',arguments_preview:'{"path":"test.txt"}'}},c,true,sid)
@@ -460,6 +463,16 @@ test('草稿工作区浮层不扩张空状态布局，Task 卡片接收 MCP 名�
   await expect(taskCard).toContainText('执行中')
   // Task 卡由 MCP 规范名称与 Worker 事件共同驱动，快照用于联调回归。
   await page.screenshot({path:'test-results/task-run-card-task-card-ux.png'})
+})
+
+test('用例任务待确认时从智能体任务卡进入真实草稿深链', async ({page}) => {
+  await setup(page)
+  await page.getByRole('textbox',{name:'消息'}).fill('创建用例任务')
+  await page.getByRole('button',{name:'发送',exact:true}).click()
+  const card = page.locator('[data-task-tool="task.create"]')
+  await expect(card).toContainText('等待用例确认')
+  await expect(card.getByRole('link',{name:'查看用例集'})).toHaveAttribute('href', '/cases?task_id=task-1')
+  await expect(card.getByRole('link',{name:'查看用例集'})).toHaveAttribute('target', '_blank')
 })
 
 test('专家选择写入本轮 turn.submit 的 agent_id',async({page})=>{

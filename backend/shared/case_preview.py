@@ -358,11 +358,11 @@ def partial_notice(outcome: GenerationOutcome) -> str:
     return "；".join(parts)
 
 
-def _generation_scope(outcome: GenerationOutcome, source_text: str, cases: list[dict]) -> dict:
-    """按计划标记真实执行状态，并对整理后的候选提供原文关联线索。"""
+def generation_batch_summary(outcome: GenerationOutcome) -> list[dict]:
+    """只返回实际批次状态和整理前候选数，不携带需求正文或标题。"""
     results = {row.plan_index: row for row in outcome.results}
     batches = []
-    for index, batch in enumerate(outcome.plan):
+    for index, _batch in enumerate(outcome.plan):
         result = results.get(index)
         if result is None:
             status = "not_run"
@@ -370,8 +370,16 @@ def _generation_scope(outcome: GenerationOutcome, source_text: str, cases: list[
             status = "failed"
         else:
             status = "partial" if result.truncated else "completed"
-        row = {"id": f"batch-{index + 1}", "title": batch["title"][:200], "status": status,
-               "candidate_count": len(result.cases) if result else 0}
+        batches.append({"status": status, "candidate_count": len(result.cases) if result else 0})
+    return batches
+
+
+def _generation_scope(outcome: GenerationOutcome, source_text: str, cases: list[dict]) -> dict:
+    """按计划标记真实执行状态，并对整理后的候选提供原文关联线索。"""
+    batches = []
+    for index, (batch, summary) in enumerate(zip(outcome.plan, generation_batch_summary(outcome), strict=True)):
+        row = {"id": f"batch-{index + 1}", "title": batch["title"][:200], **summary}
+        status = summary["status"]
         if status != "completed":
             row["source_text"] = batch_requirement_excerpt(batch)
         batches.append(row)
