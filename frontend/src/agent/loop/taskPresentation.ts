@@ -57,6 +57,21 @@ function taskIdFrom(value: Data): string | null {
   return typeof value.task_id === 'string' && value.task_id.trim() ? value.task_id : null
 }
 
+/** 生成完成时冻结的进度句。确认入库后任务状态会变成已完成，但这句不会自己改。 */
+const AWAITING_CONFIRM_MESSAGE = '用例已生成，等待确认入库'
+
+/**
+ * 只改写这句等待入库说明。
+ * 草稿和执行中的任务保持原文；已完成对应确认入库，已取消对应废弃。
+ * 其它进度句（排队、执行、超时取消）不因任务终态被改成已入库。
+ */
+export function presentCaseProgress(status: string | null, message: string | null): string | null {
+  if (message !== AWAITING_CONFIRM_MESSAGE) return message
+  if (status === 'succeeded') return '用例已确认入库'
+  if (status === 'cancelled') return '用例已废弃'
+  return message
+}
+
 /** Worker 任务事实可以比工具结果更晚到达；合并时以实时事实覆盖陈旧快照。 */
 export interface TaskCardSnapshot {
   action: string
@@ -78,7 +93,8 @@ export function taskCardSnapshot(tool: ToolRun, task: LoopRecord | null | undefi
     : resultPreview.progress && typeof resultPreview.progress === 'object' && !Array.isArray(resultPreview.progress)
       ? resultPreview.progress as Data
       : null
-  const message = typeof progress?.message === 'string'
+  const status = typeof taskData.status === 'string' ? taskData.status : typeof resultPreview.status === 'string' ? resultPreview.status : null
+  const rawMessage = typeof progress?.message === 'string'
     ? progress.message
     : typeof resultPreview.message === 'string'
       ? resultPreview.message
@@ -89,10 +105,10 @@ export function taskCardSnapshot(tool: ToolRun, task: LoopRecord | null | undefi
     action: canonicalTaskToolName(tool.name),
     taskId: taskIdFrom(taskData) || taskIdFrom(resultPreview) || taskIdFrom(argumentsPreview),
     kind: typeof taskData.kind === 'string' ? taskData.kind : typeof resultPreview.kind === 'string' ? resultPreview.kind : null,
-    status: typeof taskData.status === 'string' ? taskData.status : typeof resultPreview.status === 'string' ? resultPreview.status : null,
+    status,
     progress,
     reportId: typeof taskData.report_id === 'string' ? taskData.report_id : typeof resultPreview.report_id === 'string' ? resultPreview.report_id : null,
-    message,
+    message: presentCaseProgress(status, rawMessage),
   }
 }
 

@@ -47,6 +47,7 @@ from ..case_excel import (
     xlsx_media_type,
 )
 from ..case_review_service import create_version
+from ..case_task_progress import record_case_outcome
 from ..db import get_db
 from ..deps import get_current_user
 from ..errors import AppError, ErrorCode
@@ -952,6 +953,7 @@ def delete_case_set(
             task.status = "cancelled"
             task.finished_at = utcnow()
             cancelled_task_id = task.id
+            record_case_outcome(db, task, "cancelled")
         case_set.status = "cancelled"
     db.add(
         AuditLog(
@@ -1155,10 +1157,12 @@ def confirm_case_set(
         case_set.status = "cancelled"
         case_set.review_state = "draft"
         task_status = "cancelled"
-    # 仅当关联任务仍在等待用例确认时联动流转，其余状态由任务域自行负责
+    # 仅当关联任务仍在等待用例确认时联动流转，其余状态由任务域自行负责。
+    # 进度里的「等待确认入库」是生成当时的句子，入库或废弃后要改成当前结果。
     if task:
         task.status = task_status
         task.finished_at = utcnow()
+        record_case_outcome(db, task, case_set.status)
     db.add(
         AuditLog(
             user_id=user.id,
@@ -1196,6 +1200,7 @@ def cancel_case_set(
     if task:
         task.status = "cancelled"
         task.finished_at = utcnow()
+        record_case_outcome(db, task, case_set.status)
     db.add(
         AuditLog(
             user_id=user.id,

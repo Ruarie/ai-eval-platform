@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import UTC, datetime
 
+from app.case_task_progress import project_task_progress
 from app.errors import AppError, ErrorCode
 from app.profile_access import require_profile_usable
 from app.task_policy import (
@@ -176,7 +177,7 @@ def status_task_safe(arguments: Mapping[str, object], context: object) -> dict:
             "task_id": task.id,
             "kind": task.kind,
             "status": task.status,
-            "progress": dict(task.progress or {}),
+            "progress": project_task_progress(db, task),
             "report_id": task.report_id,
             "case_set_id": (
                 (task.result or {}).get("case_set_id") if task.kind == "testcase" else None
