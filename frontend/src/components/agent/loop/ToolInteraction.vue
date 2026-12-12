@@ -40,7 +40,7 @@ import { computed, reactive, ref, onBeforeUnmount } from 'vue'
 import type { Data, InteractionRecord } from '../../../api/agentLoopTypes'
 import type { TaskSpec } from '../../../api/types'
 import { taskConfirmationSummary } from '../../../agent/loop/taskPresentation'
-const props = defineProps<{ interaction: InteractionRecord; canControl: boolean; online: boolean }>()
+const props = defineProps<{ interaction: InteractionRecord; task?: Data | null; canControl: boolean; online: boolean }>()
 const emit = defineEmits<{ respond: [InteractionRecord, Data] }>()
 const now = ref(Date.now()), timer = setInterval(() => { now.value = Date.now() }, 1000)
 onBeforeUnmount(() => clearInterval(timer))
@@ -72,7 +72,7 @@ const testcaseSpec = computed<TaskSpec | null>(() => {
   return display?.kind === 'testcase' && display.spec ? display.spec : null
 })
 const confirmationSummary = computed(() => testcaseSpec.value && props.interaction.display
-  ? taskConfirmationSummary(props.interaction.display) : null)
+  ? taskConfirmationSummary(props.interaction.display, props.task) : null)
 const strategyLabels: Record<string, string> = {
   positive: '正向', negative: '反向', boundary: '边界',
   equivalence: '等价类', state: '状态迁移', scenario: '场景',

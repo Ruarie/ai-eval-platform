@@ -2,9 +2,25 @@
 
 from __future__ import annotations
 
-from shared.case_task_progress import project_case_progress
+from shared.case_task_progress import project_case_progress, public_generation_scope
 
 from .models import CaseSet, Task, TaskEvent
+
+
+def generation_scopes_by_task(db, session_id: str) -> dict[str, dict]:
+    """读取本会话已保存的用例生成范围，只返回可展示的裁剪和批次事实。"""
+    if not session_id:
+        return {}
+    rows = db.query(Task.id, Task.result).filter(
+        Task.session_id == session_id, Task.kind == "testcase",
+    ).all()
+    scopes = {}
+    for task_id, result in rows:
+        raw = result.get("generation_scope") if isinstance(result, dict) else None
+        scope = public_generation_scope(raw)
+        if scope:
+            scopes[task_id] = scope
+    return scopes
 
 
 def case_set_status_for_task(db, task: Task) -> str | None:

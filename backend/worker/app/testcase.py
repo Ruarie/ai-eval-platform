@@ -34,7 +34,11 @@ from shared.case_preview import (
     partial_notice,
     run_generation_batches,
 )
-from shared.case_task_progress import AWAITING_CONFIRM_MESSAGE, generated_case_event_message
+from shared.case_task_progress import (
+    AWAITING_CONFIRM_MESSAGE,
+    generated_case_event_message,
+    public_generation_scope,
+)
 from shared.casegen import (
     MAX_COUNT,
     MODEL_RESERVED_KEYS,
@@ -455,10 +459,17 @@ def run_testcase(task_id: str) -> None:
         )
         db.commit()
 
+        progress_payload = {
+            "percent": 100, "done": len(cases), "total": len(cases), "message": AWAITING_CONFIRM_MESSAGE,
+        }
+        # 确认卡在生成前只能写「待生成后确认」。这里把已发生的裁剪和批次附在既有进度事件上。
+        scope = public_generation_scope(task.result.get("generation_scope"))
+        if scope:
+            progress_payload["display"] = {"generation_scope": scope}
         push_ws(
             task.session_id,
             "progress",
-            {"percent": 100, "done": len(cases), "total": len(cases), "message": AWAITING_CONFIRM_MESSAGE},
+            progress_payload,
             task_id=task.id,
         )
         push_ws(

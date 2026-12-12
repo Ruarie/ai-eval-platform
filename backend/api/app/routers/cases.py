@@ -24,6 +24,7 @@ from fastapi import Request as FastApiRequest
 from pydantic import ValidationError
 from shared.case_compare_workbench import prepare_source, source_digest, validate_evidence
 from shared.case_preview import PreviewError, generate_candidates, run_compare
+from shared.case_task_progress import public_generation_scope
 from shared.casegen import (
     STRATEGY_WEIGHTS,
     TARGET_COUNT,
@@ -172,23 +173,7 @@ def _agent_generation_scope(db: Session, case_set: CaseSet) -> dict | None:
     result = task.result
     if result.get("case_set_id") != case_set.id:
         return None
-    scope = result.get("generation_scope")
-    if not isinstance(scope, dict) or type(scope.get("source_truncated")) is not bool:
-        return None
-    batches = scope.get("batches")
-    if not isinstance(batches, list) or not 1 <= len(batches) <= 80:
-        return None
-    safe = []
-    for row in batches:
-        if not isinstance(row, dict):
-            return None
-        status, count = row.get("status"), row.get("candidate_count")
-        if not isinstance(status, str) or status not in {"completed", "partial", "failed", "not_run"}:
-            return None
-        if type(count) is not int or count < 0:
-            return None
-        safe.append({"status": status, "candidate_count": count})
-    return {"source_truncated": scope["source_truncated"], "batches": safe}
+    return public_generation_scope(result.get("generation_scope"))
 
 
 def _assert_editable(case_set: CaseSet) -> None:

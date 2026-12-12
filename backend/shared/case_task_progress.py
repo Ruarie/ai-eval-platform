@@ -56,6 +56,54 @@ def project_case_progress(progress: dict | None, case_set_status: str | None) ->
     return current
 
 
+_BATCH_STATUSES = {"completed", "partial", "failed", "not_run"}
+
+
+def public_generation_scope(scope: object) -> dict | None:
+    """只保留来源是否裁剪和实际批次状态。
+
+    不返回批次标题、需求正文或未执行段落。缺字段、类型不对或批次不合法时返回 None，
+    调用方应说明没有范围明细，而不是补造。
+    """
+    if not isinstance(scope, dict) or type(scope.get("source_truncated")) is not bool:
+        return None
+    batches = scope.get("batches")
+    if not isinstance(batches, list) or not 1 <= len(batches) <= 80:
+        return None
+    safe = []
+    for row in batches:
+        if not isinstance(row, dict):
+            return None
+        status, count = row.get("status"), row.get("candidate_count")
+        if not isinstance(status, str) or status not in _BATCH_STATUSES:
+            return None
+        if type(count) is not int or count < 0:
+            return None
+        safe.append({"status": status, "candidate_count": count})
+    return {"source_truncated": scope["source_truncated"], "batches": safe}
+
+
+def attach_saved_generation_scope(envelope: dict, scopes: dict[str, dict]) -> None:
+    """把已保存的安全范围补进快照副本。不修改持久事件，也不覆盖已有的合法范围。"""
+    if envelope.get("type") not in {"task.progress", "task.end"}:
+        return
+    correlation = envelope.get("correlation")
+    if not isinstance(correlation, dict):
+        return
+    scope = scopes.get(correlation.get("task_id"))
+    if not scope:
+        return
+    data = envelope.get("data")
+    if not isinstance(data, dict):
+        return
+    display = data.get("display")
+    if isinstance(display, dict) and public_generation_scope(display.get("generation_scope")):
+        return
+    merged = dict(display) if isinstance(display, dict) else {}
+    merged["generation_scope"] = scope
+    data["display"] = merged
+
+
 def _generated_count(message: str) -> str | None:
     """只认 Worker 写入的整句，避免把其它含「已生成」的说明误改。"""
     if not message.startswith(_EVENT_PREFIX) or not message.endswith(_EVENT_SUFFIX):

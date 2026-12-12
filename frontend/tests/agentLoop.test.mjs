@@ -250,11 +250,32 @@ test('确认卡只说明冻结来源类型和未知范围，不在参数详情�
   const input = {kind:'testcase',spec:{case_source:{text:'敏感需求正文'},max_count:12}}
   const summary = taskConfirmationSummary(input)
   assert.equal(summary.source, '需求文本')
-  assert.match(summary.range, /生成后/)
+  assert.equal(summary.range, '实际处理范围待生成后确认')
   assert.ok(!summary.details.includes('敏感需求正文'))
   assert.equal(input.spec.case_source.text, '敏感需求正文')
   assert.equal(taskConfirmationSummary({kind:'testcase',spec:{case_source:{file_id:'file-1'}}}).source, '已上传需求文件')
   assert.equal(taskConfirmationSummary({kind:'testcase',spec:{}}).source, '未知')
+  const finished = {status:'succeeded'}
+  assert.equal(taskConfirmationSummary(input, finished).range, '没有生成范围明细')
+  assert.equal(taskConfirmationSummary(input, {status:'awaiting_case_confirm'}).range, '没有生成范围明细')
+  assert.equal(taskConfirmationSummary(input, {status:'running'}).range, '实际处理范围待生成后确认')
+  const scoped = {status:'succeeded', display:{generation_scope:{
+    source_truncated:true,
+    batches:[
+      {status:'completed', candidate_count:40, title:'敏感段落'},
+      {status:'failed', candidate_count:0, source_text:'未处理的秘密段落'},
+    ],
+  }}}
+  const ranged = taskConfirmationSummary(input, scoped)
+  assert.match(ranged.range, /1\/2 批完整返回/)
+  assert.match(ranged.range, /失败 1 批/)
+  assert.match(ranged.range, /前 20000 字符/)
+  assert.ok(!ranged.range.includes('待生成后确认'))
+  assert.ok(!ranged.range.includes('敏感段落'))
+  assert.ok(!ranged.range.includes('秘密段落'))
+  assert.equal(taskConfirmationSummary(input, {status:'succeeded', display:{generation_scope:{
+    source_truncated:'yes', batches:[{status:'completed', candidate_count:1}],
+  }}}).range, '没有生成范围明细')
 })
 test('trace seq=0 独立去重，复制脱敏及安全链接',()=>{
   const s=createTrace(),f=fixture();const event=f('trace.event',{event:{seq:0,type:'tool/call',data:{}}},{},'control')
