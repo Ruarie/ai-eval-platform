@@ -8,7 +8,7 @@ function row(id = 'row-a', name = '原始用例') {
 }
 
 /** 真实页面 HTTP 夹具支持延迟与失败，不连接真实供应商或数据库。 */
-async function setup(page: Page, options: { baseline?: boolean; agentScope?: Record<string, unknown> } = {}) {
+async function setup(page: Page, options: { baseline?: boolean; agentScope?: Record<string, unknown>; expired?: boolean } = {}) {
   const saves: { id: string; cases: Record<string, unknown>[]; expected_revision: number; column_schema: Record<string, unknown>[] }[] = []
   const confirms: string[] = []
   const generations: Record<string, unknown>[] = []
@@ -27,7 +27,8 @@ async function setup(page: Page, options: { baseline?: boolean; agentScope?: Rec
   let createCalls = 0
   const sets = ['a', 'b', 'c'].map(id => ({ id, task_id: id === 'b' ? 'task-b' : id === 'a' && options.agentScope ? 'task-a' : null, name: `用例集${id.toUpperCase()}`, status: 'generated',
     revision: 0, generated_count: 1, confirmed_count: 0, checks: [] as Record<string, unknown>[], column_schema: [{ key: 'custom_field', name: '扩展属性', type: 'text' }],
-    ...(id === 'a' && options.baseline ? { requirement_baseline_id: 'baseline-1' } : {}) }))
+    ...(id === 'a' && options.baseline ? { requirement_baseline_id: 'baseline-1' } : {}),
+    ...(id === 'a' && options.expired ? { expires_at: '2020-01-01T00:00:00Z' } : {}) }))
   const rows: Record<string, Record<string, unknown>[]> = { a: [row()], b: [row('row-b', 'B用例')], c: [row('row-c', 'C用例')] }
   await page.route(/^http:\/\/127\.0\.0\.1:5273\/api\//, async route => {
     const url = new URL(route.request().url())
@@ -768,6 +769,16 @@ test('显式待澄清预期显示待补全，后端拒绝入库后仍可编辑',
   expect(ctx.confirms).toEqual([])
 })
 
+test('确认期限已过的草稿不再允许编辑或入库', async ({ page }) => {
+  await setup(page, { expired: true })
+  await expect(page.locator('.main-toolbar .status-badge')).toHaveText('确认已超时')
+  await expect(page.locator('.readonly-hint')).toHaveText('确认已超时')
+  await expect(page.locator('.status-badge-amber')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '确认入库用例集' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '新增测试用例' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '保存用例修改' })).toBeDisabled()
+})
+
 test('废弃草稿保留只读记录并显示真实状态', async ({ page }) => {
   await setup(page)
   await page.locator('.file-node').filter({ hasText: '用例集A' }).click({ button: 'right' })
@@ -775,6 +786,8 @@ test('废弃草稿保留只读记录并显示真实状态', async ({ page }) => 
   await page.getByRole('button', { name: '确认废弃' }).click()
   await expect(page.locator('.file-node').filter({ hasText: '用例集A' })).toContainText('已废弃')
   await expect(page.locator('.main-toolbar .status-badge')).toContainText('已废弃')
+  await expect(page.locator('.readonly-hint')).toHaveText('已废弃只读')
+  await expect(page.locator('.readonly-hint')).not.toContainText('已入库')
   await expect(page.getByRole('button', { name: '新增测试用例' })).toHaveCount(0)
   await page.locator('.data-row .td-chk').first().click()
   await expect(page.getByText('该用例集仅供查看')).toBeVisible()
@@ -914,6 +927,7 @@ test('确认操作等待正在保存的请求，保存后展示最新自检并�
   await page.getByRole('button', { name: '确认入库用例集' }).click()
   await expect.poll(() => ctx.confirms).toEqual(['a'])
   await expect(page.locator('.main-toolbar .status-badge')).toContainText('已确认入库')
+  await expect(page.locator('.readonly-hint')).toHaveText('已入库只读')
   await page.locator('.data-row .td-chk').first().click()
   await expect(page.getByRole('button', { name: /批量删除/ })).toHaveCount(0)
 })
