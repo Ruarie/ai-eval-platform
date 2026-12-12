@@ -237,9 +237,13 @@ test('任务导航仅使用成功回执和关联 Worker 事实，保留查询参
   }}
   assert.deepEqual(taskNavigation(tool, null), {path:'/cases', query:{view:'records', record_task_id:'task /1'}})
   assert.deepEqual(taskNavigation(tool, {correlation:{task_id:'task /1'}, status:'awaiting_case_confirm'}), {path:'/cases', query:{task_id:'task /1'}})
+  assert.deepEqual(taskNavigation(tool, {correlation:{task_id:'task /1'}, status:'succeeded'}), {path:'/cases', query:{task_id:'task /1'}})
+  assert.deepEqual(taskNavigation(tool, {correlation:{task_id:'task /1'}, status:'cancelled'}), {path:'/cases', query:{task_id:'task /1'}})
+  assert.deepEqual(taskNavigation(tool, {correlation:{task_id:'task /1'}, status:'failed'}), {path:'/cases', query:{view:'records', record_task_id:'task /1'}})
   assert.deepEqual(taskNavigation(tool, {correlation:{task_id:'other'}, status:'awaiting_case_confirm'}), {path:'/cases', query:{view:'records', record_task_id:'task /1'}})
   const task = {correlation:{task_id:'task /1'}, status:'awaiting_case_confirm', case_set_id:'set /1'}
   assert.deepEqual(taskNavigation(tool, task), {path:'/cases', query:{set_id:'set /1'}})
+  assert.deepEqual(taskNavigation(tool, {correlation:{task_id:'task /1'}, status:'succeeded', case_set_id:'set /1'}), {path:'/cases', query:{set_id:'set /1'}})
   assert.deepEqual(taskNavigation({...tool, status:'failed'}, null), null)
   assert.deepEqual(taskNavigation({...tool, display:{arguments_preview:'{"task_id":"伪造"}'}}, null), null)
   assert.deepEqual(taskNavigation({...tool, display:{result_preview:'{"task_id":"task /1","kind":"benchmark"}'}}, null), null)

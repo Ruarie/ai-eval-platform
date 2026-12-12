@@ -503,6 +503,7 @@ test('用例确认入库后任务卡不再显示等待确认', async ({page}) =>
   await expect(card).not.toContainText('等待确认入库')
   await expect(card).toContainText('没有生成范围明细')
   await expect(card).not.toContainText('待生成后确认')
+  await expect(card.getByRole('link', { name: '查看用例集' })).toHaveAttribute('href', '/cases?task_id=task-1')
 })
 
 test('已保存的生成范围展示裁剪和批次，不显示待生成后确认', async ({page}) => {

@@ -128,9 +128,9 @@
               <div class="title-row">
                 <span class="main-dataset-title">{{ currentSet.name }}</span>
                 <span class="status-badge" :class="`status-${currentSet.status}`">
-                  {{ currentSet.status === 'confirmed' ? '已确认入库' : currentSet.status === 'cancelled' ? '已废弃' : '草稿待审' }}
+                  {{ currentSet.status === 'confirmed' ? '已确认入库' : currentSet.status === 'cancelled' ? '已废弃' : confirmationExpired ? '确认已超时' : '草稿待审' }}
                 </span>
-                <span v-if="currentSet.status === 'generated' && countdownHours !== null" class="status-badge-amber">
+                <span v-if="currentSet.status === 'generated' && !confirmationExpired && countdownHours !== null" class="status-badge-amber">
                   剩余 {{ countdownHours }}h 确认
                 </span>
               </div>
@@ -291,19 +291,19 @@
 
           <div class="grow"></div>
 
-          <!-- 键盘流提示 (可悬停查看)：仅在草稿可编辑态展示 -->
+          <!-- 键盘流提示仅在仍可编辑的草稿上展示 -->
           <div v-if="canEditCases" class="keyboard-flow-hint" title="支持键盘方向键与快捷键无障碍操作">
             <span class="kbd-hint"><kbd>↑↓←→</kbd> 移动</span>
             <span class="kbd-hint"><kbd>Enter</kbd> 编辑</span>
             <span class="kbd-hint"><kbd>Space</kbd> 勾选</span>
           </div>
-          <!-- 已入库用例集为只读：给出明确说明，避免用户反复点击无响应的单元格 -->
-          <div v-else class="readonly-hint" title="已确认入库的用例集为只读；如需修改请重新生成或导入草稿">
+          <!-- 只读原因跟集合状态走：已入库、已废弃、确认超时不能共用一句「已入库」 -->
+          <div v-else-if="readonlyHint" class="readonly-hint" :title="readonlyHint.title">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="11" width="18" height="11" rx="2" />
               <path d="M7 11V7a5 5 0 0 1 10 0v4" />
             </svg>
-            已入库只读
+            {{ readonlyHint.label }}
           </div>
         </div>
 
@@ -1214,12 +1214,29 @@ const missingTaskDescription = computed(() => {
 function caseSetStatusLabel(status: CaseSet['status']): string {
   return status === 'confirmed' ? '已入库' : status === 'cancelled' ? '已废弃' : '草稿'
 }
+
+/** 确认期限已过时，接口会拒绝保存、确认和废弃；页面不能继续表现成可编辑草稿。 */
+function confirmationDeadlinePassed(set: { status?: string; expires_at?: string | null } | undefined): boolean {
+  if (!set || set.status !== 'generated' || !set.expires_at) return false
+  const deadline = new Date(set.expires_at).getTime()
+  return Number.isFinite(deadline) && deadline <= Date.now()
+}
+
+const confirmationExpired = computed(() => confirmationDeadlinePassed(currentSet.value))
 const canEditCases = computed(() => currentSet.value?.status === 'generated'
+  && !confirmationExpired.value
   && loadedSetId.value === activeSetId.value && !loadingCases.value && !confirmingSet.value)
+const readonlyHint = computed(() => {
+  if (!currentSet.value || canEditCases.value) return null
+  if (currentSet.value.status === 'cancelled') return { label: '已废弃只读', title: '已废弃的草稿只读，不能再确认入库' }
+  if (confirmationExpired.value) return { label: '确认已超时', title: '确认期限已过，不能再入库或废弃，请重新生成' }
+  if (currentSet.value.status === 'confirmed') return { label: '已入库只读', title: '已确认入库的用例集为只读；如需修改请重新生成或导入草稿' }
+  return null
+})
 
 const countdownHours = computed(() => {
   const expires = currentSet.value?.expires_at || (currentSet.value as any)?.confirm_deadline
-  if (!expires) return null
+  if (!expires || confirmationExpired.value) return null
   const deadline = new Date(expires).getTime()
   const now = Date.now()
   const diff = deadline - now
@@ -2022,14 +2039,14 @@ const ctxMenuOptions = computed<DropdownOption[]>(() => {
   if (ctxMenu.value.type === 'file') {
     const s = caseSets.value.find((item: any) => item.id === ctxMenu.value.targetId)
     return [
-      { label: '确认入库', key: 'confirm-set', disabled: s?.status !== 'generated', icon: renderIcon('M20 6L9 17l-5-5', '#15803D') },
+      { label: '确认入库', key: 'confirm-set', disabled: s?.status !== 'generated' || confirmationDeadlinePassed(s), icon: renderIcon('M20 6L9 17l-5-5', '#15803D') },
       { type: 'divider', key: 'd1' },
       { label: '导出 Excel', key: 'export-excel', icon: renderIcon(['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M7 10l5 5 5-5', 'M12 15V3']) },
       { label: '导出 XMind', key: 'export-xmind', icon: renderIcon(['M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9', 'M13.73 21a2 2 0 0 1-3.46 0']) },
       { label: '重命名', key: 'rename', icon: renderIcon('M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z') },
       { label: '复制用例集 ID', key: 'copy-id', icon: renderIcon(['M8 4v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7.242a2 2 0 0 0-.602-1.43L16.083 2.57A2 2 0 0 0 14.685 2H10a2 2 0 0 0-2 2z', 'M16 18v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2']) },
       { type: 'divider', key: 'd2' },
-      { label: '废弃草稿用例集', key: 'delete-set', disabled: s?.status !== 'generated', props: { style: 'color: #DC2626' }, icon: renderIcon(['M3 6h18', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'], '#DC2626') },
+      { label: '废弃草稿用例集', key: 'delete-set', disabled: s?.status !== 'generated' || confirmationDeadlinePassed(s), props: { style: 'color: #DC2626' }, icon: renderIcon(['M3 6h18', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'], '#DC2626') },
       { label: '删除用例集', key: 'remove-set', props: { style: 'color: #DC2626' }, icon: renderIcon(['M3 6h18', 'M8 6V4h8v2', 'M6 6l1 14h10l1-14'], '#DC2626') },
     ]
   }
