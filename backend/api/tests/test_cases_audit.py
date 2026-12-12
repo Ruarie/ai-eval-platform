@@ -1095,3 +1095,95 @@ def test_compare_returns_both_sides_when_one_model_fails(cases_db, monkeypatch):
     assert result["runs"][1]["error"]["code"] == "UPSTREAM"
     assert "secret" not in json.dumps(result)
     assert result["comparison"]["winner"] == "a"
+
+
+def test_historical_confirmed_task_detail_follows_case_set_without_rewriting_rows(cases_db):
+    """确认入库后的旧任务仍保存生成当时的等待句；详情按用例集状态投影，不回写。"""
+    task = _waiting_task(cases_db)
+    task.status = "succeeded"
+    task.progress = {"percent": 100, "done": 80, "total": 80, "message": "用例已生成，等待确认入库"}
+    task.result = {"case_set_id": "set"}
+    cases_db.get(CaseSet, "set").status = "confirmed"
+    cases_db.add(TaskEvent(
+        task_id=task.id, event="awaiting_case_confirm",
+        message="已生成 80 条用例，等待确认入库（72h 内有效）", payload={"case_set_id": "set"},
+    ))
+    cases_db.commit()
+    detail = task_routes.get_task(task.id, cases_db, _actor())
+    assert detail["progress"]["message"] == "用例已确认入库"
+    assert detail["progress"]["done"] == 80
+    assert detail["events"][0]["message"] == "已生成 80 条用例，并已确认入库"
+    cases_db.expire_all()
+    assert cases_db.get(Task, task.id).progress["message"] == "用例已生成，等待确认入库"
+    assert "等待确认入库" in cases_db.query(TaskEvent).one().message
+
+
+def test_generated_draft_detail_keeps_waiting_for_confirmation(cases_db):
+    """生成完成但未入库时，详情继续显示等待确认，不能一律改成已入库。"""
+    task = _waiting_task(cases_db)
+    task.progress = {"percent": 100, "done": 80, "total": 80, "message": "用例已生成，等待确认入库"}
+    task.result = {"case_set_id": "set"}
+    cases_db.add(TaskEvent(
+        task_id=task.id, event="awaiting_case_confirm",
+        message="已生成 80 条用例，等待确认入库（72h 内有效）", payload={},
+    ))
+    cases_db.commit()
+    detail = task_routes.get_task(task.id, cases_db, _actor())
+    assert cases_db.get(CaseSet, "set").status == "generated"
+    assert detail["progress"]["message"] == "用例已生成，等待确认入库"
+    assert detail["events"][0]["message"] == "已生成 80 条用例，等待确认入库（72h 内有效）"
+
+
+def test_cancelled_detail_replaces_waiting_copy_and_keeps_timeout_message(cases_db):
+    """废弃后不再显示等待入库；超时取消已经写明原因时不覆盖。"""
+    task = _waiting_task(cases_db)
+    task.status = "cancelled"
+    task.progress = {"percent": 100, "done": 80, "total": 80, "message": "用例确认超时，任务已自动取消"}
+    task.result = {"case_set_id": "set"}
+    cases_db.get(CaseSet, "set").status = "cancelled"
+    cases_db.add(TaskEvent(
+        task_id=task.id, event="awaiting_case_confirm",
+        message="已生成 80 条用例，等待确认入库（72h 内有效）", payload={},
+    ))
+    cases_db.commit()
+    detail = task_routes.get_task(task.id, cases_db, _actor())
+    assert detail["progress"]["message"] == "用例确认超时，任务已自动取消"
+    assert detail["events"][0]["message"] == "已生成 80 条用例；草稿已废弃，不再等待入库"
+
+
+def test_confirm_persists_current_progress_message(quality_draft):
+    """新的确认会把进度和时间线写成已入库，供之后直接读取。"""
+    db = quality_draft
+    task = _waiting_task(db)
+    task.progress = {"percent": 100, "done": 1, "total": 1, "message": "用例已生成，等待确认入库"}
+    task.result = {"case_set_id": "set"}
+    db.commit()
+    confirmed = routes.confirm_case_set(
+        "set", CaseConfirmIn(ok=True, expected_revision=0), _request(), db, _actor(),
+    )
+    assert confirmed.status == "confirmed"
+    assert task.status == "succeeded"
+    assert task.progress["message"] == "用例已确认入库"
+    assert db.query(TaskEvent).filter(TaskEvent.message == "用例已确认入库").count() == 1
+
+
+def test_cancel_persists_discarded_progress_message(cases_db):
+    """废弃草稿后，进度不再停留在等待确认入库。"""
+    task = _waiting_task(cases_db)
+    task.progress = {"percent": 100, "done": 2, "total": 2, "message": "用例已生成，等待确认入库"}
+    cases_db.commit()
+    result = routes.cancel_case_set("set", CaseCancelIn(expected_revision=0), _request(), cases_db, _actor())
+    assert result.status == "cancelled"
+    assert task.progress["message"] == "用例已废弃"
+
+
+def test_non_testcase_task_is_not_relabelled_as_confirmed(cases_db):
+    """没有用例集终态的任务，即使进度句碰巧相同，也不能显示成已入库。"""
+    cases_db.add(Task(
+        id="bench", kind="benchmark", status="succeeded", created_by="owner",
+        progress={"message": "用例已生成，等待确认入库"}, result={"case_set_id": "set"},
+    ))
+    cases_db.get(CaseSet, "set").status = "confirmed"
+    cases_db.commit()
+    detail = task_routes.get_task("bench", cases_db, _actor())
+    assert detail["progress"]["message"] == "用例已生成，等待确认入库"

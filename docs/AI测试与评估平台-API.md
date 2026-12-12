@@ -6,13 +6,13 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V2.90 |
-| 本轮审查日期 | 2026-12-08（智能体生成范围与评审入口） |
+| 文档版本 | V2.91 |
+| 本轮审查日期 | 2026-12-12（任务进度跟随用例集入库状态） |
 | 上一轮审查 | 2026-12-01（V2.75 同步调用模型接口与远程命令并发上限） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
-| 对应 PRD | V1.88（功能唯一权威） |
-| 对应设计规范 | V1.29（智能体任务与范围） |
-| 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.23（AgentLoop 单入口；JSON 仍以本文为准） |
+| 对应 PRD | V1.89（功能唯一权威） |
+| 对应设计规范 | V1.30（任务进度跟随入库状态） |
+| 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.24（AgentLoop 单入口；JSON 仍以本文为准） |
 | 对应前端计划 | AgentLoop 前端计划 V0.5 |
 | 对应后端计划 | V1.5 |
 | 撰写日期 | 2026-08-18 |
@@ -20,6 +20,8 @@
 | 最近修订 | 2026-09-03：V1.67 混合引擎执行落地（H2 Workflow DAG / H3 Agent TAOR）：恢复持久事件 `tool_call` / `tool_result`（payload 见 §4.3，ToolCard 只渲染脱敏摘要，观察全文不进任何事件）；`response.completed` 的 `engine` 从「分流结论」升级为「真实执行引擎」——`workflow`（H2，W0–W7 硬编码 DAG）与 `agent`（H3，plan→discover→orchestrator⇄tools 单图内 TAOR）均已真实执行，`agent_id` 审计随 Worker 目录（§3.6.3）供归属核验；`thought` / `tool_progress` / `tool_output_delta` / `confirm` / `clarify` 仍不产生。历史 `ws_events` 中的旧工具事件仍不重放。 |2026-09-03：V1.66 混合引擎 H1 Router 审计契约：`response.completed` payload 新增可选 `engine` / `router_confidence` / `router_reason`（仅 `hybrid_engine_enabled=true` 时出现，旧客户端忽略未知字段即可）；新增 `GET /api/agents` Worker 只读目录（§3.6.3）。本版不新增 WS 事件名、不恢复 `thought` / `tool_*`；`workflow` / `agent` 引擎在 H1 阶段降级按 `chat` 执行，`engine` 如实记录分流结论并经 `router_reason` 标注降级。2026-09-02：V1.65 工具契约加固（T1–T3）：JSON Schema 子集新增 `minItems`/`maxItems` 并为 8 处数组参数补上限；`output_schema` 从装饰字段升级为强制契约（注册期拒绝未声明，运行期按声明比对展示投影）；`platform.tasks` 三工具补全 `output_schema`；移除 `/api/mcp/tools/{name}/code` 端点与 `code_snippet` 字段。2026-08-28：V1.53 `web_fetch` 直抓路径接入 trafilatura 正文提取：可读性算法识别文章主体，保留标题层级/链接/图片/表格，未安装或提取失败降级回内置 `_TextExtractor`；提取真实产出 Markdown 时才声明 `format=markdown`（§4.3.1）。V1.52 优化 `web_fetch` 长文完整性与卡片预览：模型正文预算 8,000→60,000 字符，卡片预览与 `read` 同源对齐 `TOOL_PREVIEW_MAX_CHARS` 并随 `web.preview_limit_chars` 下发，直接抓取字节窗口 256KB→1MB（§4.3.1）。2026-08-27：V1.51 新增持久事件 `session_title`（§4.3）与会话标题 AI 生成契约（§4.3.2）：默认标题会话首条消息后由 Agent 协议档弱结构化生成标题并落库广播，修复标题不持久化问题。V1.50 统一 Agent 文本附件 staging 与 `read` 的 20MB 边界；`read` 模型窗口为 2,000 行 / 600,000 字符。V1.49 协议档新增 `max_output_tokens`（256–131072，默认 8192），创建/更新/列表/详情均支持；Agent 模型调用从协议档读取输出上限，长文档总结/导出类任务可调大避免回答被截断。2026-08-26：V1.48 同轮多调用默认串行，灰度开启后仅 `read`/`web_search`/`web_fetch` 可并行，回填按原始 `call_id`。V1.47 新增 `GET /api/agent/metrics`，不含正文/参数，不新增 WS 事件。V1.46 明确 native 一次 ToolCall 结束当前上游响应，结果回填后再请求，不新增事件名。V1.45 思考链只下发可展示摘要，隐藏 CoT（`Here's a thinking process` / `Analyze User Input`）由服务端替换，不原样推给前端。V1.44 ToolCall 在执行前持久化，新增瞬态 `tool_progress` / `tool_output_delta`，并冻结原生工具的输出 Schema、权限边界和失败恢复字段。V1.43 思考增量允许合并下发；有思考链时 `think_final` 在 `response.completed` 之前。V1.42 Direct `/help`、未知斜杠与图内防御提示在业务事件后必须再发 `response.completed`（成功 `stop`，校验/防御 `error`），结束整轮生成态。V1.41 确认卡预填与 `confirm_ack` 入队前丢掉已删除的协议档/数据集/知识库 ID，避免 Worker 再报「协议档不存在或已删除」。V1.40 `/cancel` 与 `/stress` 按 §4.4 解禁（仍走 `user_message`）：`/cancel` 取消本会话非终态任务，`/stress` 发出质量任务确认卡且 `with_stress=true`，禁止 `kind=stress`。V1.39 原生工具卡片收起态副标题统一为 `ToolCall`，不在卡片摘要区回显文件路径、命令或写入内容；详细参数仍在展开区展示。V1.38 明确原生基础 ToolCall 卡片使用英文工具名，展开区统一显示 `ToolCall` 与 `输出`，文件、命令和代码/文档结果使用行号展示；MCP/平台短工具仍按下方中文名映射。2026-08-24：V1.24 修复 Agent 附件上下文链路：服务端校验文件归属并在模型窗口解析文本、PDF、DOCX、XLSX，图片按三协议图文内容块发送；历史消息附件补齐安全元数据，前端可在刷新后继续预览。同步调整输入框内附件按钮与用户消息附件位序。V1.23 扩展 Agent 附件契约，支持图片、Word 文档与多附件拖拽上传；保留 `POST /api/files` 后再以既有 `file_id` 引用的消息链路，补充图片缩略图、PDF/文本预览与 Office 文件打开/下载说明。V1.22 修复 V1.21 遗留：§4.4 标题「仅此三条」改「仅此四条」、§9 禁止清单「第四种」改「第五种」并补四类上行事件枚举、§4.3 `tool_result.source` 语义对齐 M7 `Observation.source`（溯源标识字符串，非 short\|long 枚举）、§4.3 共享流规则补 clarify/plan/confirm 持久化广播说明、§4.4 clarify 多副本限制注明、§9 Ask/Plan 补注非 Harness plan 事件；V1.20 及更早版本沿用历史修订记录。 |
 | 适用范围 | V1.0：浏览器 `web/` ↔ `api`；全域 REST + WS 接口规范 |
 
+> V2.91（2026-12-12）：`GET /api/tasks/{id}` 的 `progress.message` 与 `events[].message` 在关联用例集已经确认或废弃时，改写生成当时固定的「用例已生成，等待确认入库」和「已生成 N 条用例，等待确认入库（72h 内有效）」。用例集仍为 `generated` 时保持等待确认。超时取消、任务取消和其它进度句不改写。该投影只出现在响应中，不回写历史任务行。此后的确认、废弃和删除待确认草稿会把新的进度句与一条任务事件写入数据库。无新路径、字段或迁移。`task.status` 返回的 `progress` 使用同一投影。用例生成完成的既有 `task.progress` 可带 `display.generation_scope`：`{source_truncated: boolean, batches: [{status, candidate_count}]}`，`status` 为 `completed/partial/failed/not_run`。不含批次标题、需求正文或未执行段落。没有这份摘要时，确认卡在生成结束后说明没有范围明细，不再写「待生成后确认」。重连快照可从任务结果补上已保存的同一摘要，不回写事件表。
+>
 > V2.90（2026-12-08）：既有 `GET /api/case-sets/{id}` 详情新增可空 `agent_generation_scope`。仅在关联的 testcase 任务结果明确指向当前用例集且结果范围完整合法时返回 `{source_truncated: boolean, batches: [{status, candidate_count}]}`；`status` 为 `completed/partial/failed/not_run`，`candidate_count` 为整理前真实批次候选数。历史缺失或非法范围返回 `null`，不含原文、标题、模型错误或来源凭据。新 Worker 任务结果仅存安全摘要；任务范围不代表需求分支覆盖，不自动补生成或入库。无新路径、WS 字段或迁移。
 
 > V2.88（2026-12-07）：用例生成仍走既有 `checks`，不新增路径。Worker 与页面候选在精确去重之后，会去掉标题指纹相同、仅措辞或样例日期不同的近似重复，并在既有 `dropped` 对象增加 `dropped_wording_duplicate`。`checks` 增加 warning：`inconsistent_case`（标题/预期/起止日期矛盾）、`near_duplicate`（仍保留的近似重复）、`invented_constraint`（原文没有的复核节点或流水耗尽前提）、`requirement_branch_gap`（必填缺项或「只约束某一类」未见例外）、`wording_duplicate_reduced`（已整理条数）。这些 warning 不阻断确认入库；策略缺项和 P0 编号仍是 error。
@@ -1732,7 +1734,7 @@ V2.82 所有字符串单元格显式保存为文字，包括以 `=` 开头的正
 
 `creator_name`：创建者账号名，由服务端按 `users` 表批量回填；详情接口同样返回。前端展示创建者时必须优先使用该字段，`creator_id` 仅用于权限比对，禁止直接展示裸用户 UUID。
 
-`progress`：`{ percent?, done, total, message }`
+`progress`：`{ percent?, done, total, message }`。详情接口的 `message` 见 V2.91：仅改写生成完成时的等待入库句，使其跟随用例集当前状态。
 
 #### `GET /api/tasks/summary?from=&to=`
 

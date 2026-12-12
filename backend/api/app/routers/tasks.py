@@ -3,10 +3,12 @@
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Query, Request
+from shared.case_task_progress import project_case_progress, project_case_progress_message
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..case_task_progress import case_set_status_for_task
 from ..db import get_db
 from ..deps import get_current_user
 from ..errors import AppError, ErrorCode
@@ -220,7 +222,15 @@ def get_task(
         .all()
     )
     payload = _task_out(task, _creator_name_map(db, [task]))
-    payload["events"] = [TaskEventOut.model_validate(event).model_dump(mode="json") for event in events]
+    # 历史任务在确认入库后没有回写进度句。详情按当前用例集状态投影，不更新数据库。
+    case_status = case_set_status_for_task(db, task)
+    payload["progress"] = project_case_progress(payload.get("progress"), case_status)
+    projected_events = []
+    for event in events:
+        dumped = TaskEventOut.model_validate(event).model_dump(mode="json")
+        dumped["message"] = project_case_progress_message(dumped.get("message"), case_status)
+        projected_events.append(dumped)
+    payload["events"] = projected_events
     return payload
 
 

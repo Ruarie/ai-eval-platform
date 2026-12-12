@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createLoopState, applyFrame, conversationRows, restoreSnapshot } from '../src/agent/loop/reducer.ts'
 import { createTrace, applyTrace, safePacket, schemaRef, semanticTraceRows, category } from '../src/agent/loop/trace.ts'
 import { safeLink } from '../src/agent/loop/toolPresentation.ts'
-import { canonicalTaskToolName, isTaskTool, taskCardSnapshot, taskProgressPercent } from '../src/agent/loop/taskPresentation.ts'
+import { canonicalTaskToolName, isTaskTool, presentCaseProgress, taskCardSnapshot, taskProgressPercent } from '../src/agent/loop/taskPresentation.ts'
 import * as taskPresentation from '../src/agent/loop/taskPresentation.ts'
 import { conversationMetricsFrom } from '../src/agent/loop/workspaceDerived.ts'
 
@@ -210,6 +210,24 @@ test('任务卡片只接纳登记的三层名称，并用 Worker 事实刷新工
   assert.equal(taskProgressPercent(snapshot.progress),42)
   assert.equal(taskProgressPercent({percent:180}),100)
 })
+test('任务卡只在确认入库后改写等待入库文案，草稿和其它进度保持原句', () => {
+  const waiting = '用例已生成，等待确认入库'
+  assert.equal(presentCaseProgress('awaiting_case_confirm', waiting), waiting)
+  assert.equal(presentCaseProgress('running', waiting), waiting)
+  assert.equal(presentCaseProgress('succeeded', waiting), '用例已确认入库')
+  assert.equal(presentCaseProgress('cancelled', waiting), '用例已废弃')
+  assert.equal(presentCaseProgress('failed', waiting), waiting)
+  assert.equal(presentCaseProgress('succeeded', '正在执行第 42 项'), '正在执行第 42 项')
+  assert.equal(presentCaseProgress('succeeded', '用例确认超时，任务已自动取消'), '用例确认超时，任务已自动取消')
+  const tool = { name:'task.create', status:'succeeded', display:{ result_preview:'{"task_id":"task-1","kind":"testcase"}' } }
+  const pending = taskCardSnapshot(tool, { status:'awaiting_case_confirm', progress:{ percent:100, done:80, total:80, message:waiting } })
+  assert.equal(pending.status, 'awaiting_case_confirm')
+  assert.equal(pending.message, waiting)
+  const confirmed = taskCardSnapshot(tool, { status:'succeeded', progress:{ percent:100, done:80, total:80, message:waiting } })
+  assert.equal(confirmed.status, 'succeeded')
+  assert.equal(confirmed.message, '用例已确认入库')
+  assert.equal(confirmed.progress.done, 80)
+})
 test('任务导航仅使用成功回执和关联 Worker 事实，保留查询参数原值', () => {
   assert.equal(typeof taskPresentation.taskNavigation, 'function')
   const { taskNavigation } = taskPresentation
@@ -232,11 +250,32 @@ test('确认卡只说明冻结来源类型和未知范围，不在参数详情�
   const input = {kind:'testcase',spec:{case_source:{text:'敏感需求正文'},max_count:12}}
   const summary = taskConfirmationSummary(input)
   assert.equal(summary.source, '需求文本')
-  assert.match(summary.range, /生成后/)
+  assert.equal(summary.range, '实际处理范围待生成后确认')
   assert.ok(!summary.details.includes('敏感需求正文'))
   assert.equal(input.spec.case_source.text, '敏感需求正文')
   assert.equal(taskConfirmationSummary({kind:'testcase',spec:{case_source:{file_id:'file-1'}}}).source, '已上传需求文件')
   assert.equal(taskConfirmationSummary({kind:'testcase',spec:{}}).source, '未知')
+  const finished = {status:'succeeded'}
+  assert.equal(taskConfirmationSummary(input, finished).range, '没有生成范围明细')
+  assert.equal(taskConfirmationSummary(input, {status:'awaiting_case_confirm'}).range, '没有生成范围明细')
+  assert.equal(taskConfirmationSummary(input, {status:'running'}).range, '实际处理范围待生成后确认')
+  const scoped = {status:'succeeded', display:{generation_scope:{
+    source_truncated:true,
+    batches:[
+      {status:'completed', candidate_count:40, title:'敏感段落'},
+      {status:'failed', candidate_count:0, source_text:'未处理的秘密段落'},
+    ],
+  }}}
+  const ranged = taskConfirmationSummary(input, scoped)
+  assert.match(ranged.range, /1\/2 批完整返回/)
+  assert.match(ranged.range, /失败 1 批/)
+  assert.match(ranged.range, /前 20000 字符/)
+  assert.ok(!ranged.range.includes('待生成后确认'))
+  assert.ok(!ranged.range.includes('敏感段落'))
+  assert.ok(!ranged.range.includes('秘密段落'))
+  assert.equal(taskConfirmationSummary(input, {status:'succeeded', display:{generation_scope:{
+    source_truncated:'yes', batches:[{status:'completed', candidate_count:1}],
+  }}}).range, '没有生成范围明细')
 })
 test('trace seq=0 独立去重，复制脱敏及安全链接',()=>{
   const s=createTrace(),f=fixture();const event=f('trace.event',{event:{seq:0,type:'tool/call',data:{}}},{},'control')

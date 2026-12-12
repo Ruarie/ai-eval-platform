@@ -2,7 +2,7 @@
 
 > ⚠️ **文档维护提示（2026-09-11）**：本文部分章节含历史实现引用（`agent/react.py`、`plan_solve.py`、`reflect.py`、`clarify.py` 等模块已删除，ReAct / Plan-Solve 图已由 AgentLoop v2 取代）；当前实现与契约以 `AGENTS.md` 状态地图及本文最新修订为准。
 
-> 版本：V1.7.23
+> 版本：V1.7.24
 > 状态：新建会话统一使用 AgentLoop v2；历史 legacy 行仅保留审计与显式回放路径。此前骨架化与混合引擎说明属于 legacy 路径及其历史阶段，不能据此认定新路径仍为纯对话。前端输入栏按每回合协议档选择模型和思考强度，完整真实供应商/Linux Runner 联调验收仍未结束。
 > 审查日期：2026-12-08
 > 对应需求：`AI测试与评估平台-PRD.md` V1.88
@@ -828,3 +828,9 @@ Worker 在原有终态锁及事务内保存来源裁剪和分批状态、整理�
 - `backend/shared/case_preview.py`、`backend/worker/app/testcase.py`、`backend/api/app/{routers,schemas}/cases.py`：共享批次状态、安全持久化与详情白名单。
 - `frontend/src/views/Cases.vue`、`components/cases/AgentGenerationScopePanel.vue`、`api/types.ts`：范围、原文补生成和草稿目标保护。
 - Worker/API 对应测试、`frontend/tests/agentLoop.test.mjs` 和浏览器回归：用隔离夹具验证，不修改运行时 Skill/MCP、模型接线或入库门禁。
+
+## V1.7.24 任务卡跟随用例集入库状态（2026-12-12）
+
+任务卡的进度句来自生成完成时的 Worker 事实。用例集确认入库后，任务状态变为已完成，但这句「等待确认入库」不会自行更新。卡片只在这句固定文案上，按任务终态显示已确认入库或已废弃；待确认和执行中的任务保持原句。其它进度说明不因终态改写成已入库。任务详情另按用例集当前状态投影同一句，历史行不回写。
+
+确认卡的「实际处理范围待生成后确认」只在生成前成立。生成完成后的进度事件可带安全的 `display.generation_scope`。没有这份摘要时说明没有范围明细，不根据缺失字段补造段落。重连快照从任务结果补已保存摘要，不改已写入的事件。

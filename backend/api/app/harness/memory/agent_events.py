@@ -13,8 +13,10 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any
 
+from shared.case_task_progress import attach_saved_generation_scope
 from sqlalchemy import select, text
 
+from app.case_task_progress import generation_scopes_by_task
 from app.errors import AppError, ErrorCode
 from app.models import (
     AgentEvent,
@@ -513,9 +515,13 @@ class SessionLog:
                 SessionStream.session_id == self.session_id,
                 SessionStream.cursor <= state.last_cursor,
             ).order_by(SessionStream.cursor))
+            # 已桥接的旧进度事件没有范围。快照副本按任务结果补上，不回写事件表。
+            scopes = generation_scopes_by_task(db, self.session_id)
             timeline = []
             for envelope in frames:
                 envelope = visible_frame(envelope, **access)
+                if envelope is not None:
+                    attach_saved_generation_scope(envelope, scopes)
                 timeline.append(envelope)
                 kind = envelope["type"]
                 correlation, data = envelope["correlation"], envelope["data"]
