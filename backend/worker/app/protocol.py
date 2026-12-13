@@ -99,8 +99,11 @@ def _post_json(url: str, body: dict, headers: dict, timeout_s: float) -> dict:
         chunks: list[bytes] = []
         total = 0
         # read1 在有任意可用字节时即返回；read(n) 会一直等到凑满 n 字节或 EOF，
-        # 上游慢速滴流时会让 deadline 检查无法及时执行。
-        read_chunk = getattr(response, "read1", response.read)
+        # 上游慢速滴流时会让 deadline 检查无法及时执行。先取 read1 再回退，
+        # 避免 getattr 的默认参数被提前求值（仅实现 read1 的响应对象会 AttributeError）。
+        read_chunk = getattr(response, "read1", None)
+        if read_chunk is None:
+            read_chunk = response.read
         while True:
             if time.monotonic() > deadline:
                 raise TimeoutError("上游响应超过总时限")
