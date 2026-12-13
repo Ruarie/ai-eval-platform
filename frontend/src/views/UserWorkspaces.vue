@@ -845,6 +845,8 @@ const mdViewMode = ref<'split' | 'preview' | 'edit'>('split')
 // 请求序号在切换、关闭和卸载时失效，迟到响应不得恢复旧文件或 Blob。
 let fileRequestId = 0
 let treeRequestId = 0
+// 当前文件树所属工作区：切换后即使加载失败也不能继续展示上一个工作区的目录。
+let loadedTreeWorkspaceId = ''
 
 const currentWorkspace = computed(() => {
   return items.value.find((w) => w.id === selectedWorkspaceId.value) || items.value[0] || null
@@ -1096,6 +1098,7 @@ async function loadWorkspaces(preferredId?: string): Promise<void> {
       await loadTree()
     } else {
       selectedWorkspaceId.value = ''
+      loadedTreeWorkspaceId = ''
       rawTree.value = []
       closeActiveFile(true)
     }
@@ -1137,6 +1140,11 @@ async function handleWorkspaceChange(event: Event): Promise<void> {
 async function loadTree(): Promise<void> {
   if (!selectedWorkspaceId.value) return
   const workspaceId = selectedWorkspaceId.value
+  if (loadedTreeWorkspaceId !== workspaceId) {
+    rawTree.value = []
+    expandedKeys.value.clear()
+    loadedTreeWorkspaceId = workspaceId
+  }
   const requestId = ++treeRequestId
   treeLoading.value = true
   try {
@@ -1548,6 +1556,14 @@ function confirmDeletePath(node: UserWorkspaceTreeNode): void {
 // 工作区管理
 function openCreateModal(): void {
   newWsName.value = ''
+  newWsKind.value = 'local'
+  newWsAuth.value = 'key_file'
+  newWsHost.value = ''
+  newWsPort.value = 22
+  newWsUser.value = ''
+  newWsKeyName.value = ''
+  newWsRoot.value = '/srv/workspace'
+  browsePassword.value = ''
   showCreateWsModal.value = true
 }
 
@@ -1636,6 +1652,7 @@ async function submitCreateWorkspace(): Promise<void> {
     newWsUser.value = ''
     newWsKeyName.value = ''
     newWsRoot.value = '/srv/workspace'
+    browsePassword.value = ''
     await loadWorkspaces(created.id)
   } catch (e) {
     message.error(e instanceof Error ? e.message : '创建工作区失败')

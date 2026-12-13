@@ -1,6 +1,9 @@
 """两类协议档的安全 CRUD 和真实连通性检查接口。"""
 
+import ipaddress
 import logging
+import socket
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Query
 from fastapi import Request as FastApiRequest
@@ -9,6 +12,7 @@ from shared.profile_env import PLATFORM_MODEL_PROFILE_ID, platform_model_ready
 from sqlalchemy.orm import Session
 
 from ..adapters import DEFAULT_TIMEOUT_S, fetch_remote_models
+from ..config import settings
 from ..db import get_db
 from ..deps import get_current_user
 from ..errors import AppError, ErrorCode
@@ -71,12 +75,60 @@ def _reuse_api_key(current_url: str | None, next_url: str | None, current_key: s
     return current_key
 
 
+def _reject_link_local_target(host: str) -> None:
+    """模型端点 SSRF 收敛：无条件拒绝链路本地/云元数据地址。
+
+    内网 RFC1918 与回环是真实的 Ollama/自建网关需求，默认放行；需要更严格
+    边界时由 ``MODEL_BLOCK_PRIVATE_ENDPOINTS=true`` 走完整内网拦截。
+    域名解析失败不在此处伪装成功，交给后续请求返回连接错误。
+    """
+    try:
+        addresses = {host}
+        ipaddress.ip_address(host)
+    except ValueError:
+        try:
+            addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
+        except OSError:
+            return
+    for raw in addresses:
+        try:
+            addr = ipaddress.ip_address(raw)
+        except ValueError:
+            continue
+        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
+        if addr.is_link_local:
+            raise AppError(ErrorCode.VALIDATION, "禁止访问链路本地/元数据地址")
+
+
+def _private_host_allowed(host: str) -> bool:
+    """严格模式白名单：逗号分隔的精确主机名/IP，大小写不敏感。"""
+    allowed = {
+        item.strip().lower()
+        for item in str(settings.model_allowed_private_hosts or "").split(",")
+        if item.strip()
+    }
+    return host.strip().lower() in allowed
+
+
 def _validate_profile_url(url: str, protocol: str, full_url: bool) -> None:
-    """保存前验证 URL，不向上游发送请求或要求模型支持思考。"""
+    """保存/探测前验证 URL，并对模型端点做 SSRF 收敛。"""
     try:
         normalize_base_url(url, protocol, full_url=full_url)
     except LlmRequestError as exc:
         raise AppError(ErrorCode.VALIDATION, "请填写合法的模型服务地址") from exc
+    host = urlsplit(url.strip()).hostname
+    if not host:
+        return
+    if settings.model_block_private_endpoints:
+        # 链路本地/元数据地址无条件拒绝；白名单只放行 RFC1918/回环等内网模型。
+        _reject_link_local_target(host)
+        if not _private_host_allowed(host):
+            from ..harness.execution.dispatch_common import _reject_internal_target
+
+            _reject_internal_target(host)
+    else:
+        _reject_link_local_target(host)
 
 
 def _legacy_api_key(profile: ProtocolProfile) -> str | None:
@@ -173,7 +225,10 @@ def _migrate_profile_to_env(profile: ProtocolProfile) -> ProfileEnvSnapshot | No
     snapshot = None
     if updates:
         snapshot = write_profile_env(profile.id, **updates)
-    if profile.encrypted_key:
+    # 只有密文确实迁移到环境文件（本次写入或环境里已有同档 Key）才清空历史列。
+    # 存在全局 LLM_API_KEY 时旧逻辑会跳过解密却无条件清空，导致该档丢失自己的
+    # 凭据；保留密文作为 _profile_connection 的回退。
+    if profile.encrypted_key and ("api_key" in updates or env_values.api_key):
         profile.encrypted_key = None
     return snapshot
 
@@ -736,6 +791,7 @@ def get_profile_models(
     base_url = env_base_url
     if not base_url:
         raise AppError(ErrorCode.VALIDATION, "该协议档未配置目标服务的 Base URL")
+    _validate_profile_url(base_url, profile.protocol, False)
     api_key = env_api_key
     models = fetch_remote_models(
         protocol=profile.protocol,
@@ -777,6 +833,7 @@ def fetch_models(
 
     if not base_url:
         raise AppError(ErrorCode.VALIDATION, "请提供目标服务的 Base URL")
+    _validate_profile_url(base_url, protocol, False)
     # 不按 URL 扫描全库凭据：同一个网关下也可能存着其他成员的私有 Key。
 
     models = fetch_remote_models(
@@ -804,6 +861,7 @@ def check_profile(
     if not api_key:
         raise AppError(ErrorCode.VALIDATION, "协议档未配置 API Key")
     full_url = read_profile_env(profile.id).full_url
+    _validate_profile_url(base_url, profile.protocol, full_url)
     max_tokens = getattr(profile, "max_output_tokens", 8192) or 8192
     template_id = getattr(profile, "reasoning_template_id", None)
     reasoning = profile_reasoning(profile.protocol, base_url, model, max_tokens, full_url=full_url,

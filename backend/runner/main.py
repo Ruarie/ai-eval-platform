@@ -307,7 +307,8 @@ class _SandboxHandler(BaseHTTPRequestHandler):
         if max_output <= 0 or max_output > 1_000_000:
             max_output = MAX_OUTPUT_CHARS
         return dict(cmd=command, sandbox_dir=sandbox_dir, mode=mode, timeout_s=timeout_s,
-                    limits=limits, max_output_chars=max_output)
+                    limits=limits, max_output_chars=max_output,
+                    workspace_root=WORKSPACE_ROOT)
 
     def _require_internal_auth(self) -> bool:
         """统一校验内部 Bearer 令牌；未配置时 fail-closed，返回 False 已写好响应。

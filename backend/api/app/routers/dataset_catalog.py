@@ -782,13 +782,13 @@ def retry_import(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """仅允许对可恢复的上游/超时失败重新排队，保持原 manifest 与指纹不变。"""
+    """仅允许对可恢复的上游/超时/内部失败重新排队，保持原 manifest 与指纹不变。"""
     job = db.query(DatasetImport).filter(DatasetImport.id == import_id).with_for_update().first()
     if not job:
         raise AppError(ErrorCode.NOT_FOUND, "导入作业不存在")
     error_code = (job.error or {}).get("code")
-    if job.status != "failed" or error_code not in {"UPSTREAM", "TIMEOUT"}:
-        raise AppError(ErrorCode.VALIDATION, "仅 UPSTREAM 或 TIMEOUT 失败的作业可以重试")
+    if job.status != "failed" or error_code not in {"UPSTREAM", "TIMEOUT", "INTERNAL"}:
+        raise AppError(ErrorCode.VALIDATION, "仅 UPSTREAM、TIMEOUT 或 INTERNAL 失败的作业可以重试")
     if job.attempt >= job.max_attempts:
         raise AppError(ErrorCode.VALIDATION, "作业已达到最大尝试次数，需新建导入")
     job.status = "queued"

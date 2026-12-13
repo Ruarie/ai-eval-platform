@@ -17,6 +17,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
 from fastapi import Request as FastApiRequest
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..dataset_version_diff import diff_dataset_rows
@@ -61,6 +62,9 @@ _RESERVED_EXTRA_KEYS = {
     "context",
     "pending_complete",
     "source_case_id",
+    "row_status",
+    "warnings",
+    "provenance",
     "q",
     "r",
     "c",
@@ -84,7 +88,9 @@ def _row_to_item(row: DatasetRow) -> dict[str, Any]:
         "pending_complete": bool(row.pending_complete),
         "source_case_id": row.source_case_id,
     }
-    item.update(row.extras or {})
+    item.update(
+        {key: value for key, value in (row.extras or {}).items() if key not in _RESERVED_EXTRA_KEYS}
+    )
     return item
 
 
@@ -100,7 +106,11 @@ def _staging_row_to_item(row: DatasetImportRow) -> dict[str, Any]:
         "warnings": row.warnings or [],
         "provenance": row.provenance or {},
     }
-    item.update(row.extras or {})
+    # 来源文件可能自带 id/row_no 等业务列；历史 extras 里若已写入同名键，
+    # 平铺时也不能覆盖平台稳定 ID，否则审核与发布无法定位该行。
+    item.update(
+        {key: value for key, value in (row.extras or {}).items() if key not in _RESERVED_EXTRA_KEYS}
+    )
     return item
 
 
@@ -113,7 +123,9 @@ def _version_row_to_item(row: DatasetVersionRow) -> dict[str, Any]:
         "context": row.context,
         "pending_complete": not row.question.strip() or not row.reference.strip(),
     }
-    item.update(row.extras or {})
+    item.update(
+        {key: value for key, value in (row.extras or {}).items() if key not in _RESERVED_EXTRA_KEYS}
+    )
     return item
 
 
@@ -546,6 +558,12 @@ def list_dataset_rows(
             kw = f"%{q.strip()}%"
             v_query = v_query.filter(
                 (DatasetVersionRow.question.ilike(kw)) | (DatasetVersionRow.reference.ilike(kw))
+            )
+        if pending_complete:
+            # 不可变版本行没有持久 pending_complete 列，按与投影相同的空文本规则筛选。
+            v_query = v_query.filter(
+                (func.trim(DatasetVersionRow.question) == "")
+                | (func.trim(DatasetVersionRow.reference) == "")
             )
         total_v = v_query.count()
         if page is not None and page_size is not None:

@@ -176,6 +176,9 @@ async function runSearch(): Promise<void> {
   const seq = ++searchSeq
   loading.value = true
   error.value = ''
+  // 新关键词开始检索后先清空旧结果，避免加载期间仍可点击上一个关键词的命中项。
+  groups.value = []
+  activeKey.value = ''
   try {
     const result = await api.search.query(term, 5)
     if (seq !== searchSeq) return

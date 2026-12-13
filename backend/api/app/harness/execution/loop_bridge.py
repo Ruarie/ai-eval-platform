@@ -285,6 +285,16 @@ class PlatformLoopTool:
         self.check_permission(args)
         assert self.context is not None and self.identity is not None
         normalized = self.normalize_arguments(args)
+        if (
+            self.definition.name == "bash"
+            and self.definition.permission_policy.workspace == "write"
+            and self.context.sandbox_dir
+        ):
+            # v2 循环的 bash 直接走 runner，不再经过 dispatch._bash_handler；
+            # 配额/卷水位检查必须在这里补上，否则 dd/构建命令会绕过 1GB 配额。
+            from .quota import check_workspace_write_capacity
+
+            await asyncio.to_thread(check_workspace_write_capacity, self.context.sandbox_dir)
         if self.callback is not None:
             identity = {**self.identity, **self.dispatch_data(args)}
             if self.definition.name == "bash":
@@ -297,8 +307,20 @@ class PlatformLoopTool:
                     mode=self.context.sandbox_mode, timeout_s=identity["effective_timeout_s"],
                 )
             try:
-                output = await self.callback(self.definition, normalized, self.context, identity)
-            except (ConnectionError, OSError, TimeoutError):
+                timeout_s = float(self.definition.timeout_s or 0)
+                if self.definition.name != "bash" and timeout_s > 0:
+                    # 原生短工具没有外层 wait_for；grep/glob 卡住时会把调度槽占死。
+                    output = await asyncio.wait_for(
+                        self.callback(self.definition, normalized, self.context, identity),
+                        timeout=timeout_s,
+                    )
+                else:
+                    output = await self.callback(self.definition, normalized, self.context, identity)
+            except TimeoutError:
+                if self.definition.name == "bash":
+                    return ToolExecutionResult("无法证实远端执行结果", "outcome_unknown", "runner_outcome_unknown")
+                return ToolExecutionResult("工具执行超时（TIMEOUT）", "timeout", "tool_timeout")
+            except (ConnectionError, OSError):
                 if self.definition.name != "bash":
                     raise
                 return ToolExecutionResult("无法证实远端执行结果", "outcome_unknown", "runner_outcome_unknown")
@@ -340,8 +362,23 @@ class PlatformLoopTool:
             context=self.context if self.definition.contextual else None,
             recovery_policy=self.definition.recovery_policy, output_schema=self.definition.output_schema,
         ))
+        timeout_s = float(self.definition.timeout_s or 0)
         try:
-            output = await asyncio.shield(work)
+            if timeout_s > 0:
+                # shield 保证超时不被当成取消：同步线程无法中断，但至少不再
+                # 阻塞整个回合等待它结束；迟到结果由 done 回调吞掉异常。
+                output = await asyncio.wait_for(asyncio.shield(work), timeout=timeout_s)
+            else:
+                output = await asyncio.shield(work)
+        except TimeoutError:
+            def _consume(task: asyncio.Future) -> None:
+                try:
+                    task.exception()
+                except BaseException:
+                    pass
+
+            work.add_done_callback(_consume)
+            return ToolExecutionResult("工具执行超时（TIMEOUT）", "timeout", "tool_timeout")
         except asyncio.CancelledError:
             output = await _join(work)
         return normalize_tool_output(output)

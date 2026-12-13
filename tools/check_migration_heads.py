@@ -85,6 +85,15 @@ def main(argv: list[str]) -> int:
         return 1
 
     revisions, parents = collect(directory)
+    # 唯一 head 还不够：down_revision 指向不存在的 revision 时，Alembic 在
+    # upgrade 阶段才会报错。悬空父节点必须在这里拦下。
+    missing = sorted(parent for parent in parents if parent not in revisions)
+    if missing:
+        print(
+            "错误：down_revision 指向不存在的 revision：" + "、".join(missing),
+            file=sys.stderr,
+        )
+        return 1
     heads = [rev for rev in revisions if rev not in parents]
 
     if len(heads) == 1:

@@ -142,9 +142,11 @@ fi
 # 而容器仍是旧版本，按 HEAD 对比会误判"无需部署"导致永不自愈；按标记对比可在
 # 下一轮巡检自动续跑剩余构建与滚动更新。
 LAST_DEPLOYED=$(cat "$SUCCESS_MARKER" 2>/dev/null || true)
-COMPARE_BASE=${LAST_DEPLOYED:-$LOCAL_SHA}
+# 没有成功标记时不能用工作区 HEAD 当基准：首次部署失败后 HEAD 已到目标提交，
+# 会被误判为“已部署”而永不自愈。空基准强制下一轮 local 模式重新部署。
+COMPARE_BASE="${LAST_DEPLOYED:-}"
 
-if [ "$COMPARE_BASE" = "$REMOTE_SHA" ] && [ "$FORCE" != "1" ]; then
+if [ -n "$COMPARE_BASE" ] && [ "$COMPARE_BASE" = "$REMOTE_SHA" ] && [ "$FORCE" != "1" ]; then
     _log "巡检正常：mode=$MODE 已部署至最新 ${REMOTE_SHA:0:8}"
     exit 0
 fi
@@ -165,7 +167,7 @@ fi
 if [ "$MODE" != "local" ] && [ "$FORCE" != "1" ]; then
     # actions 模式只提示待部署，不部署（避免与主链路双写部署基准）。
     # 若该日志连续出现而 Actions 又长期没有成功记录，即主链路已停摆，应切换 local。
-    _log "待部署：origin/$BRANCH ${REMOTE_SHA:0:8} 未上线（已部署 ${COMPARE_BASE:0:8}，mode=actions，等待 GitHub Actions）"
+    _log "待部署：origin/$BRANCH ${REMOTE_SHA:0:8} 未上线（已部署 ${COMPARE_BASE:-无成功标记}，mode=actions，等待 GitHub Actions）"
     exit 0
 fi
 

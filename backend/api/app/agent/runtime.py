@@ -124,7 +124,10 @@ class AgentRuntime:
                 self._subscribers.discard(subscriber)
 
     def _next_turn(self) -> int:
-        """从已提交回合事实推导候选序号，最终以持久端口分配为准。"""
+        """读取运行态回合号；旧日志实现没有定向方法时才回退为全量推导。"""
+        last_turn = getattr(self.log, "last_turn_number", None)
+        if callable(last_turn):
+            return int(last_turn()) + 1
         turns = [
             event["data"].get("turn", 0)
             for event in self.log.read()
@@ -134,7 +137,11 @@ class AgentRuntime:
 
     def _request_header_state(self) -> tuple[str | None, int | None]:
         """为新回合恢复最近一次持久请求头。"""
-        for event in reversed(self.log.read()):
+        last_event = getattr(self.log, "last_event", None)
+        events = [last_event("request/header")] if callable(last_event) else []
+        if callable(last_event) and not events[0]:
+            return None, None
+        for event in reversed(events or self.log.read()):
             if event.get("type") != "request/header":
                 continue
             data = event.get("data")

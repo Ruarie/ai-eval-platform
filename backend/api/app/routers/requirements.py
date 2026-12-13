@@ -69,9 +69,14 @@ def _get_baseline_or_404(db: Session, baseline_id: str, *, lock: bool = False) -
     return baseline
 
 
-def _get_case_set_or_404(db: Session, set_id: str) -> CaseSet:
-    """读取用例集或抛出 NOT_FOUND。"""
-    case_set = db.query(CaseSet).filter(CaseSet.id == set_id).first()
+def _get_case_set_or_404(db: Session, set_id: str, *, lock: bool = False) -> CaseSet:
+    """读取用例集或抛出 NOT_FOUND；软删除集合不可再绑定需求。"""
+    query = db.query(CaseSet).filter(
+        CaseSet.id == set_id, CaseSet.deleted_at.is_(None)
+    )
+    if lock:
+        query = query.with_for_update()
+    case_set = query.first()
     if not case_set:
         raise AppError(ErrorCode.NOT_FOUND, "用例集不存在")
     return case_set
@@ -574,7 +579,8 @@ def link_case_requirements(
     """按用例替换关联；空数组表示解除该用例在当前基线下的全部关联。"""
     baseline = _get_baseline_or_404(db, payload.baseline_id)
     _assert_confirmed(baseline)
-    case_set = _get_case_set_or_404(db, set_id)
+    # 按用例替换是读-删-写复合操作：锁住用例集行，避免两个并发替换把结果合并。
+    case_set = _get_case_set_or_404(db, set_id, lock=True)
     _assert_bound(case_set, baseline.id)
     if case_set.status == "cancelled":
         raise AppError(ErrorCode.VALIDATION, "用例集已废弃，不能调整需求关联")

@@ -378,7 +378,10 @@ def loop() -> None:
             finally:
                 presence.set_activity(busy=False, task_id=None)
         elif case_ai_job_id:
-            presence.set_activity(busy=True, task_id=case_ai_job_id)
+            # 页面 AI 作业不是 tasks 行，不能写入 dispatch_workers.current_task_id
+            # （该列有指向 tasks.id 的外键）；写作业 ID 会让 PostgreSQL 心跳提交
+            # 失败并把健康节点显示为离线。活动状态只保留 busy。
+            presence.set_activity(busy=True, task_id=None)
             try:
                 run_case_ai_job(case_ai_job_id)
             except Exception:

@@ -112,6 +112,9 @@ def activity_summary(
     from_bound = _parse_bound(from_ts, "from", to_bound - timedelta(hours=24))
     if from_bound >= to_bound:
         raise AppError(ErrorCode.VALIDATION, "from 必须早于 to")
+    # 逐小时桶的硬上限：过大的区间会构造百万级桶并拖垮 API 进程。
+    if to_bound - from_bound > timedelta(days=92):
+        raise AppError(ErrorCode.VALIDATION, "活动统计区间最多 92 天")
 
     login_rows = (
         db.query(AuditLog.user_id, AuditLog.ts)
@@ -261,9 +264,22 @@ def update_user_status(
     if not member:
         raise AppError(ErrorCode.NOT_FOUND, "成员不存在")
     if body.disabled and not member.disabled:
-        active_count = db.query(User).filter(User.disabled.is_(False)).count()
-        if active_count <= 1:
+        # 先锁定全部活跃账号，再计数与停用：并发停用两个账号时第二个请求会
+        # 在锁上等待并重新判断，避免把系统停成 0 个正常账号。另要求至少保留
+        # 一名活跃 admin，防止最后一个管理员把自己停用后管理端永久锁死。
+        active_users = (
+            db.query(User)
+            .filter(User.disabled.is_(False))
+            .order_by(User.id)
+            .with_for_update()
+            .all()
+        )
+        if len(active_users) <= 1:
             raise AppError(ErrorCode.VALIDATION, "不可停用系统中最后一名正常账号")
+        if member.role == "admin" and sum(
+            1 for row in active_users if row.role == "admin"
+        ) <= 1:
+            raise AppError(ErrorCode.VALIDATION, "不可停用最后一名管理员")
         member.auth_version += 1
     member.disabled = body.disabled
     db.add(

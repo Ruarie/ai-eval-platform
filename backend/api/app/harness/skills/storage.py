@@ -151,6 +151,9 @@ def skill_file_exists(skill_id: str) -> bool:
 def _parse_header(header: str, *, expected_skill_id: str) -> SkillMetadata:
     """解析固定六码头部；不引入通用 YAML 解释器以减少可执行语义。"""
     assert_no_secret_leak(header)
+    # 头部 name/summary 会作为技能 Hint 注入模型；轻量目录读取也必须走接管校验，
+    # 不能只依赖完整文档路径的 _split_document。
+    assert_no_takeover(header)
     if not header.startswith("---\n"):
         raise AppError(ErrorCode.VALIDATION, "技能文件头部必须以 --- 开始")
     end = header.find("\n---\n", 4)

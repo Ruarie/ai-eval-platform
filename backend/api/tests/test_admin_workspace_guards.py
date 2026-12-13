@@ -1,11 +1,14 @@
 """结果未知的工作区执行隔离必须存在可审计的人工解除通道。"""
 
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from app.db import get_db
+from app.deps import get_current_user
 from app.errors import AppError, ErrorCode
 from app.main import app
 from app.models import WorkspaceExecutionGuard
@@ -24,6 +27,32 @@ def test_guard_endpoints_require_authentication() -> None:
     )
     assert response.status_code == 401
     assert response.json()["code"] == "UNAUTHORIZED"
+
+
+def test_guard_endpoints_reject_member_role() -> None:
+    """普通成员不得读取他人隔离记录或解除隔离。"""
+    old_overrides = dict(app.dependency_overrides)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id="member-1", role="member", disabled=False
+    )
+
+    def database():
+        yield None
+
+    app.dependency_overrides[get_db] = database
+    try:
+        client = TestClient(app)
+        response = client.get("/api/admin/workspace-guards")
+        assert response.status_code == 403
+        assert response.json()["code"] == "DENIED"
+        response = client.post(
+            "/api/admin/workspace-guards/exec-1/release",
+            json={"reason": "确认远端进程已退出"},
+        )
+        assert response.status_code == 403
+        assert response.json()["code"] == "DENIED"
+    finally:
+        app.dependency_overrides = old_overrides
 
 
 def _dispatch(log, tmp_path, *, execution_id: str, call_id: str = "remote-call") -> dict:

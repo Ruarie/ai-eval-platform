@@ -552,18 +552,23 @@ async function handlePing(p: Profile) {
   }
 }
 
+let checkRequestId = 0
+
 async function handleCheck(p: Profile) {
   safeBlur()
+  const requestId = ++checkRequestId
   checkingId.value = p.id
   try {
     const res = await api.profiles.check(p.id)
+    if (requestId !== checkRequestId) return
     checkResult.value = res
     showCheckModal.value = true
   } catch (err: unknown) {
+    if (requestId !== checkRequestId) return
     checkResult.value = { ok: false, error: getErrorMessage(err, '连接失败') }
     showCheckModal.value = true
   } finally {
-    checkingId.value = null
+    if (requestId === checkRequestId) checkingId.value = null
   }
 }
 

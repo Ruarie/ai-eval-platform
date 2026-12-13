@@ -155,7 +155,7 @@
         </button>
       </div>
 
-      <AgentWorkspace :session-id="currentSessionId" :session="currentSession" :store="loopStore" :create-session="createLoopSession" @session-title="applySessionTitle" />
+      <AgentWorkspace :session-id="currentSessionId" :session="currentSession" :store="loopStore" :create-session="createLoopSession" @session-title="applySessionTitle" @session-tier="applySessionTier" />
     </section>
 
     <TraceHistoryDrawer
@@ -265,6 +265,12 @@ watch(() => Object.values(loopStore.sessions).map(s => [s.sessionId, s.title]), 
 function applySessionTitle(sessionId: string, title: string) {
   const session = sessions.value.find(s => s.id === sessionId)
   if (session) session.title = title
+}
+
+/** 权限档位保存成功后同步父页面会话对象，切走再回来不显示旧值。 */
+function applySessionTier(sessionId: string, tier: string | null) {
+  const session = sessions.value.find(s => s.id === sessionId)
+  if (session) session.permission_tier = (tier || null) as AgentSession['permission_tier']
 }
 
 function displaySessionTitle(session?: AgentSession | null): string {

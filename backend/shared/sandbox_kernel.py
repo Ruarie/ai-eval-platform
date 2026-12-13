@@ -101,7 +101,14 @@ def normalize_mode(mode: str | None) -> str:
     raise SandboxError("VALIDATION", f"未知沙箱档位：{mode}")
 
 
-def build_exec_argv(*, cmd: str, mode: str, limits: SandboxLimits) -> list[str]:
+def build_exec_argv(
+    *,
+    cmd: str,
+    mode: str,
+    limits: SandboxLimits,
+    sandbox_dir: str | None = None,
+    workspace_root: str | None = None,
+) -> list[str]:
     """构造容器内直跑 argv（纯函数，便于单测）。
 
     - ``isolated``：``unshare --net --pid --fork --mount-proc`` 直接断网 + 私有 pidns；
@@ -109,6 +116,8 @@ def build_exec_argv(*, cmd: str, mode: str, limits: SandboxLimits) -> list[str]:
       并用 iptables 阻断内网（RFC1918）与容器本地服务（详见 ``_NETWORK_LAUNCHER``）；
     - 受信启动器：``bash -c '<ulimit>; exec bash -c "$1"' bash <cmd>``——
       命令只作 ``$1``，绝不拼进脚本；``ulimit`` 用 bash（dash 无 ``-u``）。
+    - 传入 ``workspace_root`` 时额外建立私有挂载树：用 tmpfs 隐藏工作区根的其它
+      目录，再把当前 scope 绑回原绝对路径，阻断 ``cd ..`` / ``find`` 跨用户访问。
     """
     normalized = normalize_mode(mode)
     launcher = [
@@ -119,12 +128,45 @@ def build_exec_argv(*, cmd: str, mode: str, limits: SandboxLimits) -> list[str]:
         ),
         "bash", cmd,
     ]
+    scope = os.path.abspath(sandbox_dir) if sandbox_dir else ""
+    root = os.path.abspath(workspace_root) if workspace_root else ""
+    if scope and root:
+        if scope != root and not scope.startswith(root + os.sep):
+            raise SandboxError("VALIDATION", "工作区路径越出根目录")
+    else:
+        scope = ""
+        root = ""
     if normalized == "network":
         return [
             "bash", "-c", _NETWORK_LAUNCHER, "sandbox-network",
-            cmd, str(limits.memory_kb), str(limits.nproc), str(limits.cpu_s),
+            cmd, str(limits.memory_kb), str(limits.nproc), str(limits.cpu_s), scope, root,
+        ]
+    if scope and root:
+        return [
+            "unshare", "--mount", "--net", "--pid", "--fork", "--mount-proc",
+            "bash", "-c", _SCOPE_LAUNCHER, "sandbox-scope",
+            scope, root, str(limits.memory_kb), str(limits.nproc), str(limits.cpu_s), cmd,
         ]
     return ["unshare", "--net", "--pid", "--fork", "--mount-proc", *launcher]
+
+
+# 私有挂载树：先把 scope 绑到 /tmp，再用 tmpfs 覆盖工作区根（隐藏其它用户目录），
+# 最后把 scope 绑回原绝对路径。这样既有绝对路径保持可用，又无法通过 cd ..
+# 或 find /data/workspaces 枚举其它会话；写入被隐藏的兄弟路径只会落在临时 tmpfs。
+_SCOPE_LAUNCHER = r"""
+set -eu
+scope="$1"; root="$2"; mem_kb="$3"; nproc="$4"; cpu_s="$5"; cmd="$6"
+mount --make-rprivate /
+mkdir -p /tmp/.aieval-scope-bind
+mount --bind "$scope" /tmp/.aieval-scope-bind
+mount -t tmpfs tmpfs "$root"
+mkdir -p "$scope"
+mount --bind /tmp/.aieval-scope-bind "$scope"
+umount /tmp/.aieval-scope-bind 2>/dev/null || true
+cd "$scope"
+ulimit -v "$mem_kb"; ulimit -u "$nproc"; ulimit -t "$cpu_s"
+exec bash -c "$cmd"
+"""
 
 
 # 档3 网络启动器：建独立 netns + veth，经 runner 出公网；iptables 阻断内网与
@@ -135,7 +177,7 @@ def build_exec_argv(*, cmd: str, mode: str, limits: SandboxLimits) -> list[str]:
 # 故在 mount ns 内把 /etc/resolv.conf 绑定为公网解析器（不影响容器本体）。
 _NETWORK_LAUNCHER = r"""
 set -eu
-cmd="$1"; mem_kb="$2"; nproc="$3"; cpu_s="$4"
+cmd="$1"; mem_kb="$2"; nproc="$3"; cpu_s="$4"; scope="$5"; root="$6"
 idx=$(( ($$ % 250) + 1 ))
 ns="aieval-ns-$idx"; veth_h="aieval-h-$idx"; veth_s="aieval-s-$idx"
 subnet="10.201.$idx"; host_ip="$subnet.1"; ns_ip="$subnet.2"
@@ -154,6 +196,10 @@ cleanup() {
   iptables -D INPUT -s "$host_ip/30" -j DROP 2>/dev/null || true
 }
 trap cleanup EXIT
+trap 'exit 143' TERM INT
+# 同名残留可能来自上次 SIGKILL 硬杀；先清理再创建，避免 File exists 周期失败。
+ip netns del "$ns" 2>/dev/null || true
+ip link del "$veth_h" 2>/dev/null || true
 ip netns add "$ns"
 ip link add "$veth_h" type veth peer name "$veth_s"
 ip link set "$veth_s" netns "$ns"
@@ -173,10 +219,22 @@ iptables -I FORWARD 1 -s "$host_ip/30" -d 100.64.0.0/10 -j DROP
 iptables -I INPUT 1 -s "$host_ip/30" -j DROP
 printf 'nameserver 223.5.5.5\nnameserver 119.29.29.29\n' > "$resolv"
 ip netns exec "$ns" unshare --mount --pid --fork --mount-proc bash -c '
+set -eu
+cmd="$1"; scope="$2"; root="$3"
+if [ -n "$scope" ] && [ -n "$root" ]; then
+  mount --make-rprivate /
+  mkdir -p /tmp/.aieval-scope-bind
+  mount --bind "$scope" /tmp/.aieval-scope-bind
+  mount -t tmpfs tmpfs "$root"
+  mkdir -p "$scope"
+  mount --bind /tmp/.aieval-scope-bind "$scope"
+  umount /tmp/.aieval-scope-bind 2>/dev/null || true
+  cd "$scope"
+fi
 mount --bind '"$resolv"' /etc/resolv.conf 2>/dev/null || true
 ulimit -v '"$mem_kb"'; ulimit -u '"$nproc"'; ulimit -t '"$cpu_s"'
-exec bash -c "$1"
-' bash "$cmd"
+exec bash -c "$cmd"
+' bash "$cmd" "$scope" "$root"
 """
 
 
@@ -206,12 +264,24 @@ def resolve_workspace_path(path: str, root: str) -> str:
 
 
 def _terminate(process: subprocess.Popen[str]) -> bool:
-    """强杀进程组并回收；返回是否取得「进程树已终止」证据。
+    """先 SIGTERM 给清理 trap 机会，再 SIGKILL 兜底；返回是否取得整树终止证据。
 
     私有 PID 命名空间的 PID 1 退出后由内核清空整个命名空间，故 ``killpg`` +
-    ``wait`` 返回即证明整树停止（``process_exited``）。无法在宽限内回收则返回
-    False，交由调用方判 ``OUTCOME_UNKNOWN``。
+    ``wait`` 返回即证明整树停止（``process_exited``）。网络档的 netns/veth/
+    iptables 清理由启动器 EXIT trap 完成；直接 SIGKILL 会跳过 trap 并泄漏。
     """
+    try:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    except OSError:
+        pass
+    try:
+        process.wait(timeout=1.0)
+        return True
+    except subprocess.TimeoutExpired:
+        pass
     try:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
@@ -238,6 +308,7 @@ def run_sandboxed(
     on_output: Callable[[str], None] | None = None,
     control: SandboxExecutionControl | None = None,
     cgroup_root: str | None = None,  # 兼容保留，容器模型下忽略
+    workspace_root: str | None = None,
 ) -> str:
     """在 runner 容器内（可选命名空间隔离）执行命令，返回 stdout；失败抛 SandboxError。
 
@@ -257,7 +328,13 @@ def run_sandboxed(
         raise SandboxError("VALIDATION", "bash 命令为空")
     normalized = normalize_mode(mode)
     limits = limits or SandboxLimits()
-    argv = build_exec_argv(cmd=cmd, mode=normalized, limits=limits)
+    argv = build_exec_argv(
+        cmd=cmd,
+        mode=normalized,
+        limits=limits,
+        sandbox_dir=sandbox_dir,
+        workspace_root=workspace_root,
+    )
     # 记录脱敏摘要（命令长度与目录，不打印命令原文/密钥）
     logger.info(
         "bash 容器执行 mode=%s len=%d dir=%s timeout=%s",

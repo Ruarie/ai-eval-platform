@@ -67,7 +67,7 @@
           :class="{ active: activeModalTab === 'live_test' }"
           @click="handleSwitchToLiveTest"
         >
-          ⚡ 在线接口检查 (Live Check)
+          ⚡ 工具登记检查 (Catalog Check)
         </button>
       </div>
 
@@ -318,11 +318,11 @@
         </div>
       </div>
 
-      <!-- ═════════════════ Tab 4: 在线接口检查 (Live Check) ═════════════════ -->
+      <!-- ═════════════════ Tab 4: 工具登记检查 (Catalog Check) ═════════════════ -->
       <div v-else class="tab-pane">
         <div class="live-test-header row-between">
           <div>
-            <span style="font-weight: 700; font-size: var(--font-size-md)">⚡ 真实接口在线自检</span>
+            <span style="font-weight: 700; font-size: var(--font-size-md)">⚡ 工具登记检查</span>
             <div class="small tertiary">
               {{ tool.transport === 'native' ? '检查 NativeToolExecutor 注册状态与参数 Schema 连通' : '检查内部 MCP Server 目录索引与接口健康' }}
             </div>
@@ -332,7 +332,7 @@
             :disabled="testing"
             @click="handleRunLiveToolCall"
           >
-            {{ testing ? '检查中…' : '▶ 真实在线自检' }}
+            {{ testing ? '检查中…' : '▶ 检查工具登记' }}
           </button>
         </div>
 
@@ -340,7 +340,7 @@
         <div v-if="testResult" class="test-status-bar" :class="{ ok: testResult.ok, err: !testResult.ok }">
           <div class="row" style="gap: 8px; align-items: center">
             <span class="status-indicator">{{ testResult.ok ? '●' : '✕' }}</span>
-            <span class="font-bold">{{ testResult.ok ? '接口自检成功 · 状态正常' : '接口自检异常' }}</span>
+            <span class="font-bold">{{ testResult.ok ? '工具已在目录中登记' : '工具未在目录中登记' }}</span>
           </div>
           <div class="row" style="gap: 12px; align-items: center">
             <span class="mono small">耗时: {{ testResult.latencyMs }}ms</span>
@@ -351,7 +351,7 @@
         <!-- 真实返回数据展示 -->
         <div class="section-block mt12">
           <div class="row-between">
-            <span class="section-title">📦 服务端真实返回载荷 (Live Response Payload):</span>
+            <span class="section-title">📦 目录条目 JSON (Catalog Entry):</span>
             <button
               v-if="testResult"
               class="link-btn small"
@@ -577,18 +577,18 @@ const exampleResponseJson = computed(() => {
 
 const testResultJson = computed(() => {
   if (!testResult.value) {
-    return '// 点击右上角「▶ 真实在线自检」开始执行…'
+    return '// 点击右上角「▶ 检查工具登记」读取目录…'
   }
   return JSON.stringify(testResult.value.data, null, 2)
 })
 
 async function handleCopyTestResult() {
   if (!testResult.value) return
-  if (await copyText(testResultJson.value)) message.success('已复制返回载荷 JSON')
+  if (await copyText(testResultJson.value)) message.success('已复制目录条目 JSON')
   else message.error('复制失败，请手动选择文本')
 }
 
-/** 在线真实自检：改查 /api/mcp/all-tools 中该工具的契约投影（原 /tools/{name}/code 端点已移除） */
+/** 目录登记检查：只查 /api/mcp/all-tools 中该工具的契约投影，不执行工具本身。 */
 async function handleRunLiveToolCall() {
   if (!props.tool) return
   testing.value = true
@@ -608,9 +608,9 @@ async function handleRunLiveToolCall() {
       data: found ?? { error: '工具未在清单中', name: props.tool.name },
     }
     if (found) {
-      message.success(`自检 [${props.tool.display_name || props.tool.name}] 成功 (${testResult.value.latencyMs}ms)`)
+      message.success(`已找到登记 [${props.tool.display_name || props.tool.name}] (${testResult.value.latencyMs}ms)`)
     } else {
-      message.warning(`自检未在清单中找到 [${props.tool.name}]`)
+      message.warning(`目录中未找到 [${props.tool.name}]`)
     }
   } catch (err: unknown) {
     const latency = Math.round(performance.now() - start)
@@ -618,9 +618,9 @@ async function handleRunLiveToolCall() {
       ok: false,
       latencyMs: Math.max(1, latency),
       payloadSize: 0,
-      data: { error: getErrorMessage(err, '自检异常'), code: 'CHECK_FAILED' },
+      data: { error: getErrorMessage(err, '目录检查异常'), code: 'CHECK_FAILED' },
     }
-    message.error(`在线自检失败: ${getErrorMessage(err, '网络异常')}`)
+    message.error(`目录检查失败: ${getErrorMessage(err, '网络异常')}`)
   } finally {
     testing.value = false
   }

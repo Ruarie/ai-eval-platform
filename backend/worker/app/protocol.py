@@ -35,6 +35,8 @@ SUPPORTED_PROTOCOLS = ("openai_chat", "openai_responses", "anthropic_messages")
 DEFAULT_TIMEOUT_S = 30.0
 # 分块读取响应体的块大小：块间检查墙钟时限。
 _READ_CHUNK_BYTES = 64 * 1024
+# 单次模型响应体上限：防止上游返回超大 JSON 把 Worker 内存打满。
+_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 
 
 class ProtocolCallError(Exception):
@@ -95,12 +97,19 @@ def _post_json(url: str, body: dict, headers: dict, timeout_s: float) -> dict:
     request = Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
     with urlopen(request, timeout=timeout_s) as response:
         chunks: list[bytes] = []
+        total = 0
+        # read1 在有任意可用字节时即返回；read(n) 会一直等到凑满 n 字节或 EOF，
+        # 上游慢速滴流时会让 deadline 检查无法及时执行。
+        read_chunk = getattr(response, "read1", response.read)
         while True:
             if time.monotonic() > deadline:
                 raise TimeoutError("上游响应超过总时限")
-            chunk = response.read(_READ_CHUNK_BYTES)
+            chunk = read_chunk(_READ_CHUNK_BYTES)
             if not chunk:
                 break
+            total += len(chunk)
+            if total > _MAX_RESPONSE_BYTES:
+                raise ProtocolCallError("UPSTREAM", "上游响应体超过上限")
             chunks.append(chunk)
         return json.loads(b"".join(chunks).decode())
 

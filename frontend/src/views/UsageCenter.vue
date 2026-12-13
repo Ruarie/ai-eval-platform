@@ -136,19 +136,25 @@ const days = ref(30)
 const data = ref<UsageSummary | null>(null)
 const loading = ref(false)
 const error = ref('')
+let loadSeq = 0
 
 const hasSeries = computed(() => (data.value?.series || []).some((item) => item.total_tokens > 0))
 const maxTokens = computed(() => Math.max(1, ...(data.value?.series || []).map((item) => item.total_tokens)))
 
 async function load(): Promise<void> {
+  const seq = ++loadSeq
+  const range = days.value
   loading.value = true
   error.value = ''
   try {
-    data.value = await api.usage.summary(days.value)
+    const result = await api.usage.summary(range)
+    if (seq !== loadSeq) return
+    data.value = result
   } catch (err: unknown) {
+    if (seq !== loadSeq) return
     error.value = getErrorMessage(err, '加载用量数据失败')
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 

@@ -345,7 +345,7 @@
       </div>
       <template #footer>
         <div style="display: flex; justify-content: flex-end; gap: 8px">
-          <n-button @click="aiFill.show = false">取消</n-button>
+          <n-button @click="cancelAiFill">取消</n-button>
           <n-button type="primary" :loading="aiFill.filling" @click="confirmAiFill">
             开始补全 ({{ pendingCount }} 行)
           </n-button>
@@ -956,6 +956,9 @@ function cancelEditing() {
 }
 
 async function selectDataset(id: string) {
+  // 切库会让在途 AI 补全结果失效，避免迟到候选按 row_no 写进新数据集。
+  aiFillSeq.value += 1
+  aiFill.value.show = false
   activeDatasetId.value = id
   loadedRowsVersion.value = null
   page.value = 1
@@ -1081,7 +1084,7 @@ function addRow() {
 
 function deleteRow(index: number) {
   sampleRows.value.splice(index, 1)
-  sampleRows.value.forEach((r, i) => { r.row_no = i + 1 })
+  renumberRows(sampleRows.value)
   hasUnsavedChanges.value = true
   const maxPage = Math.max(1, Math.ceil(displayedRows.value.length / pageSize.value))
   if (page.value > maxPage) {
@@ -1461,15 +1464,18 @@ async function handleRowCtxAction(key: string, rowIdx: number) {
       break
     case 'insert-above':
       sampleRows.value.splice(rowIdx, 0, buildEmptyRow())
+      renumberRows(sampleRows.value)
       hasUnsavedChanges.value = true
       message.info('已在上方插入行，保存后落库')
       break
     case 'insert-below':
       sampleRows.value.splice(rowIdx + 1, 0, buildEmptyRow())
+      renumberRows(sampleRows.value)
       hasUnsavedChanges.value = true
       message.info('已在下方插入行，保存后落库')
       break
     case 'duplicate-row': {
+      const sourceRowNo = row.row_no
       const copy: EditableDatasetRow = {
         ...buildEmptyRow(),
         q: row.q,
@@ -1480,8 +1486,9 @@ async function handleRowCtxAction(key: string, rowIdx: number) {
         extras: { ...row.extras },
       }
       sampleRows.value.splice(rowIdx + 1, 0, copy)
+      renumberRows(sampleRows.value)
       hasUnsavedChanges.value = true
-      message.success(`已复制第 ${row.row_no} 行`)
+      message.success(`已复制第 ${sourceRowNo} 行`)
       break
     }
     case 'delete-row':
@@ -1707,6 +1714,7 @@ function onMetricChange(value: string) {
 }
 
 // 补全弹窗
+const aiFillSeq = ref(0)
 const aiFill = ref({
   show: false,
   instruction: '结合已有业务上下文及同组样本特征，推导问句与标准答案。',
@@ -1724,24 +1732,35 @@ function openAiFillModal() {
   aiFill.value.show = true
 }
 
+function cancelAiFill() {
+  // 取消即让在途响应失效；之后切库/保存都不会被迟到的补全结果污染。
+  aiFillSeq.value += 1
+  aiFill.value.show = false
+}
+
 async function confirmAiFill() {
   if (!currentDataset.value || aiFill.value.filling) return
+  const datasetId = currentDataset.value.id
+  const requestSeq = ++aiFillSeq.value
   aiFill.value.filling = true
   try {
     if (api.isMock()) {
       await new Promise(resolve => setTimeout(resolve, 400))
+      if (requestSeq !== aiFillSeq.value || activeDatasetId.value !== datasetId) return
       sampleRows.value.forEach((row, i) => {
         if (aiFill.value.scopeQ && !row.q.trim()) row.q = `补全问句 #${i + 1}：如何申请退款？`
         if (aiFill.value.scopeR && !row.r.trim()) row.r = '在「账单详情」提交退款申请，审核后 1-3 工作日原路退回。'
       })
     } else {
       const candidates = await api.datasets.generateRows({
-        dataset_id: currentDataset.value.id,
+        dataset_id: datasetId,
         mode: 'fill_missing',
         instruction: aiFill.value.instruction.trim(),
         rows: toApiRows().filter(row => !row.question || !row.reference),
         max_count: pendingCount.value,
       })
+      // 生成期间可能取消或切换数据集；只有发起时的目标仍激活才写入。
+      if (requestSeq !== aiFillSeq.value || activeDatasetId.value !== datasetId) return
       candidates.map(toEditableRow).forEach(candidate => {
         const target = sampleRows.value.find(row => row.row_no === candidate.row_no)
         if (!target) return
@@ -1757,6 +1776,7 @@ async function confirmAiFill() {
     aiFill.value.show = false
     message.success('已补全缺失字段，点击“保存修改”落库')
   } catch (err: unknown) {
+    if (requestSeq !== aiFillSeq.value || activeDatasetId.value !== datasetId) return
     message.error(getErrorMessage(err, '补全失败'))
   } finally {
     aiFill.value.filling = false
@@ -1766,17 +1786,20 @@ async function confirmAiFill() {
 async function aiFillRow(idx: number) {
   const row = sampleRows.value[idx]
   if (!row || !currentDataset.value) return
+  const datasetId = currentDataset.value.id
   try {
     if (api.isMock()) {
       if (!row.q.trim()) row.q = '补全问句：如何查看扣款明细？'
       if (!row.r.trim()) row.r = '进入「财务中心-账单管理」查看。'
     } else {
       const result = await api.datasets.generateRows({
-        dataset_id: currentDataset.value.id,
+        dataset_id: datasetId,
         mode: 'fill_missing',
         rows: [{ row_no: row.row_no, question: row.q, reference: row.r, context: row.c || null }],
         max_count: 1,
       })
+      // 单行补全也可能跨库迟到：切库后不要污染新数据集。
+      if (activeDatasetId.value !== datasetId) return
       const value = result[0] ? toEditableRow(result[0]) : null
       if (!value) throw new Error('未返回补全数据')
       row.q = value.q || row.q
@@ -1786,6 +1809,7 @@ async function aiFillRow(idx: number) {
     hasUnsavedChanges.value = true
     message.success(`已补全第 ${row.row_no} 行，保存后生效`)
   } catch (err: unknown) {
+    if (activeDatasetId.value !== datasetId) return
     message.error(getErrorMessage(err, '补全失败'))
   }
 }

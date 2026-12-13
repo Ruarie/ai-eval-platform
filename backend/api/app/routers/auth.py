@@ -34,6 +34,18 @@ LOGIN_MAX_FAILURES = 5
 _MAX_TRACKED_IDENTITIES = 1000
 _login_failures: dict[str, list[float]] = {}
 _login_failures_lock = threading.Lock()
+# 每 IP 每个窗口最多写多少条 login_failed 审计，避免未认证请求把审计表刷爆。
+_MAX_FAILURE_AUDITS_PER_IP = 100
+_failure_audits: dict[str, list[float]] = {}
+_DUMMY_HASH: str | None = None
+
+
+def _dummy_password_hash() -> str:
+    """为不存在/停用账号准备一次真实 bcrypt 校验，降低用户名枚举时间侧信道。"""
+    global _DUMMY_HASH
+    if _DUMMY_HASH is None:
+        _DUMMY_HASH = hash_password("dummy-password-1")
+    return _DUMMY_HASH
 
 
 def _login_identity(username: str, ip: str) -> str:
@@ -52,7 +64,13 @@ def _prune_login_failures(now: float) -> None:
         _login_failures.pop(key, None)
     overflow = len(_login_failures) - _MAX_TRACKED_IDENTITIES
     if overflow > 0:
-        for key in sorted(_login_failures, key=lambda item: _login_failures[item][-1])[:overflow]:
+        # 已锁定（窗口内达到阈值）的身份不参与容量淘汰：否则攻击者先锁定
+        # 目标，再轮换上千个新用户名就能把目标挤出字典并继续猜测。
+        evictable = [
+            key for key, stamps in _login_failures.items()
+            if len(stamps) < LOGIN_MAX_FAILURES
+        ]
+        for key in sorted(evictable, key=lambda item: _login_failures[item][-1])[:overflow]:
             _login_failures.pop(key, None)
 
 
@@ -84,10 +102,29 @@ def _clear_login_failures(key: str) -> None:
         _login_failures.pop(key, None)
 
 
+def _should_audit_login_failure(ip: str, now: float) -> bool:
+    """限制单 IP 登录失败审计写入频率；限流与锁定逻辑不受影响。"""
+    with _login_failures_lock:
+        stamps = [
+            stamp for stamp in _failure_audits.get(ip, [])
+            if now - stamp < LOGIN_FAILURE_WINDOW_S
+        ]
+        if len(stamps) >= _MAX_FAILURE_AUDITS_PER_IP:
+            _failure_audits[ip] = stamps
+            return False
+        stamps.append(now)
+        _failure_audits[ip] = stamps
+        if len(_failure_audits) > _MAX_TRACKED_IDENTITIES:
+            oldest = min(_failure_audits, key=lambda key: _failure_audits[key][-1])
+            _failure_audits.pop(oldest, None)
+        return True
+
+
 def _reset_login_rate_limits() -> None:
     """清空限流状态（单测隔离用，不对外暴露）。"""
     with _login_failures_lock:
         _login_failures.clear()
+        _failure_audits.clear()
 
 
 def _validate_password(password: str) -> None:
@@ -133,16 +170,23 @@ def login(
     if len(_recent_login_failures(identity)) >= LOGIN_MAX_FAILURES:
         raise AppError(ErrorCode.RATE_LIMITED, "登录失败次数过多，请 5 分钟后再试")
     user = db.query(User).filter(User.username == body.username).first()
-    if not user or user.disabled or not verify_password(body.password, user.password_hash):
+    if not user or user.disabled:
+        # 账号不存在或已停用同样执行一次 bcrypt，避免通过响应时间枚举用户名。
+        verify_password(body.password, _dummy_password_hash())
+        invalid = True
+    else:
+        invalid = not verify_password(body.password, user.password_hash)
+    if invalid:
         _record_login_failure(identity)
-        db.add(
-            AuditLog(
-                action="login_failed",
-                detail={"username": body.username},
-                ip=ip,
+        if _should_audit_login_failure(ip, time.monotonic()):
+            db.add(
+                AuditLog(
+                    action="login_failed",
+                    detail={"username": body.username},
+                    ip=ip,
+                )
             )
-        )
-        db.commit()
+            db.commit()
         raise AppError(ErrorCode.UNAUTHORIZED, "用户名或密码错误", status_code=401)
 
     _clear_login_failures(identity)

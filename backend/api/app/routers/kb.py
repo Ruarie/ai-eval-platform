@@ -12,6 +12,7 @@ import io
 import json
 import logging
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
@@ -482,13 +483,29 @@ def _cached_statuses(doc_ids: list[str]) -> dict[str, str]:
 
 
 def _refresh_doc_statuses(db: Session, rows: list) -> dict[str, str]:
-    """回读仍在建索引的文档状态，返回需要落库的新状态（不在此处提交）。
+    """回读仍在建索引或近期失败的文档状态，返回需要落库的新状态（不在此处提交）。
 
     由调用方先用返回结果构造响应、再统一 UPDATE：``commit`` 会让会话对象过期，
     逐行回表会把正文列（最大 20MB）重新拉进内存。引擎不可用或回读失败时返回
     空集合，保留数据库原值，避免把「查不到」误写成 failed。
     """
-    pending = [doc.id for doc in rows if doc.status == "indexing"]
+    # 适配层在重启观察窗内可能把仍在恢复的文档误报 failed；对 24 小时内失败
+    # 的文档继续回读一次引擎终态，允许 processed 覆盖误报的 failed。历史失败
+    # 文档不回读，避免列表接口长期重复打引擎。
+    cutoff = datetime.now(UTC) - timedelta(hours=24)
+
+    def _recent(value: object) -> bool:
+        if not isinstance(value, datetime):
+            return False
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        return value >= cutoff
+
+    pending = [
+        doc.id
+        for doc in rows
+        if doc.status == "indexing" or (doc.status == "failed" and _recent(doc.created_at))
+    ]
     if not pending:
         return {}
     current = {doc.id: doc.status for doc in rows}
@@ -711,10 +728,9 @@ def get_kb_graph(
     return KbGraphOut(kb_id=kb.id, **data)
 
 
-def _match_gold_qa(db: Session, kb_id: str, query: str) -> tuple[list[str], str]:
-    """保留旧调用形态；歧义匹配不能任意选一行作为评估真值。"""
-    evaluation = _query_evaluation(db, kb_id, query)
-    return evaluation.expected_doc_ids, evaluation.reference or ""
+# 金标匹配在内存中做精确/包含判断；单库金标行数异常时限制扫描量，避免每次
+# 检索都把整库问答加载进内存。超出上限时按“无匹配/未知”处理，不伪造指标。
+_GOLD_QA_MATCH_LIMIT = 2000
 
 
 def _query_evaluation(db: Session, kb_id: str, query: str) -> KbQueryEvaluationOut:
@@ -727,6 +743,7 @@ def _query_evaluation(db: Session, kb_id: str, query: str) -> KbQueryEvaluationO
         .join(GoldQa, GoldQaItem.gold_qa_id == GoldQa.id)
         .filter(GoldQa.kb_id == kb_id)
         .order_by(GoldQa.created_at.desc(), GoldQa.id, GoldQaItem.row_no, GoldQaItem.id)
+        .limit(_GOLD_QA_MATCH_LIMIT)
         .all()
     )
     question = query.strip()
