@@ -22,6 +22,8 @@ from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
+from shared.sandbox_kernel import SandboxError, resolve_workspace_path
+
 from app.errors import AppError, ErrorCode
 from app.harness.contracts import ToolResult
 
@@ -135,9 +137,17 @@ def _url_digest(url: str) -> str:
     return hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
 
 
+def _media_directory(sandbox_dir: str) -> str:
+    """解析工作区 media 目录并拒绝符号链接逃逸，返回 canonical 路径。"""
+    try:
+        return resolve_workspace_path(os.path.join(sandbox_dir, MEDIA_DIRNAME), sandbox_dir)
+    except SandboxError as exc:
+        raise ValueError("媒体目录越出工作区") from exc
+
+
 def _existing_relative(sandbox_dir: str, kind: _MediaKind, url: str) -> str | None:
     """已归档过同一 URL 时直接复用（避免重复下载），否则返回 None。"""
-    directory = os.path.join(sandbox_dir, MEDIA_DIRNAME)
+    directory = _media_directory(sandbox_dir)
     try:
         names = os.listdir(directory)
     except OSError:
@@ -159,7 +169,7 @@ def _archive_one(
     existing = _existing_relative(sandbox_dir, kind, url)
     if existing is not None:
         return existing
-    directory = os.path.join(sandbox_dir, MEDIA_DIRNAME)
+    directory = _media_directory(sandbox_dir)
     os.makedirs(directory, exist_ok=True)
     digest = _url_digest(url)
     staging = os.path.join(directory, f".{kind.label}-{digest}-{uuid4().hex}.staging")

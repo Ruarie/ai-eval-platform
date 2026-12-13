@@ -94,6 +94,45 @@ def redact(obj: Any) -> Any:
     return obj
 
 
+# 工具参数中的长文本：日志只保留长度，避免失败路径把完整命令、文件正文或
+# URL（可能内联 token/查询密钥）写进容器日志。
+_LONG_TEXT_KEYS: frozenset[str] = frozenset(
+    {
+        "command",
+        "content",
+        "url",
+        "text",
+        "source_text",
+        "prompt",
+        "body",
+        "script",
+        "old_string",
+        "new_string",
+    }
+)
+
+
+def redact_args_for_log(obj: Any) -> Any:
+    """工具参数日志摘要：敏感键全量抹除，命令/正文/URL 等只记录字符长度。"""
+    if isinstance(obj, dict):
+        result: dict[Any, Any] = {}
+        for key, value in obj.items():
+            name = str(key).strip().lower()
+            if is_sensitive_key(name):
+                result[key] = mask_full("")
+            elif name in _LONG_TEXT_KEYS:
+                text = "" if value is None else str(value)
+                result[key] = f"<{len(text)} chars>"
+            else:
+                result[key] = redact_args_for_log(value)
+        return result
+    if isinstance(obj, list):
+        return [redact_args_for_log(item) for item in obj]
+    if isinstance(obj, tuple):
+        return tuple(redact_args_for_log(item) for item in obj)
+    return redact_for_log(obj)
+
+
 def redact_for_log(obj: Any) -> Any:
     """日志专用脱敏（§5.2.1）：更严格，所有疑似密钥全量 '***'。
 

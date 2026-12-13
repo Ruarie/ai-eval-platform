@@ -26,6 +26,7 @@ from shared.case_compare_workbench import prepare_source, source_digest, validat
 from shared.case_preview import PreviewError, generate_candidates, run_compare
 from shared.case_task_progress import public_generation_scope
 from shared.casegen import (
+    MAX_COUNT,
     STRATEGY_WEIGHTS,
     TARGET_COUNT,
     build_coverage_prompt,
@@ -63,6 +64,7 @@ from ..models import (
     CaseAiJob,
     CaseFolder,
     CaseItem,
+    CaseReviewRequest,
     CaseReviewRun,
     CaseSet,
     ProtocolProfile,
@@ -208,7 +210,11 @@ def _generation_source(db: Session, case_set: CaseSet, user_id: str) -> tuple[st
     # 来源 ID 始终属于任务 JSON 快照，Task ORM 没有 file_id 列。
     file_id = str(source.get("file_id") or config.get("file_id") or "").strip()
     if not text and file_id:
-        text = _read_stored_file_text(db, file_id, user_id)
+        # 用例集是全员同权资产：来源文件属于生成任务，按任务创建者读取，
+        # 不要求当前操作者就是上传者。否则成员 B 打开成员 A 的文件来源
+        # 草稿时，保存/确认/评审都会因为文件归属校验被 403 拒绝。
+        owner_id = str(getattr(task, "created_by", "") or user_id)
+        text = _read_stored_file_text(db, file_id, owner_id)
     if not text:
         return "", False
     return clip_source(text)
@@ -1068,11 +1074,18 @@ def _prepare_review_payload(
 ) -> dict[str, Any]:
     """首次评审与记录重试共用存在性、来源、非空和当前修订校验。"""
     case_set = _get_case_set_or_404(db, set_id, lock=True)
-    has_items = (
-        db.query(CaseItem.id).filter(CaseItem.case_set_id == set_id).first() is not None
-    )
-    if not has_items:
+    case_count = db.query(CaseItem.id).filter(CaseItem.case_set_id == set_id).count()
+    if not case_count:
         raise AppError(ErrorCode.VALIDATION, "用例集为空，没有可评审的内容")
+    # Worker 单次评审只送 MAX_COUNT 条，并回报实际覆盖条数；入库门禁要求
+    # 覆盖条数等于全部用例。超限集合若先评审再确认，会永久停在“未覆盖全部”
+    # 且没有拆分入口。入队前明确拒绝，避免形成无法自解的循环。
+    if case_count > MAX_COUNT:
+        raise AppError(
+            ErrorCode.VALIDATION,
+            f"AI 评审最多覆盖 {MAX_COUNT} 条用例，当前 {case_count} 条；请拆分为更小的用例集后再评审",
+            fields={"ai_review": f"最多 {MAX_COUNT} 条"},
+        )
 
     source_text = (body.source_text or "").strip()
     doc_id = body.source_doc_id
@@ -1107,6 +1120,26 @@ def ai_review_case_set(
     return _enqueue_case_ai(db, user, "review", _prepare_review_payload(set_id, body, db, user))
 
 
+def _close_pending_review_requests(
+    db: Session, case_set: CaseSet, user_id: str, *, status: str, note: str
+) -> None:
+    """确认或废弃用例集时关闭仍挂起的人工评审请求，保持评审状态与事实一致。"""
+    pending = (
+        db.query(CaseReviewRequest)
+        .filter(
+            CaseReviewRequest.case_set_id == case_set.id,
+            CaseReviewRequest.status == "pending",
+        )
+        .with_for_update()
+        .all()
+    )
+    for review in pending:
+        review.status = status
+        review.decision_note = note
+        review.decided_by = user_id
+        review.decided_at = utcnow()
+
+
 @router.post("/{set_id}/confirm", response_model=CaseSetOut)
 def confirm_case_set(
     set_id: str,
@@ -1124,6 +1157,12 @@ def confirm_case_set(
     if case_set.revision != body.expected_revision:
         raise AppError(ErrorCode.CONCURRENCY, "用例已由其他操作更新，请刷新后再审核")
     if body.ok:
+        # 人工评审结论必须约束确认：评审人明确要求修改时，作者不能直接入库。
+        if case_set.review_state == "changes_requested":
+            raise AppError(ErrorCode.VALIDATION, "评审要求修改，请先处理评审意见或重新发起评审")
+        _close_pending_review_requests(
+            db, case_set, user.id, status="cancelled", note="确认入库时关闭未完成的评审请求"
+        )
         cases = _require_case_quality(db, case_set, task)
         _require_p0_waiver(db, case_set, user.id, body.p0_waiver_reason)
         case_set.generated_count = len(cases)
@@ -1139,6 +1178,9 @@ def confirm_case_set(
         materialize_case_set(db, case_set, user_id=user.id)
         task_status = "succeeded"
     else:
+        _close_pending_review_requests(
+            db, case_set, user.id, status="cancelled", note="用例集废弃时关闭评审请求"
+        )
         case_set.status = "cancelled"
         case_set.review_state = "draft"
         task_status = "cancelled"
@@ -1556,7 +1598,9 @@ def delete_case_folder(
     folder = get_folder_or_404(db, CaseFolder, folder_id)
     if db.query(CaseFolder).filter(CaseFolder.parent_id == folder.id).first():
         raise AppError(ErrorCode.VALIDATION, "目录下仍有子目录，无法删除")
-    if db.query(CaseSet).filter(CaseSet.folder_id == folder.id).first():
+    if db.query(CaseSet).filter(
+        CaseSet.folder_id == folder.id, CaseSet.deleted_at.is_(None)
+    ).first():
         raise AppError(ErrorCode.VALIDATION, "目录下仍有用例集，无法删除")
     db.delete(folder)
     db.add(

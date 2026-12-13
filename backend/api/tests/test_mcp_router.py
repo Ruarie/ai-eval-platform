@@ -1,8 +1,30 @@
 import pytest
+from fastapi.testclient import TestClient
 
+from app.deps import get_current_user
+from app.main import app
 from app.models import User
 from app.routers import mcp as mcp_router
 from app.routers.mcp import list_all_tools
+
+
+def test_media_config_rejects_member_role() -> None:
+    """媒体 MCP 是平台级配置，普通成员不能读取或改写上游与密钥。"""
+    old_overrides = dict(app.dependency_overrides)
+    app.dependency_overrides[get_current_user] = lambda: User(
+        id="member-1", username="member", role="member", disabled=False
+    )
+    try:
+        client = TestClient(app)
+        assert client.get("/api/mcp/media-config").status_code == 403
+        response = client.put(
+            "/api/mcp/media-config",
+            json={"enabled": False},
+        )
+        assert response.status_code == 403
+        assert response.json()["code"] == "DENIED"
+    finally:
+        app.dependency_overrides = old_overrides
 
 
 def test_list_all_tools_returns_native_and_mcp():

@@ -66,6 +66,32 @@ def test_build_exec_argv_modes():
     assert "resolv.conf" in script and "223.5.5.5" in script
 
 
+def test_build_exec_argv_binds_scope_when_workspace_root_given(tmp_path):
+    """传入 workspace_root 时必须建私有挂载树并绑定当前 scope。"""
+    root = tmp_path / "workspaces"
+    scope = root / "session-a"
+    scope.mkdir(parents=True)
+    limits = kernel.SandboxLimits(memory_kb=1024, nproc=8, cpu_s=3)
+    iso = kernel.build_exec_argv(
+        cmd="echo hi", mode="isolated", limits=limits,
+        sandbox_dir=str(scope), workspace_root=str(root),
+    )
+    assert "--mount" in iso and "sandbox-scope" in iso
+    assert str(scope) in iso and str(root) in iso
+    assert "tmpfs" in iso[iso.index("-c") + 1]
+    net = kernel.build_exec_argv(
+        cmd="echo hi", mode="network", limits=limits,
+        sandbox_dir=str(scope), workspace_root=str(root),
+    )
+    assert net[0] == "bash" and "sandbox-network" in net
+    assert str(scope) in net and str(root) in net
+    with pytest.raises(kernel.SandboxError):
+        kernel.build_exec_argv(
+            cmd="echo hi", mode="isolated", limits=limits,
+            sandbox_dir=str(tmp_path / "outside"), workspace_root=str(root),
+        )
+
+
 @pytest.mark.parametrize("reason", ["success", "cancel", "timeout", "nonzero"])
 def test_kernel_control_paths(monkeypatch, reason):
     """所有退出路径都给出 process_exited 证据，且命令环境不含内部令牌。"""

@@ -14,6 +14,7 @@ import ipaddress
 import json
 import secrets
 import socket
+import time
 from datetime import timedelta
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -21,6 +22,7 @@ from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from shared.dataset_import import DATASET_IMPORT_RUNNING_STATUSES, SUPPORTED_DATASET_IMPORT_PARSERS
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
@@ -37,6 +39,9 @@ from .models import (
 DEFAULT_MAX_RUNNING_DATASET_IMPORTS = 1
 IMPORT_LEASE_SECONDS = 15 * 60
 IMPORT_MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
+# 制品下载总时长上限：opener.open 的 timeout 只约束单次 socket 操作，
+# 慢速滴流可绕过它让主循环线程永久阻塞。
+IMPORT_DOWNLOAD_TIMEOUT_S = 120
 IMPORT_MAX_ROWS = 20_000
 # 兼容已有测试与调用方；注册表唯一事实源在 backend/shared/dataset_import.py。
 SUPPORTED_PARSERS = SUPPORTED_DATASET_IMPORT_PARSERS
@@ -126,6 +131,10 @@ def claim_next_dataset_import(
     db: Session, worker_id: str = "dataset-import-worker"
 ) -> tuple[str, str] | None:
     """使用 SKIP LOCKED 原子领取一个作业并写入短租约；仅返回标量避免跨 Session ORM。"""
+    # 并发上限是“先计数再领取”，多 Worker 下两个请求可能同时看到未满。
+    # 在 PostgreSQL 上用事务级咨询锁把计数与领取串行化；SQLite 为单进程测试环境。
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(721905)"))
     running = (
         db.query(DatasetImport)
         .filter(DatasetImport.status.in_(IN_PROGRESS_STATUSES))
@@ -214,7 +223,24 @@ def _download_artifact(url: str, allowed_domains: set[str]) -> bytes:
     opener = build_opener(_SafeRedirectHandler(allowed_domains))
     try:
         with opener.open(request, timeout=30) as response:
-            content = response.read(IMPORT_MAX_ARTIFACT_BYTES + 1)
+            deadline = time.monotonic() + IMPORT_DOWNLOAD_TIMEOUT_S
+            chunks: list[bytes] = []
+            total = 0
+            # read1 有数据即返回，配合墙钟 deadline 防止慢速滴流绕过读超时。
+            read_chunk = getattr(response, "read1", response.read)
+            while True:
+                if time.monotonic() > deadline:
+                    raise ImportFailure("TIMEOUT", "下载来源制品超时")
+                chunk = read_chunk(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > IMPORT_MAX_ARTIFACT_BYTES:
+                    raise ImportFailure("VALIDATION", "来源制品超过 50MB 上限")
+                chunks.append(chunk)
+            content = b"".join(chunks)
+    except ImportFailure:
+        raise
     except TimeoutError as exc:
         raise ImportFailure("TIMEOUT", "下载来源制品超时") from exc
     except HTTPError as exc:
@@ -228,15 +254,15 @@ def _download_artifact(url: str, allowed_domains: set[str]) -> bytes:
     return content
 
 
-def _parse_artifact(content: bytes, parser_kind: str) -> list[dict[str, Any]]:
-    """解析固定 JSONL/CSV 格式；格式错误整体拒绝，不静默丢弃问题行。"""
+def _iter_artifact_rows(content: bytes, parser_kind: str):
+    """逐行产出制品行，避免把最多 50MB 的 CSV/JSONL 整体物化成对象列表。"""
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise ImportFailure("VALIDATION", "来源制品必须使用 UTF-8 编码") from exc
-    rows: list[dict[str, Any]] = []
+    emitted = 0
     if parser_kind == "jsonl":
-        for line_no, line in enumerate(text.splitlines(), start=1):
+        for line_no, line in enumerate(io.StringIO(text), start=1):
             if not line.strip():
                 continue
             try:
@@ -249,17 +275,28 @@ def _parse_artifact(content: bytes, parser_kind: str) -> list[dict[str, Any]]:
                 raise ImportFailure(
                     "VALIDATION", f"来源制品第 {line_no} 行必须是 JSON 对象"
                 )
-            rows.append(value)
+            emitted += 1
+            yield value
     elif parser_kind == "csv":
         reader = csv.DictReader(io.StringIO(text))
         if not reader.fieldnames:
             raise ImportFailure("VALIDATION", "来源 CSV 缺少表头")
-        rows = [dict(row) for row in reader]
+        for row in reader:
+            emitted += 1
+            yield dict(row)
     else:
         raise ImportFailure("VALIDATION", "未注册的受控解析器")
-    if not rows:
+    if not emitted:
         raise ImportFailure("VALIDATION", "来源制品没有可导入行")
-    return rows
+
+
+def _parse_artifact(content: bytes, parser_kind: str) -> list[dict[str, Any]]:
+    """解析固定 JSONL/CSV 格式；格式错误整体拒绝，不静默丢弃问题行。
+
+    保留列表返回供既有测试/调用方使用；导入主路径应使用 ``_iter_artifact_rows``
+    流式消费，避免大制品在筛选前就展开成百万级 Python 对象。
+    """
+    return list(_iter_artifact_rows(content, parser_kind))
 
 
 def _source_split(raw: dict[str, Any], artifact: dict[str, Any]) -> Any:
@@ -299,7 +336,14 @@ def _normalise_row(
         key: value
         for key, value in raw.items()
         if key
-        not in {"question", "q", "prompt", "reference", "answer", "r", "context", "c"}
+        not in {
+            "question", "q", "prompt", "reference", "answer", "r", "context", "c",
+            # 平台行字段不能由来源覆盖：staging id 是审核/发布的稳定主键，
+            # row_status/warnings/provenance 由平台维护，来源同名业务列只保留在
+            # 来源文件本身，不进入 extras。
+            "id", "dataset_id", "row_no", "row_status", "warnings", "provenance",
+            "pending_complete", "source_case_id",
+        }
     }
     warnings: list[str] = []
     if not question.strip():
@@ -426,7 +470,7 @@ def run_dataset_import(import_id: str, lease_token: str) -> None:
             actual_sha256 = hashlib.sha256(content).hexdigest()
             if actual_sha256.lower() != str(artifact.get("sha256") or "").lower():
                 raise ImportFailure("VALIDATION", "来源制品 SHA-256 校验失败")
-            artifact_rows = _parse_artifact(content, parser_kind)
+            artifact_rows = _iter_artifact_rows(content, parser_kind)
             artifact_name = str(artifact.get("name") or f"artifact-{artifact_index}")
             artifact_records.append(
                 (artifact_name, actual_sha256, len(content), artifact.get("media_type"))

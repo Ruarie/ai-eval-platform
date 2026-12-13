@@ -174,7 +174,10 @@ def impact_baselines(
 
     sets = (
         db.query(CaseSet)
-        .filter(CaseSet.requirement_baseline_id == base.id)
+        .filter(
+            CaseSet.requirement_baseline_id == base.id,
+            CaseSet.deleted_at.is_(None),
+        )
         .order_by(CaseSet.created_at.desc())
         .limit(MAX_IMPACT_SETS)
         .all()

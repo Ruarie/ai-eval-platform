@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from app.db import get_db
 from app.errors import AppError, ErrorCode
 from app.main import app
+from app.routers import auth as auth_routes
 from app.routers.auth import (
     COOKIE_NAME,
     _reset_login_rate_limits,
@@ -30,7 +31,6 @@ def _clear_login_limits():
 
 class _FakeDb:
     """最小 DB 替身：支撑登录失败路径的查询、审计写入与提交。"""
-
     def __init__(self, user=None) -> None:
         self.user = user
         self.added: list = []
@@ -237,3 +237,19 @@ def test_token_without_subject_is_401_not_500():
     client.cookies.set(COOKIE_NAME, token)
     response = client.get("/api/auth/me")
     assert response.status_code == 401
+
+
+def test_locked_identity_is_not_evicted_by_identity_flood():
+    """字典满额淘汰不能把已锁定的目标挤出去，否则可绕过登录锁定。"""
+    auth_routes._reset_login_rate_limits()
+    try:
+        victim = auth_routes._login_identity("victim", "203.0.113.7")
+        for _ in range(auth_routes.LOGIN_MAX_FAILURES):
+            auth_routes._record_login_failure(victim)
+        for index in range(auth_routes._MAX_TRACKED_IDENTITIES + 20):
+            auth_routes._record_login_failure(
+                auth_routes._login_identity(f"user{index}", "198.51.100.8")
+            )
+        assert len(auth_routes._recent_login_failures(victim)) >= auth_routes.LOGIN_MAX_FAILURES
+    finally:
+        auth_routes._reset_login_rate_limits()

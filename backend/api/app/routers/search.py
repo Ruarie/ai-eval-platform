@@ -99,10 +99,11 @@ def _search_cases(db: Session, pattern: str, limit: int) -> list[SearchItemOut]:
     rows = (
         db.query(CaseSet.id, CaseSet.name, CaseSet.status, CaseSet.updated_at)
         .filter(
+            CaseSet.deleted_at.is_(None),
             or_(
                 CaseSet.name.ilike(pattern, escape="\\"),
                 CaseSet.id.in_(matched_set_ids),
-            )
+            ),
         )
         .order_by(CaseSet.updated_at.desc())
         .limit(limit)

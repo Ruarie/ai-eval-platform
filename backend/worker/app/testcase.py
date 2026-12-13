@@ -44,6 +44,7 @@ from shared.casegen import (
     MODEL_RESERVED_KEYS,
     SOURCE_MAX_CHARS,
     TARGET_COUNT,
+    clip_case_fields,
     clip_source,
     incomplete_case_fields,
     plan_generation_batches,
@@ -142,6 +143,9 @@ def _to_case_items(case_set_id: str, cases: list[dict]) -> list[CaseItem]:
     # 与 API 保存口径一致：模型只能提供业务扩展列，不能覆盖数据库身份和状态。
     items: list[CaseItem] = []
     for index, case in enumerate(cases):
+        # 与 API CaseIn 的字段上限对齐：解析路径之外的调用也不能把超长
+        # feature_point/test_type 落库，否则整表保存会 400。
+        case = clip_case_fields(case)
         extras = {k: v for k, v in case.items() if k not in fixed | MODEL_RESERVED_KEYS}
         name = str(case.get("name") or "")
         expected = str(case.get("expected") or "")

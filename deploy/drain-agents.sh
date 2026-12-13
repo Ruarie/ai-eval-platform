@@ -69,6 +69,47 @@ verify_bootstrap_api() {
     return 1
 }
 
+verify_deployed_api_health() {
+    # 正常滚动更新也要等 API 容器健康检查通过再写成功基准。旧流程只在
+    # “首次升级停机”场景检查；docker compose up -d 在容器创建后即返回，
+    # 迁移失败或配置错误导致的崩溃循环会被误记为成功，并成为下次增量基准。
+    local attempt containers container status all_healthy unhealthy
+    if [[ " ${DEPLOY_SERVICES[*]:-} " != *" api "* ]]; then
+        return 0
+    fi
+    for attempt in $(seq 1 150); do
+        containers=$(docker compose ps -q api 2>/dev/null || true)
+        if [ -z "$containers" ]; then
+            sleep 2
+            continue
+        fi
+        all_healthy=1
+        unhealthy=0
+        for container in $containers; do
+            status=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container" 2>/dev/null || true)
+            if [ "$status" != "healthy" ]; then
+                all_healthy=0
+            fi
+            if [ "$status" = "unhealthy" ] || [ "$status" = "exited" ] || [ "$status" = "dead" ]; then
+                unhealthy=1
+            fi
+        done
+        if [ "$all_healthy" = "1" ]; then
+            echo "==> API 容器健康检查通过"
+            return 0
+        fi
+        if [ "$unhealthy" = "1" ]; then
+            echo "错误：存在不健康的 API 容器，不推进成功基准" >&2
+            docker compose logs --tail=80 api >&2 || true
+            return 1
+        fi
+        sleep 2
+    done
+    echo "错误：API 未在 300 秒内通过健康检查，不推进成功基准" >&2
+    docker compose logs --tail=80 api >&2 || true
+    return 1
+}
+
 drain_agent_turns() {
     local api_container data_root timeout_seconds started active running guard_status=0
     timeout_seconds=${DEPLOY_AGENT_DRAIN_TIMEOUT:-600}

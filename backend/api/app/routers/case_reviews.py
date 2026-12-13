@@ -17,6 +17,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from fastapi import Request as FastApiRequest
 from shared.case_review import diff_snapshots
+from shared.casegen import incomplete_case_fields
 from sqlalchemy.orm import Session
 
 from ..case_review_service import create_version, user_names
@@ -56,7 +57,9 @@ router = APIRouter(prefix="/api/case-sets", tags=["case-review"])
 
 def _get_set(db: Session, set_id: str, *, lock: bool = False) -> CaseSet:
     """读取用例集；锁定时用于版本号与评审状态串行化。"""
-    query = db.query(CaseSet).filter(CaseSet.id == set_id)
+    query = db.query(CaseSet).filter(
+        CaseSet.id == set_id, CaseSet.deleted_at.is_(None)
+    )
     if lock:
         query = query.with_for_update()
     case_set = query.first()
@@ -292,6 +295,8 @@ def decide_review_request(
 ):
     """提交评审结论；通过时自动生成版本快照，要求修改必须填原因。"""
     case_set = _get_set(db, set_id, lock=True)
+    if case_set.status in {"confirmed", "cancelled"}:
+        raise AppError(ErrorCode.VALIDATION, "用例集已结束评审，不能再提交结论")
     review = (
         db.query(CaseReviewRequest)
         .filter(
@@ -560,7 +565,8 @@ def restore_case_version(
                 test_type=str(case.get("test_type") or ""),
                 extras=case.get("extras") or {},
                 sort_order=index,
-                pending_complete=not (case.get("name") and case.get("expected")),
+                # 与保存/导入/确认统一使用 incomplete_case_fields 的判定口径。
+                pending_complete=bool(incomplete_case_fields(case)),
             )
         )
     db.add(

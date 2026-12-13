@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import fnmatch
+import heapq
 import json
 import logging
 import os
@@ -32,7 +33,7 @@ from app.harness.context.observation import MODEL_TOOL_RESULT_MAX_CHARS
 from app.harness.contracts import Observation, ToolCall, ToolResult
 from app.harness.execution.sandbox import SandboxLimits, run_sandboxed
 from app.harness.feedback.observation import normalize
-from app.harness.security.secrets import redact_for_log
+from app.harness.security.secrets import redact_args_for_log
 
 from .aliases import normalize_tool_arguments
 from .dispatch_common import (  # noqa: F401  （对外兼容导出，共享底层见 dispatch_common）
@@ -388,13 +389,20 @@ def glob_files_safe(pattern: str, sandbox_dir: str, path: str | None = None) -> 
     if not os.path.isdir(root) or os.path.islink(root):
         raise AppError(ErrorCode.VALIDATION, "glob 的 path 必须是工作区内目录")
     has_separator = "/" in pattern.replace("\\", "/")
-    matches: list[str] = []
-    for candidate in _iter_workspace_files(root, sandbox_dir):
-        relative_root = _workspace_relative(candidate, root)
-        target = relative_root if has_separator else os.path.basename(candidate)
-        if not fnmatch.fnmatchcase(target, pattern):
-            continue
-        matches.append(_workspace_relative(candidate, sandbox_dir))
+    # 只保留字典序最小的 N+1 条，避免超大工作区把所有匹配先堆进内存再截断。
+    matches = heapq.nsmallest(
+        SEARCH_MAX_RESULTS + 1,
+        (
+            _workspace_relative(candidate, sandbox_dir)
+            for candidate in _iter_workspace_files(root, sandbox_dir)
+            if fnmatch.fnmatchcase(
+                _workspace_relative(candidate, root)
+                if has_separator
+                else os.path.basename(candidate),
+                pattern,
+            )
+        ),
+    )
     matches.sort()
     truncated = len(matches) > SEARCH_MAX_RESULTS
     return FileSearchResult("glob", pattern, tuple(matches[:SEARCH_MAX_RESULTS]), truncated)
@@ -828,6 +836,17 @@ def edit_file_safe(
     target = _resolve_safe_path(path, sandbox_dir)
     if not os.path.isfile(target):
         raise AppError(ErrorCode.NOT_FOUND, "文件不存在")
+    # edit 需要把全文读入内存做匹配；先按 read 的 20MB 安全上限拒绝超大文件，
+    # 避免工作区里的巨型文件在 512MB 的 api 容器内直接触发 OOM。
+    try:
+        file_size = os.path.getsize(target)
+    except OSError:
+        file_size = 0
+    if file_size > READ_MAX_BYTES:
+        raise AppError(
+            ErrorCode.VALIDATION,
+            f"文件超过编辑上限 {READ_MAX_BYTES // (1024 * 1024)}MB，请先拆分或使用 read 分段",
+        )
     # 保留原换行风格：CRLF 文件按 LF 匹配与替换，写回时还原，避免整文件被改成 LF。
     with open(target, encoding="utf-8", newline="") as handle:
         content = handle.read()
@@ -989,7 +1008,7 @@ def execute_raw(
 
     成功：``ok=True`` + 受控 data（read 用 ``ReadResult.to_tool_data``）；
     ``AppError`` → ``ok=False`` + error{code, message=中性文案}；未知异常 →
-    INTERNAL。日志脱敏（调 M8 ``redact_for_log``，X-A4）。结果仍须由调用方
+    INTERNAL。日志脱敏（调 M8 ``redact_args_for_log``，X-A4）。结果仍须由调用方
     经 ``normalize`` 转为 Observation（ToolResult 与 Observation 分离，§5.4）。
 
     ``context`` 为 ``ToolExecutionContext``（仅 contextual 工具由 provider
@@ -1057,7 +1076,7 @@ def execute_raw(
             "工具执行失败 name=%s code=%s args=%s",
             call.name,
             exc.code.value,
-            redact_for_log(dict(call.arguments or {})),
+            redact_args_for_log(dict(call.arguments or {})),
         )
         code = exc.code.value
         # MAJ-1 修复：仅 bash 的 VALIDATION（退出码/stderr 摘要）把可读原因直接
@@ -1094,7 +1113,7 @@ def execute_raw(
             "工具执行内部异常 name=%s type=%s args=%s",
             call.name,
             type(exc).__name__,
-            redact_for_log(dict(call.arguments or {})),
+            redact_args_for_log(dict(call.arguments or {})),
         )
         return ToolResult(
             name=call.name,

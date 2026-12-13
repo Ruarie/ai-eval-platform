@@ -402,15 +402,28 @@ export const api = {
 
   // 3. 用户管理
   users: {
-    async list(): Promise<AuthUser[]> {
+    async list(params?: { offset?: number; limit?: number }): Promise<AuthUser[]> {
       if (getDataMode() === 'mock') return mockStore.users
       try {
-        const { data } = await http.get('/api/users')
+        const { data } = await http.get('/api/users', { params })
         return Array.isArray(data) ? data : data.items || []
       } catch (e) {
         if (getDataMode() === 'mock') return mockStore.users
         throw e
       }
+    },
+    /** 管理员页需要全部成员做统计/筛选；按 200 条分页拉全，避免只看到前 50。 */
+    async listAll(): Promise<AuthUser[]> {
+      if (getDataMode() === 'mock') return mockStore.users
+      const items: AuthUser[] = []
+      for (let offset = 0, page = 0; page < 50; offset += 200, page += 1) {
+        const { data } = await http.get('/api/users', { params: { offset, limit: 200 } })
+        const batch: AuthUser[] = Array.isArray(data) ? data : data.items || []
+        items.push(...batch)
+        const total = Array.isArray(data) ? batch.length : Number(data.total || 0)
+        if (batch.length === 0 || items.length >= total) break
+      }
+      return items
     },
     async create(payload: { username: string; password?: string; display_name?: string }): Promise<AuthUser> {
       if (getDataMode() === 'mock') {
@@ -1091,7 +1104,7 @@ export const api = {
     },
     // 契约 PUT /api/case-sets/{id}：更新名称 / 目录归属 / 自定义列 column_schema；
     // 已确认用例集的非法修改由后端返回 VALIDATION，前端不做伪造成功。
-    async updateSet(id: string, payload: { name?: string; folder_id?: string | null; column_schema?: Array<{ key: string; name: string; type?: string; sort_order?: number }> }): Promise<CaseSet> {
+    async updateSet(id: string, payload: { name?: string; folder_id?: string | null; column_schema?: Array<{ key: string; name: string; type?: string; sort_order?: number }>; expected_revision?: number }): Promise<CaseSet> {
       if (getDataMode() === 'mock') {
         const cs = mockStore.caseSets.find((x) => x.id === id)
         if (!cs) throw new ApiError('用例集不存在', ErrorCode.NOT_FOUND, 404)

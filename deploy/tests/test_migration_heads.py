@@ -63,6 +63,11 @@ class MigrationHeadsTest(unittest.TestCase):
     def test_missing_directory_is_rejected(self) -> None:
         self.assertEqual(CHECKER.main(["check", str(self.dir / "nope")]), 1)
 
+    def test_dangling_parent_is_rejected(self) -> None:
+        """唯一 head 但父节点不存在时也必须失败，不能等到 Alembic upgrade。"""
+        self.write("a.py", "a1", "ghost")
+        self.assertEqual(CHECKER.main(["check", str(self.dir)]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

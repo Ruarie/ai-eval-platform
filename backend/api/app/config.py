@@ -117,6 +117,11 @@ class Settings(BaseSettings):
     workspace_ssh_known_hosts: str = "/run/secrets/workspace-ssh/known_hosts"
     workspace_ssh_connect_timeout_s: int = 10
     workspace_ssh_command_timeout_s: int = 60
+    # 模型端点 SSRF 收敛：默认只硬拒链路本地/云元数据地址，保留内网 Ollama 等
+    # 自建端点；置 true 时要求所有协议档端点必须是公网地址（下方白名单可放行）。
+    model_block_private_endpoints: bool = False
+    # 严格模式下的内网端点白名单：逗号分隔的精确主机名/IP（不做 CIDR 展开）。
+    model_allowed_private_hosts: str = ""
     # P3：检查点引擎。默认 memory（每回合独立 thread_id）；postgres 需单独评审
     # 多副本粘性路由后再开，禁止把 Observation 全文写入检查点。
     agent_checkpointer: str = "memory"
