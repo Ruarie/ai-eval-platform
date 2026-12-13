@@ -1,6 +1,8 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
+> 版本：V2.82 ｜ 审查日期：2026-12-13（管理设置在执行时生效：多个 Worker 在同一把事务锁里计数并领取，运行中的用例任务与页面 AI 不超过 `max_running_tasks`；用例任务按实测 token 和已有单价记账，超过 `default_max_usd` 停成 `BUDGET_EXCEEDED`；同步模型调用读取 `max_inflight_model_calls`，缺省仍是 8。用量中心仍只展示 token。契约见 API V2.92、PRD V1.90。设计 V1.30、Agent 文档 V1.7.24 不变。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。多副本内存检查点未改。）
+>
 > 版本：V2.81 ｜ 审查日期：2026-12-12（用例集确认入库或废弃后，智能体任务卡和任务详情不再继续显示生成当时的「等待确认入库」。草稿保持等待确认，超时取消等其它进度句不改写。历史行只在读取时投影，不回写生产数据。契约见 API V2.91、PRD V1.89、设计 V1.30、Agent 文档 V1.7.24。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。）
 >
 > 版本：V2.80 ｜ 审查日期：2026-12-08（智能体任务到用例草稿的基础闭环：确认卡展示冻结来源类别、数量和策略，任务卡依据可信回执及关联 Worker 状态打开集合或生成记录；Worker 保存不含原文的裁剪及批次摘要，集合详情按双向关联和白名单投影，草稿支持人工提供原文补生成并保护迟到响应。契约见 API V2.90、PRD V1.88、设计 V1.29、Agent 文档 V1.7.23；无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。真实脱敏试点及 I2/I3 未执行。）
@@ -221,7 +223,7 @@
 ### 1.5 运行时数据流与实现状态地图
 
 **任务状态机与 Worker 领取**（`tasks` 表 `queued→running→succeeded/failed/cancelled`）：
-- Worker 主循环（`backend/worker/app/main.py`）用 `SELECT ... FOR UPDATE SKIP LOCKED` 领取 `queued` 任务，受 `settings.max_running_tasks` 并发闸门约束（默认 3）；
+- Worker 主循环（`backend/worker/app/main.py`）在同一把 PostgreSQL 事务锁里数运行中的用例任务和页面 AI 作业，再 `SELECT ... FOR UPDATE SKIP LOCKED` 领取下一条；达到 `settings.max_running_tasks`（默认 3）就不再领。数据集导入不占这个名额。SQLite 单进程仍按先计数再领取执行；
 - `uq_tasks_active_session` 部分唯一索引在创建侧保证**同一会话内任务串行**（防止确认卡重复提交）；
 - 执行器（benchmark / testcase）自管数据库 Session，主循环只负责领取与终态兜底；**禁止跨 Session 传 ORM 对象**（会触发 `InvalidRequestError`，导致任务永久卡 `running`）。
 
@@ -829,3 +831,12 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 - 相关 API/前端测试：覆盖未入库、已确认、已废弃、超时取消和非用例任务。
 - API V2.91、PRD V1.89、设计 V1.30、Agent 文档 V1.7.24：同步展示口径。无新路径、字段、迁移或运行时 Skill/MCP 改动。
 - 确认卡的「实际处理范围待生成后确认」只保留到生成前。完成后展示已保存的裁剪和批次；没有摘要时说明没有明细，不编造段落。快照副本可补已保存范围，不回写事件。用例任务的 succeeded / cancelled 与用例集确认或废弃在同一事务内联动，任务卡继续用终态改写那句等待文案。
+
+## V2.82 管理设置在执行时生效（2026-12-13）
+
+- `backend/worker/app/main.py`：领取前取得 PostgreSQL 事务级咨询锁，锁内重读 `max_running_tasks` 并计数。满员时用例任务和页面 AI 都保持排队。页面 AI 仍优先。单 Worker 一轮仍只领一条。数据集导入不占这个名额。
+- `backend/worker/app/task_budget.py`、`testcase.py`：用例任务把实测 token 写入 `usage_ledger`，费用按已有 `stress.price_per_1k_tokens`（默认 0.002）估算。累计费用大于 `default_max_usd`（默认 5）时停止并记 `BUDGET_EXCEEDED`，不落用例草稿。没有实测用量不记 0。页面 AI 没有任务行，不写这张台账。
+- `backend/api/app/llm_client.py`、`backend/shared/dispatch_config.py`：覆盖检查、补全、数据合成和黄金问答在调用时读取 `max_inflight_model_calls`。行缺失、非法或读库失败时回退 `sync_model_concurrency`（默认 8）。名额用尽仍是 429 `RATE_LIMITED`。调度页的用例并发阈值仍是 `max_running_tasks`。
+- 用量中心继续按 token 聚合，不读台账、不展示费用。不新增 REST 路径、字段或迁移。Agent 文档 V1.7.24 与多副本内存检查点不变。
+
+隔离验证：Worker 108 passed / 2 skipped（未设置 `WORKER_TEST_DATABASE_URL` 时跳过 PostgreSQL 专项）。本机临时 PostgreSQL 16 上该专项 2 passed，其中一条验证两个连接在上限为 1 时只能领走一条 testcase。API/shared 与 Worker ruff 通过。API 同步名额与覆盖/补全相关 10 passed。未跑前端 build，未跑 API/Worker 全量，未访问生产，未调用真实模型。

@@ -1347,10 +1347,12 @@ class EvalItem(Base):
 
 
 class UsageLedger(Base):
-    """token 用量与估算费用台账：每「任务 × 协议档」一行，执行器逐调用累加。
+    """token 用量与估算费用台账：每「任务 × 协议档」一行。
 
-    费用估算口径：``total_tokens / 1000 × settings.stress.price_per_1k_tokens``；
-    任务级预算熔断由 Worker 按 ``settings.default_max_usd``（默认 5）执行。
+    用例任务执行器在拿到上游实测 token 后累加。费用按
+    ``total_tokens / 1000 × settings.stress.price_per_1k_tokens``（默认 0.002）估算，
+    累计超过 ``default_max_usd``（默认 5）时任务记为 ``BUDGET_EXCEEDED``。
+    用量中心不读本表，仍只按消息 token 展示，不展示费用。
     """
 
     __tablename__ = "usage_ledger"

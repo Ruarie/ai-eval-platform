@@ -18,6 +18,7 @@ from app.models import (
     StoredFile,
     Task,
     TaskEvent,
+    UsageLedger,
 )
 
 
@@ -38,7 +39,8 @@ def worker_db_factory(tmp_path, monkeypatch):
     """创建可跨线程访问的临时数据库；供应商和 WS 均不在夹具中调用。"""
     engine = create_engine(f"sqlite:///{tmp_path / 'worker.db'}")
     for model in (
-        Task, TaskEvent, CaseSet, CaseItem, Setting, StoredFile, ProtocolProfile, Notification, CaseAiJob, CaseReviewRun,
+        Task, TaskEvent, CaseSet, CaseItem, Setting, StoredFile, ProtocolProfile, Notification,
+        CaseAiJob, CaseReviewRun, UsageLedger,
     ):
         model.__table__.create(engine)
     factory = sessionmaker(engine, autoflush=False)
