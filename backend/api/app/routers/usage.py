@@ -261,7 +261,7 @@ def usage_summary(
         generated_at=now,
         calls=calls,
         sessions=len(session_ids),
-        users=len({sid for sid in session_ids if session_meta.get(sid, ("", ""))[1]}),
+        users=len(user_ids),
         prompt_tokens=total_prompt,
         completion_tokens=total_completion,
         total_tokens=total_tokens,

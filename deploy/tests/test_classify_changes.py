@@ -42,6 +42,11 @@ class ClassifyChangesTest(unittest.TestCase):
         got = CLASSIFIER.classify([".github/workflows/ci.yml"])
         self.assertTrue(all(got.values()))
 
+    def test_migration_guard_change_runs_everything(self) -> None:
+        """改迁移守卫本身必须跑迁移/后端作业，不能出现 CI 全绿但零作业。"""
+        got = CLASSIFIER.classify(["tools/check_migration_heads.py"])
+        self.assertTrue(all(got.values()))
+
     def test_docs_or_tools_change_nothing(self) -> None:
         """纯文档、守卫脚本以外的工具改动不该消耗 Runner。"""
         got = CLASSIFIER.classify(["docs/API.md", "README.md", "tools/seed_demo_users.py"])

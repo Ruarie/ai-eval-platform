@@ -369,7 +369,7 @@ async function loadAudits() {
 async function loadUsers() {
   loading.value = true
   try {
-    users.value = await api.users.list()
+    users.value = await api.users.listAll()
   } catch (err: unknown) {
     message.error(getErrorMessage(err, '加载用户列表失败'))
   } finally {

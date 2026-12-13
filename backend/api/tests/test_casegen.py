@@ -828,3 +828,43 @@ def test_real_30_case_golden_is_not_flagged_by_quality_warnings():
     kept, dropped = casegen.reduce_wording_duplicates(fixture["cases"])
     assert dropped == 0 and len(kept) == 30
     assert casegen.quality_warnings(fixture["cases"], fixture["source_text"]) == []
+
+
+def test_partition_returns_exact_group_count():
+    """条目不能整除时也必须返回恰好 parts 组，供批次下标安全访问。"""
+    groups = casegen._partition(["a", "b", "c", "d"], 3)
+    assert groups == [["a", "b"], ["c"], ["d"]]
+    assert len(casegen._partition([str(i) for i in range(7)], 6)) == 6
+
+
+def test_plan_generation_batches_handles_four_rules_three_parts():
+    """单节 4 条规则拆 3 批时不能再抛 IndexError。"""
+    source = "FR-101 登录\nFR-102 支付\nFR-103 退款\nFR-104 发票"
+    plan = casegen.plan_generation_batches(source, 45, max_per_batch=15)
+    assert len(plan) == 3
+    assert all(item["focus"] is not None for item in plan)
+
+
+def test_split_sections_keeps_preamble_before_first_heading():
+    """第一个标题之前的需求表/FR 条目必须进入生成输入。"""
+    source = "FR-101 登录必须校验密码\n## 4.1 登录\n正文一\n## 4.2 支付\n正文二"
+    sections = casegen.split_sections(source)
+    assert any("FR-101" in item["text"] for item in sections)
+    assert sections[0]["text"].startswith("FR-101")
+
+
+def test_normalize_case_clips_fields_to_save_contract():
+    """模型输出的长字段要先收敛到 CaseIn 上限，避免整表保存 400。"""
+    item = casegen.normalize_case({
+        "name": "n" * 250,
+        "module": "m" * 120,
+        "submodule": "s" * 120,
+        "feature_point": "f" * 120,
+        "test_type": "t" * 70,
+        "strategy": "正向",
+    })
+    assert len(item["name"]) == 200
+    assert len(item["module"]) == 100
+    assert len(item["submodule"]) == 100
+    assert len(item["feature_point"]) == 100
+    assert len(item["test_type"]) == 64

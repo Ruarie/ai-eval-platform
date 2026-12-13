@@ -30,6 +30,16 @@ def test_three_fields_reject_whitespace_only_required_values(field):
         ProfileCreate(**values)
 
 
+def test_profile_url_rejects_link_local_metadata_target():
+    """协议档保存/探测前无条件拒绝云元数据等链路本地地址。"""
+    from app.errors import AppError
+    from app.routers.profiles import _validate_profile_url
+
+    with pytest.raises(AppError) as caught:
+        _validate_profile_url("http://169.254.169.254/v1", "openai_chat", False)
+    assert caught.value.code.value == "VALIDATION"
+
+
 def test_profile_create_accepts_embedding_and_reranker_configs():
     """创建请求应同时接受 Embedding 与 Reranker 的三元连接参数。"""
     profile = ProfileCreate(

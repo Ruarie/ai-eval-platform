@@ -119,3 +119,23 @@ def test_create_member_without_role_succeeds(users_case):
         assert saved.role == "member"
         actions = [row.action for row in db.query(AuditLog).all()]
         assert "user_create" in actions
+
+
+def test_cannot_disable_last_active_admin(users_case):
+    """有其他活跃成员时，也不能把最后一名管理员停用后锁死管理端。"""
+    with users_case.factory.begin() as db:
+        db.add(User(id="u-member", username="member", password_hash="x", role="member", disabled=False))
+    resp = users_case.client.put("/api/users/u-admin/status", json={"disabled": True})
+    assert resp.status_code == 400, resp.text
+    assert "最后一名管理员" in resp.json()["message"]
+    with users_case.factory() as db:
+        assert db.get(User, "u-admin").disabled is False
+
+
+def test_can_disable_admin_when_another_admin_exists(users_case):
+    """保留至少一名活跃管理员时允许停用其他管理员。"""
+    with users_case.factory.begin() as db:
+        db.add(User(id="u-admin2", username="admin2", password_hash="x", role="admin", disabled=False))
+    resp = users_case.client.put("/api/users/u-admin/status", json={"disabled": True})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["disabled"] is True

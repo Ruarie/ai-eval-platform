@@ -41,6 +41,9 @@ _open_allowlist_warned = False
 
 MAX_TEXT_BYTES = 2 * 1024 * 1024
 MAX_TREE_ENTRIES = 2000
+# 远程命令输出在内存中的硬上限；超过后停止读取并关闭通道，避免慢速/海量
+# 输出把 512MB 的 api 容器打满。
+MAX_EXEC_OUTPUT_BYTES = 1024 * 1024
 
 
 class RemoteWorkspaceError(RuntimeError):
@@ -304,6 +307,11 @@ def _sftp(workspace: Any, password: str = "") -> Iterator[paramiko.SFTPClient]:
     with _connect(workspace, password) as client:
         sftp = client.open_sftp()
         try:
+            # SFTP Channel 默认 timeout=None：服务端认证后停摆时，listdir/read/
+            # write 会永久阻塞 FastAPI 线程池。所有文件操作共用一个操作预算。
+            channel = sftp.get_channel()
+            if channel is not None:
+                channel.settimeout(max(1, int(settings.workspace_ssh_command_timeout_s)))
             yield sftp
         finally:
             sftp.close()
@@ -312,7 +320,11 @@ def _sftp(workspace: Any, password: str = "") -> Iterator[paramiko.SFTPClient]:
 def _list_entries(sftp: paramiko.SFTPClient, remote: str) -> list[dict]:
     """列一层目录（复用同一个 SFTP 连接；tree 递归时不再每次重连）。"""
     entries = []
-    for attrs in sftp.listdir_attr(remote):
+    for index, attrs in enumerate(sftp.listdir_attr(remote), start=1):
+        if index > MAX_TREE_ENTRIES:
+            raise RemoteWorkspaceError(
+                f"目录条目超过 {MAX_TREE_ENTRIES} 条，请展开更深层目录后重试"
+            )
         kind = _entry_type(attrs.st_mode or 0)
         entries.append(
             {
@@ -532,6 +544,67 @@ def upload(workspace: Any, path: str, filename: str, stream, size: int | None = 
     return {"name": filename, "path": remote, "size": int(attrs.st_size or 0)}
 
 
+def _read_exec_output(
+    channel: paramiko.Channel, limit_s: int, max_chars: int
+) -> tuple[bytes, bytes, int, bool, bool]:
+    """并发排空 stdout/stderr，按总墙钟与字节上限截断。
+
+    返回 ``(stdout, stderr, exit_code, truncated, timed_out)``。
+    ``channel.settimeout`` 只约束单次 recv 的空闲时间，不是命令总时长；
+    这里用墙钟 deadline 与累计字节数同时兜底，避免慢速滴流或海量输出
+    把 512MB 的 api 进程拖死。
+    """
+    out = bytearray()
+    err = bytearray()
+    deadline = time.monotonic() + limit_s
+    max_bytes = min(MAX_EXEC_OUTPUT_BYTES, max(64 * 1024, max_chars * 4 + 64 * 1024))
+    truncated = False
+    timed_out = False
+    while True:
+        if time.monotonic() >= deadline:
+            timed_out = True
+            break
+        got = False
+        while channel.recv_ready():
+            chunk = channel.recv(65536)
+            if not chunk:
+                break
+            out.extend(chunk)
+            got = True
+            if len(out) + len(err) >= max_bytes:
+                truncated = True
+                break
+        if truncated:
+            break
+        while channel.recv_stderr_ready():
+            chunk = channel.recv_stderr(65536)
+            if not chunk:
+                break
+            err.extend(chunk)
+            got = True
+            if len(out) + len(err) >= max_bytes:
+                truncated = True
+                break
+        if truncated:
+            break
+        if not got:
+            if (
+                channel.exit_status_ready()
+                and not channel.recv_ready()
+                and not channel.recv_stderr_ready()
+            ):
+                break
+            time.sleep(0.05)
+    code = -1
+    if not timed_out and not truncated:
+        try:
+            channel.settimeout(max(1.0, deadline - time.monotonic()))
+            code = int(channel.recv_exit_status())
+        except TimeoutError:
+            timed_out = True
+    return bytes(out), bytes(err), code, truncated, timed_out
+
+
 def exec_command(workspace: Any, command: str, timeout_s: int = 60, password: str = "") -> dict:
     """在远程执行单条非交互命令；输出超出上限时截断并标记。"""
     target = target_for(workspace)
@@ -539,30 +612,28 @@ def exec_command(workspace: Any, command: str, timeout_s: int = 60, password: st
     max_chars = 20000
     with _connect(workspace, password) as client:
         # 远程根目录可能含引号/空格，必须 shell 转义后再拼 cd。
-        stdin, stdout, stderr = client.exec_command(
+        stdin, stdout, _stderr = client.exec_command(
             f"cd {shlex.quote(target.root)} && {command}", timeout=limit, get_pty=False
         )
         channel = stdout.channel
-        # exec_command 的 timeout 只管建通道；读输出要单独设超时，
-        # 否则命令挂住会把 api 的工作线程一直占着。
-        channel.settimeout(limit)
-        try:
-            out = stdout.read().decode("utf-8", "replace")
-            err = stderr.read().decode("utf-8", "replace")
-            code = channel.recv_exit_status()
-        except TimeoutError:
+        out_raw, err_raw, code, truncated, timed_out = _read_exec_output(
+            channel, limit, max_chars
+        )
+        stdin.close()
+        if timed_out:
             channel.close()
             return {
                 "exit_code": -1,
-                "stdout": "",
+                "stdout": out_raw.decode("utf-8", "replace")[:max_chars],
                 "stderr": f"命令超过 {limit}s 未结束，已断开连接",
-                "truncated": False,
+                "truncated": bool(out_raw or err_raw),
                 "host": target.host,
                 "root": target.root,
                 "timeout": True,
             }
-        stdin.close()
-    truncated = len(out) > max_chars
+        out = out_raw.decode("utf-8", "replace")
+        err = err_raw.decode("utf-8", "replace")
+        truncated = truncated or len(out) > max_chars or len(err) > max_chars
     return {
         "exit_code": int(code),
         "stdout": out[:max_chars],

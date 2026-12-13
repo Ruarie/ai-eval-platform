@@ -7,10 +7,12 @@
 import json
 import logging
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from copy import deepcopy
 
+from shared.dispatch_config import max_inflight_model_calls
 from sqlalchemy.orm import Session
 
 from .adapters import AdapterResult, call_protocol
@@ -33,9 +35,34 @@ TRUNCATION_RETRY_CEILING = 32768
 # 线程池（默认 40 个线程）里等待模型 120–240 秒。登录、列表、鉴权依赖等所有同步
 # 接口也用这同一个池：并发的模型请求一多，整站请求都会排队到超时。这里限制同时
 # 等待模型的线程数，超出时立即返回 RATE_LIMITED，让用户稍后重试，而不是让整站卡住。
-_SYNC_MODEL_SLOTS = threading.BoundedSemaphore(max(1, settings.sync_model_concurrency))
+# 上限在每次占用时读取管理设置 max_inflight_model_calls，不使用进程启动时固化的信号量。
+_sync_slot_changed = threading.Condition()
+_sync_inflight = 0
 # 拿不到名额时最多等这么久：短暂的并发峰值可以排上，持续占满则快速失败。
 _SYNC_MODEL_WAIT_S = 2.0
+
+
+def inflight_model_call_limit() -> int:
+    """执行时读取管理设置 max_inflight_model_calls。
+
+    行缺失或值非法时回退 ``sync_model_concurrency``（默认 8）。读库失败同样回退，
+    且不把连接串或异常原文写进日志。
+    """
+    fallback = settings.sync_model_concurrency
+    raw = None
+    try:
+        from .db import SessionLocal
+
+        db = SessionLocal()
+        try:
+            row = db.query(Setting).filter(Setting.key == "max_inflight_model_calls").first()
+            raw = row.value if row is not None else None
+        finally:
+            db.close()
+    except Exception:
+        logger.warning("读取 max_inflight_model_calls 失败，回退 sync_model_concurrency=%s", fallback)
+        return max_inflight_model_calls(None, fallback=fallback)
+    return max_inflight_model_calls(raw, fallback=fallback)
 
 
 @contextmanager
@@ -43,15 +70,27 @@ def sync_model_slot() -> Iterator[None]:
     """同步路由占用一个模型调用名额；名额耗尽时抛 RATE_LIMITED（HTTP 429）。
 
     只给在请求线程里等待模型的同步路由使用。后台任务（会话标题）与 Worker 不占用：
-    它们不在请求线程池里，也不该因为页面请求多而被拒。
+    它们不在请求线程池里，也不该因为页面请求多而被拒。名额按当前管理设置计算。
     """
-    if not _SYNC_MODEL_SLOTS.acquire(timeout=_SYNC_MODEL_WAIT_S):
-        logger.warning("同步模型调用名额耗尽 limit=%s", settings.sync_model_concurrency)
-        raise AppError(ErrorCode.RATE_LIMITED, "当前 AI 请求较多，请稍后再试")
+    global _sync_inflight
+    deadline = time.monotonic() + _SYNC_MODEL_WAIT_S
+    while True:
+        limit = inflight_model_call_limit()
+        with _sync_slot_changed:
+            if _sync_inflight < limit:
+                _sync_inflight += 1
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                logger.warning("同步模型调用名额耗尽 limit=%s", limit)
+                raise AppError(ErrorCode.RATE_LIMITED, "当前 AI 请求较多，请稍后再试")
+            _sync_slot_changed.wait(timeout=remaining)
     try:
         yield
     finally:
-        _SYNC_MODEL_SLOTS.release()
+        with _sync_slot_changed:
+            _sync_inflight -= 1
+            _sync_slot_changed.notify_all()
 
 
 def resolve_agent_profile(db: Session) -> ProtocolProfile:

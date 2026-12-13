@@ -134,6 +134,9 @@ class ContextCompactor:
         self.context_window, self.reserve = context_window, reserve
         self.calls = 0
         self.failed = False
+        # 同一回合内持久日志未变化时复用事实快照，避免每个模型 Attempt 都
+        # 全量 read + derive_messages；日志新增事件或压缩提交后自然失效。
+        self._facts_cache: tuple[int, tuple, list[Message]] | None = None
 
     def _snapshot(self, messages: list[Message], events: tuple, source: list[Message]) -> tuple:
         """只恢复已提交摘要，并核验来源前缀，禁止把旧摘要用于不同历史。"""
@@ -190,10 +193,22 @@ class ContextCompactor:
 
         return build, cost
 
+    def _load_facts(self, messages: list[Message]) -> tuple[tuple, list[Message]]:
+        """按日志序号复用事实快照，避免 Attempt 级重复全量读取。"""
+        seq = getattr(self.log, "next_seq", None)
+        key = int(seq) if isinstance(seq, int) else None
+        if key is not None and self._facts_cache is not None and self._facts_cache[0] == key:
+            return self._facts_cache[1], self._facts_cache[2]
+        events = tuple(self.log.read())
+        source = derive_messages(events)
+        if key is not None:
+            self._facts_cache = (key, events, source)
+        return events, source
+
     def preflight(self, messages: list[Message]) -> LlmRequest:
         """无副作用预检；可压缩历史交由已接受回合的可取消任务处理。"""
-        events = tuple(self.log.read())
-        summary, covered, _, evidence = self._snapshot(messages, events, derive_messages(events))
+        events, source = self._load_facts(messages)
+        summary, covered, _, evidence = self._snapshot(messages, events, source)
         build, cost = self._request_cache(messages)
         return self._preflight(messages, covered, _with_evidence(summary, evidence), build, cost)
 
@@ -236,8 +251,7 @@ class ContextCompactor:
 
     async def _prepare(self, messages: list[Message]) -> LlmRequest:
         """接近输入预算时增量压缩；失败且原文仍能容纳则保留原文继续。"""
-        events = tuple(self.log.read())
-        source = derive_messages(events)
+        events, source = self._load_facts(messages)
         summary, covered, previous_seq, evidence = self._snapshot(messages, events, source)
         build, cost = self._request_cache(messages)
         rendered = _with_evidence(summary, evidence)
@@ -346,6 +360,8 @@ class ContextCompactor:
                 "model": request.model, "profile_id": request.profile_id,
                 "usage": dict(attempt.done.usage or {}),
             })
+            # 新摘要已落库：下一 Attempt 必须重新读取，不能复用旧事实快照。
+            self._facts_cache = None
             summary, covered, previous_seq, request = candidate, cut, saved["seq"], selected
             request_tokens = selected_tokens
             history_upto_seq = saved["seq"]

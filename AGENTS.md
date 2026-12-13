@@ -1,7 +1,11 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
-> 版本：V2.82 ｜ 审查日期：2026-12-12（确认入库或废弃后，智能体任务卡仍打开对应用例集；确认期限已过的草稿与接口一致，不再允许编辑、确认或废弃；已废弃集合的只读说明不再写成已入库。质量 warning 仍不阻断入库，AI 评审过期仍只跟修订号。契约见 PRD V1.90、设计 V1.31、Agent 文档 V1.7.25。API V2.91 不变，无新路径、数据库迁移或运行时 Skill/MCP 改动。）
+> 版本：V2.84 ｜ 审查日期：2026-12-13（确认入库或废弃后，智能体任务卡仍打开对应用例集；确认期限已过的草稿与接口一致，不再允许编辑、确认或废弃；已废弃集合的只读说明不再写成已入库。质量 warning 仍不阻断入库，AI 评审过期仍只跟修订号。契约见 PRD V1.91、设计 V1.31、Agent 文档 V1.7.25。API V2.93 不变，无新路径、数据库迁移或运行时 Skill/MCP 改动。）
+>
+> 版本：V2.83 ｜ 审查日期：2026-12-13（全模块代码审查修复批次：`/api/admin/workspace-guards` 与媒体 MCP 配置收口管理员；评审要求修改阻断确认并关闭未完成评审请求；>80 条用例拒绝 AI 评审；协议档拒绝链路本地/元数据地址；bash 私有挂载树只暴露当前 scope；模型调用/远程执行/数据集下载增加总时限与响应上限；失败日志脱敏命令与正文；数据集来源字段不再覆盖稳定行 ID；补确认/停用/评审/沙箱/解析回归测试。契约见 API V2.93。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。本机无 Python/Docker，后端测试未运行，详见 V2.83 节。）
+>
+> 版本：V2.82 ｜ 审查日期：2026-12-13（管理设置在执行时生效：多个 Worker 在同一把事务锁里计数并领取，运行中的用例任务与页面 AI 不超过 `max_running_tasks`；用例任务按实测 token 和已有单价记账，超过 `default_max_usd` 停成 `BUDGET_EXCEEDED`；同步模型调用读取 `max_inflight_model_calls`，缺省仍是 8。用量中心仍只展示 token。契约见 API V2.92、PRD V1.90。设计 V1.30、Agent 文档 V1.7.24 不变。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。多副本内存检查点未改。）
 >
 > 版本：V2.81 ｜ 审查日期：2026-12-12（用例集确认入库或废弃后，智能体任务卡和任务详情不再继续显示生成当时的「等待确认入库」。草稿保持等待确认，超时取消等其它进度句不改写。历史行只在读取时投影，不回写生产数据。契约见 API V2.91、PRD V1.89、设计 V1.30、Agent 文档 V1.7.24。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。）
 >
@@ -223,7 +227,7 @@
 ### 1.5 运行时数据流与实现状态地图
 
 **任务状态机与 Worker 领取**（`tasks` 表 `queued→running→succeeded/failed/cancelled`）：
-- Worker 主循环（`backend/worker/app/main.py`）用 `SELECT ... FOR UPDATE SKIP LOCKED` 领取 `queued` 任务，受 `settings.max_running_tasks` 并发闸门约束（默认 3）；
+- Worker 主循环（`backend/worker/app/main.py`）在同一把 PostgreSQL 事务锁里数运行中的用例任务和页面 AI 作业，再 `SELECT ... FOR UPDATE SKIP LOCKED` 领取下一条；达到 `settings.max_running_tasks`（默认 3）就不再领。数据集导入不占这个名额。SQLite 单进程仍按先计数再领取执行；
 - `uq_tasks_active_session` 部分唯一索引在创建侧保证**同一会话内任务串行**（防止确认卡重复提交）；
 - 执行器（benchmark / testcase）自管数据库 Session，主循环只负责领取与终态兜底；**禁止跨 Session 传 ORM 对象**（会触发 `InvalidRequestError`，导致任务永久卡 `running`）。
 
@@ -832,8 +836,57 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 - API V2.91、PRD V1.89、设计 V1.30、Agent 文档 V1.7.24：同步展示口径。无新路径、字段、迁移或运行时 Skill/MCP 改动。
 - 确认卡的「实际处理范围待生成后确认」只保留到生成前。完成后展示已保存的裁剪和批次；没有摘要时说明没有明细，不编造段落。快照副本可补已保存范围，不回写事件。用例任务的 succeeded / cancelled 与用例集确认或废弃在同一事务内联动，任务卡继续用终态改写那句等待文案。
 
-## V2.82 入库后的用例入口与确认期限（2026-12-12）
+## V2.82 管理设置在执行时生效（2026-12-13）
+
+- `backend/worker/app/main.py`：领取前取得 PostgreSQL 事务级咨询锁，锁内重读 `max_running_tasks` 并计数。满员时用例任务和页面 AI 都保持排队。页面 AI 仍优先。单 Worker 一轮仍只领一条。数据集导入不占这个名额。
+- `backend/worker/app/task_budget.py`、`testcase.py`：用例任务把实测 token 写入 `usage_ledger`，费用按已有 `stress.price_per_1k_tokens`（默认 0.002）估算。累计费用大于 `default_max_usd`（默认 5）时停止并记 `BUDGET_EXCEEDED`，不落用例草稿。没有实测用量不记 0。页面 AI 没有任务行，不写这张台账。
+- `backend/api/app/llm_client.py`、`backend/shared/dispatch_config.py`：覆盖检查、补全、数据合成和黄金问答在调用时读取 `max_inflight_model_calls`。行缺失、非法或读库失败时回退 `sync_model_concurrency`（默认 8）。名额用尽仍是 429 `RATE_LIMITED`。调度页的用例并发阈值仍是 `max_running_tasks`。
+- 用量中心继续按 token 聚合，不读台账、不展示费用。不新增 REST 路径、字段或迁移。Agent 文档 V1.7.24 与多副本内存检查点不变。
+
+隔离验证：Worker 108 passed / 2 skipped（未设置 `WORKER_TEST_DATABASE_URL` 时跳过 PostgreSQL 专项）。本机临时 PostgreSQL 16 上该专项 2 passed，其中一条验证两个连接在上限为 1 时只能领走一条 testcase。API/shared 与 Worker ruff 通过。API 同步名额与覆盖/补全相关 10 passed。未跑前端 build，未跑 API/Worker 全量，未访问生产，未调用真实模型。
+
+## V2.83 全模块审查修复批次（2026-12-13）
+
+按全模块代码审查（1 P0 + 31 P1）修复第一批高优先级问题，均保持既有路径与字段：
+
+- 权限收口：`backend/api/app/routers/workspace_guards.py` 路由挂 `require_admin`；`routers/mcp.py` 的媒体 MCP 配置 GET/PUT 改 `require_admin`。普通成员返回 403 `DENIED`。
+- 评审门禁：`routers/cases.py` 在 `review_state=changes_requested` 时阻断确认；确认/废弃关闭未完成评审请求；`routers/case_reviews.py` 拒绝已确认/已废弃集合的评审结论。
+- AI 评审边界：`routers/cases.py` 与 `worker/app/case_ai.py` 对 >80 条集合返回 `VALIDATION`，避免覆盖条数小于全集导致确认永久失败。
+- LLM 端点安全：`routers/profiles.py` 保存/探测/取模/连通检查拒绝链路本地/元数据地址；`config.py` 新增 `MODEL_BLOCK_PRIVATE_ENDPOINTS`（默认 false）可收紧到全部内网/回环。`routers/profiles.py` 仅在密文确实迁移到环境文件后清空历史密文。
+- 沙箱边界：`shared/sandbox_kernel.py` 在 `workspace_root` 下建立私有挂载树，用 tmpfs 隐藏兄弟工作区并把当前 scope 绑回原路径；`runner/main.py` 传入根路径。网络档 SIGTERM 触发清理 trap，超时先 TERM 后 KILL。
+- 资源与超时：`worker/app/protocol.py` 改用 `read1` 并限制 16MB 响应体；`worker/app/dataset_import.py` 增加 120s 下载总时限、流式解析与平台保留键过滤；`api/app/remote_workspace.py` 并发排空 stdout/stderr、输出 1MB 上限、SFTP 通道超时；`harness/execution/dispatch.py` 工具失败日志只记参数长度/敏感键，`edit` 增加 20MB 前置拒绝；`harness/execution/loop_bridge.py` 为 v2 bash 补配额检查、为原生工具补超时；`routers/users.py` 用行锁串行化停用并保护最后一名 admin；`worker/app/main.py` 页面 AI 作业不再写 `current_task_id` 外键。
+- 用例与数据：`shared/casegen.py` 修复批次分组越界、保留标题前需求前言、按 `CaseIn` 上限裁剪长字段；`routers/datasets.py` 与 `worker/app/dataset_import.py` 过滤来源保留键，稳定行 ID 不再被覆盖；`routers/kb.py` 为近期失败文档继续回读引擎终态，`lightrag/adapter/engine.py` 观察窗 180s→900s。
+- 部署：`deploy/drain-agents.sh`/`deploy.sh` 在普通滚动更新后轮询 API 容器健康检查，失败不写成功基准。
+- 前端：`views/Cases.vue` 增加路由离开/刷新未保存保护并让评审回滚走统一切换入口；`views/Datasets.vue` 用请求代数防止 AI 补全跨数据集迟到写入；`stores/theme.ts` 对 localStorage 禁用环境降级。
+- 回归测试：新增 `test_admin_workspace_guards.py` 成员 403、`test_mcp_router.py` 媒体配置 403、`test_users_validation.py` 最后管理员、`test_cases_audit.py` 评审要求修改阻断、`test_casegen.py` 分组/前言/裁剪、`test_harness_secrets.py` 参数日志脱敏、`test_kernel_cancellation.py` scope 挂载参数、`test_dataset_import.py` 保留键、`test_protocol.py` 超大响应拒绝、`test_profile_schemas.py` 链路本地拒绝、`deploy/tests/test_drain_agents.py` 健康门禁顺序。
+
+验证边界：本机无 Python/Docker，后端 pytest/ruff 未运行；已用 pyright 解析全部修改 Python 文件（无语法/未定义错误）、`bash -n` 检查部署脚本、`git diff --check` 通过。前端 `npm run typecheck`、`npm run build`、单测 260/260、lint 0 error/64 条存量 warning 通过。真实 Linux 沙箱挂载、PostgreSQL 并发与部署健康门禁需在 CI/目标环境复验。
+
+第二批（同日，P2 安全/数据/性能）：
+
+- 登录：`routers/auth.py` 字典满额不再淘汰已锁定身份；未知/停用账号执行一次 bcrypt 降低枚举时间差；单 IP 登录失败审计每窗口最多 100 条。
+- 会话热路径：`harness/memory/agent_events.py` 新增 `last_turn_number` / `last_event` / `find_user_message` 定向查询；`agent/runtime.py` 的回合号与请求头恢复、`agent/loop_service.py` 的 client_message_id 去重不再全量扫描；`agent/compaction.py` 按日志序号缓存事实快照，避免每个模型 Attempt 重复 read+derive。
+- 数据正确性：`routers/search.py`、`routers/case_reviews.py`、`routers/requirements.py`、`requirement_change_service.py` 过滤软删除用例集；`routers/cases.py` 目录删除只统计未删除集合；需求按用例替换加行锁；`routers/case_reviews.py` 回滚按 `incomplete_case_fields` 重算待补全；`routers/usage.py` 成员数改为去重属主；`routers/users.py` 活动区间最多 92 天；`routers/datasets.py` 已发布版本行支持 `pending_complete` 筛选；`routers/dataset_catalog.py` 允许 `INTERNAL` 失败重试；`worker/app/dataset_import.py` 用 PostgreSQL 咨询锁串行化导入领取计数。
+- 安全：`harness/execution/mcp/media_archive.py` 归档目录走 `resolve_workspace_path` 拒绝符号链接逃逸；`harness/skills/storage.py` 头部 Hint 也执行接管校验；`harness/execution/approval.py` bash 的 always 授权按权限档隔离；`tools/seed_demo_users.py` 生产默认拒绝并改用随机口令。
+- 性能/工具：`harness/execution/dispatch.py` glob 用 `heapq.nsmallest` 只保留前 N+1 条；`tools/check_migration_heads.py` 校验 `down_revision` 父节点存在；`deploy/auto-deploy-watch.sh` 无成功标记时不再拿工作区 HEAD 当基准；`deploy/deploy.sh` GHCR 清理前缀从实际 API 镜像推导；`deploy/classify_changes.py` 修改迁移守卫时跑全量作业。
+- 前端：`api/http.ts` 新增 `users.listAll` 拉全成员、`updateSet` 支持 `expected_revision`；`views/UsageCenter.vue`、`components/search/GlobalSearch.vue`、`views/HistoricalModelCompare.vue`、`components/drawers/TraceHistoryDrawer.vue`、`components/admin/AgentProfilesPanel.vue` 增加请求代数/旧响应保护；`AgentWorkspace.vue` 输入变化后不再复用旧冻结命令。
+- 新增回归：`test_auth.py` 锁定身份不被洪泛淘汰、`test_migration_heads.py` 悬空父节点、`test_classify_changes.py` 守卫变更全量作业。
+
+第二批验证：前端 typecheck/build、单测 260/260、lint 0 error 通过；Python 经 pyright 解析无语法/未定义错误；部署脚本 `bash -n` 与 `git diff --check` 通过；后端 pytest/ruff 仍因本机无 Python/Docker 未运行。
+
+第三批（同日，P2 前端竞态与展示一致性）：
+
+- `views/Cases.vue`：需求覆盖检查按候选指纹 + 请求序号丢弃旧响应；候选改选后不再显示上一批结果。
+- `components/agent/loop/AgentWorkspace.vue`：后台能力刷新失败保留已加载 ui；切换会话清空旧错误；权限档位失败回滚、成功回写父页面；附件元数据任一失败不标记为已加载；`views/Agent.vue` 新增 `session-tier` 回写。
+- `views/Datasets.vue`：插入/复制/批量删除后统一 `renumberRows`；`DatasetAiGenDrawer.vue` 取消按钮走 `update:show`；`WorkspaceVideoViewer.vue` 下载只发一次事件。
+- `views/UserWorkspaces.vue`：新建弹窗重置远程字段与 SSH 密码；文件树按工作区跟踪，切换加载失败不再沿用上一工作区目录。
+- `components/modals/McpToolModal.vue`：把“真实在线自检”改为“工具登记检查/目录条目 JSON”，不再把读取目录宣传成工具执行成功。
+- 后端：`routers/tasks.py` 列表投影去掉 `case_source.text`（保留 `text_chars`）；`remote_workspace.py` 单层目录上限 2000；`routers/kb.py` 金标匹配扫描上限 2000 并移除未使用的 `_match_gold_qa`。
+
+第三批验证：前端 typecheck/build、单测 260/260、lint 0 error（64 条存量 warning）通过；Python 经 pyright 解析无语法/未定义错误；`bash -n` 与 `git diff --check` 通过。后端 pytest/ruff 仍未运行。
+
+## V2.84 入库后的用例入口与确认期限（2026-12-13）
 
 - `frontend/src/agent/loop/taskPresentation.ts`：用例任务在待确认、已确认和已废弃时都打开用例页。有集合 ID 时用集合深链，否则用任务深链。失败仍打开生成记录。
-- `frontend/src/views/Cases.vue`：`expires_at` 已过的草稿不再显示可编辑，确认和废弃入口关闭，文案为确认已超时。已废弃只读不再写成已入库。
-- 前端单测和浏览器回归覆盖这三条。质量 warning 继续只提示、不阻断入库；AI 评审过期仍只比较当前修订。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。
+- `frontend/src/views/Cases.vue`：`expires_at` 已过的草稿不再显示可编辑，确认和废弃入口关闭，文案为确认已超时。已废弃只读不再写成已入库。同文件保留 V2.83 的未保存离开保护，以及需求覆盖检查的候选指纹和请求序号。
+- 前端单测和浏览器回归覆盖这三条。质量 warning 继续只提示、不阻断入库；AI 评审过期仍只比较当前修订。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。本分支原先记为 V2.82 / PRD V1.90，合并时顺延为 V2.84 / PRD V1.91，避免覆盖主干已占用的并发预算（V2.82）和审查修复（V2.83）。

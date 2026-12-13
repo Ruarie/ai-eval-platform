@@ -48,3 +48,21 @@ def test_row_without_split_is_rejected_before_staging():
         _is_selected({"question": "Q", "reference": "A"}, {}, {"splits": ["test"]})
 
     assert exc_info.value.code == "VALIDATION"
+
+
+def test_reserved_source_columns_do_not_override_platform_fields():
+    """来源自带的 id/row_no/warnings 等列不能进入 extras 覆盖平台稳定字段。"""
+    row = _normalise_row(
+        {
+            "question": "Q",
+            "reference": "A",
+            "id": "source-id",
+            "row_no": 99,
+            "warnings": ["source-warning"],
+            "provenance": {"source": "unit"},
+            "difficulty": "hard",
+        },
+        1,
+        {"artifact_name": "unit"},
+    )
+    assert row.extras == {"difficulty": "hard"}

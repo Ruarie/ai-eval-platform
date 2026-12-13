@@ -6,6 +6,7 @@ from app.harness.security.secrets import (
     mask_full,
     mask_partial,
     redact,
+    redact_args_for_log,
     redact_for_log,
 )
 
@@ -104,3 +105,20 @@ def test_redact_keys_vocabulary_is_documented_set():
     """词表断言：核心五类与 authorization 头均在集合内（防误删）。"""
     for key in ("api_key", "token", "password", "secret", "cookie", "authorization"):
         assert key in REDACT_KEYS
+
+
+def test_redact_args_for_log_hides_long_text_and_secrets():
+    """工具失败日志不能带命令、文件正文、URL 或凭据原文。"""
+    logged = redact_args_for_log({
+        "command": "curl -H 'Authorization: Bearer sk-secret' https://unit.invalid",
+        "content": "x" * 5000,
+        "url": "https://unit.invalid/?token=abc",
+        "api_key": "sk-abcdef123456",
+        "nested": {"password": "p@ss", "path": "a.txt"},
+    })
+    assert logged["command"].startswith("<") and "sk-secret" not in logged["command"]
+    assert logged["content"].startswith("<")
+    assert logged["url"].startswith("<")
+    assert logged["api_key"] == "***"
+    assert logged["nested"]["password"] == "***"
+    assert logged["nested"]["path"] == "a.txt"

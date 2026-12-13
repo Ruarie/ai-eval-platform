@@ -654,11 +654,8 @@ function handleKeydown(e: KeyboardEvent): void {
 }
 
 function downloadVideo(): void {
+  // 下载统一交给父页面（记录审计/复用 currentSrc），这里不再重复创建 a 标签。
   emit('download')
-  const link = document.createElement('a')
-  link.href = currentSrc.value
-  link.download = props.fileName
-  link.click()
 }
 
 function formatTime(seconds: number): string {

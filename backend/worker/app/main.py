@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from shared.dispatch_config import DEFAULT_MAX_RUNNING_TASKS as DEFAULT_MAX_RUNNING_TASKS
 from shared.dispatch_config import max_running_tasks
+from sqlalchemy import text
 
 from .case_ai import claim_next_case_ai_job, recover_expired_case_ai_jobs, run_case_ai_job
 from .dataset_import import (
@@ -52,6 +53,10 @@ RECLAIM_SCAN_INTERVAL_S = 5.0
 RETIRE_SCAN_INTERVAL_S = 30.0
 # 数据库连续失败时指数退避上限（秒），避免故障期间日志与连接风暴。
 MAX_BACKOFF_S = 30.0
+# PostgreSQL 事务级咨询锁。计数和领取必须在这把锁里做完再提交，
+# 否则两个 Worker 会同时看到「还没满」并各领一条。
+CLAIM_CAPACITY_LOCK_KEY = 812031
+
 # 空闲退避：连续没有领到工作时，轮询间隔从 1s 逐步拉长到上限，领到任何工作立即回到 1s。
 # 空闲的每一轮都要做节点状态、调度设置、三条队列领取与运行数统计共约 7 次查询，
 # 固定 1s 轮询一天就是几十万次无用查询。上限 5s 意味着新任务最多晚 5s 被领取，
@@ -89,6 +94,64 @@ def _dispatch_paused(db) -> bool:
 def _max_running_tasks(db) -> int:
     """读取 settings.max_running_tasks 并发闸门；缺失或非法时回退默认 3。"""
     return _dispatch_settings(db)[1]
+
+
+def lock_claim_capacity(db) -> None:
+    """占住领取容量锁，直到当前事务提交或回滚。
+
+    PostgreSQL 用事务级咨询锁，两个进程不能同时数运行中的作业。
+    SQLite 不提供跨连接的等价行锁，这里不发 FOR UPDATE（SQLite 会语法错误）。
+    单 Worker 仍按「先计数、再领取」执行，多 Worker 的互斥由这把锁保证。
+    """
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"),
+            {"key": CLAIM_CAPACITY_LOCK_KEY},
+        )
+
+
+def running_workload_count(db) -> int:
+    """运行中的任务与页面 AI 作业。数据集导入不占这个名额，与原先的领取顺序一致。"""
+    running = db.query(Task).filter(Task.status == "running").count()
+    running += db.query(CaseAiJob).filter(CaseAiJob.status == "running").count()
+    return running
+
+
+def claim_bounded_work(db, worker_id: str) -> tuple[str | None, str | None]:
+    """在容量锁内计数，并最多领取一条页面 AI 作业或一条 testcase。
+
+    返回 ``(task_id, case_ai_job_id)``。达到 ``max_running_tasks`` 时两条都是 None，
+    排队记录保持 queued。页面 AI 优先于批量用例任务。锁一直持有到本次领取提交，
+    另一个 Worker 要等运行数已经包含这一条之后才能再数。
+    """
+    lock_claim_capacity(db)
+    _paused, limit = _dispatch_settings(db)
+    if running_workload_count(db) >= limit:
+        return None, None
+    # 页面上的生成、对比、评审在等结果，先于批量用例任务领取。
+    # 领到作业时该函数会提交，咨询锁随之释放；提交后的状态已是 running。
+    case_ai_job_id = claim_next_case_ai_job(db)
+    if case_ai_job_id:
+        return None, case_ai_job_id
+    if running_workload_count(db) >= limit:
+        return None, None
+    task = (
+        db.query(Task)
+        .filter(Task.status == "queued", Task.kind == "testcase")
+        .order_by(Task.created_at.asc())
+        .with_for_update(skip_locked=True)
+        .first()
+    )
+    if not task:
+        return None, None
+    task.status = "running"
+    task.started_at = datetime.now(UTC)
+    task.claimed_by_worker_id = worker_id
+    task.claim_expires_at = task.started_at + timedelta(seconds=TASK_LEASE_SECONDS)
+    task.attempt = (task.attempt or 0) + 1
+    db.commit()
+    return task.id, None
 
 
 def _run_task(task_id: str) -> None:
@@ -284,35 +347,16 @@ def loop() -> None:
                 print("[worker] restart requested, exiting", flush=True)
                 raise SystemExit(0)
             # 排空、离线或调度暂停时不领新任务；已经在执行的任务由租约心跳继续。
-            paused, max_running = _dispatch_settings(db)
+            paused = _dispatch_settings(db)[0]
             claimable = presence.allows_claim() and not paused
             if claimable:
                 import_claim = claim_next_dataset_import(db)
-            # 平台并发闸门（PRD 3.4）：running 任务达到 max_running_tasks 时
-            # 不领取新任务，queued 任务保持排队；会话内串行由 tasks 表的
-            # 部分唯一索引 uq_tasks_active_session 在创建侧保证。
+            # 平台并发闸门（PRD 3.4）：计数和领取在同一把锁里。
+            # 达到 max_running_tasks 时不领取，queued 保持排队。
+            # 会话内串行仍由 tasks 表的部分唯一索引 uq_tasks_active_session 保证。
+            # 数据集导入沿用原顺序，不占这个名额。
             if claimable and not import_claim:
-                running = db.query(Task).filter(Task.status == "running").count()
-                running += db.query(CaseAiJob).filter(CaseAiJob.status == "running").count()
-                if running < max_running:
-                    # 页面上的生成、对比、评审在等结果，先于批量用例任务领取。
-                    case_ai_job_id = claim_next_case_ai_job(db)
-                if running < max_running and not case_ai_job_id:
-                    task = (
-                        db.query(Task)
-                        .filter(Task.status == "queued", Task.kind == "testcase")
-                        .order_by(Task.created_at.asc())
-                        .with_for_update(skip_locked=True)
-                        .first()
-                    )
-                    if task:
-                        task.status = "running"
-                        task.started_at = datetime.now(UTC)
-                        task.claimed_by_worker_id = worker_id
-                        task.claim_expires_at = task.started_at + timedelta(seconds=TASK_LEASE_SECONDS)
-                        task.attempt = (task.attempt or 0) + 1
-                        db.commit()
-                        task_id = task.id
+                task_id, case_ai_job_id = claim_bounded_work(db, worker_id)
             error_streak = 0
         except Exception:
             error_streak += 1
@@ -334,7 +378,10 @@ def loop() -> None:
             finally:
                 presence.set_activity(busy=False, task_id=None)
         elif case_ai_job_id:
-            presence.set_activity(busy=True, task_id=case_ai_job_id)
+            # 页面 AI 作业不是 tasks 行，不能写入 dispatch_workers.current_task_id
+            # （该列有指向 tasks.id 的外键）；写作业 ID 会让 PostgreSQL 心跳提交
+            # 失败并把健康节点显示为离线。活动状态只保留 busy。
+            presence.set_activity(busy=True, task_id=None)
             try:
                 run_case_ai_job(case_ai_job_id)
             except Exception:

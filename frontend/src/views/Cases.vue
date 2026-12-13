@@ -1005,7 +1005,7 @@
 <script setup lang="ts">
 import { copyText } from '../utils/clipboard'
 import { ref, computed, reactive, onMounted, onUnmounted, watch, nextTick } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { useMessage, useDialog, type DropdownOption } from 'naive-ui'
 import { api } from '../api/http'
 import type { CaseSet, TestCase, TestCaseInput, TestCaseCheck, CaseAiJobDetail, CaseCompareResult, CaseCoverageResult, CaseGenerateInput, CaseGenerationScope, ColumnSchemaItem, Profile, TaskStatus } from '../api/types'
@@ -2439,6 +2439,8 @@ const aiGen = ref({
   compareRight: null as string | null,
   comparison: null as CaseCompareResult | null,
 })
+// 覆盖检查请求序号：连续检查或候选改选时只接受最后一次响应。
+let coverageSeq = 0
 
 const compareProfiles = ref<Profile[]>([])
 const DIMENSION_LABELS: Record<string, string> = {
@@ -2923,7 +2925,9 @@ function onRequirementLinked(baselineId: string, setId: string): void {
 /** 评审工作台回滚后会新建草稿；重新拉列表并选中新集合。 */
 async function onReviewRestored(caseSetId: string): Promise<void> {
   await loadCaseSets()
-  await selectCaseSet(caseSetId)
+  // 必须走统一的切换入口：回滚会换集合，若当前表格有未保存编辑，
+  // 直接 selectCaseSet 会在 loadCases 里清空编辑且不给任何提示。
+  requestSelectCaseSet(caseSetId)
 }
 
 /** 需求覆盖自检：独立请求，只提示未覆盖的功能点，不修改候选内容。 */
@@ -2937,9 +2941,14 @@ async function runCoverageCheck() {
   }
   state.coverageLoading = true
   state.coverage = null
+  const seq = ++coverageSeq
   const input = state.candidateInput || sourcePayload()
+  // 覆盖结果必须对应当前勾选批次；检查期间候选被替换/改选时丢弃旧响应。
+  const fingerprint = selected
+    .map(candidate => [candidate.name.trim(), candidate.strategy, candidate.module, candidate.feature_point].join('|'))
+    .join('\n')
   try {
-    state.coverage = await api.cases.checkCoverage({
+    const result = await api.cases.checkCoverage({
       source_text: input.source_text,
       ...(input.source_doc_id ? { source_doc_id: input.source_doc_id } : {}),
       cases: selected.map(candidate => ({
@@ -2949,10 +2958,20 @@ async function runCoverageCheck() {
         feature_point: candidate.feature_point,
       })),
     })
+    const current = state.candidates
+      .filter(candidate => candidate.selected && candidate.name.trim())
+      .map(candidate => [candidate.name.trim(), candidate.strategy, candidate.module, candidate.feature_point].join('|'))
+      .join('\n')
+    if (fingerprint !== current) return
+    state.coverage = result
   } catch (err: unknown) {
+    if (seq !== coverageSeq || fingerprint !== state.candidates
+      .filter(candidate => candidate.selected && candidate.name.trim())
+      .map(candidate => [candidate.name.trim(), candidate.strategy, candidate.module, candidate.feature_point].join('|'))
+      .join('\n')) return
     message.error(getErrorMessage(err, '需求覆盖检查失败'))
   } finally {
-    state.coverageLoading = false
+    if (seq === coverageSeq) state.coverageLoading = false
   }
 }
 
@@ -3116,16 +3135,50 @@ function onGlobalKeydown(e: KeyboardEvent) {
   }
 }
 
+/** 浏览器刷新/关闭时提示未保存修改，避免整页刷新静默丢失编辑。 */
+function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (!hasUnsavedChanges.value) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+onBeforeRouteLeave(async () => {
+  if (!hasUnsavedChanges.value) return true
+  if (savingCases.value) {
+    message.warning('正在保存，请稍候再离开')
+    return false
+  }
+  return await new Promise<boolean>((resolve) => {
+    dialog.warning({
+      title: '存在未保存的用例修改',
+      content: '离开本页会丢失尚未保存的编辑；可先保存，或留在本页继续处理。',
+      positiveText: '保存并离开',
+      negativeText: '留在本页',
+      onPositiveClick: async () => {
+        const saved = await persistCases()
+        if (!saved || hasUnsavedChanges.value) return false
+        resolve(true)
+        return true
+      },
+      onNegativeClick: () => resolve(false),
+      onClose: () => resolve(false),
+      onMaskClick: () => resolve(false),
+    })
+  })
+})
+
 onMounted(() => {
   void loadCaseSets()
   if (route.query.generate === '1') openAiGenDrawer()
   window.addEventListener('keydown', onGlobalKeydown)
+  window.addEventListener('beforeunload', onBeforeUnload)
 })
 
 onUnmounted(() => {
   loadVersion++
   supplementRun?.abort()
   window.removeEventListener('keydown', onGlobalKeydown)
+  window.removeEventListener('beforeunload', onBeforeUnload)
   // 拖拽中离开页面时 mouseup 不会到达：主动解绑，避免 window 监听泄漏。
   stopTreeResize?.()
 })

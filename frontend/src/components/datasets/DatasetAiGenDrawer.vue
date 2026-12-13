@@ -144,7 +144,7 @@
               <n-button v-if="aiGen.step === 2" @click="aiGen.step = 1">← 返回调整参数</n-button>
               <span v-else></span>
               <div class="row" style="gap: 8px">
-                <n-button @click="aiGen.show = false">取消</n-button>
+                <n-button @click="emit('update:show', false)">取消</n-button>
                 <n-button v-if="aiGen.step === 1" type="primary" :loading="aiGen.generating" @click="runAiGenerate">
                   {{ aiGen.generating ? '正在推理合成中…' : '生成候选样本 →' }}
                 </n-button>

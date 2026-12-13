@@ -51,7 +51,9 @@ _MAX_TOMBSTONES = 2000
 # 「引擎在处理、但本进程没有对应任务」的观察窗口：重启后 LightRAG 会从
 # doc_status 恢复未完成的抽取，此刻本地任务表是空的，立刻判 failed 会把
 # 正在恢复的文档误报成失败；超过该窗口仍无进展才认定中断残留。
-_STALE_GRACE_S = 180.0
+# 必须长于引擎单次 LLM 抽取超时（LIGHTRAG_LLM_TIMEOUT_SECONDS 默认 600s），
+# 否则恢复中的长文档会在 180s 就被误报 failed。
+_STALE_GRACE_S = 900.0
 
 
 def _placeholder_key(api_key: str) -> str:

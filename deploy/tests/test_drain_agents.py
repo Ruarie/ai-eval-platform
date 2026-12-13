@@ -132,3 +132,14 @@ echo deployed >> "$TEST_ROOT/actions"
         self.assertLess(script.index("\ndrain_agent_turns\n"), script.index("docker compose up"))
         self.assertLess(script.index("\ndrain_agent_turns\n"), script.index("docker compose stop"))
         self.assertLess(script.index("\nverify_bootstrap_api\n"), script.index('mv -f "$MARKER_NEXT"'))
+
+    def test_deployed_api_health_precedes_success_marker(self):
+        """普通滚动更新也要在 API 健康后写成功基准，崩溃循环不能冒充成功。"""
+        script = (ROOT / "deploy/deploy.sh").read_text(encoding="utf-8")
+        self.assertIn("\nverify_deployed_api_health\n", script)
+        self.assertLess(
+            script.index("\nverify_deployed_api_health\n"),
+            script.index('mv -f "$MARKER_NEXT"'),
+        )
+        drain = (ROOT / "deploy/drain-agents.sh").read_text(encoding="utf-8")
+        self.assertIn("verify_deployed_api_health()", drain)

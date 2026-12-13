@@ -392,14 +392,19 @@ function truncate(text: string, len: number): string {
 }
 
 /** 只读取已有 benchmark 任务及报告，不再从该页创建评测。 */
+let taskRequestId = 0
+
 async function openHistoricalTask() {
   const id = historyTaskId.value.trim()
   if (!id) {
     message.warning('请输入历史任务 ID')
     return
   }
+  const requestId = ++taskRequestId
+  stopPolling()
   try {
     const existing = await api.tasks.get(id)
+    if (requestId !== taskRequestId) return
     if (existing.kind !== 'benchmark') {
       message.warning('该任务不是模型对比评测，请在用例页的生成记录中查看')
       return
@@ -449,11 +454,16 @@ function stopPolling() {
 }
 
 async function loadResult() {
-  if (!task.value?.report_id) return
+  const reportId = task.value?.report_id
+  if (!reportId) return
   try {
-    report.value = await api.reports.get(task.value.report_id)
+    const loaded = await api.reports.get(reportId)
+    // 任务在报告加载期间被切换时，旧报告不得覆盖新任务。
+    if (task.value?.report_id !== reportId) return
+    report.value = loaded
     await loadSamples('all')
   } catch (e: unknown) {
+    if (task.value?.report_id !== reportId) return
     message.error(getErrorMessage(e, '加载报告失败'))
   }
 }

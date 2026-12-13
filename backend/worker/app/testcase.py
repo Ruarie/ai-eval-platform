@@ -44,6 +44,7 @@ from shared.casegen import (
     MODEL_RESERVED_KEYS,
     SOURCE_MAX_CHARS,
     TARGET_COUNT,
+    clip_case_fields,
     clip_source,
     incomplete_case_fields,
     plan_generation_batches,
@@ -68,6 +69,7 @@ from .models import (
 )
 from .profile_env import profile_connection, read_profile_env
 from .protocol import call_protocol
+from .task_budget import budget_exceeded, format_usd, record_model_usage
 from .task_state import claim_running_task_for_terminal_write, is_cancelled, is_lease_lost
 
 logger = logging.getLogger("worker.testcase")
@@ -141,6 +143,9 @@ def _to_case_items(case_set_id: str, cases: list[dict]) -> list[CaseItem]:
     # 与 API 保存口径一致：模型只能提供业务扩展列，不能覆盖数据库身份和状态。
     items: list[CaseItem] = []
     for index, case in enumerate(cases):
+        # 与 API CaseIn 的字段上限对齐：解析路径之外的调用也不能把超长
+        # feature_point/test_type 落库，否则整表保存会 400。
+        case = clip_case_fields(case)
         extras = {k: v for k, v in case.items() if k not in fixed | MODEL_RESERVED_KEYS}
         name = str(case.get("name") or "")
         expected = str(case.get("expected") or "")
@@ -301,10 +306,15 @@ def run_testcase(task_id: str) -> None:
 
         budget_s = TOTAL_GENERATION_BUDGET_S
         lease_lost = False
+        budget_hit = False
+        budget_limit = 0.0
+        ledger_profile_id = str(getattr(profile, "id", "") or "unknown")
 
         def should_stop() -> bool:
-            """批次间检查取消与租约；只在主线程调用，可以安全使用本任务的会话。"""
+            """批次间检查取消、租约和美元预算；只在主线程调用，可以安全使用会话。"""
             nonlocal lease_lost
+            if budget_hit:
+                return True
             if is_lease_lost(task_id):
                 # 租约丢失说明任务已被其它节点接管：继续调用只会白烧 token，
                 # 且结果无法落库（终止写入会拿不到任务行）。
@@ -313,6 +323,18 @@ def run_testcase(task_id: str) -> None:
             return is_cancelled(db, task_id)
 
         def on_batch(outcome, result) -> None:
+            nonlocal budget_hit, budget_limit
+            recorded = record_model_usage(
+                db, task_id, ledger_profile_id, result.usage, available=result.usage_available,
+            )
+            if recorded is not None:
+                cost, budget_limit = recorded
+                if budget_exceeded(cost, budget_limit):
+                    budget_hit = True
+                    logger.info(
+                        "testcase task %s budget exceeded cost=%s limit=%s",
+                        task_id, format_usd(cost), format_usd(budget_limit),
+                    )
             if result.code:
                 logger.warning("testcase batch %s failed: %s", result.title, result.code)
                 return
@@ -342,6 +364,14 @@ def run_testcase(task_id: str) -> None:
             on_batch=on_batch,
             batches=plan,
         )
+        if budget_hit:
+            # 已生成的候选还没落库。超限整单停止，不把半成品当成可审核草稿。
+            if not lease_lost and not is_cancelled(db, task_id):
+                _fail(
+                    db, task, "BUDGET_EXCEEDED",
+                    f"累计估算费用已超过任务预算上限 {format_usd(budget_limit)} 美元，已停止生成",
+                )
+            return
         if outcome.stopped:
             logger.info(
                 "testcase task %s stopped (%s) after %d/%d batches (collected=%d)",

@@ -114,9 +114,31 @@ def _alias(value: str, aliases: dict[str, str]) -> str:
     return aliases.get(key) or aliases.get(key.lower()) or key
 
 
+# 与 API CaseIn 的定长字段上限保持一致。模型输出偶尔超过这些长度，
+# 若不在生成/采纳时收敛，整表保存会被 Pydantic 一次拒绝（400），
+# 用户无法编辑该草稿。
+CASE_FIELD_LIMITS: dict[str, int] = {
+    "name": 200,
+    "module": 100,
+    "submodule": 100,
+    "feature_point": 100,
+    "test_type": 64,
+}
+
+
+def clip_case_fields(item: dict) -> dict:
+    """按保存契约裁剪模型输出的定长字段，避免单条超长导致整单保存失败。"""
+    clipped = dict(item)
+    for key, limit in CASE_FIELD_LIMITS.items():
+        value = clipped.get(key)
+        if isinstance(value, str) and len(value) > limit:
+            clipped[key] = value[:limit]
+    return clipped
+
+
 def normalize_case(item: dict) -> dict:
     """把模型输出的策略/优先级别名收敛到平台枚举，并把步骤整理成可执行编号。"""
-    normalized = dict(item)
+    normalized = clip_case_fields(dict(item))
     strategy = _alias(str(item.get("strategy") or ""), STRATEGY_ALIASES)
     normalized["strategy"] = strategy
     if item.get("priority") is not None:
@@ -307,6 +329,14 @@ def split_sections(
         ]
 
     sections: list[dict] = []
+    # 第一个标题之前的正文常包含需求表或 FR 条目；旧实现直接从 picked[0] 开始
+    # 切片，前置内容永远不会进入任何生成批次。这里把非空前言作为独立小节
+    # 保留（heading=False，不把“需求前言”当成模块名）。
+    preamble = text[: picked[0][0]].strip()
+    if preamble:
+        for part_index, part in enumerate(_split_long(preamble, max_chars)):
+            suffix = f"（{part_index + 1}）" if part_index else ""
+            sections.append({"title": f"需求前言{suffix}", "text": part, "heading": False})
     for index, (start_at, level) in enumerate(picked):
         # 结束位置必须停在"同级或更高级"的下一个标题：否则 4.8 会把后面的
         # 「5. LangGraph 技术方案」一起吞掉，生成出一堆技术实现类用例。
@@ -341,8 +371,13 @@ def split_count(total: int, size: int) -> list[int]:
 
 
 def _partition(items: list[str], parts: int) -> list[list[str]]:
-    """把条目按原顺序切成 ``parts`` 组连续片段（相邻规则多属同一功能域）。"""
-    sizes = split_count(len(items), -(-len(items) // parts))
+    """把条目按原顺序切成恰好 ``parts`` 组连续片段（相邻规则多属同一功能域）。"""
+    if parts <= 0:
+        return []
+    # 直接均分，保证组数恰好等于批次数；旧实现用 split_count 计算，条目数
+    # 不能整除时可能少一组，plan_generation_batches 的 groups[index] 会越界。
+    base, extra = divmod(len(items), parts)
+    sizes = [base + 1 if index < extra else base for index in range(parts)]
     groups: list[list[str]] = []
     start = 0
     for size in sizes:

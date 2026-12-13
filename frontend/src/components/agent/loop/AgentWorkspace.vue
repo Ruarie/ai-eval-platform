@@ -436,6 +436,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   /** 首条消息推导出会话标题：会话列表归父页面所有，由父页面更新。 */
   'session-title': [sessionId: string, title: string]
+  /** 权限档位更新成功后回写父页面，避免切走再回来显示旧档位。 */
+  'session-tier': [sessionId: string, tier: string | null]
 }>()
 const auth = useAuthStore(), tab = ref('chat')
 const message = useMessage()
@@ -455,13 +457,18 @@ const creatingWorkspace = ref(false)
 const sessionTier = ref<string>('')
 watch(() => props.session?.permission_tier, (value) => { sessionTier.value = value || '' }, { immediate: true })
 async function handleTierChange(value: string) {
+  const previous = sessionTier.value
   sessionTier.value = value || ''
   if (!props.sessionId) return
   const tier = (value || null) as 'tier1' | 'tier2' | 'tier3' | null
   try {
-    await api.sessions.updatePermissionTier(props.sessionId, tier)
+    const updated = await api.sessions.updatePermissionTier(props.sessionId, tier)
+    sessionTier.value = updated.permission_tier || ''
+    emit('session-tier', props.sessionId, updated.permission_tier || null)
     message.success('本会话权限档位已更新')
   } catch (err: unknown) {
+    // 保存失败时回到服务端仍生效的旧档位，不能只改本地显示。
+    sessionTier.value = previous
     message.error(getErrorMessage(err, '权限档位更新失败'))
   }
 }
@@ -677,7 +684,11 @@ const uiRefresh = createAgentUiRefresh(
     }
     if (!data.permissions.interactions && state.value) for (const i of Object.values(state.value.interactions)) { delete i.nonce; delete i.spec_hash; i.restricted = true }
   },
-  () => { ui.value = null; error.value = '读取会话能力失败，请确认权限和服务状态' },
+  () => {
+    // 后台刷新失败时保留已加载的 ui，避免发送/模型选择被临时清空；
+    // 只有首次加载失败才展示整块错误态。
+    if (!ui.value) error.value = '读取会话能力失败，请确认权限和服务状态'
+  },
 )
 function refreshUi() { if (!auth.user) return Promise.resolve(); return uiRefresh.refresh(auth.user.id, props.sessionId) }
 function refreshUiOnFocus() { return uiRefresh.refresh(auth.user?.id || '', props.sessionId, true) }
@@ -715,7 +726,7 @@ function selectAgent(id: string) {
   selectedAgentId.value = agent.id
   try { localStorage.setItem(`agent-expert:${auth.user?.id}`, agent.id) } catch { /* 本地存储不可用不影响发送。 */ }
 }
-watch([() => props.sessionId, () => auth.user?.id], ([newSid]) => { ui.value = null; attachments.value = {}; shown.value = 80; tab.value='chat'; props.store.focus(props.sessionId, props.session?.active_task?.id)
+watch([() => props.sessionId, () => auth.user?.id], ([newSid]) => { ui.value = null; error.value = ''; attachments.value = {}; shown.value = 80; tab.value='chat'; props.store.focus(props.sessionId, props.session?.active_task?.id)
   // 退出登录时身份已清空：不再发起会话能力与工作区请求，避免登出瞬间的 401 噪声。
   if (!auth.user) return
   void refreshUi(); if (!newSid) void loadWorkspaces(true) }, { immediate: true })
@@ -930,6 +941,17 @@ async function submit(override?: { content: string; attachmentRefs: string[] }) 
       }
     }
     const client=props.store.open(sid, preparedTicket)
+    // 上次未确认的冻结命令只在输入完全相同时复用；用户改了正文/附件/模型后
+    // 必须生成新请求，不能把旧命令悄悄重发。
+    if (source.pending) {
+      const frozen = source.pending.data as Record<string, unknown>
+      if (frozen.content !== content
+        || JSON.stringify(frozen.attachment_refs) !== JSON.stringify(refs)
+        || frozen.profile_id !== profile.id
+        || frozen.reasoning_effort !== selectedEffort) {
+        delete source.pending
+      }
+    }
     source.pending ??= client.command('turn.submit',{client_message_id:createRequestId(),content,attachment_refs:refs,profile_id:profile.id,reasoning_effort:selectedEffort,agent_id:selectedAgent.value?.id})
     // 只有首次订阅完成后才发送；超时取消等待，不能在以后重连时偷偷补发。
     if (!props.store.sessions[sid].ready) await new Promise<void>((resolve, reject) => {
@@ -966,9 +988,11 @@ async function hydrateAttachments() {
   const sid=props.sessionId
   for(const row of rows.value.filter(r=>r.role==='user' && r.attachment_refs?.length)){
     if(attachments.value[row.key])continue
-    attachments.value[row.key]=[]
     const values=await Promise.all((row.attachment_refs as any[]).map(async item=>{const id=typeof item==='string'?item:item.file_id;try{const {data}=await http.get(`/api/files/${encodeURIComponent(id)}`);return {file_id:id,filename:data.filename,size:data.size,content_type:data.content_type,content_url:`/api/files/${encodeURIComponent(id)}/content`} as AttachmentReference}catch{return null}}))
-    if(sid===props.sessionId)attachments.value[row.key]=values.filter((v):v is AttachmentReference=>v!==null)
+    if(sid!==props.sessionId)return
+    // 任一附件失败都不标记为“已加载”，下次游标变化时仍会重试；避免永久空列表。
+    if(values.some(value=>value===null))continue
+    attachments.value[row.key]=values as AttachmentReference[]
   }
 }
 </script>

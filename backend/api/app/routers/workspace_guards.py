@@ -27,12 +27,18 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..deps import get_current_user
+from ..deps import get_current_user, require_admin
 from ..errors import AppError, ErrorCode
 from ..models import AuditLog, User, WorkspaceExecutionGuard
 from ..schemas import ApiModel, OrmOut
 
-router = APIRouter(prefix="/api/admin/workspace-guards", tags=["admin"])
+# /api/admin/* 统一收口管理员：隔离记录含工作区绝对路径与派发证据，
+# 解除隔离会放行同一 scope 的新执行，不能由普通成员读取或操作。
+router = APIRouter(
+    prefix="/api/admin/workspace-guards",
+    tags=["admin"],
+    dependencies=[Depends(require_admin)],
+)
 
 # 与 SessionLog._append 的 guard 注册表锁一致：解除与新派发在同一把锁下串行。
 _GUARD_LOCK_SQL = "SELECT pg_advisory_xact_lock(721904)"

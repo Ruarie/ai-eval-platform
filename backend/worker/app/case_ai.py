@@ -293,6 +293,13 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str) -> dict[str,
     )
     if not items:
         raise PreviewError("VALIDATION", "用例集为空，没有可评审的内容")
+    if len(items) > MAX_COUNT:
+        # 与 API 入队校验一致：单次评审只覆盖前 MAX_COUNT 条，若允许继续，
+        # 结果的 case_count 永远小于集合条数，入库门禁会永久卡死。
+        raise PreviewError(
+            "VALIDATION",
+            f"AI 评审最多覆盖 {MAX_COUNT} 条用例，当前 {len(items)} 条；请拆分为更小的用例集后重试",
+        )
     source_text = str(payload.get("source_text") or "").strip()
     source_truncated = bool(payload.get("source_truncated"))
     if not source_text:

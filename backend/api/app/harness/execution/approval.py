@@ -20,7 +20,7 @@ class ApprovalBroker:
     def __init__(self) -> None:
         """授权只驻留当前进程，关闭 Runtime 时必须 clear_session。"""
         self._gates: dict[str, ApprovalGate] = {}
-        self._always_allowed: dict[str, set[tuple[str, str]]] = {}
+        self._always_allowed: dict[str, set[tuple[str, str, str]]] = {}
 
     def register(self, session_id: str, gate: ApprovalGate) -> None:
         """注册已校验身份的控制通道；替换控制器同时废除旧临时授权。"""
@@ -37,13 +37,19 @@ class ApprovalBroker:
         """取得当前会话的审批等待接口。"""
         return self._gates.get(session_id)
 
-    def allow_always(self, session_id: str, tool_name: str, scope: str = "") -> None:
-        """授权仅对同一用户、工作区、模式及运行生命周期有效。"""
-        self._always_allowed.setdefault(session_id, set()).add((tool_name, scope))
+    def allow_always(
+        self, session_id: str, tool_name: str, scope: str = "", permission_tier: str = ""
+    ) -> None:
+        """授权仅对同一用户、工作区、模式、权限档与运行生命周期有效。"""
+        self._always_allowed.setdefault(session_id, set()).add(
+            (tool_name, scope, permission_tier)
+        )
 
-    def is_always_allowed(self, session_id: str, tool_name: str, scope: str = "") -> bool:
-        """普通授权不能替代平台 ACL、升档或业务确认。"""
-        return (tool_name, scope) in self._always_allowed.get(session_id, set())
+    def is_always_allowed(
+        self, session_id: str, tool_name: str, scope: str = "", permission_tier: str = ""
+    ) -> bool:
+        """普通授权不能替代平台 ACL、升档或业务确认；bash 还按权限档隔离。"""
+        return (tool_name, scope, permission_tier) in self._always_allowed.get(session_id, set())
 
     def clear_session(self, session_id: str) -> None:
         """关闭运行时，清除控制通道和会话临时授权。"""
@@ -85,7 +91,10 @@ async def request_approval(
         emit({"kind": kind.replace("/", "_"), "seq": event["seq"],
               "event_ts": event["ts"], "record_type": event["type"], **base, **payload})
 
-    if approval_broker.is_always_allowed(routing_id, call["name"], scope):
+    # bash 的“总是允许”按权限档隔离：低档普通命令的授权不能顺带放行
+    # 高档破坏级命令；其它工具保持既有 scope 语义。
+    always_tier = permission_tier if call["name"] == "bash" else ""
+    if approval_broker.is_always_allowed(routing_id, call["name"], scope, always_tier):
         record("approval/decided", {"outcome": "always", "source_outcome": "allowed-always", "implicit": True})
         return "always"
     record("approval/asked", {"args": call["args"]})
@@ -107,5 +116,5 @@ async def request_approval(
     outcome, source_outcome = outcomes.get(decision, ("deny", "invalid"))
     record("approval/decided", {"outcome": outcome, "source_outcome": source_outcome})
     if decision == "always":
-        approval_broker.allow_always(routing_id, call["name"], scope)
+        approval_broker.allow_always(routing_id, call["name"], scope, always_tier)
     return decision

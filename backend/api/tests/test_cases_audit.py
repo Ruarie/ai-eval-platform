@@ -26,6 +26,7 @@ from app.models import (
     CaseAiJob,
     CaseFolder,
     CaseItem,
+    CaseReviewRequest,
     CaseReviewRun,
     CaseSet,
     Dataset,
@@ -58,7 +59,8 @@ def cases_db():
     """仅在内存库复制相关 DDL；保留 ORM 行为与事务，适配 JSONB 和自增主键。"""
     metadata = MetaData()
     pending = [model.__table__ for model in (
-        User, CaseFolder, CaseSet, CaseItem, CaseAiJob, CaseReviewRun, Task, TaskEvent, Dataset, DatasetRow, StoredFile, AuditLog,
+        User, CaseFolder, CaseSet, CaseItem, CaseAiJob, CaseReviewRun, CaseReviewRequest,
+        Task, TaskEvent, Dataset, DatasetRow, StoredFile, AuditLog,
     )]
     while pending:
         table = pending.pop()
@@ -119,6 +121,20 @@ def quality_draft(cases_db, monkeypatch):
     monkeypatch.setattr(routes, "create_version", lambda *args, **kwargs: None)
     monkeypatch.setattr(routes, "materialize_case_set", lambda *args, **kwargs: None)
     return cases_db
+
+
+def test_confirm_blocks_changes_requested_review(quality_draft):
+    """评审人要求修改后，作者不能直接确认入库并覆盖评审结论。"""
+    db = quality_draft
+    db.get(CaseSet, "set").review_state = "changes_requested"
+    db.commit()
+    with pytest.raises(AppError) as error:
+        routes.confirm_case_set(
+            "set", CaseConfirmIn(ok=True, expected_revision=0), _request(), db, _actor()
+        )
+    assert error.value.code == ErrorCode.VALIDATION
+    assert "评审要求修改" in error.value.message
+    assert db.get(CaseSet, "set").status == "generated"
 
 
 @pytest.mark.parametrize("field,value", [("name", " "), ("steps", ""), ("expected", " "), ("test_type", "待澄清")])

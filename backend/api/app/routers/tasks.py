@@ -39,12 +39,13 @@ def _creator_name_map(db: Session, rows: list[Task]) -> dict[str, str]:
     return {user.id: user.username for user in users if user is not None}
 
 
-def _task_out(task: Task, creator_names: dict[str, str] | None = None) -> dict:
+def _task_out(task: Task, creator_names: dict[str, str] | None = None, *, for_list: bool = False) -> dict:
     """将任务 ORM 对象统一转换为前端需要的公开字段。
 
     同步把 config 快照中的 dataset_id/kb_id 提升为顶层引用（API §3.10 列表
     item 契约），列表页无需解包 config 即可展示数据集 / 知识库归属；
     creator_name 由路由层传入的账号名映射回填，避免前端展示裸用户 ID。
+    列表投影去掉 `case_source.text`（最大 1MB），只保留字符数，避免轮询放大。
     """
     payload = TaskOut.model_validate(task).model_dump(mode="json")
     if creator_names is not None:
@@ -53,6 +54,15 @@ def _task_out(task: Task, creator_names: dict[str, str] | None = None) -> dict:
     if isinstance(config, dict):
         payload["dataset_id"] = config.get("dataset_id")
         payload["kb_id"] = config.get("kb_id")
+        if for_list:
+            projected = dict(config)
+            source = projected.get("case_source")
+            if isinstance(source, dict) and "text" in source:
+                source = dict(source)
+                text = source.pop("text")
+                source["text_chars"] = len(str(text or ""))
+                projected["case_source"] = source
+            payload["config"] = projected
     # 用例集归属只在 result 快照里；提升为顶层字段供列表与 Agent 工具直接取用
     # （API §3.10 的 task.status 口径），避免调用方再解包 result。
     result = task.result if isinstance(task.result, dict) else {}
@@ -192,7 +202,7 @@ def list_tasks(
     total = query.with_entities(func.count(Task.id)).scalar() or 0
     rows = query.order_by(Task.created_at.desc()).offset(offset).limit(limit).all()
     creator_names = _creator_name_map(db, rows)
-    return {"items": [_task_out(row, creator_names) for row in rows], "total": total}
+    return {"items": [_task_out(row, creator_names, for_list=True) for row in rows], "total": total}
 
 
 @router.get("/summary")

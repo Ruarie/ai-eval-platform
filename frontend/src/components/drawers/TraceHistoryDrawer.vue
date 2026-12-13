@@ -96,12 +96,19 @@ const detailLoading = ref(false)
 const error = ref('')
 const detailError = ref('')
 
+let loadRequestId = 0
+let turnRequestId = 0
+
 async function load(): Promise<void> {
   if (!props.sessionId) return
+  const requestId = ++loadRequestId
+  turnRequestId += 1
   loading.value = true
   error.value = ''
   try {
-    turns.value = await api.traces.turns(props.sessionId, 30)
+    const loaded = await api.traces.turns(props.sessionId, 30)
+    if (requestId !== loadRequestId) return
+    turns.value = loaded
     if (turns.value.length) {
       await selectTurn(activeTurn.value && turns.value.some((t) => t.turn === activeTurn.value) ? activeTurn.value : turns.value[0].turn)
     } else {
@@ -109,25 +116,31 @@ async function load(): Promise<void> {
       detail.value = null
     }
   } catch (err: unknown) {
+    if (requestId !== loadRequestId) return
     turns.value = []
     error.value = getErrorMessage(err, '加载历史轨迹失败')
   } finally {
-    loading.value = false
+    if (requestId === loadRequestId) loading.value = false
   }
 }
 
 async function selectTurn(turn: number): Promise<void> {
   if (!props.sessionId || !turn) return
+  const requestId = ++turnRequestId
+  const sessionId = props.sessionId
   activeTurn.value = turn
   detailLoading.value = true
   detailError.value = ''
   try {
-    detail.value = await api.traces.turn(props.sessionId, turn)
+    const loaded = await api.traces.turn(sessionId, turn)
+    if (requestId !== turnRequestId || sessionId !== props.sessionId) return
+    detail.value = loaded
   } catch (err: unknown) {
+    if (requestId !== turnRequestId || sessionId !== props.sessionId) return
     detail.value = null
     detailError.value = getErrorMessage(err, '加载回合轨迹失败')
   } finally {
-    detailLoading.value = false
+    if (requestId === turnRequestId) detailLoading.value = false
   }
 }
 

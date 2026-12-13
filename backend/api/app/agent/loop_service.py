@@ -339,14 +339,21 @@ class LoopService:
     async def _submit_owned(self, entry: _Entry, actor_id: str, connection_id: str, command) -> CommandReceipt:
         """构造已授权依赖后原子提交输入，重复 client_message_id 不会创建新回合。"""
         data = command.data
-        for event in entry.log.read():
-            if event["type"] != "user/message" or event["data"].get("client_message_id") != data["client_message_id"]:
-                continue
-            previous = event["data"]
-            context = event.get("extensions", {})
+        client_message_id = data.get("client_message_id")
+        find_user_message = getattr(entry.log, "find_user_message", None)
+        if callable(find_user_message):
+            previous = find_user_message(client_message_id) if client_message_id else None
+        else:
+            previous = next((
+                event for event in entry.log.read()
+                if event["type"] == "user/message"
+                and event["data"].get("client_message_id") == client_message_id
+            ), None)
+        if previous is not None:
+            context = previous.get("extensions", {})
             if context.get("actor_id") != actor_id or context.get("input_fingerprint") != command.fingerprint:
                 raise AppError(ErrorCode.CONCURRENCY, "client_message_id 已被其他输入使用")
-            turn = previous["turn"]
+            turn = previous["data"]["turn"]
             receipt = {"fingerprint": command.fingerprint, "data": {"accepted": True, "turn": turn, "turn_id": f"{command.session_id}:{turn}", "client_message_id": data["client_message_id"]}, "correlation": {"turn": turn}}
             entry.log.record_command(actor_id, command.request_id, receipt)
             return self._receipt(receipt, command.fingerprint)

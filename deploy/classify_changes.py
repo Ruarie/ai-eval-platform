@@ -17,7 +17,11 @@ import sys
 from collections.abc import Iterable
 
 # 改了这些路径就当成「配置面」，四个作业全开。
-CONFIG_PATTERNS = (".github/", "deploy/classify_changes.py")
+CONFIG_PATTERNS = (
+    ".github/",
+    "deploy/classify_changes.py",
+    "tools/check_migration_heads.py",
+)
 
 
 def classify(paths: Iterable[str]) -> dict[str, bool]:

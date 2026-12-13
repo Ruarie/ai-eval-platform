@@ -5,6 +5,29 @@ import pytest
 from app import protocol
 
 
+def test_post_json_rejects_oversized_response(monkeypatch):
+    """超大响应必须在读入内存前被拒绝，避免打爆 Worker 容器。"""
+    class _Response:
+        def __init__(self) -> None:
+            self.sent = False
+
+        def read1(self, _size: int) -> bytes:
+            if self.sent:
+                return b""
+            self.sent = True
+            return b"x" * (protocol._MAX_RESPONSE_BYTES + 1)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    monkeypatch.setattr(protocol, "urlopen", lambda _request, timeout: _Response())
+    with pytest.raises(protocol.ProtocolCallError, match="响应体超过上限"):
+        protocol._post_json("https://unit.invalid", {}, {}, 5)
+
+
 def test_responses_worker_wire_usage_and_failure(monkeypatch):
     """评测发送 Responses 字段，记录真实用量，拒绝 HTTP 200 的截断输出。"""
     captured = []

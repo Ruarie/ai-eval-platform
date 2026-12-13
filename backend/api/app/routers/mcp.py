@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import get_db
-from ..deps import get_current_user
+from ..deps import get_current_user, require_admin
 from ..errors import AppError, ErrorCode
 from ..harness.execution import ToolCatalog, build_default_registry
 from ..harness.execution.mcp import StreamableHttpProvider, get_default_metrics
@@ -76,7 +76,7 @@ def _validate_media_compatible_url(value: str) -> None:
 
 
 @router.get("/media-config", response_model=MediaMcpConfigOut, summary="读取媒体 MCP 配置")
-def get_media_config(user: User = Depends(get_current_user)) -> MediaMcpConfigOut:
+def get_media_config(user: User = Depends(require_admin)) -> MediaMcpConfigOut:
     """返回媒体模型配置和密钥存在状态，绝不回显密钥或上游响应。"""
     _ = user
     return _media_mcp_config_out()
@@ -87,7 +87,7 @@ def update_media_config(
     body: MediaMcpConfigUpdate,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ) -> MediaMcpConfigOut:
     """保存媒体模型配置并同步当前 API 实例的工具开关，不回显任何密钥。"""
     global _catalog

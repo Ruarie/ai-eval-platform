@@ -614,6 +614,7 @@ if [[ " ${DEPLOY_SERVICES[*]} " == *" web "* ]]; then
 fi
 
 verify_bootstrap_api
+verify_deployed_api_health
 
 # 先原子持久化镜像引用，再更新成功基准，避免中断留下新基准与旧镜像映射。
 # 使用 %q 防止再次 source 时发生 shell 注入；临时文件位于同目录以保证原子替换。
@@ -643,11 +644,20 @@ for service in "${TRACKED_IMAGE_SERVICES[@]}"; do
     variable="$(service_image_variable "$service")"
     KEEP_IMAGES+=$'\n'"${!variable:-}"
 done
-docker images --format '{{.Repository}}:{{.Tag}}' \
-    | grep '^ghcr.io/rue1218/ai-eval-platform-' \
-    | while read -r old_image; do
-        grep -qx "$old_image" <<<"$KEEP_IMAGES" || docker rmi "$old_image" >/dev/null 2>&1 || true
-    done || true
+# 从实际 API 镜像推导 GHCR 仓库前缀，避免硬编码旧账号导致当前仓库镜像永不清理。
+GHCR_PREFIX=""
+api_image_var="$(service_image_variable api)"
+api_image="${!api_image_var:-}"
+case "$api_image" in
+    ghcr.io/*-api) GHCR_PREFIX="${api_image%-api}" ;;
+esac
+if [ -n "$GHCR_PREFIX" ]; then
+    docker images --format '{{.Repository}}:{{.Tag}}' \
+        | grep -F "$GHCR_PREFIX-" \
+        | while read -r old_image; do
+            grep -qx "$old_image" <<<"$KEEP_IMAGES" || docker rmi "$old_image" >/dev/null 2>&1 || true
+        done || true
+fi
 # 本地构建路径不存在 ghcr 镜像时 grep 无匹配返回 1，必须 `|| true` 避免 pipefail 误报部署失败。
 # 构建缓存只清 7 天前的：服务器本地构建（手动部署回退路径）仍可复用近期层，
 # 又避免历史缓存无限堆积（2026-08-21 实测曾积到 4.6GB）。

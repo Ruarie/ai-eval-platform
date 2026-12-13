@@ -175,6 +175,43 @@ class SessionLog:
             state = db.get(AgentRuntimeState, self.session_id)
             return state.next_seq if state else 0
 
+    def last_turn_number(self) -> int:
+        """读取运行态已提交回合号，避免为取回合号全量扫描事件。"""
+        with self.session_factory() as db:
+            state = db.get(AgentRuntimeState, self.session_id)
+            return int(state.last_turn or 0) if state else 0
+
+    def last_event(self, *types: str) -> dict[str, Any] | None:
+        """按类型读取最近一条已提交事件（独立副本），供请求头/压缩边界使用。"""
+        if not types:
+            return None
+        with self.session_factory() as db:
+            row = db.execute(
+                select(AgentEvent.envelope)
+                .where(
+                    AgentEvent.session_id == self.session_id,
+                    AgentEvent.type.in_(types),
+                )
+                .order_by(AgentEvent.seq.desc())
+                .limit(1)
+            ).scalar_one_or_none()
+            return deepcopy(row) if row is not None else None
+
+    def find_user_message(self, client_message_id: str) -> dict[str, Any] | None:
+        """按 client_message_id 定向查询用户事实，避免每轮输入做全量去重扫描。"""
+        if not client_message_id:
+            return None
+        with self.session_factory() as db:
+            row = db.execute(
+                select(AgentEvent)
+                .where(
+                    AgentEvent.session_id == self.session_id,
+                    AgentEvent.type == "user/message",
+                    AgentEvent.envelope["data"]["client_message_id"].astext == client_message_id,
+                )
+            ).scalar_one_or_none()
+            return deepcopy(row.envelope) if row is not None else None
+
     def read(
         self, after_seq: int = -1, *, limit: int | None = None, through: int | None = None,
     ) -> list[dict[str, Any]]:
