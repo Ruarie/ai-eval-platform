@@ -6,11 +6,11 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V2.91 |
-| 本轮审查日期 | 2026-12-12（任务进度跟随用例集入库状态） |
+| 文档版本 | V2.92 |
+| 本轮审查日期 | 2026-12-13（并发、预算和同步模型名额按管理设置执行） |
 | 上一轮审查 | 2026-12-01（V2.75 同步调用模型接口与远程命令并发上限） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
-| 对应 PRD | V1.89（功能唯一权威） |
+| 对应 PRD | V1.90（功能唯一权威） |
 | 对应设计规范 | V1.30（任务进度跟随入库状态） |
 | 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.24（AgentLoop 单入口；JSON 仍以本文为准） |
 | 对应前端计划 | AgentLoop 前端计划 V0.5 |
@@ -20,6 +20,8 @@
 | 最近修订 | 2026-09-03：V1.67 混合引擎执行落地（H2 Workflow DAG / H3 Agent TAOR）：恢复持久事件 `tool_call` / `tool_result`（payload 见 §4.3，ToolCard 只渲染脱敏摘要，观察全文不进任何事件）；`response.completed` 的 `engine` 从「分流结论」升级为「真实执行引擎」——`workflow`（H2，W0–W7 硬编码 DAG）与 `agent`（H3，plan→discover→orchestrator⇄tools 单图内 TAOR）均已真实执行，`agent_id` 审计随 Worker 目录（§3.6.3）供归属核验；`thought` / `tool_progress` / `tool_output_delta` / `confirm` / `clarify` 仍不产生。历史 `ws_events` 中的旧工具事件仍不重放。 |2026-09-03：V1.66 混合引擎 H1 Router 审计契约：`response.completed` payload 新增可选 `engine` / `router_confidence` / `router_reason`（仅 `hybrid_engine_enabled=true` 时出现，旧客户端忽略未知字段即可）；新增 `GET /api/agents` Worker 只读目录（§3.6.3）。本版不新增 WS 事件名、不恢复 `thought` / `tool_*`；`workflow` / `agent` 引擎在 H1 阶段降级按 `chat` 执行，`engine` 如实记录分流结论并经 `router_reason` 标注降级。2026-09-02：V1.65 工具契约加固（T1–T3）：JSON Schema 子集新增 `minItems`/`maxItems` 并为 8 处数组参数补上限；`output_schema` 从装饰字段升级为强制契约（注册期拒绝未声明，运行期按声明比对展示投影）；`platform.tasks` 三工具补全 `output_schema`；移除 `/api/mcp/tools/{name}/code` 端点与 `code_snippet` 字段。2026-08-28：V1.53 `web_fetch` 直抓路径接入 trafilatura 正文提取：可读性算法识别文章主体，保留标题层级/链接/图片/表格，未安装或提取失败降级回内置 `_TextExtractor`；提取真实产出 Markdown 时才声明 `format=markdown`（§4.3.1）。V1.52 优化 `web_fetch` 长文完整性与卡片预览：模型正文预算 8,000→60,000 字符，卡片预览与 `read` 同源对齐 `TOOL_PREVIEW_MAX_CHARS` 并随 `web.preview_limit_chars` 下发，直接抓取字节窗口 256KB→1MB（§4.3.1）。2026-08-27：V1.51 新增持久事件 `session_title`（§4.3）与会话标题 AI 生成契约（§4.3.2）：默认标题会话首条消息后由 Agent 协议档弱结构化生成标题并落库广播，修复标题不持久化问题。V1.50 统一 Agent 文本附件 staging 与 `read` 的 20MB 边界；`read` 模型窗口为 2,000 行 / 600,000 字符。V1.49 协议档新增 `max_output_tokens`（256–131072，默认 8192），创建/更新/列表/详情均支持；Agent 模型调用从协议档读取输出上限，长文档总结/导出类任务可调大避免回答被截断。2026-08-26：V1.48 同轮多调用默认串行，灰度开启后仅 `read`/`web_search`/`web_fetch` 可并行，回填按原始 `call_id`。V1.47 新增 `GET /api/agent/metrics`，不含正文/参数，不新增 WS 事件。V1.46 明确 native 一次 ToolCall 结束当前上游响应，结果回填后再请求，不新增事件名。V1.45 思考链只下发可展示摘要，隐藏 CoT（`Here's a thinking process` / `Analyze User Input`）由服务端替换，不原样推给前端。V1.44 ToolCall 在执行前持久化，新增瞬态 `tool_progress` / `tool_output_delta`，并冻结原生工具的输出 Schema、权限边界和失败恢复字段。V1.43 思考增量允许合并下发；有思考链时 `think_final` 在 `response.completed` 之前。V1.42 Direct `/help`、未知斜杠与图内防御提示在业务事件后必须再发 `response.completed`（成功 `stop`，校验/防御 `error`），结束整轮生成态。V1.41 确认卡预填与 `confirm_ack` 入队前丢掉已删除的协议档/数据集/知识库 ID，避免 Worker 再报「协议档不存在或已删除」。V1.40 `/cancel` 与 `/stress` 按 §4.4 解禁（仍走 `user_message`）：`/cancel` 取消本会话非终态任务，`/stress` 发出质量任务确认卡且 `with_stress=true`，禁止 `kind=stress`。V1.39 原生工具卡片收起态副标题统一为 `ToolCall`，不在卡片摘要区回显文件路径、命令或写入内容；详细参数仍在展开区展示。V1.38 明确原生基础 ToolCall 卡片使用英文工具名，展开区统一显示 `ToolCall` 与 `输出`，文件、命令和代码/文档结果使用行号展示；MCP/平台短工具仍按下方中文名映射。2026-08-24：V1.24 修复 Agent 附件上下文链路：服务端校验文件归属并在模型窗口解析文本、PDF、DOCX、XLSX，图片按三协议图文内容块发送；历史消息附件补齐安全元数据，前端可在刷新后继续预览。同步调整输入框内附件按钮与用户消息附件位序。V1.23 扩展 Agent 附件契约，支持图片、Word 文档与多附件拖拽上传；保留 `POST /api/files` 后再以既有 `file_id` 引用的消息链路，补充图片缩略图、PDF/文本预览与 Office 文件打开/下载说明。V1.22 修复 V1.21 遗留：§4.4 标题「仅此三条」改「仅此四条」、§9 禁止清单「第四种」改「第五种」并补四类上行事件枚举、§4.3 `tool_result.source` 语义对齐 M7 `Observation.source`（溯源标识字符串，非 short\|long 枚举）、§4.3 共享流规则补 clarify/plan/confirm 持久化广播说明、§4.4 clarify 多副本限制注明、§9 Ask/Plan 补注非 Harness plan 事件；V1.20 及更早版本沿用历史修订记录。 |
 | 适用范围 | V1.0：浏览器 `web/` ↔ `api`；全域 REST + WS 接口规范 |
 
+> V2.92（2026-12-13）：不新增路径或字段。`max_running_tasks` 在 Worker 领取时与运行数同一把 PostgreSQL 事务锁生效，运行中的 testcase 与页面 AI 之和不得超过该值；V2.89 里「多副本并发领取不是跨进程原子上限」不再作为现行口径。`default_max_usd` 与已有 `stress.price_per_1k_tokens` 用于用例任务的实测 token 记账，超过上限时任务 `failed` 且 `error_code=BUDGET_EXCEEDED`。用量中心仍只返回 token，不读台账、不返回费用。`max_inflight_model_calls` 覆盖 V2.75 四个同步模型接口的进程内上限；该设置缺失或非法时才回退 `SYNC_MODEL_CONCURRENCY`（默认 8）。名额用尽仍是 429 `RATE_LIMITED`。调度页保存的用例并发阈值仍是 `max_running_tasks`。
+>
 > V2.91（2026-12-12）：`GET /api/tasks/{id}` 的 `progress.message` 与 `events[].message` 在关联用例集已经确认或废弃时，改写生成当时固定的「用例已生成，等待确认入库」和「已生成 N 条用例，等待确认入库（72h 内有效）」。用例集仍为 `generated` 时保持等待确认。超时取消、任务取消和其它进度句不改写。该投影只出现在响应中，不回写历史任务行。此后的确认、废弃和删除待确认草稿会把新的进度句与一条任务事件写入数据库。无新路径、字段或迁移。`task.status` 返回的 `progress` 使用同一投影。用例生成完成的既有 `task.progress` 可带 `display.generation_scope`：`{source_truncated: boolean, batches: [{status, candidate_count}]}`，`status` 为 `completed/partial/failed/not_run`。不含批次标题、需求正文或未执行段落。没有这份摘要时，确认卡在生成结束后说明没有范围明细，不再写「待生成后确认」。重连快照可从任务结果补上已保存的同一摘要，不回写事件表。
 >
 > V2.90（2026-12-08）：既有 `GET /api/case-sets/{id}` 详情新增可空 `agent_generation_scope`。仅在关联的 testcase 任务结果明确指向当前用例集且结果范围完整合法时返回 `{source_truncated: boolean, batches: [{status, candidate_count}]}`；`status` 为 `completed/partial/failed/not_run`，`candidate_count` 为整理前真实批次候选数。历史缺失或非法范围返回 `null`，不含原文、标题、模型错误或来源凭据。新 Worker 任务结果仅存安全摘要；任务范围不代表需求分支覆盖，不自动补生成或入库。无新路径、WS 字段或迁移。
@@ -1894,6 +1896,8 @@ RAG：同 kb + gold 版本。
 
 `agent_reasoning` 由 Agent 新回合读取。`enabled=true` 时请求模型生成 reasoning，并最多投影一条固定过程摘要到 `thought` 折叠卡；助手正文仍只走 `assistant_delta` / `assistant_message`。上游 reasoning 无论中文、英文或包装格式，均不得原样出站：它可能含未执行动作或错误中间判断，服务端统一下发短摘要到 `thought.stream=think` 与 `think_final`。`effort` 支持 `low`、`medium`、`high`、`xhigh`、`max`，具体可用值由上游模型决定；普通不支持推理控制的模型不会发送未知专用字段。Gemini 3.x 通过 OpenAI 兼容接口时，适配器发送 `extra_body.google.thinking_config.thinking_level` 与 `include_thoughts=true`，`xhigh/max` 映射为 Gemini 的 `high`；返回的 `reasoning_content`、`reasoning`、`thought` 或 `thinking` 增量统一归入 `thought`。关闭时网关过滤 reasoning 增量，支持显式关闭的模型同时发送关闭参数；Gemini 3.x 即使关闭展示，也不额外请求 thought summary。该配置不暴露隐藏思维链，不改变公共事件头中的 `session_id` / `task_id`。
 
+`max_running_tasks`、`max_inflight_model_calls`、`default_max_usd` 和 `stress.price_per_1k_tokens` 在执行时读取，不另加接口。用例并发在领取锁内生效。美元上限只熔断带任务行的用例生成，费用不出现在用量中心。同步模型名额优先用 `max_inflight_model_calls`，缺省回退 `SYNC_MODEL_CONCURRENCY`。
+
 `notify` 的 URL/Token 仅 PUT 写入、GET 只给布尔或掩码。M1 可只返回 `agent_profile_id` 与并发默认；其余 M4 补齐。
 
 #### `PUT /api/admin/settings`
@@ -2201,7 +2205,7 @@ Agent Loop v2 在执行会改动工作区的工具（`write`/`edit`/`bash` 等�
 
 #### `PUT /api/dispatch/config`
 
-更新旧策略记录、用例并发阈值或暂停领取：`{ "strategy": "负载均衡" | "优先级抢占" | "亲和性", "max_running_tasks": 4, "paused": false }`。Worker 每轮检查暂停设置；检查到 `paused=true` 后停止领取 Agent 用例任务、页面 AI 作业与数据集导入，已领取的作业继续执行。正常领取先检查具有独立容量的导入队列，再在 1–64 的用例并发阈值下优先领取页面 AI 作业；Agent 用例任务按创建时间领取。阈值在领取前检查运行数，多副本并发领取不是跨进程原子上限。策略标签、节点权重和能力标签均不参与分配；保留兼容字段和既有 PUT 路径。
+更新旧策略记录、用例并发阈值或暂停领取：`{ "strategy": "负载均衡" | "优先级抢占" | "亲和性", "max_running_tasks": 4, "paused": false }`。Worker 每轮检查暂停设置；检查到 `paused=true` 后停止领取 Agent 用例任务、页面 AI 作业与数据集导入，已领取的作业继续执行。正常领取先检查具有独立容量的导入队列，再在 1–64 的用例并发阈值下优先领取页面 AI 作业；Agent 用例任务按创建时间领取。运行数和这次领取在同一把 PostgreSQL 事务锁里完成，多个 Worker 不能同时越过 `max_running_tasks`。策略标签、节点权重和能力标签均不参与分配；保留兼容字段和既有 PUT 路径。调度页的用例并发阈值就是 `max_running_tasks`，不是 `max_inflight_model_calls`。
 
 #### `GET /api/dispatch/events?after_id=&limit=`
 
@@ -5578,3 +5582,13 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - `backend/api/tests/test_case_set_delete.py`、`backend/worker/tests/test_testcase.py`、`frontend/tests/e2e/casesAudit.spec.ts`：覆盖白名单、旧记录、部分批次与跨草稿迟到响应。
 
 既有权限、确认、个人模型隔离和入库门禁不变；不新增 REST/WS 路径、迁移或运行时 Skill/MCP。未调用真实模型或访问生产。
+
+## V2.92 管理设置在执行时生效（2026-12-13）
+
+### 修改代码文件与作用清单
+
+- `backend/worker/app/main.py`：PostgreSQL 事务锁内计数并领取，满员不再领 testcase 或页面 AI。
+- `backend/worker/app/task_budget.py`、`testcase.py`：`usage_ledger` 写入实测 token；超过 `default_max_usd` 时 `error_code=BUDGET_EXCEEDED`。
+- `backend/api/app/llm_client.py`、`backend/shared/dispatch_config.py`：四个同步模型接口执行时读取 `max_inflight_model_calls`。
+- `backend/shared/models.py`：台账说明改为执行器写入、用量中心不读。
+- 无新 REST/WS 路径、响应字段或迁移。用量中心契约不变。
