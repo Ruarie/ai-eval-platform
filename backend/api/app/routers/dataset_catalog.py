@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Query, Request
 from shared.dataset_import import SUPPORTED_DATASET_IMPORT_PARSERS
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..db import get_db
@@ -44,6 +45,8 @@ from ._common import write_audit
 
 router = APIRouter(prefix="/api", tags=["dataset-catalog"])
 _OPEN_IMPORT_STATUSES = {"queued", "downloading", "validating", "parsing", "review_ready"}
+# 同一来源下 manifest 哈希唯一（uq_catalog_release_manifest）；撞上该约束按入参错误处理。
+_DUPLICATE_MANIFEST_MESSAGE = "同一来源下已登记相同 manifest 的 release"
 
 
 def _canonical_hash(value: dict[str, Any]) -> str:
@@ -349,7 +352,12 @@ def create_catalog_release(
         submitted_by=user.id,
     )
     db.add(release)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # 同一来源下重复登记相同 manifest：回滚后不留下 release、复核轨迹或审计。
+        db.rollback()
+        raise AppError(ErrorCode.VALIDATION, _DUPLICATE_MANIFEST_MESSAGE) from None
     _review(
         db,
         entry=entry,
@@ -418,7 +426,13 @@ def update_catalog_release(
         release.id,
         {"manifest_hash": manifest_hash},
     )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # 修订后的 manifest 与同一来源下另一条 release 相同，同样按重复登记处理；
+        # 回滚后这条草稿、复核轨迹和审计都保持原样。
+        db.rollback()
+        raise AppError(ErrorCode.VALIDATION, _DUPLICATE_MANIFEST_MESSAGE) from None
     return _release_out(release)
 
 

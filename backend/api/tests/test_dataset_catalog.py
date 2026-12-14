@@ -1488,3 +1488,63 @@ def test_release_transitions_tolerate_existing_malformed_metadata(case):
     assert approved.status_code == 200, approved.text
     assert approved.json() == {**degraded, "status": "approved", "approved_by": THIRD}
     assert case.client.get("/api/dataset-catalog").json()["total"] == 1
+
+
+def test_duplicate_manifest_in_one_entry_is_rejected_as_validation(case):
+    """同一来源下重复登记相同 manifest 返回 400 + VALIDATION，不新增 release、复核轨迹或审计。"""
+    entry = case.create_entry()
+    first = case.create_release(entry["id"])
+    before_audit = case.audit_actions()
+    before_trail = case.review_trail()
+
+    # 只换展示版本号：manifest 哈希只覆盖 manifest，这仍是同一份 manifest。
+    response = case.client.post(
+        f"/api/dataset-catalog-entries/{entry['id']}/releases",
+        json=_release_body(display_version="2027.01.01"),
+    )
+
+    body = _assert_unified_error(response, ErrorCode.VALIDATION)
+    assert "manifest" in body["message"], body
+    with case.factory() as db:
+        assert db.query(DatasetCatalogRelease).count() == 1
+        assert db.get(DatasetCatalogRelease, first["id"]).display_version == "2026.12.01"
+    assert case.audit_actions() == before_audit
+    assert case.review_trail() == before_trail
+
+    # 唯一的范围是「同一来源」：同一份 manifest 登记到另一个来源不受影响。
+    other = case.create_entry(name="另一个来源")
+    accepted = case.create_release(other["id"])
+    assert accepted["manifest_hash"] == first["manifest_hash"]
+
+
+def test_updating_release_to_duplicate_manifest_is_rejected_as_validation(case):
+    """草稿被修订成与同一来源下另一条 release 相同的 manifest 时返回 400 + VALIDATION，原内容不变。"""
+    entry = case.create_entry()
+    first = case.create_release(entry["id"])
+    second = case.create_release(
+        entry["id"],
+        display_version="2027.01.01",
+        manifest={
+            **_release_body()["manifest"],
+            "artifacts": [{"url": "https://example.com/pay/test-v2.jsonl", "sha256": "c" * 64}],
+        },
+    )
+    assert second["manifest_hash"] != first["manifest_hash"]
+    before_audit = case.audit_actions()
+    before_trail = case.review_trail()
+
+    response = case.client.put(
+        f"/api/dataset-catalog-releases/{second['id']}",
+        json=_release_body(display_version="2027.01.01"),
+    )
+
+    body = _assert_unified_error(response, ErrorCode.VALIDATION)
+    assert "manifest" in body["message"], body
+    with case.factory() as db:
+        assert db.query(DatasetCatalogRelease).count() == 2
+        stored = db.get(DatasetCatalogRelease, second["id"])
+        assert (stored.manifest_hash, stored.display_version) == (
+            second["manifest_hash"], second["display_version"]
+        )
+    assert case.audit_actions() == before_audit
+    assert case.review_trail() == before_trail
