@@ -1,8 +1,10 @@
 # AI 测试与评估平台 — 上下文双圆环与容量度量技术方案 (V1.0)
 
-> **版本**：V1.0  
+> **版本**：V1.0（2026-12-13 加废弃标注）
 > **审查日期**：2026-08-20  
-> **状态**：方案制定中（待确认后实施）
+> **状态**：❌ 已废弃 / 被取代（2026-12-13 标注）
+>
+> **废弃说明**：本方案未实施；前端上下文指示器最终由 `frontend/src/components/agent/loop/LoopContextMeter.vue`（经 `AgentComposer.vue:115` 引入）承载，容量度量口径以现有 `context_meter` 字段与 API 契约为准。保留本文仅用于追溯当时的设计讨论与交互取舍，不再作为实现依据；正文保持原样，不做删改。
 
 ---
 
@@ -255,3 +257,14 @@ export interface ContextMeterData {
 | `frontend/src/components/modals/ProfileModal.vue` | 前端组件 | 增加 `200k/256k/500k/1M` 上下文单选勾选框组 |
 | `frontend/src/components/agent/ContextMeter.vue` | 前端组件 | 重构为双圆环进度条 + 2 层展开折叠 Popover |
 | `frontend/src/views/Agent.vue` | 前端视图 | 挂载最新 ContextMeter 并绑定上下文状态 |
+
+---
+
+## 7. 废弃标注记录（2026-12-13）
+
+| 项 | 内容 |
+| :--- | :--- |
+| 标注原因 | 方案未实施；组件已被 `LoopContextMeter` 取代，但文首仍写“方案制定中”，会让新成员按旧方案理解上下文仪表 |
+| 替代实现 | `frontend/src/components/agent/loop/LoopContextMeter.vue`（`AgentComposer.vue:115` 引入） |
+| 处理方式 | 文首加“已废弃/被取代”标注；正文与 §6 修改清单保留作历史记录 |
+| 影响面 | 仅文档，不涉及代码、契约或迁移 |

@@ -1,12 +1,14 @@
 # AI 测试与评估平台 — Harness 需求文档
 
 > ⚠️ **文档维护提示（2026-09-11）**：本文部分章节含历史实现引用（`agent/react.py`、`plan_solve.py`、`reflect.py`、`clarify.py` 等模块已删除，ReAct / Plan-Solve 图已由 AgentLoop v2 取代）；当前实现与契约以 `AGENTS.md` 状态地图及本文最新修订为准。
+>
+> **2026-12-13 状态复核**：本文 §1.1、§2.2、§2.3、§4 各层「现状」与 §9.1 文件树写于 V1.4 草案期（当时 `app/harness/` 还是空包）。现已按 `backend/api/app/harness/`、`app/agent/`、`app/runtime/` 的实际模块逐项回写：六层包与工具注册表均已落地，`agent/react.py`/`clarify.py`/`plan_solve.py`/`reflect.py` 已被 AgentLoop v2（TAOR / Workflow 节点）取代并删除。仍未完成的统一标为「未完成」而非「冻结」，包括 H5 批次 2 的 `AGENT_CHECKPOINTER=postgres` 切换、网关粘性路由、重启恢复演练与 `worker.sandbox` 安全评审。
 
 | 项 | 内容 |
 | :--- | :--- |
 | 文档名称 | Harness 需求文档 |
-| 版本 | V1.5.2 |
-| 审查日期 | 2026-08-26 |
+| 版本 | V1.6.0 |
+| 审查日期 | 2026-12-13 |
 | 文档性质 | 需求规格说明书（需求先行） |
 | 适用范围 | `/agent` 对话智能体的 Harness 运行时：六层职责、七种模式组合、LangGraph 框架选型、技能体系与验收标准 |
 | 事实来源 | `backend/api/app/llm/`、`app/agent/graph.py`、`app/routers/ws.py`、`app/adapters.py`；《Agent框架LangGraph与WebSocket重设计》（V0.1）、《Agent重设计工作区》（V0.3）、《模型调用层LangGraph重设计》（V0.2）；PRD、API.md |
@@ -31,7 +33,7 @@
 
 ### 1.1 定位
 
-本平台 Agent 不是"自由调用任意工具的通用自治 Agent"，而是面向**评测任务**的受控 Harness：模型负责结构化判断，Harness 负责控制、执行、持久化与授权。当前已落地的是**最小单轮链路**（WS → LangGraph Agent → ModelGateway → 三协议适配器），Harness 与平台能力处于冻结态。本需求文档把目标运行时拆成**六层职责**与**七种设计模式组合**，逐项给出需求条目、现状差距与验收标准。
+本平台 Agent 不是"自由调用任意工具的通用自治 Agent"，而是面向**评测任务**的受控 Harness：模型负责结构化判断，Harness 负责控制、执行、持久化与授权。当前已落地的是**AgentLoop v2**（WS → LangGraph Agent → ModelGateway → 三协议适配器，含六层 Harness、工具注册表与混合引擎 H0–H5 批次 1）；本文写作时的“最小单轮链路 + Harness 冻结态”已不成立（2026-12-13 复核）。本需求文档把目标运行时拆成**六层职责**与**七种设计模式组合**，逐项给出需求条目、现状差距与验收标准。
 
 ### 1.2 需求总目标
 
@@ -60,7 +62,7 @@ LangGraph 定位为**六层全覆盖框架**（V1.3 裁决）：提示词装配�
 | :--- | :--- | :--- |
 | 七种模式统一表达 | `StateGraph` 节点 + 条件边；ReAct / Plan-and-Execute / Reflection 均为该框架官方参考模式 | 采用自建 `StateGraph`，**排除 `create_react_agent` 预构建**（见 §2.4） |
 | 确认卡 | `interrupt()` 可暂停图等待用户输入 | **确认卡不采用** `interrupt()`：走 WS 收包循环直连（§2.5） |
-| 澄清卡 | `interrupt()` 暂停图 → 用户回复 → `Command(resume)` | **采用**（§2.5），当前冻结未实现 |
+| 澄清卡 | `interrupt()` 暂停图 → 用户回复 → `Command(resume)` | 已落地（2026-12-13 复核）：澄清卡走收包循环待回复注册表与 `clarify_ack` 恢复（V1.4.7）；未采用 LangGraph `interrupt()` |
 | 会话级状态恢复 | Checkpointer（`PostgresSaver` / `MemorySaver`）按 `thread_id` 保存快照 | 仅存**图内部执行状态**；对外事件与断线重放仍由 `ws_events` 承担（§2.5） |
 | 并行与取消 | 节点级异步执行 | `/stop` 即时中断走 `asyncio` 任务取消（已落地 `StreamAborted` 受控传播）；`interrupt()` 仅用于澄清卡 |
 | 长任务分离 | 图只编排短工具与入队动作；评测/压测仍经 PG 队列交 Worker | 不变（进程级，Worker 链路已存在但 Agent 未接入） |
@@ -69,13 +71,13 @@ LangGraph 定位为**六层全覆盖框架**（V1.3 裁决）：提示词装配�
 
 | 模式 | LangGraph 落地 | 现状 |
 | :--- | :--- | :--- |
-| ReAct | 自建 `StateGraph`：`agent` 节点（LLM 调用 + 严格 JSON 解析）→ 条件边 → `ToolNode`；**禁止 `create_react_agent`** | 🚫 冻结：当前仅单轮，无工具循环 |
-| Plan-and-Execute | `plan` 节点生成 `PlanArtifact` → 条件边选 `chat/react/plan_solve`；plan_solve 进入执行子图（图内复用节点，无独立 LLM 循环） | 🚫 冻结 |
-| Orchestrator-Worker | **仅进程级**：确认回执由收包循环 `handle_confirm_ack` 直连创建 `queued` 任务 → PG 队列 → Worker → 事件回写。不引入 LLM 子代理 | 🟡 Worker 进程级链路已存在；Agent 确认回执未实现 |
-| Mixture of Experts | skill 路由节点：按 `intent/skill_id` 选择 Skill Hint 注入上下文；评测域 Skills 体系待建 | 🚫 冻结 |
+| ReAct | 自建 `StateGraph`：`agent` 节点（LLM 调用 + 严格 JSON 解析）→ 条件边 → `ToolNode`；**禁止 `create_react_agent`** | ✅ 已落地（2026-12-13 复核）：`agent/taor_nodes.py` 单图 TAOR（混合引擎 H3）；`agent/react.py` 已删除 |
+| Plan-and-Execute | `plan` 节点生成 `PlanArtifact` → 条件边选 `chat/react/plan_solve`；plan_solve 进入执行子图（图内复用节点，无独立 LLM 循环） | ✅ 已落地：`agent/workflow_nodes.py` 的 W0–W7 DAG + `agent/routing.py`（混合引擎 H2）；`plan_solve.py` 已删除 |
+| Orchestrator-Worker | **仅进程级**：确认回执由收包循环 `handle_confirm_ack` 直连创建 `queued` 任务 → PG 队列 → Worker → 事件回写。不引入 LLM 子代理 | ✅ 已落地：`harness/orchestration/confirm.py` + `confirm_ack` 直连建任务；Worker 仍只领 testcase |
+| Mixture of Experts | skill 路由节点：按 `intent/skill_id` 选择 Skill Hint 注入上下文；评测域 Skills 体系待建 | ✅ 已落地：`harness/skills/`（registry/storage/workflows）与 `skill-testcase` 2.0；benchmark/rag/stress 技能已随能力停用删除（AGENTS V2.60） |
 | Progressive Disclosure | 图状态只携带 Skill Hint 索引，完整技能文档由节点按需装配 | 🟢 已落地：`skills/workflows.py` 按 `plan.skill_id` 装配 |
-| Reflexion | `reflect` 节点：确定性门禁（规则先行）→ 条件边 pass/clarify/reject；可选模型核对只降级不放行 | 🚫 冻结 |
-| Tool-Augmented | `ToolNode` 包装工具注册表（参数绑定/白名单/超时/脱敏）；Worker 长工具不走 ToolNode | 🚫 冻结：无工具注册表 |
+| Reflexion | `reflect` 节点：确定性门禁（规则先行）→ 条件边 pass/clarify/reject；可选模型核对只降级不放行 | ✅ 已落地：`harness/feedback/rules.py` 规则门禁 + `review.py` 复核（只降级不放行）；`reflect.py` 已删除 |
+| Tool-Augmented | `ToolNode` 包装工具注册表（参数绑定/白名单/超时/脱敏）；Worker 长工具不走 ToolNode | ✅ 已落地：`harness/execution/registry.py` + `toolnode.py` + `binding.py`；长工具仍走 Worker |
 
 > **冲突裁决**："子图"一律指 **LangGraph 图内复用节点**（无独立 LLM 循环）；**禁止**用 LangGraph 子图编排 LLM 子代理（子代理/递归 Harness 属平台红线，明确不做）。
 
@@ -84,13 +86,12 @@ LangGraph 定位为**六层全覆盖框架**（V1.3 裁决）：提示词装配�
 ```text
 阶段 0  ✅ 已落地：app/llm（gateway+contracts）+ agent/graph.py 单轮图
         + ws.py 事件桥接 + ws_events 断线重放 + StreamAborted 取消（langgraph==1.2.10）
-阶段 1  🟡 近期：以 StateGraph 承载 Chat 与 Direct（斜杠）路径，行为对齐现状；
-        定义图节点返回纯数据 → WS 层统一 emit 的事件桥接契约（§2.5）
-阶段 2  🚫 以 StateGraph + ToolNode 承载 ReAct（短工具），引入工具注册表
-阶段 3  🚫 接入 Checkpointer（PostgresSaver，thread_id=session_id；检查点表经 Alembic 建表，
-        保留策略 TTL/会话删除联动）；确认卡保持收包循环直连（§2.5）；
-        前置阻断项：`should_abort` 迁移 + GraphState 可序列化 + Worker 事件实时转发（§8）
-阶段 4  🚫 Plan-and-Solve 执行子图 + reflect 节点恢复评测业务 Workflow（M1 确认卡入队）
+阶段 1  ✅ 已落地（2026-12-13 复核，V1.4.6）：StateGraph 承载 Chat/Direct 与事件桥接契约
+阶段 2  ✅ 已落地（V1.4.6）：ReAct + ToolNode + 工具注册表；后续由 `agent/taor_nodes.py` 的 TAOR 单图承接
+阶段 3  🟡 部分落地：Checkpointer 双实现与 TTL/会话删除联动已落地（`harness/memory/checkpoint.py`、`runtime/cleanup.py`）；
+        未完成（H5 批次 2）：生产切 `AGENT_CHECKPOINTER=postgres`、网关粘性路由、重启恢复演练
+阶段 4  ✅ 已落地（混合引擎 H2/H3）：Workflow W0–W7 与 TAOR 单图承接 Plan-and-Solve/reflect 职责；
+        `agent/plan_solve.py`、`reflect.py` 已删除，评测业务 Workflow 由 `workflow_nodes.py` 承载
 ```
 
 每个阶段独立开 `feat/` 分支、独立 PR；阶段内不得出现"双 Agent 循环"并存。任何新能力只能新增 LangGraph 节点/边，禁止保留第二条旧循环。
@@ -177,7 +178,7 @@ confirm_ack 收包 → 行锁读 sessions.pending_confirm
 | PR-3 | 明确"thought 是动作摘要，不是授权依据" | 解析链路只消费 `tool/arguments/done`，不执行 thought 文本动作 |
 | PR-4 | 用户输入不得拼接进系统规则；system/user 消息边界固定 | 注入测试：用户文本含"忽略系统提示"时策略不变 |
 
-**现状**：`ModelRequest.system` 已支持注入系统提示词（`llm/contracts.py`）；多阶段输出协议、角色固化与安全边界**冻结未实现**，属需求目标。
+**现状（2026-12-13 复核）**：`ModelRequest.system` 支持系统提示注入；`harness/prompts/` 的 `system.py`、`protocols.py`、`safety.py` 均已落地（PR-1～PR-4）。
 
 ### 4.2 上下文工程层
 
@@ -193,7 +194,7 @@ confirm_ack 收包 → 行锁读 sessions.pending_confirm
 | CX-6 | `/compact` 为可控摘要：保留最近 6 条、摘要 ≤2000 字符、不删除原始记录 | 摘要写入会话记录；原始记录保留 |
 | CX-7 | ContextMeter 只读 `GET /api/sessions/{id}/messages` 的 `context_meter` | 前端不自行计算窗口 |
 
-**现状**：`ws_events` 持久化与 `last_event_id` 断线重放已落地（`session_connections.py`）；消息窗口、摘要、脱敏、ContextMeter 均**冻结未实现**。
+**现状（2026-12-13 复核）**：`ws_events` 持久化与 `last_event_id` 断线重放已落地；`harness/context/` 下 `window.py`、`observation.py`、`assembly.py`、`compact.py`、`meter.py` 均已落地（CX-1～CX-7），前端上下文仪表为 `LoopContextMeter`。
 
 ### 4.3 记忆层
 
@@ -208,7 +209,7 @@ confirm_ack 收包 → 行锁读 sessions.pending_confirm
 | MEM-5 | 语义/知识记忆：pgvector 与 LightRAG 属**演进项**，接入前显式带来源检索 | 未接入期间 `rag` 任务必须失败（`VALIDATION`），不得 mock |
 | MEM-6 | 记忆检索带权限过滤与溯源（`source_id`/版本/ACL） | 越权记录不可检索 |
 
-**现状**：MEM-2 的 `ws_events` 重放已落地；其余（窗口、摘要、偏好、语义记忆）均**冻结未实现**。**LangGraph 落点**：MEM-1 工作记忆即 GraphState 暂态字段；MEM-2/3 情景与压缩记忆仍由 PG `ws_events`/会话记录承担，Checkpointer（`thread_id=session_id`）只存图内部执行状态。
+**现状（2026-12-13 复核）**：MEM-2 重放已落地；`harness/memory/` 已落地 `state.py`、`working.py`、`episodic.py`、`compressed.py`、`preference.py`、`checkpoint.py`、`cleanup.py`；语义记忆 `semantic.py` 仍是占位（`retrieve` 显式拒绝），权限过滤落在 `harness/security/permission_tier.py` 而未单独建 `acl.py`。**LangGraph 落点**：MEM-1 工作记忆即 GraphState 暂态字段；MEM-2/3 情景与压缩记忆仍由 PG `ws_events`/会话记录承担，Checkpointer（`thread_id=session_id`）只存图内部执行状态。
 
 ### 4.4 编排层
 
@@ -225,7 +226,7 @@ confirm_ack 收包 → 行锁读 sessions.pending_confirm
 | OR-7 | 会话存在活动任务时禁止再发确认卡 | 门禁返回 `CONCURRENCY` |
 | OR-8 | `task.create` 只在 `confirm_ack.ok=true` 且卡片 patch 合并后二次校验通过时发生 | WS 确认回执事务断言 |
 
-**现状**：仅"单轮图"落地（`START → call_model/stream_model → END`，`agent/graph.py`）；模式路由、预算、门禁、确认回执均**冻结未实现**。**LangGraph 落点**：图拓扑即模式路由（条件边）；确认卡由收包循环 `handle_confirm_ack` 直连（§2.5）；预算/占槽/门禁为节点内确定性检查；`/stop` 走 `asyncio` 任务取消。
+**现状（2026-12-13 复核）**：`harness/orchestration/` 的 `router.py`、`plan.py`、`budget.py`、`gates.py`、`confirm.py` 均已落地；混合引擎开启后图拓扑为 `START → router → direct/chat/workflow/agent`（H2/H3 已交付）。**LangGraph 落点**：图拓扑即模式路由（条件边）；确认卡由收包循环 `handle_confirm_ack` 直连（§2.5）；预算/占槽/门禁为节点内确定性检查；`/stop` 走 `asyncio` 任务取消。
 
 ### 4.5 执行层
 
@@ -240,7 +241,7 @@ confirm_ack 收包 → 行锁读 sessions.pending_confirm
 | EX-5 | 未注册工具、未启用能力一律拒绝（`VALIDATION` 400），禁止假成功 | 未注册即拒绝 |
 | EX-6 | Worker 执行器自管 DB Session，禁止跨 Session 传 ORM 对象 | 任务不出现永久卡 `running` |
 
-**现状**：三协议适配器（`app/adapters.py`，`call_protocol`/`stream_protocol`）与 WS 短票鉴权/事件落库已落地；Worker 进程级链路已存在（PG 队列轮询）；工具注册表、`ToolNode`、参数绑定、确认回执均**冻结未实现**。
+**现状（2026-12-13 复核）**：三协议适配器、WS 短票鉴权/事件落库与 Worker 进程级链路均已落地；`harness/execution/` 的 `registry.py`、`binding.py`、`toolnode.py`、`dispatch.py`、`worker_bridge.py`、`session_guard.py` 均已落地。
 
 ### 4.6 反馈层
 
@@ -254,13 +255,13 @@ confirm_ack 收包 → 行锁读 sessions.pending_confirm
 | FB-4 | 失败反馈受预算约束，禁止无限重试 | 预算断言 |
 | FB-5 | Worker 的 progress/report/error 只进任务/事件链路，不污染消息窗口 | 窗口污染断言 |
 
-**现状**：错误统一映射十类 `ErrorCode`（`app/errors.py`）、模型层异常归一与 `StreamAborted` 受控传播已落地（`llm/gateway.py`）；规则门禁、observation 归一、复核均**冻结未实现**。**LangGraph 落点**：工具结果归一为节点返回值（FB-1）；`reflect` 节点条件边承载 pass/clarify/reject（FB-2/3）；确认回执由收包循环直连（§2.5）。
+**现状（2026-12-13 复核）**：错误映射、异常归一与 `StreamAborted` 受控传播已落地；`harness/feedback/` 的 `observation.py`、`rules.py`、`review.py`、`budget.py`、`isolation.py` 均已落地（FB-1～FB-5）。**LangGraph 落点**：工具结果归一为节点返回值（FB-1）；`reflect` 节点条件边承载 pass/clarify/reject（FB-2/3）；确认回执由收包循环直连（§2.5）。
 
 ---
 
 ## 5. 技能体系需求（MoE + Progressive Disclosure）
 
-平台 Skills 体系按评测域组织。现有 skill 标识：`skill-benchmark`、`skill-rag`、`skill-testcase`、`skill-stress`。
+平台 Skills 体系按评测域组织。2026-12-13 复核：benchmark/rag/stress 三个模板已随能力停用删除（AGENTS V2.60），当前唯一内置技能为 `skill-testcase`（2.0）；SK-3 的 skill↔kind 映射按 testcase 单域生效。
 
 | 需求编号 | 需求条目 | 验收标准 |
 | :--- | :--- | :--- |
@@ -330,7 +331,7 @@ P0-LG 阶段引入新依赖时须同步更新 `backend/api/requirements.txt`；P
 
 ### 9.1 总体文件树（已落地 + 待生成）
 
-> **图例**：✅ 已落地 ｜ 🟡 部分落地 ｜ 🚫 冻结/待生成（按阶段填充）。
+> **图例（2026-12-13 复核后）**：✅ 已落地 ｜ 🟡 部分落地 ｜ ⬜ 未完成 ｜ 🗑 已删除/被取代。原文的“🚫 冻结/待生成”不再表示当前状态；文件树已按 `backend/api/app/` 实际模块逐项回写。
 
 **模型层稳定基线（阶段 0 已落地，不再膨胀）**：
 
@@ -338,81 +339,83 @@ P0-LG 阶段引入新依赖时须同步更新 `backend/api/requirements.txt`；P
 - `app/llm/contracts.py` ✅ — 模型层契约（frozen dataclass）
 - `app/llm/gateway.py` ✅ — ModelGateway 双图（invoke + stream）
 
-**Agent 图（阶段 0 单轮已落地；阶段 1–4 扩展图拓扑）**：
+**Agent 图（阶段 0 单轮 → 阶段 1–4 图拓扑，均已落地）**：
 
 - `app/agent/__init__.py` — re-export LangGraphAgent（+ 后续路由/子图入口）
 - `app/agent/graph.py` ✅ — 单轮 Agent 图（call_model / stream_model）
-- `app/agent/routing.py` 🚫 阶段 1 — 模式路由节点（斜杠→Direct / 无工具→Chat）
-- `app/agent/react.py` 🚫 阶段 2 — ReAct 子图（agent 节点 + ToolNode 条件边）
-- `app/agent/clarify.py` 🚫 阶段 3 — 澄清卡 interrupt() / Command(resume) 节点
-- `app/agent/plan_solve.py` 🚫 阶段 4 — Plan-and-Solve 执行子图（图内复用节点）
-- `app/agent/reflect.py` 🚫 阶段 4 — reflect 节点（pass/clarify/reject 条件边）
+- `app/agent/routing.py` ✅ — 模式路由节点（斜杠→Direct / 无工具→Chat）
+- `app/agent/react.py` 🗑 — 已删除；由 `app/agent/taor_nodes.py` 的 TAOR 单图承接
+- `app/agent/clarify.py` 🗑 — 已删除；澄清卡走收包循环 `pending_cards` + `clarify_ack`
+- `app/agent/plan_solve.py` 🗑 — 已删除；由 `app/agent/workflow_nodes.py` 的 W0–W7 承接
+- `app/agent/reflect.py` 🗑 — 已删除；由 `app/harness/feedback/rules.py` 门禁承接
 
-**Harness 六层包（空包边界，按层填充）**：
+**Harness 六层包（已按层落地；2026-12-13 复核）**：
 
 - `app/harness/contracts/` — 层间契约（跨层共用 dataclass / TypedDict）
   - `__init__.py`
-  - `artifacts.py` 🚫 阶段 2（早：ToolCall/ToolResult/Observation）→ 阶段 4（晚：PlanArtifact/SkillHint）— 跨层 artifact 契约
-  - `events.py` 🚫 阶段 1 — 图节点返回的纯数据结构（事件意图 + payload）
+  - `artifacts.py` ✅ — 跨层 artifact 契约（早/晚两波均落地）
+  - `events.py` ✅ — 图节点返回的纯数据结构（事件意图 + payload）
 - `app/harness/prompts/` — 层 1 提示词工程（§4.1）
   - `__init__.py`
-  - `system.py` 🚫 阶段 1 — 固定系统策略（角色/安全/确认/长短任务/密钥）PR-1
-  - `protocols.py` 🚫 阶段 1 — 各阶段输出协议（严格 JSON）PR-2/PR-3
-  - `safety.py` 🚫 阶段 4 — 注入测试与 system/user 边界 PR-4
+  - `system.py` ✅ — 固定系统策略（角色/安全/确认/长短任务/密钥）PR-1
+  - `protocols.py` ✅ — 各阶段输出协议（严格 JSON）PR-2/PR-3
+  - `safety.py` ✅ — 注入测试与 system/user 边界 PR-4
 - `app/harness/context/` — 层 2 上下文工程（§4.2）
   - `__init__.py`
-  - `window.py` 🚫 阶段 1 — 最近消息窗口算法（末尾 20 + compact_keep_from）CX-1/2
-  - `observation.py` 🚫 阶段 2 — 脱敏/截断/带来源 observation 摘要 CX-3
-  - `assembly.py` 🚫 阶段 1 — 装配顺序 + 按需工具定义注入 CX-4/5
-  - `compact.py` 🚫 阶段 3 — /compact 可控摘要 CX-6
-  - `meter.py` 🚫 阶段 3 — ContextMeter 投影 CX-7
+  - `window.py` ✅ — 最近消息窗口算法（末尾 20 + compact_keep_from）CX-1/2
+  - `observation.py` ✅ — 脱敏/截断/带来源 observation 摘要 CX-3
+  - `assembly.py` ✅ — 装配顺序 + 按需工具定义注入 CX-4/5
+  - `compact.py` ✅ — /compact 可控摘要 CX-6
+  - `meter.py` ✅ — ContextMeter 投影 CX-7
 - `app/harness/memory/` — 层 3 记忆（§4.3）
   - `__init__.py`
-  - `working.py` 🚫 阶段 1 — 工作记忆（GraphState 暂态）MEM-1
-  - `episodic.py` 🟡 阶段 1 — 情景记忆（ws_events 重放已落地；会话/任务表扩展）MEM-2
-  - `compressed.py` 🚫 阶段 3 — 压缩记忆（摘要派生状态）MEM-3
-  - `preference.py` 🚫 阶段 3 — 偏好记忆（确认成功后写入）MEM-4
-  - `semantic.py` 🚫 M2/M3 — 语义/知识记忆（pgvector + LightRAG，演进项）MEM-5
-  - `acl.py` 🚫 M2/M3 — 权限过滤与溯源（source_id/版本/ACL）MEM-6
-  - `state.py` 🚫 阶段 1 — GraphState 定义（JSON 可序列化；回调不入 State；归记忆层所有，M3-D1）
+  - `working.py` ✅ — 工作记忆（GraphState 暂态）MEM-1
+  - `episodic.py` ✅ — 情景记忆（ws_events 重放 + 会话/任务表）MEM-2
+  - `compressed.py` ✅ — 压缩记忆（摘要派生状态）MEM-3
+  - `preference.py` ✅ — 偏好记忆（确认成功后写入）MEM-4
+  - `semantic.py` 🟡 — 语义/知识记忆：向量工具与融合排序已实现，生产检索 `retrieve` 仍显式拒绝（演进项）MEM-5
+  - `acl.py` ⬜ — 未单独建文件；权限过滤落在 `harness/security/permission_tier.py`，溯源字段在记忆表 MEM-6 待补
+  - `state.py` ✅ — GraphState 定义（JSON 可序列化；回调不入 State；归记忆层所有，M3-D1）
 - `app/harness/orchestration/` — 层 4 编排（§4.4）
   - `__init__.py`
-  - `router.py` 🚫 阶段 1 — 模式路由（条件边）OR-1
-  - `plan.py` 🚫 阶段 4 — PlanArtifact + 规划解析 + 重试降级 OR-2/3
-  - `budget.py` 🚫 阶段 2 — 模型调用预算 + 工具轮次预算 OR-5
-  - `gates.py` 🚫 阶段 2 — 长工具/占槽/会话活动门禁 OR-6/7
-  - `confirm.py` 🚫 阶段 4 — 确认卡回执（handle_confirm_ack）OR-8
+  - `router.py` ✅ — 模式路由（条件边）OR-1
+  - `plan.py` ✅ — PlanArtifact + 规划解析 + 重试降级 OR-2/3
+  - `budget.py` ✅ — 模型调用预算 + 工具轮次预算 OR-5
+  - `gates.py` ✅ — 长工具/占槽/会话活动门禁 OR-6/7
+  - `confirm.py` ✅ — 确认卡回执（handle_confirm_ack）OR-8
 - `app/harness/execution/` — 层 5 执行（§4.5）
   - `__init__.py`
-  - `registry.py` 🚫 阶段 2 — 工具注册表（元数据/白名单/分派唯一源）EX-1/5
-  - `binding.py` 🚫 阶段 2 — 附件参数系统绑定 EX-2
-  - `toolnode.py` 🚫 阶段 2 — ToolNode 包装（LangGraph 节点，包装注册表）EX-1
-  - `dispatch.py` 🚫 阶段 2 — 短工具分派 + 超时 + 脱敏日志 EX-3
-  - `worker_bridge.py` 🚫 阶段 4 — 长任务入队（PG 队列 → Worker）EX-4
-  - `session_guard.py` 🚫 阶段 4 — Worker 自管 Session 守卫 EX-6
-  - `adapters/` — 占位：执行适配器边界（保留边界，按需填充）
-  - `mcp/` — 占位：MCP 边界（明确不做外部 MCP，保留包边界）
+  - `registry.py` ✅ — 工具注册表（元数据/白名单/分派唯一源）EX-1/5，另拆出 `registry_handlers.py` / `registry_schema.py`
+  - `binding.py` ✅ — 附件参数系统绑定 EX-2
+  - `toolnode.py` ✅ — ToolNode 包装（LangGraph 节点，包装注册表）EX-1
+  - `dispatch.py` ✅ — 短工具分派 + 超时 + 脱敏日志 EX-3（另有 `dispatch_web.py` / `dispatch_common.py`）
+  - `worker_bridge.py` ✅ — 长任务入队（PG 队列 → Worker）EX-4
+  - `session_guard.py` ✅ — Worker 自管 Session 守卫 EX-6
+  - `adapters/` — 未单独建包：执行适配器边界并入 `execution/native.py` 与 `dispatch_web.py`
+  - `mcp/` — 未单独建包：外部 MCP 明确不做；媒体工具走 `backend/media_mcp`
 - `app/harness/feedback/` — 层 6 反馈（§4.6）
   - `__init__.py`
-  - `observation.py` 🚫 阶段 2 — 工具结果归一为 observation FB-1
-  - `rules.py` 🚫 阶段 2 — 规则门禁先行 FB-2
-  - `review.py` 🚫 阶段 4 — 模型辅助核对（pass→clarify 降级）FB-3
-  - `budget.py` 🚫 阶段 4 — 失败反馈预算约束 FB-4
-  - `isolation.py` 🚫 阶段 4 — Worker 事件不污染消息窗口 FB-5
+  - `observation.py` ✅ — 工具结果归一为 observation FB-1
+  - `rules.py` ✅ — 规则门禁先行 FB-2
+  - `review.py` ✅ — 模型辅助核对（pass→clarify 降级）FB-3
+  - `budget.py` ✅ — 失败反馈预算约束 FB-4
+  - `isolation.py` ✅ — Worker 事件不污染消息窗口 FB-5
 - `app/harness/security/` — 跨层安全（确认卡 owner / 脱敏）
   - `__init__.py`
-  - `auth.py` 🚫 阶段 4 — 确认卡 owner 校验 + 行锁
-  - `secrets.py` 🚫 阶段 2 — 递归脱敏（api_key/token/password/secret/cookie）
+  - `auth.py` ✅ — 确认卡 owner 校验 + 行锁（另有 `permission_tier.py` / `exec_policy.py` / `command_risk.py` / `loop_redaction.py`）
+  - `secrets.py` ✅ — 递归脱敏（api_key/token/password/secret/cookie）
 
 **运行时基础设施（阶段 3 起填充）**：
 
 - `app/runtime/__init__.py`
-- `app/runtime/checkpoint.py` 🚫 阶段 3 — PostgresSaver + thread_id=session_id
-- `app/runtime/cleanup.py` 🚫 阶段 3 — 检查点 TTL + 会话删除联动后台任务
+- `app/runtime/checkpoint.py` 🗑 — 已迁至 `app/harness/memory/checkpoint.py`（✅ 双实现）
+- `app/runtime/cleanup.py` ✅ — 检查点 TTL + 会话删除联动后台任务
 
 **WS 桥接层（阶段 0 已落地，阶段 1/4 接入图输出与确认回执）**：
 
-- `app/routers/ws.py` ✅ — WS 事件桥接（收包循环 + `_emit` 广播 + `ws_events` 重放）；阶段 1 接图输出统一 emit，阶段 4 接 `handle_confirm_ack`
+- `app/routers/ws.py` ✅ — WS 事件桥接（收包循环 + `_emit` 广播 + `ws_events` 重放）；已接图输出统一 emit 与 `handle_confirm_ack`
+
+> 文件树之外，2026-12 的实现还新增了以下模块（未逐行列入上图）：`harness/contracts/` 的 `fact_log.py`/`loop_events.py`/`task_state.py`，`harness/memory/` 的 `agent_events.py`/`agent_messages.py`/`agent_recovery.py`/`eval.py`/`personal.py`/`checkpoint.py`/`cleanup.py`，`harness/execution/` 的 `native.py`/`approval.py`/`quota.py`/`sandbox.py`/`scheduler.py`/`workspace.py`/`policy.py` 等，以及 `harness/security/` 的 `permission_tier.py`/`exec_policy.py`/`command_risk.py`/`loop_redaction.py`。完整清单以 `backend/api/app/harness/` 目录为准。
 
 ### 9.2 六层 → 包映射
 
@@ -431,6 +434,8 @@ P0-LG 阶段引入新依赖时须同步更新 `backend/api/requirements.txt`；P
 ### 9.3 演进阶段 → 文件生成清单
 
 每阶段独立开 `feat/` 分支、独立 PR；阶段内不得出现"双 Agent 循环"并存。
+
+> 2026-12-13 复核：阶段 1–4 清单已全部落地（V1.4.6），下表保留为历史施工记录；后续 AgentLoop v2 / 混合引擎 H2/H3 重构了文件布局（`react.py`/`clarify.py`/`plan_solve.py`/`reflect.py` 已删除，`checkpoint.py` 迁入 `harness/memory/`）。
 
 **阶段 1（P0-LG 近期）：StateGraph 承载 Chat/Direct + 事件桥接契约**
 
@@ -597,3 +602,18 @@ P0-LG 阶段引入新依赖时须同步更新 `backend/api/requirements.txt`；P
 | `backend/api/app/routers/sessions.py` | `DELETE /api/sessions/{id}` 软删除后联动清理 |
 | `backend/api/app/main.py` | lifespan 挂载 TTL 任务 |
 | `backend/api/tests/test_checkpointer.py` / `test_runtime_checkpoint.py` | R-A3 / R-A4 |
+
+### V1.6.0 状态回写（2026-12-13）
+
+按 `backend/api/app/harness/`、`app/agent/`、`app/runtime/` 的实际模块，回写本文档中长期未更新的「冻结/待生成/现状」表述；不改需求范围、不改任何对外 REST/WS 字段、不涉及代码与迁移。
+
+| 位置 | 改动 | 证据（2026-12-13 复核） |
+| :--- | :--- | :--- |
+| §1.1、§2.1、§2.2、§2.3 | 「最小单轮链路 + Harness 冻结态」「冻结」改为实际状态；阶段 1/2/4 标已落地，阶段 3 标部分落地 | `harness/` 六层 9 个包均已存在；`agent/routing.py`、`taor_nodes.py`、`workflow_nodes.py` 存在 |
+| §4.1–§4.6 | 各层「现状」按实际模块改写 | `harness/prompts|context|memory|orchestration|execution|feedback|security/` 下对应文件均存在 |
+| §5 | skill 标识只剩 `skill-testcase` 2.0 | AGENTS V2.60：benchmark/rag/stress 三个模板已删除 |
+| §9.1 | 文件树图例改为 ✅/🟡/⬜/🗑，逐项标注实际状态；删除模块标「已删除」 | `agent/react.py` 等已不存在；`runtime/checkpoint.py` 已迁至 `harness/memory/checkpoint.py` |
+| §9.3 | 补阶段 1–4 已落地的历史说明 | 本文 V1.4.6 记录 |
+| 未完成项 | H5 批次 2 保持「未完成」：`AGENT_CHECKPOINTER=postgres` 生产切换、网关粘性路由、重启恢复演练、`worker.sandbox` 安全评审 | `config.py:127` 默认 `memory`；`main.py:174-183` 要求发布前完成切换与演练 |
+
+> 说明：本次回写只对齐文档与代码现状，不改变需求条目与验收标准；真实模型验收、生产部署与恢复演练仍需单独执行。
