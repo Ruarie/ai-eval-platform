@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V1.11 |
-| 文档状态 | 提案稿（2026-12-13 复核：N-01～N-10 已交付；O-03/T-01 部分完成；新增 §10.5 进展复核与下一轮分工建议）。不改变 PRD、API.md、AGENTS.md 的现行效力 |
+| 文档版本 | V1.12 |
+| 文档状态 | 提案稿（2026-12-13 全文回写：§1/§2/§6/§9 与附录 A 的过期现状已按当时代码更新，历史判断保留并标注“已变更”；N-01～N-10 已交付；O-03/T-01 部分完成；§10.5 为进展复核与下一轮分工建议）。不改变 PRD、API.md、AGENTS.md 的现行效力 |
 | 撰写日期 | 2026-11-09 |
 | 代码基线 | 工作区当前代码（分支 `feat/usage-center`，基于 `68c5594`） |
 | 契约基线 | PRD V1.68、AGENTS V2.38、API.md V2.59 |
@@ -26,7 +26,7 @@
 
 1. **用例质量无法被证明**：需求条目没有持久化，用例没有需求追溯，AI 评审结果被覆盖，评审过程没有留痕。
 2. **平台能力有骨架、缺最后一公里**：轨迹、成本、语义记忆、专家协作、媒体资产、工作区配额都已有表或代码接缝，但用户感知不到。
-3. **界面与文档存在“演示态 / 历史态 / 未接入态”混杂**：登录页模拟 SSO、压测页演示数据、三个孤立路由、报告分享死代码，都会消耗用户对平台的信任。
+3. **界面与文档存在“演示态 / 历史态 / 未接入态”混杂**：登录页模拟 SSO、压测页演示数据、三个孤立路由、报告分享死代码，都会消耗用户对平台的信任。（2026-12-13 复核：SSO 入口与 `AdminStress.vue` 已删除，`/datasets`、`/model-compare` 已入侧栏，`ShareModal` 等死代码已删；报告分享仍在后端保留 `?share=` 免登通道与前端 API 客户端，见 §2.1 P0-4。）
 
 ### 0.2 五个最高优先级建议
 
@@ -76,7 +76,7 @@ PostgreSQL 16 + pgvector、Redis、LightRAG（知识库）、stress（历史）
 关键事实：
 
 - AgentLoop v2 是唯一对话入口；旧 `ws.py` 仍保留骨架链路。
-- Worker 当前只领取 `testcase`；Benchmark / RAG / stress 执行器仍在代码中，但 API 层统一拒绝新建与重跑。
+- Worker 当前只领取 `testcase`；Benchmark / RAG / stress 执行器已从 Worker 移除（2026-12-13 复核：`backend/worker/app/` 下已无 `benchmark.py`/`rag.py`/`stress.py`），历史任务与报告只读保留，API 层继续拒绝新建与重跑。
 - 平台是**单团队、全员同权**模型；没有 RBAC 分层，管理页对所有登录成员开放。
 - 用例生成是主航道：六策略配比、分批生成、AI 对比、AI 覆盖检查、AI 评审、AI 补全、Excel/XMind 导入导出均已具备。
 
@@ -86,27 +86,27 @@ PostgreSQL 16 + pgvector、Redis、LightRAG（知识库）、stress（历史）
 
 | 域 | 能力 | 状态 | 说明与证据 |
 | --- | --- | --- | --- |
-| 账号与鉴权 | Cookie 登录、WS 短票、改密、成员管理 | 已交付 | 全员同权；管理页无角色守卫（设计如此，非缺陷） |
+| 账号与鉴权 | Cookie 登录、WS 短票、改密、成员管理 | 已交付 | admin 角色与 `/api/admin/*` 鉴权已落地（2026-12-13 复核，AGENTS V2.48/V2.68）；普通成员默认仍为同权 |
 | 协议档 | 三类协议、供应商预设、真实探活、思考模板 | 已交付 | `routers/profiles.py` 等；Key 只写不回显 |
 | AgentLoop | 流式对话、工具、审批/澄清、上下文压缩 | 已交付 | `ws_v2.py` + `agent/loop.py`；默认单入口 |
 | 工具集 | read/write/edit/bash/web/task/kb/task.list 等 | 已交付 | 模型可见白名单约 23 项；bash 走沙箱 |
 | 工作区 | 本地目录、远程 SSH、文件树、两阶段命令审批 | 已交付 | 远程上传/新建/重命名仍不支持 |
-| 工作区治理 | 每工作区配额、卷水位熔断 | 部分交付 | 后端 `quota.py` 已实现，前端无用量/配额展示 |
+| 工作区治理 | 每工作区配额、卷水位熔断 | 部分交付 | 后端 `quota.py` 已实现；工作区页已展示已用/配额（2026-12-13 复核：`frontend/src/views/UserWorkspaces.vue`），平台级配额治理页仍未做 |
 | 用例生成 | 六策略、分批、AI 对比/覆盖/评审/补全、导入导出 | 已交付 | 主航道能力完整 |
-| 用例追溯 | 需求条目 → 用例映射、覆盖率 | 未交付 | 需求规则只进提示词，不落库；`CaseItem` 无需求字段 |
-| 用例评审 | 状态、修订号、AI 四维评分 | 部分交付 | 无评论、无版本历史、AI 评审覆盖旧结果 |
-| 用例资产复用 | 跨用例集检索、标签、去重、引用 | 未交付 | 用例只存在于各用例集内 |
+| 用例追溯 | 需求条目 → 用例映射、覆盖率 | 已交付 | N-01 已交付：需求基线/条目与用例关联、覆盖率接口（`routers/requirements.py`，2026-12-13 复核） |
+| 用例评审 | 状态、修订号、AI 四维评分 | 已交付 | N-02 已交付：评审请求/评论、AI 评审历史、版本快照/diff/回滚（`routers/case_reviews.py`、`case_review_service.py`，2026-12-13 复核） |
+| 用例资产复用 | 跨用例集检索、标签、去重、引用 | 已交付 | N-05 已交付：确认入库物化资产、跨集检索、标签、文本查重（`routers/case_assets.py`，2026-12-13 复核；语义去重仍未做） |
 | 知识库 | 文档、切块预览、四模式检索、只读图谱 | 部分交付 | LightRAG 检索可用；RAG 评测已停用 |
-| 外部 RAG 库 | `external_chat` 类型 | 占位 | 可创建，但检索链路没有 external_chat 分支 |
-| 历史评测 | Benchmark / RAG / 压测报告 | 历史只读 | 执行器仍在，API 新建被拒 |
+| 外部 RAG 库 | `external_chat` 类型 | 已交付 | 已实现检索分支：`app/external_chat.py` 的 `ask_external_chat`，`routers/kb.py:629-659` 按 kind 分派，`tests/test_external_chat.py` 覆盖（2026-12-13 复核） |
+| 历史评测 | Benchmark / RAG / 压测报告 | 历史只读 | 执行器已从 Worker 移除（2026-12-13 复核），历史数据只读，API 新建被拒 |
 | 任务与调度 | 任务队列、事件、取消、重跑、调度大盘 | 已交付 | 仅 testcase 可新建 |
 | 专家协作 | 专家列表、并行运行、成果面板、停止 | 部分交付 | P1 前台协作；三个 benchmark 专家被隐藏；P2/P3 未开始 |
 | 媒体生成 | 生图/图生视频工具 | 占位 | `media_mcp_enabled=False`，handler 直接抛错 |
 | 记忆 | 个人记忆 CRUD、关键词召回 | 部分交付 | 语义记忆 `semantic.retrieve` 直接抛 `VALIDATION` |
-| 轨迹诊断 | 会话内实时轨迹、工具 Schema | 部分交付 | 前端 `TraceWorkspace` 可用；无持久化、无跨会话查询 |
-| 成本用量 | token 用量、估算费用 | 未交付 | `usage_ledger` 仅 benchmark 写入；API 无读取 |
-| 通知 | 站内信、邮件、Webhook | 未交付 | PRD F-CM-05 从未交付 |
-| 全局搜索 | 跨实体检索 | 未交付 | 未见搜索路由 |
+| 轨迹诊断 | 会话内实时轨迹、工具 Schema | 已交付 | 会话内 `TraceWorkspace` + 历史轨迹查询（`routers/traces.py`，N-09，2026-12-13 复核）；`harness_turns/spans` 表仍未接线 |
+| 成本用量 | token 用量、估算费用 | 部分交付 | N-10 已交付 token 用量中心（`routers/usage.py`，按天/模型/成员聚合）；费用估算与预算未交付；`usage_ledger` 仍只留 benchmark 历史数据（2026-12-13 复核） |
+| 通知 | 站内信、邮件、Webhook | 部分交付 | N-08 已交付站内通知（`routers/notifications.py`：任务完成/失败、评审指派/结论）；邮件与 Webhook 外发仍未交付（2026-12-13 复核） |
+| 全局搜索 | 跨实体检索 | 已交付 | N-07 已交付跨实体只读检索（`routers/search.py`、`GlobalSearch.vue`，2026-12-13 复核） |
 | 开放 API | Token、限流、Webhook、CLI | 未交付 | PRD F-CM-08 未交付 |
 | 运维部署 | Compose、CI/CD、HTTPS、备用巡检 | 已交付 | 按差异构建；自签 HTTPS 8443 |
 
@@ -114,12 +114,12 @@ PostgreSQL 16 + pgvector、Redis、LightRAG（知识库）、stress（历史）
 
 | 项 | 现状 |
 | --- | --- |
-| 前端 | Vue 3 + TypeScript + Vite + Naive UI + Pinia；15 个视图（含 404）；16 个 e2e spec |
-| 后端 | FastAPI；24 个 router；170 个测试文件；48 个 ORM 模型类 |
-| 数据 | PostgreSQL 16 + pgvector、Redis、LightRAG、stress（历史） |
+| 前端 | Vue 3 + TypeScript + Vite + Naive UI + Pinia；22 个视图；42 个 e2e spec（2026-12-13 复核） |
+| 后端 | FastAPI；31 个 router 模块（含 `_common`）；205 个测试文件；50 个迁移（2026-12-13 复核） |
+| 数据 | PostgreSQL 16 + pgvector、Redis、LightRAG；stress 引擎已下线（2026-12-13 复核，仅保留历史代码与查询） |
 | 部署 | Docker Compose；GitHub Actions + 服务器备用巡检；HTTPS 自签入口 |
 | 门禁 | API `ruff + pytest`；Worker `pytest`；前端 `typecheck + build`；文档类改动免构建 |
-| 文档 | PRD、API、Agent、Harness 六层、沙箱、基准、采集、专家协作等 45 份 |
+| 文档 | PRD、API、Agent、Harness 六层、沙箱、基准、采集、专家协作等 55 份（2026-12-13 复核） |
 
 ### 1.4 已有但未充分利用的数据资产
 
@@ -129,7 +129,7 @@ PostgreSQL 16 + pgvector、Redis、LightRAG（知识库）、stress（历史）
 | --- | --- | --- |
 | `harness_turns` / `harness_spans` / `harness_diagnostics` | 建表后无任何写入方 | N-09 轨迹持久化与诊断 |
 | `messages.turn_stats` | 每条 assistant 消息已有模型轮数、token、工具成败快照 | N-10 成本中心、N-03 质量趋势 |
-| `usage_ledger` | 仅 benchmark 写入；API 不读 | N-10 成本中心 |
+| `usage_ledger` | 仅 benchmark 历史写入；执行器已移除，API 不读（2026-12-13 复核） | N-10 成本中心（改由 `turn_stats` 聚合，已交付） |
 | `memory_knowledge.embedding` / `acl` / `acl_user_ids` | 字段存在但无写入/检索路径 | N-11 语义记忆 |
 | `dataset_versions` / `dataset_version_rows` | 发布时写入；前端只读 active 版本 | O-04 数据集版本对比与回滚 |
 | `agent_collaborations` 系列 | 写入与只读投影存在 | N-12 专家协作 P2 |
@@ -142,12 +142,16 @@ PostgreSQL 16 + pgvector、Redis、LightRAG（知识库）、stress（历史）
 
 ### 2.1 P0：可信性问题（低成本、高优先）
 
+> 2026-12-13 复核：P0-1～P0-4 均已整改（登录页 SSO 入口、`AdminStress` 页、三条孤立路由、分享/工作流死代码）。以下保留原文作为当时的判断，逐条复核结论见各小节末尾。
+
 #### P0-1 登录页提供“模拟 SSO / 社交登录”
 
 - 现象：登录页有企业 SSO、GitHub、Telegram、Google 入口；点击后只弹提示，不发生任何认证跳转。
 - 证据：`frontend/src/views/Login.vue:739-745` 的 `handleSsoLogin` 仅 `await wait(600)` 后提示“已接收接入请求”。
 - 影响：用户会认为平台已支持 SSO；安全评审会把它当成真实认证面。属于典型的“演示态进入生产”。
 - 建议：本期隐藏或明确标注“未接入”；若要保留入口，改为“联系管理员开通”，不得模拟成功。
+
+  **复核（2026-12-13）**：已整改。`frontend/src/views/Login.vue` 仅保留本地账号登录，代码中只剩“不展示未接入的 SSO 入口”注释，O-01 已按 §10.4 交付。
 
 #### P0-2 压测治理页用演示数据冒充真实数据
 
@@ -156,6 +160,8 @@ PostgreSQL 16 + pgvector、Redis、LightRAG（知识库）、stress（历史）
 - 影响：该页虽未挂菜单，但可直接输入 URL 访问；一旦被当成真实治理依据，会误导容量决策。
 - 建议：本期移除演示卡或改为明确的“示例/不可用”空态；若保留，必须接真实 metrics，并在无数据时显示空态。
 
+  **复核（2026-12-13）**：`frontend/src/views/AdminStress.vue` 已删除，前端路由表中也不再有 `/admin/stress`，演示数据页随页面一并移除。
+
 #### P0-3 路由与导航不一致，存在三个孤立页面
 
 - 现象：`/datasets`、`/admin/stress`、`/model-compare` 有路由、有完整页面，但侧边栏与站内没有任何入口，只能手输 URL。
@@ -163,12 +169,16 @@ PostgreSQL 16 + pgvector、Redis、LightRAG（知识库）、stress（历史）
 - 影响：功能“存在但不可发现”；用户以为平台缺能力，维护者以为页面仍在使用。
 - 建议：见 O-02，按“工作台 / 资产 / 历史评测 / 管理”重组导航；每个路由必须有入口或正式下线。
 
+  **复核（2026-12-13）**：`/datasets`、`/model-compare` 已入侧栏（`layouts/MainLayout.vue:314`、`:325`），`/admin/stress` 随页面删除；三个孤立路由均已闭环。
+
 #### P0-4 契约与死代码残留
 
 - 现象：报告分享 API 仍开放，前端仍有 `api.reports.share`，但页面没有分享入口；`ShareModal.vue`、`RagLaunchDrawer.vue`、`BenchmarkLaunchDrawer.vue`、`WorkflowDesigner.vue` 无任何引用。
 - 证据：`backend/api/app/routers/reports.py:324`；`frontend/src/api/http.ts:1360`；PRD V1.52 明确“页面不再提供新的分享操作”。
 - 影响：接口面大于产品面，增加安全与维护成本；新成员无法判断哪些能力仍是现行范围。
 - 建议：本期二选一——恢复入口并修订 PRD，或删除前端死代码并评估是否下线 share API。不得继续保持“半开放”。
+
+  **复核（2026-12-13）**：`ShareModal.vue`、`RagLaunchDrawer.vue`、`BenchmarkLaunchDrawer.vue`、`WorkflowDesigner.vue` 均已删除，前端无分享入口；但 `frontend/src/api/http.ts:1879` 仍保留 share 客户端，`backend/api/app/routers/reports.py:289-306`（`?share=` 免登）与 `:409`（`POST /{report_id}/share`）仍在——准确表述是“前端入口已清理，后端通道与客户端函数未下线”，不能写成已下线。
 
 ### 2.2 P1：能力缺口
 
@@ -187,20 +197,22 @@ PostgreSQL 16 + pgvector、Redis、LightRAG（知识库）、stress（历史）
 | 检索 | 无跨实体搜索 | 资产多起来后找不到 | N-07 |
 | 外部 RAG | `external_chat` 可创建但检索无分支 | 用户创建后得到错误或降级结果 | T-08 |
 
+> 2026-12-13 复核：N-01～N-10 已交付，本表中“用例质量、用例评审、用例复用、Agent 可观测、成本、通知、检索、外部 RAG”八行对应的缺口已收敛；仍开放的是执行反馈（N-06）、语义记忆（N-11）、协作 P2/P3（N-12）、媒体（N-14）。`external_chat` 检索已实现，T-08 可关闭。
+
 ### 2.3 P2：技术债
 
 | 债务 | 证据 | 影响 |
 | --- | --- | --- |
-| 巨型后端文件 | `routers/ws.py` 2583 行；`adapters.py` 1267 行；`shared/models.py` 1163 行；`execution/registry.py` 1359 行 | 改动冲突高、评审困难、测试定位慢 |
+| 巨型后端文件 | 2026-12-13 复核实测：`routers/ws.py` 1440 行、`app/adapters.py` 697 行、`shared/models.py` 1401 行、`harness/execution/registry.py` 226 行；原文 2583/1267/1163/1359 为 2026-11 口径 | 已明显收敛，`models.py` 仍在增长 |
 | 双 WS / 双 Agent 引擎 | `ws.py` 与 `ws_v2.py`；`agent/loop.py` 与 `taor_nodes/workflow_nodes/graph.py` | 行为分叉，修复要改两处 |
 | 协议适配四份 | `api/app/adapters.py`、`api/app/llm/providers/*`、`worker/app/protocol.py`、`shared/responses.py` | 字段漂移，供应商差异反复踩坑 |
 | 同步 IO 混入异步链路 | `shared/kb.py` 的 urllib、`adapters.py` 的 `urlopen`、`sandbox.py` 等 | 阻塞事件循环，长请求放大延迟 |
-| 裸 `except Exception` | 44 个文件命中，`ws.py` 约 18 处 | 异常被吞，任务可能停在 running |
+| 裸 `except Exception` | 2026-12-13 复核：`backend/api/app` 与 `backend/shared` 共 51 处、26 个文件命中（原记录 44 个文件） | 异常被吞，任务可能停在 running |
 | 默认值双份 | `worker/app/main.py:44` 的 `DEFAULT_MAX_RUNNING_TASKS` 与 API 侧设置人工同步 | 配置漂移 |
-| 未使用表 | `harness_turns/spans` 无写入；`usage_ledger` API 不读；`memory_knowledge.embedding` 为空 | 结构先行、能力未交付，迁移与备份成本白付 |
+| 未使用表 | `harness_turns/spans` 仍无写入；`usage_ledger` 只剩 benchmark 历史写入（执行器已移除）；`memory_knowledge.embedding` 为空（2026-12-13 复核） | 结构先行、能力未交付，迁移与备份成本白付 |
 | 测试空白 | `reports.py`、`dataset_catalog.py`、`ws_v2.py` 无同名专项测试 | 回归风险集中在这些入口 |
-| 前端巨型组件 | `Cases.vue` 3839 行、`Datasets.vue` 3532 行、`AdminProfiles.vue` 3333 行、`Dispatch.vue` 2824 行、`UserWorkspaces.vue` 2555 行 | 单文件认知负担高，重复样式与逻辑 |
-| 文档漂移 | PRD 仍把 F-AGT-03/04/05 标为“后续阶段”；Harness 正文多处仍写“冻结未实现”；双圆环方案已被 `LoopContextMeter` 取代但未标注 | 新成员按文档会得出错误结论 |
+| 前端巨型组件 | 2026-12-13 复核实测：`Cases.vue` 3170 行、`UserWorkspaces.vue` 2723 行、`Datasets.vue` 2400 行、`Login.vue` 1617 行、`Dispatch.vue` 1569 行、`AdminProfiles.vue` 363 行（原记录 3839/3532/3333/2824/2555） | 单文件认知负担高，重复样式与逻辑 |
+| 文档漂移 | 2026-12-13 已回写一部分：双圆环方案已加废弃标注，Harness 正文的“冻结未实现”按实际模块改写；PRD F-AGT-03/04/05 状态与文档链接仍待后续治理 | 新成员按文档会得出错误结论 |
 
 ### 2.4 机会总结
 
@@ -894,7 +906,7 @@ PRD F-CM-05 曾规划终态、退化、会签通知，但从未交付。当前�
 | 我的记忆 | CRUD、搜索、分页、冲突处理 | 无标签/导入导出/批量撤回；无语义检索 | O-11 | P2 |
 | 协议档 | 3 类协议、探活、技能、MCP、专家提示词 | 3333 行；批量探测缺失；探活历史不保留；无价格配置 | O-06 | P1 |
 | 账号 | 成员 CRUD、KPI、审计 | 前端类型未同步 `display_name/email/last_login`；无强制下线 | O-13 | P2 |
-| 压测治理 | 白名单、水位、会签 | 演示数据；无菜单；能力已停用 | O-02 | P0 |
+| 压测治理 | 白名单、水位、会签 | 页面已删除（2026-12-13 复核：`AdminStress.vue` 与 `/admin/stress` 均不存在）；能力停用 | O-02 | P0 |
 | 模型对比 | 历史 benchmark 对比 | 隐藏路由；仅历史；无入口 | O-02/O-09 | P1 |
 | 404 | 兜底页 | 无问题 | — | — |
 
@@ -1070,8 +1082,8 @@ PRD F-CM-05 曾规划终态、退化、会签通知，但从未交付。当前�
 | T-04 | 同步 IO | `shared/kb.py` urllib、`adapters.py` urlopen、`sandbox.py` | 请求路径改 `httpx.AsyncClient`；同步只保留在 Worker/脚本 | P2 |
 | T-05 | 裸 except | 44 个文件命中，`ws.py` 约 18 处 | 加 lint 规则；统一 `AppError` 映射；记录 `agent_trace` 但不得回显原文 | P1 |
 | T-06 | 默认值双份 | `worker/app/main.py:44` | 收敛到 `shared` 配置常量或 API 下发；Worker 启动时校验 | P2 |
-| T-07 | 未使用表 | `harness_turns/spans` 无写入；`usage_ledger` API 不读 | 二选一：本期激活（N-09/N-10）或迁移删除；不允许长期空转 | P1 |
-| T-08 | `external_chat` 空壳 | 可创建，但 `shared/kb.py` 无 external_chat 分支 | 实现检索或创建时拒绝；前端同步文案 | P1 |
+| T-07 | 未使用表 | `harness_turns/spans` 仍无写入；`usage_ledger` 只剩 benchmark 历史写入（2026-12-13 复核）；N-09/N-10 改用 `agent_events`/`turn_stats`，两表未激活 | 二选一：后续激活或迁移删除；不允许长期空转 | P1 |
+| T-08 | `external_chat` 空壳 | 已不成立：`app/external_chat.py` + `routers/kb.py:629-659` 已实现检索分支（2026-12-13 复核） | 关闭该项；保留测试 `test_external_chat.py` 作为回归 | P1（已关闭） |
 | T-09 | 测试空白 | `reports.py`、`dataset_catalog.py`、`ws_v2.py` 无同名专项测试 | 补契约测试、权限测试、错误路径；纳入 CI | P1 |
 | T-10 | 媒体占位 | `registry_handlers.py:16-22` 直接抛错 | 保持 fail-closed；在 UI/文档明确“未启用”；不要注册为可用工具 | P2 |
 | T-11 | 文档/契约漂移 | PRD F-AGT-03/04/05、Harness 文件树、双圆环方案 | 见 6.3；加 CI 校验 | P1 |
@@ -1081,7 +1093,7 @@ PRD F-CM-05 曾规划终态、退化、会签通知，但从未交付。当前�
 ```text
 第 1 步（与 Phase 1 并行）
   ├── 拆 ws.py 的事件持久化与审批模块
-  ├── 删除死代码（ShareModal/RagLaunch/BenchmarkLaunch/WorkflowDesigner）
+  ├── 删除死代码（ShareModal/RagLaunch/BenchmarkLaunch/WorkflowDesigner）——2026-12-13 复核：四个组件均已删除
   └── T-07 决策：激活还是删除未使用表
 
 第 2 步（Phase 2）
@@ -1107,7 +1119,7 @@ PRD F-CM-05 曾规划终态、退化、会签通知，但从未交付。当前�
 | --- | --- | --- |
 | PRD 状态过期 | F-AGT-03（MCP Host）、F-AGT-04（确认卡）、F-AGT-05（人设与技能治理）仍标“后续阶段/未启用”，但已交付 | 回写为“已交付”，并注明版本 |
 | Harness 文件树/正文过期 | §9.1 文件树仍大量保留“冻结/待生成”标记，正文多处仍写“冻结未实现”，§10 又称 M1–M10 落地 | 按实际文件树与状态逐项回写，删除过期“冻结”描述 |
-| 双圆环方案已废弃 | 文档仍写“方案制定中”；组件已被 `LoopContextMeter` 取代 | 文首标“已废弃/被取代”，保留历史说明 |
+| 双圆环方案已废弃 | 文档仍写“方案制定中”；组件已被 `LoopContextMeter` 取代 | 2026-12-13 已处理：文首加“已废弃/被取代”标注，正文保留 |
 | Benchmark/采集/专家文档与 PRD 冲突 | PRD 停用评测，方案仍按 B/J/P 阶段规划 | 文首加“冻结，待 D-01 裁决”横幅；不作为排期依据 |
 | API 与前端类型漂移 | 如 `AuthUser` 缺 `display_name/email/last_login` | 从 OpenAPI 生成类型或加契约测试 |
 | 文档死链 | 历史文档链接固定到旧提交；新链接可能失效 | CI 跑 `tools/check-doc-links.py` |
@@ -1159,7 +1171,7 @@ PRD F-CM-05 曾规划终态、退化、会签通知，但从未交付。当前�
 
 | 里程碑 | 验收演示 |
 | --- | --- |
-| M1 可信 | 登录页无伪 SSO；侧边栏所有入口可达；压测页无演示数据；文档状态一致 |
+| M1 可信 | 登录页无伪 SSO；侧边栏所有入口可达；压测页无演示数据；文档状态一致（2026-12-13 复核：前四项已满足，文档状态一致性仍在治理） |
 | M2 追溯 | 上传 PRD → 确认需求基线 → 生成用例 → 查看覆盖率 → 豁免 P0 缺口 → 导出矩阵 |
 | M3 评审 | 指派评审 → 行级评论 → 版本 diff → AI 评审历史 → 通过/驳回 → 确认入库 → 趋势看板 |
 | M4 平台化 | 刷新/重启后轨迹可回放；成本按用户/模型汇总；资产库检索与去重；工作区配额可见 |
@@ -1192,7 +1204,7 @@ PRD F-CM-05 曾规划终态、退化、会签通知，但从未交付。当前�
 | 轨迹查询 P95 | 无 | ≤1s | N-09 |
 | 成本核算误差 | 无 | ≤1% | N-10 |
 | 页面 LCP | 未统计 | ≤2.5s | O-16 |
-| e2e 通过率 | 16 个 spec | 100% | CI |
+| e2e 通过率 | 42 个 spec（2026-12-13 复核，原记录 16 个） | 100% | CI |
 | 文档一致性问题 | 已知 ≥3 处 | 0 | O-18 |
 
 ---
@@ -1211,7 +1223,7 @@ PRD F-CM-05 曾规划终态、退化、会签通知，但从未交付。当前�
 | D-06 | 是否开放 API | 不开放 / 只读 / 读写 + CI | 先做只读 + 用例生成 CI（N-16） | 决定 N-16 |
 | D-07 | 用例资产库共享范围 | 仅个人 / 团队全员 / 按目录 | 团队全员（平台本来就是单团队），保留来源与审计 | 决定 N-05 |
 | D-08 | 成本是否硬停 | 仅告警 / 阈值硬停 | 默认仅告警；硬停作为可选开关 | 决定 N-10 |
-| D-09 | `external_chat` 知识库 | 保留并实现 / 本期下线 | 本期下线创建入口，避免“能建不能用” | 决定 T-08 |
+| D-09 | `external_chat` 知识库 | 保留并实现 / 本期下线 | 实际结果（2026-12-13 复核）：已保留并实现检索，未下线创建入口；T-08 关闭 | 决定 T-08 |
 | D-10 | 文档治理负责人 | 产品 / 技术负责人 / 轮流 | 指定一人，CI 兜底 | 决定 O-18 |
 
 ### 9.2 风险登记
@@ -1287,7 +1299,7 @@ PRD F-CM-05 曾规划终态、退化、会签通知，但从未交付。当前�
 | N-10 Token 用量中心 MVP | 已完成 | 按天/模型/成员聚合 token 与调用；无费用估算；见 PRD V1.68、API V2.59 |
 | O-03 用例页拆分 | 部分完成 | 已将 1248 行 scoped 样式迁到 `styles/views/cases.css`，SFC 3885→2636 行；表格/生成向导/目录树组件化仍待后续 |
 | O-09 报告分享死代码 | 未开始 | 需先确认是恢复入口还是下线 share API |
-| O-18 文档契约治理 | 部分完成 | PRD V1.68、API V2.59、AGENTS V2.38 已登记；Harness 正文与双圆环废弃标注仍待处理 |
+| O-18 文档契约治理 | 部分完成 | PRD V1.68、API V2.59、AGENTS V2.38 已登记；2026-12-13 已补 Harness 正文回写与双圆环废弃标注，文档链接 CI 仍未接入 |
 
 ---
 
@@ -1342,38 +1354,46 @@ PRD F-CM-05 曾规划终态、退化、会签通知，但从未交付。当前�
 | --- | --- | --- |
 | 1 | 产品边界：只新建 testcase，Benchmark/RAG/压测停用 | `docs/AI测试与评估平台-PRD.md:3`、`:239-243` |
 | 2 | 新建任务统一拒绝非 testcase | `backend/api/app/task_policy.py:53-56` |
-| 3 | 旧执行器仍在代码中 | `backend/worker/app/benchmark.py`、`rag.py`、`stress.py` |
+| 3 | 旧执行器仍在代码中（原文为 2026-11 口径） | 已变更（2026-12-13）：`backend/worker/app/` 下已无 `benchmark.py`/`rag.py`/`stress.py`，仅保留历史数据查询 |
 | 4 | 媒体工具 handler 直接抛“未启用” | `backend/api/app/harness/execution/registry_handlers.py:16-22` |
 | 5 | 语义记忆检索占位 | `backend/api/app/harness/memory/semantic.py:14-16` |
 | 6 | 三个 benchmark 专家被隐藏 | `backend/api/app/agent/experts.py:27` |
-| 7 | `external_chat` 仅创建，无检索分支 | `backend/shared/models.py:1055-1058`；`backend/shared/kb.py` 无 external 分支 |
-| 8 | 登录页模拟 SSO | `frontend/src/views/Login.vue:739-745` |
-| 9 | 压测治理页演示数据 | `frontend/src/views/AdminStress.vue:30-47` |
-| 10 | 侧边栏无三个孤立路由 | `frontend/src/layouts/MainLayout.vue:250-266` |
-| 11 | 三个路由存在但无入口 | `frontend/src/router/index.ts:31,36,43` |
-| 12 | 报告分享 API 仍开放 | `backend/api/app/routers/reports.py:324`；`frontend/src/api/http.ts:1360` |
-| 13 | 分享/评测启动/工作流组件无引用 | `frontend/src/components/modals/ShareModal.vue`、`drawers/RagLaunchDrawer.vue`、`drawers/BenchmarkLaunchDrawer.vue`、`workflow/WorkflowDesigner.vue` |
+| 7 | `external_chat` 仅创建，无检索分支（原文为 2026-11 口径） | 已变更（2026-12-13）：`backend/api/app/external_chat.py` + `routers/kb.py:629-659` 已实现检索，`tests/test_external_chat.py` 覆盖 |
+| 8 | 登录页模拟 SSO（原文为 2026-11 口径） | 已变更（2026-12-13）：`Login.vue` 已无 SSO 入口，仅保留本地账号登录 |
+| 9 | 压测治理页演示数据（原文为 2026-11 口径） | 已变更（2026-12-13）：`AdminStress.vue` 与 `/admin/stress` 路由均已删除 |
+| 10 | 侧边栏无三个孤立路由（原文为 2026-11 口径） | 已变更（2026-12-13）：`/datasets`、`/model-compare` 已入侧栏，`/admin/stress` 随页面删除 |
+| 11 | 三个路由存在但无入口（原文为 2026-11 口径） | 已变更（2026-12-13）：两条路由已有导航入口，压测路由已删除 |
+| 12 | 报告分享 API 仍开放（原文行号已漂移） | 仍成立但范围收窄（2026-12-13）：后端 `reports.py:289-306`（`?share=` 免登）与 `:409`（`POST /{id}/share`）仍在；前端只剩 `http.ts:1879` 的客户端函数，页面入口已清理 |
+| 13 | 分享/评测启动/工作流组件无引用（原文为 2026-11 口径） | 已变更（2026-12-13）：四个组件均已删除，工作流目录已移除 |
 | 14 | AI 评审覆盖旧结果 | `backend/api/app/routers/cases.py:988-993` |
 | 15 | `CaseItem` 无需求字段 | `backend/shared/models.py:956-982` |
 | 16 | 需求规则只进提示词 | `backend/shared/casegen.py:161-166`、`:379-389` |
 | 17 | `CaseSet` 仅三态 | `backend/shared/models.py:929-934` |
 | 18 | Harness 轨迹表无写入方 | `backend/shared/models.py:1121-1155`；全仓无 `HarnessTurn(` 实例化 |
-| 19 | `usage_ledger` 仅 benchmark 写入 | `backend/shared/models.py:1025`；`backend/worker/app/benchmark.py` |
+| 19 | `usage_ledger` 仅 benchmark 写入（原文为 2026-11 口径） | 已变更（2026-12-13）：benchmark 执行器已移除，ledger 只留历史数据；用量改由 `turn_stats` 聚合（`routers/usage.py`） |
 | 20 | 记忆向量字段未使用 | `backend/shared/models.py:240-263` |
 | 21 | 前端轨迹依赖实时状态 | `frontend/src/components/agent/loop/TraceWorkspace.vue:47-55` |
 | 22 | 工作区配额后端已实现 | `backend/api/app/harness/execution/quota.py:92-131` |
-| 23 | 巨型文件行数 | `ws.py` 2583、`adapters.py` 1267、`models.py` 1163、`registry.py` 1359 |
+| 23 | 巨型文件行数（原文为 2026-11 口径） | 已变更（2026-12-13 实测）：`ws.py` 1440、`adapters.py` 697、`models.py` 1401、`registry.py` 226 |
 | 24 | 前端巨型组件行数 | `Cases.vue` 3839、`Datasets.vue` 3532、`AdminProfiles.vue` 3333、`Dispatch.vue` 2824、`UserWorkspaces.vue` 2555、`Login.vue` 1917 |
 | 25 | 任务页创建者兜底 `admin` | `frontend/src/views/Tasks.vue:181` |
 | 26 | 账号页前端类型缺字段 | `frontend/src/views/AdminUsers.vue:90-105`、`:239-252`；后端 `schemas.py:70-82` 已有字段 |
-| 27 | e2e spec 数量 | `frontend/tests/e2e/*.spec.ts` 共 16 个 |
+| 27 | e2e spec 数量（原文为 2026-11 口径） | 已变更（2026-12-13）：`frontend/tests/e2e/*.spec.ts` 共 42 个 |
 | 28 | 调度页含 mock 仿真 | `frontend/src/views/Dispatch.vue:1320-1430`、`:1439` |
 | 29 | 文档状态过期 | `docs/AI测试与评估平台-PRD.md:257-259`；`docs/AI测试与评估平台-Harness需求文档.md` §9.1 |
-| 30 | 双圆环方案未实施且组件已被取代 | `docs/AI测试与评估平台-上下文双圆环与容量度量技术方案.md` 文首状态 |
+| 30 | 双圆环方案未实施且组件已被取代 | 已变更（2026-12-13）：该文档文首已加“已废弃/被取代”标注，组件为 `LoopContextMeter` |
 | 31 | 消息已存 turn_stats | `backend/shared/models.py:222-224` |
 | 32 | 数据集版本表已有 | `backend/shared/models.py:705-740` |
 | 33 | 部署与 HTTPS | `AGENTS.md` §4；PRD V1.58 |
 | 34 | 文档链接检查工具 | `tools/check-doc-links.py` |
+
+
+### 附录 A.1 2026-12-13 证据复核说明
+
+- 复核基线：`main@d7e59a3`、PRD V1.90、API V2.93、AGENTS V2.83。
+- 复核方法：`AGENTS.md` 版本记录 + 本机只读代码检索（文件行数、模块存在性、路由与前端引用）；未运行业务测试、未访问生产。
+- 口径：附录 A 中“原文为 2026-11 口径”的行保留原判断以便追溯，同行的“已变更”给出 2026-12-13 的实际状态与证据位置。
+- 未逐条复核项：附录 B 的“需求到代码影响面”仍按 2026-11 的计划口径保留，仅 N-17 的 `benchmark.py`/`rag.py`/`stress.py` 已随执行器移除，实施前需重新确认。
 
 ## 附录 B 需求到代码影响面
 
@@ -1450,3 +1470,18 @@ PRD F-CM-05 曾规划终态、退化、会签通知，但从未交付。当前�
 | `docs/AI测试与评估平台-PRD.md`、`docs/AI测试与评估平台-API.md`、`AGENTS.md` | 登记 PRD V1.68、API V2.59、AGENTS V2.39 |
 
 > 2026-11-09 Phase 1/2 实施：O-01、O-02 已完成；N-01、N-02、N-03、N-04、N-05、N-07、N-08、N-09、N-10 MVP 已完成，O-03 完成样式拆分第一步；相关测试、ruff、前端 typecheck/build、单测 123/123 通过。O-03 组件化（表格/生成向导/目录树）、O-09 分享死代码清理、O-18 Harness 文档回写仍待后续。本文其余条目仍为候选，不构成已批准需求。
+
+
+### 附录 D.1 2026-12-13 全文回写清单（V1.12）
+
+| 位置 | 改动 |
+| :--- | :--- |
+| §0.1、§1.1、§1.2、§1.3、§1.4 | 现状基线按当时代码更新：执行器移除、external_chat 检索已实现、N-01～N-10 交付、工程基线与文档数量 |
+| §2.1 P0-1～P0-4 | 每条补“复核（2026-12-13）”结论，保留原文作为历史判断 |
+| §2.2、§2.3 | 缺口与技术债按实测更新（行数、裸 except 计数、未使用表、前端巨型组件、文档漂移） |
+| §5.1、§6.1、§6.2、§6.3 | 压测治理页删除、T-07 现状、T-08 关闭、死代码清理与双圆环标注 |
+| §8.2、§8.4、§9.1、§10.4 | 里程碑复核结论、e2e 数量、D-09 实际结果、O-18 进展 |
+| 附录 A、B | 关键证据行补“已变更（日期 + 证据）”；新增附录 A.1 复核说明 |
+| 本文档 | 版本 V1.10 → V1.11（§10.5 进展复核）→ V1.12（本次全文回写） |
+
+> 本次只改文档描述，不改变 PRD、API.md、AGENTS.md 的现行效力；涉及实现状态的结论以当时代码为准，发布状态仍以 CI/Deploy/线上版本核验为准。
