@@ -100,7 +100,7 @@ PostgreSQL 16 + pgvector、Redis、LightRAG（知识库）、stress（历史）
 | 外部 RAG 库 | `external_chat` 类型 | 已交付 | 已实现检索分支：`app/external_chat.py` 的 `ask_external_chat`，`routers/kb.py:629-659` 按 kind 分派，`tests/test_external_chat.py` 覆盖（2026-12-13 复核） |
 | 历史评测 | Benchmark / RAG / 压测报告 | 历史只读 | 执行器已从 Worker 移除（2026-12-13 复核），历史数据只读，API 新建被拒 |
 | 任务与调度 | 任务队列、事件、取消、重跑、调度大盘 | 已交付 | 仅 testcase 可新建 |
-| 专家协作 | 专家列表、并行运行、成果面板、停止 | 部分交付 | P1 前台协作；三个 benchmark 专家被隐藏；P2/P3 未开始 |
+| 专家协作 | 专家列表、并行运行、成果面板、停止 | 部分交付 | P1 前台协作；benchmark 三个专家**会话侧不可选**（`agent/experts.py:27` 的 `ACTIVE_EXPERT_IDS` 只含 general/testcase-agent，`list_experts()` 在 `:140-152` 按此过滤），但**管理端技能页仍列出并可编辑提示词**（`routers/admin.py:392` 的 `GET /api/admin/experts` → `expert_prompt_settings.py:108` 的 `list_expert_prompt_metadata()` 遍历全部 `EXPERTS`，`:120`）；两侧不一致待产品裁决；P2/P3 未开始（2026-12-13 复核） |
 | 媒体生成 | 生图/图生视频工具 | 占位 | `media_mcp_enabled=False`，handler 直接抛错 |
 | 记忆 | 个人记忆 CRUD、关键词召回 | 部分交付 | 语义记忆 `semantic.retrieve` 直接抛 `VALIDATION` |
 | 轨迹诊断 | 会话内实时轨迹、工具 Schema | 已交付 | 会话内 `TraceWorkspace` + 历史轨迹查询（`routers/traces.py`，N-09，2026-12-13 复核）；`harness_turns/spans` 表仍未接线 |
@@ -203,7 +203,7 @@ PostgreSQL 16 + pgvector、Redis、LightRAG（知识库）、stress（历史）
 
 | 债务 | 证据 | 影响 |
 | --- | --- | --- |
-| 巨型后端文件 | 2026-12-13 复核实测：`routers/ws.py` 1440 行、`app/adapters.py` 697 行、`shared/models.py` 1401 行、`harness/execution/registry.py` 226 行；原文 2583/1267/1163/1359 为 2026-11 口径 | 已明显收敛，`models.py` 仍在增长 |
+| 巨型后端文件 | 2026-12-13 复核（按 `git show d7e59a3:<path> \| wc -l` 计数）：`routers/ws.py` 1558 行、`app/adapters.py` 730 行、`shared/models.py` 1489 行、`harness/execution/registry.py` 250 行；原文 2583/1267/1163/1359 为 2026-11 口径 | 已部分收敛，`models.py` 仍在增长 |
 | 双 WS / 双 Agent 引擎 | `ws.py` 与 `ws_v2.py`；`agent/loop.py` 与 `taor_nodes/workflow_nodes/graph.py` | 行为分叉，修复要改两处 |
 | 协议适配四份 | `api/app/adapters.py`、`api/app/llm/providers/*`、`worker/app/protocol.py`、`shared/responses.py` | 字段漂移，供应商差异反复踩坑 |
 | 同步 IO 混入异步链路 | `shared/kb.py` 的 urllib、`adapters.py` 的 `urlopen`、`sandbox.py` 等 | 阻塞事件循环，长请求放大延迟 |
@@ -1316,7 +1316,7 @@ PRD F-CM-05 曾规划终态、退化、会签通知，但从未交付。当前�
 | O-02 导航 IA 与孤立页 | 已交付，且后续继续收敛（能力中心下线、任务中心并入用例页） | `AGENTS.md` V2.31、V2.53、V2.62 |
 | O-03 用例页拆分 | 部分完成：样式迁出后 `frontend/src/views/Cases.vue` 仍约 3170 行，表格/生成向导/目录树组件化未做 | 本机只读检索（2026-12-13） |
 | O-17 e2e 覆盖 | 明显扩展：`frontend/tests/e2e/*.spec.ts` 共 42 个 spec（本文撰写时为 16 个） | 同上 |
-| T-01 巨型文件拆分 | 大部分完成：`routers/ws.py` 2583→1440 行、`adapters.py` 1267→697 行、`harness/execution/registry.py` 1359→226 行；新增 `agent/ws_*.py`、`execution/registry_schema.py` 等协作模块，`shared/models.py` 仍约 1401 行 | 同上 |
+| T-01 巨型文件拆分 | 部分完成：`routers/ws.py` 2583→1558 行、`adapters.py` 1267→730 行、`harness/execution/registry.py` 1359→250 行；新增 `agent/ws_*.py`、`execution/registry_schema.py` 等协作模块，`shared/models.py` 1163→1489 行仍在增长（2026-12-13 复核） | 同上 |
 | T-09 核心模块补测试 | 持续推进：`backend/api/tests` 下 205 个 `test_*.py`、迁移 50 个 | 同上 |
 | N-18 权限分级 | 部分完成：admin 角色与 `/api/admin/*` 鉴权收口已落地（本文撰写时为“全员同权”） | `AGENTS.md` V2.48、V2.68、V2.83 |
 
@@ -1374,7 +1374,7 @@ PRD F-CM-05 曾规划终态、退化、会签通知，但从未交付。当前�
 | 20 | 记忆向量字段未使用 | `backend/shared/models.py:240-263` |
 | 21 | 前端轨迹依赖实时状态 | `frontend/src/components/agent/loop/TraceWorkspace.vue:47-55` |
 | 22 | 工作区配额后端已实现 | `backend/api/app/harness/execution/quota.py:92-131` |
-| 23 | 巨型文件行数（原文为 2026-11 口径） | 已变更（2026-12-13 实测）：`ws.py` 1440、`adapters.py` 697、`models.py` 1401、`registry.py` 226 |
+| 23 | 巨型文件行数（原文为 2026-11 口径） | 已变更（2026-12-13 复核，按 `git show d7e59a3:<path> \| wc -l`）：`ws.py` 1558、`adapters.py` 730、`models.py` 1489、`registry.py` 250 |
 | 24 | 前端巨型组件行数 | `Cases.vue` 3839、`Datasets.vue` 3532、`AdminProfiles.vue` 3333、`Dispatch.vue` 2824、`UserWorkspaces.vue` 2555、`Login.vue` 1917 |
 | 25 | 任务页创建者兜底 `admin` | `frontend/src/views/Tasks.vue:181` |
 | 26 | 账号页前端类型缺字段 | `frontend/src/views/AdminUsers.vue:90-105`、`:239-252`；后端 `schemas.py:70-82` 已有字段 |
