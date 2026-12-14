@@ -1,11 +1,19 @@
 """异常处理冻结写法回归（AGENTS.md §5.2.1）。
 
-锁定 routers/ws.py、routers/profiles.py、routers/admin.py 中「把异常包装为 AppError」的位置：
-1. 非业务异常：回滚后仍抛出错误码与文案不变的 AppError（保留原因链），控制台只记录
-   异常类型名，不输出可能含凭据的异常原文；
-2. 业务异常（AppError）：保留原错误码直接放行，并完成同样的回滚与环境文件恢复。
+覆盖 routers/ws.py、routers/profiles.py、routers/admin.py 中「把异常包装为 AppError」的位置。
+两类用例的证明范围不同：
 
-调用方看到的异常类型与错误码因此保持不变。测试只读现有实现。
+1. test_non_business_failure_keeps_code_and_traces_type_only（9 条）证明现有代码可达路径上的
+   错误约定在收敛改动前后相同：非业务异常被包装成错误码、状态码和文案不变的 AppError
+   （保留原因链），涉及写入的站点先回滚；控制台只记录异常类型名，不输出可能含凭据的
+   异常原文。
+2. test_business_error_keeps_its_own_code_after_cleanup（6 条）锁定新增的 except AppError 放行
+   分支的行为，用来防止以后被回退，不是改前改后等价的证明：业务异常保留原错误码直接放行，
+   并完成同样的回滚与环境文件恢复。这 6 条用例是靠替换 db.commit 和 ws.decode_token 才走进
+   放行分支的；在现有代码里这两个调用不会抛出 AppError，所以放行分支在现有代码下不会
+   执行到。
+
+测试只读现有实现。
 """
 
 from __future__ import annotations
