@@ -598,205 +598,37 @@
     />
 
     <!-- ─── 右侧滑出抽屉：PRD 用例推导向导 ─── -->
-    <n-drawer v-model:show="aiGen.show" :width="drawerWidth" placement="right" :mask-closable="!aiGen.applying && !aiGen.supplementing" :close-on-esc="!aiGen.supplementing">
-      <n-drawer-content title="PRD 用例智能推导向导" :closable="!aiGen.applying && !aiGen.supplementing">
-        <div class="drawer-step-bar">
-          <div class="step-badge" :class="{ active: aiGen.step === 1, done: aiGen.step === 2 }">
-            <span class="step-idx">1</span>
-            <span>PRD 需求与策略配置</span>
-          </div>
-          <span class="step-divider-line"></span>
-          <div class="step-badge" :class="{ active: aiGen.step === 2 }">
-            <span class="step-idx">2</span>
-            <span>候选用例审核与采纳</span>
-          </div>
-        </div>
-
-        <div v-show="aiGen.step === 1" class="drawer-body">
-          <div class="field">
-            <label class="field-label">需求来源</label>
-            <div class="candidate-targets">
-              <label class="candidate-target"><input v-model="aiGen.sourceMode" type="radio" value="text" :disabled="aiBusy" />粘贴需求文本</label>
-              <label class="candidate-target"><input v-model="aiGen.sourceMode" type="radio" value="file" :disabled="aiBusy" />上传需求文件</label>
-            </div>
-          </div>
-          <template v-if="aiGen.sourceMode === 'text'">
-          <div class="field">
-            <label class="field-label">PRD 需求预设模板</label>
-            <n-select v-model:value="aiGen.preset" :options="presetOptions" :disabled="aiBusy" placeholder="可选示例，非真实需求来源" @update:value="onPresetChange" />
-          </div>
-
-          <div class="field">
-            <label class="field-label">PRD 需求描述 / 业务规则 / 接口规范 <span class="req">*</span></label>
-            <n-input v-model:value="aiGen.prdText" class="mono" type="textarea" :disabled="aiBusy" :autosize="{ minRows: 4, maxRows: 8 }" placeholder="粘贴需求文档段落、状态转移逻辑或 OpenAPI 规范..." />
-          </div>
-          </template>
-          <div v-else class="field">
-            <label class="field-label">需求文件（文本、Word、PDF 或 Excel）</label>
-            <input ref="sourceFileInput" type="file" accept=".txt,.md,.csv,.json,.yaml,.yml,.xlsx,.docx,.pdf" class="source-file-input" aria-label="选择需求文件" :disabled="aiGen.sourceUploading || aiBusy" @change="uploadSourceFile" />
-            <button class="btn btn-secondary btn-md" :disabled="aiGen.sourceUploading || aiBusy" @click="sourceFileInput?.click()">{{ aiGen.sourceUploading ? `上传中 ${aiGen.sourceUploadPercent}%…` : '选择需求文件' }}</button>
-            <p v-if="aiGen.sourceUploading" class="field-hint" role="status">已上传 {{ aiGen.sourceUploadPercent }}%，等待服务端保存…</p>
-            <p class="field-hint">{{ aiGen.sourceFileName || '尚未选择文件；支持文本、Markdown、CSV、DOCX、带文字层 PDF 和 XLSX，不支持扫描件 OCR。' }}</p>
-          </div>
-
-          <div class="divider-title">六策略生成配比</div>
-          <div class="strategy-weight-grid">
-            <label v-for="strategy in STRATEGY_OPTIONS" :key="strategy.key" class="strategy-weight-field">
-              <span>{{ strategy.label }}</span>
-              <input v-model.number="aiGen.strategyWeights[strategy.key]" type="number" min="0" max="100" step="1" :disabled="aiBusy" :aria-label="`${strategy.label}策略百分比`" />
-              <span>%</span>
-            </label>
-          </div>
-          <p class="field-hint" :class="{ 'strategy-weight-error': !strategyWeightsValid }" aria-live="polite">合计 {{ strategyWeightTotal }}%，须为 100%；填 0 可关闭策略。</p>
-
-          <div class="divider-title">生成参数</div>
-          <div class="form-row-3">
-            <div class="field">
-              <label class="field-label">用例规模 (<b class="mono">{{ aiGen.count }}</b> 条)</label>
-              <n-slider v-model:value="aiGen.count" :min="1" :max="80" :step="1" :disabled="aiBusy" />
-            </div>
-            <p class="field-hint">生成结果仅为候选；审核并保存草稿后才能确认入库。</p>
-          </div>
-
-          <div class="divider-title">对比两个模型</div>
-          <p class="field-hint"><router-link to="/model-compare" target="_blank" rel="noopener">在新页打开完整用例对比工作台</router-link>，保留当前草稿和候选，查看八字段左右对照、原文规则及逐条合并。下面保留原有整组候选采纳入口。</p>
-          <div class="form-row">
-            <div class="field">
-              <label class="field-label">模型 A</label>
-              <n-select v-model:value="aiGen.compareLeft" :options="compareProfileOptions" :disabled="aiBusy || aiGen.sourceUploading" placeholder="选择协议档" />
-            </div>
-            <div class="field">
-              <label class="field-label">模型 B</label>
-              <n-select v-model:value="aiGen.compareRight" :options="compareProfileOptions" :disabled="aiBusy || aiGen.sourceUploading" placeholder="选择另一个协议档" />
-            </div>
-          </div>
-          <p class="field-hint">同一需求、同一策略配比并行生成。分数只说明这一轮候选的完整度和可执行性，不是长期排名。</p>
-          <p v-if="compareProfileOptions.length < 2" class="field-hint">至少需要两个已启用 agent 用途的协议档。</p>
-          <div v-if="aiGen.comparison" class="candidate-notices" role="status" aria-live="polite">
-            <p v-if="aiGen.comparison.sourceTruncated" class="candidate-notice check-warning">来源已裁剪到前 20000 字符，不能据此认为需求被完整覆盖。</p>
-            <p class="candidate-notice">{{ aiGen.comparison.comparison.summary }}</p>
-            <article v-for="(run, index) in aiGen.comparison.runs" :key="run.profile_id || index" class="candidate-card">
-              <div class="candidate-card-head">
-                <span class="bold">{{ run.profile_name || '未命名协议档' }}</span>
-                <span class="mono">{{ compareScoreText(index) }}</span>
-              </div>
-              <p v-if="run.error" class="candidate-notice check-error">{{ run.error.message }}</p>
-              <p v-else class="field-hint">{{ compareIssueText(index) }} · {{ run.elapsed_ms }} ms · {{ run.items.length }} 条</p>
-              <button v-if="run.ok" class="btn btn-secondary btn-md" type="button" :disabled="aiBusy" @click="adoptCompareRun(index)">采用这组候选</button>
-            </article>
-            <p v-if="aiGen.comparison.comparison.shared_points.length" class="field-hint">共有功能点：{{ aiGen.comparison.comparison.shared_points.join('、') }}</p>
-            <p v-if="aiGen.comparison.comparison.only_a.length" class="field-hint">仅模型 A：{{ aiGen.comparison.comparison.only_a.join('、') }}</p>
-            <p v-if="aiGen.comparison.comparison.only_b.length" class="field-hint">仅模型 B：{{ aiGen.comparison.comparison.only_b.join('、') }}</p>
-          </div>
-        </div>
-
-        <div v-show="aiGen.step === 2" class="drawer-body">
-          <!-- 候选阶段即展示自检与裁剪提示：不必保存入库后才发现缺项 -->
-          <div v-if="aiGen.checks.length || aiGen.sourceTruncated || aiDroppedTotal" class="candidate-notices" role="status" aria-live="polite">
-            <p v-if="aiGen.sourceTruncated" class="candidate-notice check-warning">
-              需求超过 20000 字符，仅前 20000 字符参与生成；未读取部分可在下方补选原文。
-            </p>
-            <p v-if="aiDroppedTotal" class="candidate-notice check-warning">
-              按所选策略整理：<template v-if="aiGen.droppedDuplicate">完全相同用例去重 {{ aiGen.droppedDuplicate }} 条，</template><template v-if="aiGen.droppedWording">仅措辞不同的近似重复整理 {{ aiGen.droppedWording }} 条，</template>策略不匹配丢弃 {{ aiGen.droppedUnknown }} 条，超出配额丢弃 {{ aiGen.droppedOverQuota }} 条。
-            </p>
-            <p v-for="check in aiGen.checks" :key="check.code" class="candidate-notice" :class="`check-${check.level}`">{{ check.message }}</p>
-          </div>
-          <CaseGenerationGaps
-            v-if="aiGen.step === 2 && aiGen.candidates.length"
-            :scope="aiGen.generationScope" :source-truncated="aiGen.sourceTruncated" :unread-text="unreadCandidateText"
-            :disabled="aiGen.applying || aiGen.generating || aiGen.comparing || aiGen.coverageLoading || !!aiGen.appliedToSetId"
-            :busy="aiGen.supplementing" :remaining="Math.max(0, 80 - aiGen.candidates.length)" :reset-key="aiGen.supplementReset"
-            @supplement="runCandidateSupplement"
-          />
-          <div v-if="aiGen.lastSupplement" class="candidate-notices" role="status" aria-live="polite">
-            <p class="candidate-notice">本次补生成返回 {{ aiGen.lastSupplement.count }} 条候选，尚未入库。</p>
-            <p v-for="(check, index) in aiGen.lastSupplement.checks" :key="index" class="candidate-notice" :class="`check-${check.level}`">{{ check.message }}</p>
-          </div>
-          <div class="field">
-            <div class="row-between">
-              <label class="field-label">需求覆盖检查</label>
-              <button
-                class="btn btn-secondary btn-sm"
-                type="button"
-                :disabled="aiGen.coverageLoading || aiBusy"
-                @click="runCoverageCheck"
-              >
-                {{ aiGen.coverageLoading ? '检查中…' : '检查需求覆盖' }}
-              </button>
-            </div>
-            <p class="field-hint">额外调用一次模型，找出需求中未被候选覆盖的功能点；不修改候选内容。</p>
-            <div v-if="aiGen.coverage" class="coverage-result" role="status" aria-live="polite">
-              <p v-if="!aiGen.coverage.uncovered.length" class="coverage-ok">
-                未发现明显未覆盖的功能点（已检查 {{ aiGen.coverage.caseCount }} 条候选）。
-              </p>
-              <template v-else>
-                <p class="coverage-title">可能未覆盖 {{ aiGen.coverage.uncovered.length }} 处：</p>
-                <ul class="coverage-list">
-                  <li v-for="(item, index) in aiGen.coverage.uncovered" :key="index">
-                    <strong>{{ item.requirement }}</strong>
-                    <span v-if="item.reason" class="coverage-reason">{{ item.reason }}</span>
-                  </li>
-                </ul>
-              </template>
-              <p v-if="aiGen.coverage.notes" class="coverage-notes">{{ aiGen.coverage.notes }}</p>
-            </div>
-          </div>
-          <div class="field">
-            <label class="field-label">采纳目标</label>
-            <div class="candidate-targets">
-              <label v-if="canEditCases && (!aiGen.supplementSetId || aiGen.supplementSetId === currentSet?.id)" class="candidate-target"><input v-model="aiGen.target" type="radio" value="current" :disabled="aiBusy || !!aiGen.appliedToSetId" />追加到当前草稿「{{ currentSet?.name }}」</label>
-              <label class="candidate-target"><input v-model="aiGen.target" type="radio" value="new" :disabled="aiBusy || !!aiGen.appliedToSetId" />新建草稿并保存候选</label>
-            </div>
-            <n-input v-if="aiGen.target === 'new'" v-model:value="aiGen.newSetName" :input-props="{ 'aria-label': '新草稿名称' }" placeholder="输入新草稿名称" />
-          </div>
-          <div class="row-between mb8">
-            <span class="bold" style="font-size: var(--font-size-md)">候选用例列表 (共 {{ aiGen.candidates.length }} 条)</span>
-            <button class="link-btn" :disabled="aiGen.applying || !!aiGen.appliedToSetId" @click="toggleAllCandidates">全选 / 全不选</button>
-          </div>
-          <div class="candidate-list custom-scroll">
-            <article v-for="(cand, ci) in aiGen.candidates" :key="ci" class="candidate-card">
-              <div class="candidate-card-head">
-                <label><input v-model="cand.selected" type="checkbox" :disabled="aiGen.applying || !!aiGen.appliedToSetId" :aria-label="`采纳候选 ${ci + 1}`" />候选 {{ ci + 1 }}</label>
-                <span v-if="candidateNeedsClarification(cand)" class="status-badge-amber">待澄清</span>
-                <button class="link-btn danger" :disabled="aiGen.applying || !!aiGen.appliedToSetId" @click="aiGen.candidates.splice(ci, 1)">移除</button>
-              </div>
-              <fieldset class="candidate-fields" :disabled="aiGen.applying || !!aiGen.appliedToSetId">
-                <div class="field"><label class="field-label">模块</label><n-input v-model:value="cand.module" :maxlength="100" :input-props="{ 'aria-label': `候选 ${ci + 1} 模块` }" /></div>
-                <div class="field"><label class="field-label">子模块</label><n-input v-model:value="cand.submodule" :maxlength="100" :input-props="{ 'aria-label': `候选 ${ci + 1} 子模块` }" /></div>
-                <div class="field candidate-wide"><label class="field-label">测试点描述</label><n-input v-model:value="cand.feature_point" type="textarea" :maxlength="100" :autosize="{ minRows: 2, maxRows: 4 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 测试点描述` }" /></div>
-                <div class="field candidate-wide"><label class="field-label">用例描述</label><n-input v-model:value="cand.name" type="textarea" :maxlength="200" :autosize="{ minRows: 2, maxRows: 4 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 用例描述` }" /></div>
-                <div class="field candidate-wide"><label class="field-label">前提条件</label><n-input v-model:value="cand.preconditions" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 前提条件` }" /></div>
-                <div class="field candidate-wide"><label class="field-label">操作步骤（每行一步）</label><n-input v-model:value="cand.stepsText" type="textarea" :autosize="{ minRows: 3, maxRows: 8 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 操作步骤` }" /></div>
-                <div class="field candidate-wide"><label class="field-label">预期结果</label><n-input v-model:value="cand.expected_result" type="textarea" :autosize="{ minRows: 2, maxRows: 5 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 预期结果` }" /></div>
-                <div class="field candidate-wide"><label class="field-label">用例分类</label><n-select v-model:value="cand.priority" :disabled="aiGen.applying || !!aiGen.appliedToSetId" :options="caseClassificationOptions(cand.priority)" :aria-label="`候选 ${ci + 1} 用例分类`" /></div>
-                <details class="case-advanced candidate-wide">
-                  <summary>高级信息：测试策略</summary>
-                  <div class="field"><label class="field-label">测试策略（用于生成配比与质量检查）</label><n-select v-model:value="cand.strategy" :disabled="aiGen.applying || !!aiGen.appliedToSetId" :options="STRATEGIES.map(s => ({ label: s, value: s }))" :aria-label="`候选 ${ci + 1} 策略`" /></div>
-                </details>
-              </fieldset>
-            </article>
-          </div>
-        </div>
-
-        <template #footer>
-          <div class="drawer-footer-row">
-            <n-button v-if="aiGen.step === 2" :disabled="aiBusy || !!aiGen.appliedToSetId" @click="aiGen.step = 1">← 返回调整 PRD</n-button>
-            <span v-else></span>
-            <div class="row" style="gap: 8px">
-              <n-button v-if="aiGen.appliedToSetId && !aiGen.applying" :disabled="savingCases" @click="moveCandidatesToNewDraft">{{ aiGen.rehomePending ? '返回当前草稿' : '改存新草稿' }}</n-button>
-              <n-button :disabled="aiGen.applying || aiGen.supplementing" @click="aiGen.show = false">取消</n-button>
-              <n-button v-if="aiGen.step === 1" :loading="aiGen.comparing" :disabled="aiGen.sourceUploading || aiBusy || !strategyWeightsValid || !canCompareModels" @click="runAiCompare()">对比两个模型</n-button>
-              <n-button v-if="aiGen.step === 1" type="primary" :loading="aiGen.generating" :disabled="aiGen.sourceUploading || aiBusy || !strategyWeightsValid" @click="runAiGenerateCases()">
-                {{ aiGen.generating ? '正在推导用例中…' : '推导候选用例 →' }}
-              </n-button>
-              <n-button v-else type="primary" :loading="aiGen.applying" :disabled="aiSelectedCount === 0 || aiBusy || (!!aiGen.appliedToSetId && !aiGen.rehomePending && saveConflict)" @click="commitAiCandidates">
-                {{ aiGen.rehomePending ? `采纳并保存候选 (${aiSelectedCount} 条)` : aiGen.appliedToSetId ? (saveConflict ? '版本冲突，请先核对' : '重试保存候选') : `采纳并保存候选 (${aiSelectedCount} 条)` }}
-              </n-button>
-            </div>
-          </div>
-        </template>
-      </n-drawer-content>
-    </n-drawer>
+    <CaseGenerationWizard
+      v-model:state="aiGen"
+      :drawer-width="drawerWidth"
+      :strategies="STRATEGIES"
+      :strategy-options="STRATEGY_OPTIONS"
+      :preset-options="presetOptions"
+      :compare-profile-options="compareProfileOptions"
+      :busy="aiBusy"
+      :selected-count="aiSelectedCount"
+      :dropped-total="aiDroppedTotal"
+      :strategy-weight-total="strategyWeightTotal"
+      :strategy-weights-valid="strategyWeightsValid"
+      :can-compare-models="canCompareModels"
+      :can-edit-cases="canEditCases"
+      :current-set="currentSet"
+      :saving-cases="savingCases"
+      :save-conflict="saveConflict"
+      :unread-text="unreadCandidateText"
+      :dimension-labels="DIMENSION_LABELS"
+      :has-clarification-marker="hasClarificationMarker"
+      @preset-change="onPresetChange"
+      @upload-source-file="uploadSourceFile"
+      @adopt-compare-run="adoptCompareRun"
+      @run-supplement="runCandidateSupplement"
+      @run-coverage-check="runCoverageCheck"
+      @toggle-all-candidates="toggleAllCandidates"
+      @move-candidates-to-new-draft="moveCandidatesToNewDraft"
+      @run-compare="runAiCompare()"
+      @run-generate="runAiGenerateCases()"
+      @commit-candidates="commitAiCandidates"
+    />
 
     <!-- 弹窗与抽屉组件 (全居中显示) -->
     <n-dropdown
@@ -922,8 +754,8 @@ import CaseReviewFlowDrawer from '../components/drawers/CaseReviewFlowDrawer.vue
 import RequirementCoverageDrawer from '../components/drawers/RequirementCoverageDrawer.vue'
 import ImportCasesExcelModal from '../components/modals/ImportCasesExcelModal.vue'
 import GenerationRecordsDrawer from '../components/drawers/GenerationRecordsDrawer.vue'
-import CaseGenerationGaps from '../components/cases/CaseGenerationGaps.vue'
 import CaseFolderTree from '../components/cases/CaseFolderTree.vue'
+import CaseGenerationWizard from '../components/cases/CaseGenerationWizard.vue'
 import AgentGenerationScopePanel from '../components/cases/AgentGenerationScopePanel.vue'
 import { getErrorMessage, getErrorStatus, getErrorFields } from '../utils/error'
 import { caseClassificationLabel, caseClassificationOptions, type CaseClassification } from '../utils/caseClassification'
@@ -2322,7 +2154,6 @@ const canCompareModels = computed(() => Boolean(
   && aiGen.value.compareRight
   && aiGen.value.compareLeft !== aiGen.value.compareRight,
 ))
-const sourceFileInput = ref<HTMLInputElement | null>(null)
 let candidateVersion = 0
 let supplementRun: AbortController | null = null
 let coverageViewVersion = 0
@@ -2463,11 +2294,6 @@ async function uploadSourceFile(e: Event) {
     input.value = ''
   }
 }
-function candidateNeedsClarification(c: AiCaseCandidate): boolean {
-  return !c.name.trim() || !c.expected_result.trim() || !c.stepsText.trim()
-    || [c.name, c.expected_result, c.stepsText, c.source?.test_type || ''].some(hasClarificationMarker)
-}
-
 /** 将人工审核后的候选字段转为入库输入，保留后端未在页面展示的扩展字段。 */
 function candidatePayload(c: AiCaseCandidate): TestCaseInput {
   return {
@@ -2519,18 +2345,6 @@ function casesToCandidates(items: TestCase[]): AiCaseCandidate[] {
       source: item,
     }
   })
-}
-
-function compareScoreText(index: number): string {
-  const score = aiGen.value.comparison?.comparison.scores[index]
-  if (!score || score.score === null) return '未生成'
-  const parts = Object.entries(score.dimensions).map(([key, value]) => `${DIMENSION_LABELS[key] || key} ${Math.round(value * 100)}%`)
-  return `${score.score} 分 ${score.grade || ''} · ${parts.join(' / ')}`
-}
-
-function compareIssueText(index: number): string {
-  const issues = aiGen.value.comparison?.comparison.scores[index]?.issues || []
-  return issues.length ? issues.join('；') : '本轮结构检查没有明显缺项'
 }
 
 function sourcePayload(): GenerationInputSnapshot {
