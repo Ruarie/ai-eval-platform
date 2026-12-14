@@ -2,7 +2,7 @@
   <div class="cases-workbench" @keydown="onWorkbenchKeydown">
     <div class="cases-pagebar">
       <span>用例库 <span class="pagebar-hint">生成、审核与入库</span></span>
-      <button class="btn btn-secondary btn-md" aria-label="打开生成记录" :aria-expanded="recordsOpen" @click="setRecordsOpen(true)">
+      <button class="btn btn-compact btn-secondary btn-md" aria-label="打开生成记录" :aria-expanded="recordsOpen" @click="setRecordsOpen(true)">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></svg>
         生成记录
       </button>
@@ -28,7 +28,7 @@
         <!-- 1. 顶栏：层级分明的操作区与检索 -->
         <div class="main-toolbar">
           <div class="toolbar-default">
-            <button class="btn btn-secondary btn-md btn-icon-only" :aria-label="caseTreeCollapsed ? '展开用例集资源' : '收起用例集资源'" :title="caseTreeCollapsed ? '展开用例集资源' : '收起用例集资源，留出更多阅读空间'" :aria-expanded="!caseTreeCollapsed" aria-controls="case-set-resources" @click="caseTreeCollapsed = !caseTreeCollapsed">
+            <button class="btn btn-compact btn-secondary btn-md btn-icon-only" :aria-label="caseTreeCollapsed ? '展开用例集资源' : '收起用例集资源'" :title="caseTreeCollapsed ? '展开用例集资源' : '收起用例集资源，留出更多阅读空间'" :aria-expanded="!caseTreeCollapsed" aria-controls="case-set-resources" @click="caseTreeCollapsed = !caseTreeCollapsed">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></svg>
             </button>
             <div class="toolbar-title-group">
@@ -65,17 +65,17 @@
               <template v-if="currentSet.status === 'generated'">
                 <!-- 中频操作组 -->
                 <div class="action-btn-group">
-                  <button class="btn btn-secondary btn-md" :disabled="!canEditCases" aria-label="新增测试用例" @click="addCase">
+                  <button class="btn btn-compact btn-secondary btn-md" :disabled="!canEditCases" aria-label="新增测试用例" @click="addCase">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                     新增用例
                   </button>
-                  <button class="btn btn-secondary btn-md" :disabled="!canEditCases" aria-label="新增扩展属性列" @click="openAddColModal">
+                  <button class="btn btn-compact btn-secondary btn-md" :disabled="!canEditCases" aria-label="新增扩展属性列" @click="openAddColModal">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                     新增列
                   </button>
                   <button
                     v-if="currentSet"
-                    class="btn btn-secondary btn-md"
+                    class="btn btn-compact btn-secondary btn-md"
                     aria-label="AI 评审当前用例集"
                     @click="reviewOpen = true"
                   >
@@ -83,7 +83,7 @@
                   </button>
                   <button
                     v-if="currentSet"
-                    class="btn btn-secondary btn-md"
+                    class="btn btn-compact btn-secondary btn-md"
                     aria-label="打开评审工作台"
                     @click="reviewFlowOpen = true"
                   >
@@ -91,20 +91,20 @@
                   </button>
                   <button
                     v-if="currentSet"
-                    class="btn btn-secondary btn-md"
+                    class="btn btn-compact btn-secondary btn-md"
                     aria-label="查看需求覆盖与缺口"
                     @click="coverageOpen = true"
                   >
                     需求覆盖
                   </button>
-                  <button class="btn btn-secondary btn-md" aria-label="打开 PRD 用例推导向导" @click="openAiGenDrawer">
+                  <button class="btn btn-compact btn-secondary btn-md" aria-label="打开 PRD 用例推导向导" @click="openAiGenDrawer">
                     PRD 推导向导
                   </button>
                 </div>
 
                 <!-- 保存修改按钮 -->
                 <button
-                  class="btn btn-save btn-md"
+                  class="btn btn-compact btn-save btn-md"
                   :class="{ dirty: hasUnsavedChanges, saved: justSaved }"
                   :disabled="!canEditCases || !hasUnsavedChanges || savingCases"
                   title="快捷键 Ctrl/⌘ + S"
@@ -117,7 +117,7 @@
                 </button>
 
                 <!-- 主操作 CTA：确认入库 -->
-                <button class="btn btn-primary btn-md primary-cta btn-success-solid" :disabled="!canEditCases" aria-label="确认入库用例集" @click="confirmCaseSet()">
+                <button class="btn btn-compact btn-primary btn-md primary-cta btn-success-solid" :disabled="!canEditCases" aria-label="确认入库用例集" @click="confirmCaseSet()">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <polyline points="20 6 9 17 4 12" />
                   </svg>
@@ -126,7 +126,7 @@
 
                 <!-- 更多操作下拉 -->
                 <n-dropdown :options="moreMenuOptions" trigger="click" @select="handleMoreMenuSelect">
-                  <button class="btn btn-ghost-subtle btn-md btn-icon-only" title="更多用例操作" aria-label="更多操作">
+                  <button class="btn btn-compact btn-ghost-subtle btn-md btn-icon-only" title="更多用例操作" aria-label="更多操作">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="1"></circle>
                       <circle cx="19" cy="12" r="1"></circle>
@@ -139,14 +139,14 @@
               <!-- 已确认或已废弃时仅提供只读操作 -->
               <template v-else>
                 <div class="action-btn-group">
-                  <button class="btn btn-secondary btn-md" @click="exportExcel">
+                  <button class="btn btn-compact btn-secondary btn-md" @click="exportExcel">
                     导出 Excel
                   </button>
                 </div>
 
                 <!-- 更多操作下拉 -->
                 <n-dropdown :options="moreMenuOptions" trigger="click" @select="handleMoreMenuSelect">
-                  <button class="btn btn-ghost-subtle btn-md btn-icon-only" title="更多用例操作" aria-label="更多操作">
+                  <button class="btn btn-compact btn-ghost-subtle btn-md btn-icon-only" title="更多用例操作" aria-label="更多操作">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="1"></circle>
                       <circle cx="19" cy="12" r="1"></circle>
@@ -223,7 +223,7 @@
 
         <div class="table-view-bar" aria-label="用例表格显示设置">
           <span>横向滚动查看全部字段 · 双击用例或点击详情查看完整内容</span>
-          <button class="btn btn-ghost-subtle btn-sm" :aria-pressed="expandCaseText" @click="expandCaseText = !expandCaseText">{{ expandCaseText ? '收起长文本' : '展开长文本' }}</button>
+          <button class="btn btn-compact btn-ghost-subtle btn-sm" :aria-pressed="expandCaseText" @click="expandCaseText = !expandCaseText">{{ expandCaseText ? '收起长文本' : '展开长文本' }}</button>
         </div>
 
         <!-- 3. 用例表格：分页网格 + 居中自定义多选框 -->
@@ -475,7 +475,7 @@
             <div class="empty-message">
               <template v-if="gridSearch.trim() || filterStrategy">
                 <p style="margin-bottom: 8px;">未找到符合条件的测试用例（当前检索：{{ gridSearch.trim() ? `「${gridSearch.trim()}」` : '' }}{{ filterStrategy ? ` [${filterStrategy}策略]` : '' }}）。</p>
-                <button class="btn btn-secondary btn-sm" @click="clearAllFilters">
+                <button class="btn btn-compact btn-secondary btn-sm" @click="clearAllFilters">
                   清空搜索与筛选条件
                 </button>
               </template>
@@ -517,12 +517,12 @@
           <p v-if="pendingTaskId" class="empty-desc">{{ missingTaskDescription }}</p>
           <p v-else class="empty-desc">您可以基于 PRD 或接口需求文档一键自动推导六大策略测试用例，或新建空集手动录入。</p>
           <div class="empty-buttons">
-            <button v-if="pendingTaskId" class="btn btn-secondary btn-md" @click="loadCaseSets">刷新用例集</button>
-            <button class="btn btn-primary btn-md primary-cta" @click="openAiGenDrawer">
+            <button v-if="pendingTaskId" class="btn btn-compact btn-secondary btn-md" @click="loadCaseSets">刷新用例集</button>
+            <button class="btn btn-compact btn-primary btn-md primary-cta" @click="openAiGenDrawer">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
               PRD 用例推导向导
             </button>
-            <button class="btn btn-secondary btn-md" @click="createEmptyCaseSet">
+            <button class="btn btn-compact btn-secondary btn-md" @click="createEmptyCaseSet">
               + 新建空用例集
             </button>
           </div>

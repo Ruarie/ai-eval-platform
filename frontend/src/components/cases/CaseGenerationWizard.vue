@@ -35,7 +35,7 @@
         <div v-else class="field">
           <label class="field-label">需求文件（文本、Word、PDF 或 Excel）</label>
           <input ref="sourceFileInput" type="file" accept=".txt,.md,.csv,.json,.yaml,.yml,.xlsx,.docx,.pdf" class="source-file-input" aria-label="选择需求文件" :disabled="state.sourceUploading || busy" @change="emit('upload-source-file', $event)" />
-          <button class="btn btn-secondary btn-md" :disabled="state.sourceUploading || busy" @click="sourceFileInput?.click()">{{ state.sourceUploading ? `上传中 ${state.sourceUploadPercent}%…` : '选择需求文件' }}</button>
+          <button class="btn btn-compact btn-secondary btn-md" :disabled="state.sourceUploading || busy" @click="sourceFileInput?.click()">{{ state.sourceUploading ? `上传中 ${state.sourceUploadPercent}%…` : '选择需求文件' }}</button>
           <p v-if="state.sourceUploading" class="field-hint" role="status">已上传 {{ state.sourceUploadPercent }}%，等待服务端保存…</p>
           <p class="field-hint">{{ state.sourceFileName || '尚未选择文件；支持文本、Markdown、CSV、DOCX、带文字层 PDF 和 XLSX，不支持扫描件 OCR。' }}</p>
         </div>
@@ -83,7 +83,7 @@
             </div>
             <p v-if="run.error" class="candidate-notice check-error">{{ run.error.message }}</p>
             <p v-else class="field-hint">{{ compareIssueText(index) }} · {{ run.elapsed_ms }} ms · {{ run.items.length }} 条</p>
-            <button v-if="run.ok" class="btn btn-secondary btn-md" type="button" :disabled="busy" @click="emit('adopt-compare-run', index)">采用这组候选</button>
+            <button v-if="run.ok" class="btn btn-compact btn-secondary btn-md" type="button" :disabled="busy" @click="emit('adopt-compare-run', index)">采用这组候选</button>
           </article>
           <p v-if="state.comparison.comparison.shared_points.length" class="field-hint">共有功能点：{{ state.comparison.comparison.shared_points.join('、') }}</p>
           <p v-if="state.comparison.comparison.only_a.length" class="field-hint">仅模型 A：{{ state.comparison.comparison.only_a.join('、') }}</p>
@@ -117,7 +117,7 @@
           <div class="row-between">
             <label class="field-label">需求覆盖检查</label>
             <button
-              class="btn btn-secondary btn-sm"
+              class="btn btn-compact btn-secondary btn-sm"
               type="button"
               :disabled="state.coverageLoading || busy"
               @click="emit('run-coverage-check')"

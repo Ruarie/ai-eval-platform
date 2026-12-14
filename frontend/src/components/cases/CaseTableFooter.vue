@@ -35,16 +35,16 @@
       <div class="batch-dock-actions">
         <button
           v-if="selectedCount < displayedCount"
-          class="btn btn-ghost btn-sm"
+          class="btn btn-compact btn-ghost btn-sm"
           @click="emit('check-all-displayed')"
         >
           全选所有筛选用例 ({{ displayedCount }})
         </button>
-        <button v-if="canEditCases" class="btn btn-danger btn-sm" @click="emit('batch-delete')">
+        <button v-if="canEditCases" class="btn btn-compact btn-danger btn-sm" @click="emit('batch-delete')">
           批量删除 ({{ selectedCount }})
         </button>
         <span v-else class="small tertiary">该用例集仅供查看</span>
-        <button class="btn btn-ghost btn-sm" @click="emit('uncheck-all')">
+        <button class="btn btn-compact btn-ghost btn-sm" @click="emit('uncheck-all')">
           取消选择
         </button>
       </div>

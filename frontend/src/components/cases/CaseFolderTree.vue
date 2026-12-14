@@ -13,13 +13,13 @@
           <span>用例集资源</span>
         </div>
         <div class="sidebar-actions">
-          <button class="btn btn-ghost-subtle btn-xs" aria-label="导入 Excel 用例" @click="emit('import-excel')">
+          <button class="btn btn-compact btn-ghost-subtle btn-xs" aria-label="导入 Excel 用例" @click="emit('import-excel')">
             导入 Excel
           </button>
-          <button class="btn btn-ghost-subtle btn-xs" title="通过 PRD 或接口需求自动推导用例集" aria-label="PRD 用例推导向导" @click="emit('open-ai-gen')">
+          <button class="btn btn-compact btn-ghost-subtle btn-xs" title="通过 PRD 或接口需求自动推导用例集" aria-label="PRD 用例推导向导" @click="emit('open-ai-gen')">
             + PRD 推导
           </button>
-          <button class="btn btn-ghost-subtle btn-xs" title="新建空用例集" aria-label="新建空用例集" @click="emit('create-empty')">
+          <button class="btn btn-compact btn-ghost-subtle btn-xs" title="新建空用例集" aria-label="新建空用例集" @click="emit('create-empty')">
             + 新建
           </button>
         </div>
