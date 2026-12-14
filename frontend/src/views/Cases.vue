@@ -9,112 +9,19 @@
     </div>
     <div class="nordic-layout" :class="{ 'tree-collapsed': caseTreeCollapsed }" :style="{ '--tree-w': treeWidth + 'px' }">
       <!-- ─── 左侧：用例集资源树侧边栏 ─── -->
-      <aside v-show="!caseTreeCollapsed" id="case-set-resources" class="nordic-sidebar">
-        <div class="sidebar-header">
-          <div class="sidebar-title-row">
-            <div class="sidebar-title">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="title-icon">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-                <line x1="16" y1="13" x2="8" y2="13" />
-                <line x1="16" y1="17" x2="8" y2="17" />
-                <polyline points="10 9 9 9 8 9" />
-              </svg>
-              <span>用例集资源</span>
-            </div>
-            <div class="sidebar-actions">
-              <button class="btn btn-ghost-subtle btn-xs" aria-label="导入 Excel 用例" @click="showImportExcel = true">
-                导入 Excel
-              </button>
-              <button class="btn btn-ghost-subtle btn-xs" title="通过 PRD 或接口需求自动推导用例集" aria-label="PRD 用例推导向导" @click="openAiGenDrawer">
-                + PRD 推导
-              </button>
-              <button class="btn btn-ghost-subtle btn-xs" title="新建空用例集" aria-label="新建空用例集" @click="createEmptyCaseSet">
-                + 新建
-              </button>
-            </div>
-          </div>
-
-          <!-- 搜索输入框 -->
-          <div class="search-box">
-            <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input v-model="treeSearch" class="search-input" placeholder="搜索用例集..." aria-label="搜索用例集" />
-            <button v-if="treeSearch" class="clear-search-btn" aria-label="清空搜索" @click="treeSearch = ''">✕</button>
-          </div>
-        </div>
-
-        <!-- 目录树内容区 -->
-        <div class="tree-content custom-scroll">
-          <div v-for="folder in filteredFolders" :key="folder.id" class="folder-group" :data-fid="folder.id">
-            <!-- 文件夹节点 -->
-            <div
-              class="tree-node folder-node"
-              :class="{ open: folder.open }"
-              @click="folder.open = !folder.open"
-              @contextmenu.prevent.stop="openCtxMenu($event, 'folder', folder.id)"
-            >
-              <span class="chevron-icon" :class="{ rotated: folder.open }">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="9 18 15 12 9 6" />
-                </svg>
-              </span>
-              <svg class="folder-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path v-if="folder.open" d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
-                <path v-else d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
-              </svg>
-              <span class="node-name">{{ folder.name }}</span>
-              <span class="node-badge">{{ folder.items.length }}</span>
-            </div>
-
-            <!-- 用例集子项目 -->
-            <div v-if="folder.open" class="folder-children">
-              <div
-                v-for="item in folder.items"
-                :key="item.id"
-                class="tree-node file-node"
-                :class="{ active: activeSetId === item.id }"
-                :title="`${item.name} · ${caseSetStatusLabel(item.status)}`"
-                @click="requestSelectCaseSet(item.id)"
-                @contextmenu.prevent.stop="openCtxMenu($event, 'file', item.id)"
-              >
-                <span class="file-icon case-set" :class="`status-${item.status}`">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="9 11 12 14 22 4" />
-                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-                  </svg>
-                </span>
-                <span class="node-name">{{ item.name }}</span>
-                <span class="version-badge" :class="`badge-${item.status}`">
-                  {{ caseSetStatusLabel(item.status) }}
-                </span>
-                <span v-if="item.status === 'generated'" class="pending-dot" title="AI 自动生成草稿，待确认"></span>
-              </div>
-            </div>
-          </div>
-
-          <div v-if="!filteredFolders.length" class="tree-empty">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="empty-icon">
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <p>{{ treeSearch.trim() ? `无匹配结果「${treeSearch.trim()}」` : '暂无用例集，点击上方「+ PRD 推导」或「+ 新建」' }}</p>
-          </div>
-        </div>
-
-        <!-- 调宽手柄 -->
-        <div
-          class="sidebar-resizer"
-          :class="{ active: treeResizing }"
-          title="拖拽调整侧栏宽度 · 双击复位为 280px"
-          @mousedown="startTreeResize"
-          @dblclick="resetTreeWidth"
-        >
-          <div class="resizer-bar"></div>
-        </div>
-      </aside>
+      <CaseFolderTree
+        v-show="!caseTreeCollapsed"
+        v-model:search="treeSearch"
+        v-model:width="treeWidth"
+        :folders="folders"
+        :active-set-id="activeSetId"
+        @toggle-folder="folder => { folder.open = !folder.open }"
+        @select-set="requestSelectCaseSet"
+        @context-menu="openCtxMenu"
+        @import-excel="showImportExcel = true"
+        @open-ai-gen="openAiGenDrawer"
+        @create-empty="createEmptyCaseSet"
+      />
 
       <!-- ─── 右侧：主用例工作台 ─── -->
       <main v-if="currentSet" class="nordic-main">
@@ -1016,6 +923,7 @@ import RequirementCoverageDrawer from '../components/drawers/RequirementCoverage
 import ImportCasesExcelModal from '../components/modals/ImportCasesExcelModal.vue'
 import GenerationRecordsDrawer from '../components/drawers/GenerationRecordsDrawer.vue'
 import CaseGenerationGaps from '../components/cases/CaseGenerationGaps.vue'
+import CaseFolderTree from '../components/cases/CaseFolderTree.vue'
 import AgentGenerationScopePanel from '../components/cases/AgentGenerationScopePanel.vue'
 import { getErrorMessage, getErrorStatus, getErrorFields } from '../utils/error'
 import { caseClassificationLabel, caseClassificationOptions, type CaseClassification } from '../utils/caseClassification'
@@ -1133,43 +1041,13 @@ function handleMoreMenuSelect(key: string) {
   else if (key === 'export-xmind') exportXMind()
 }
 
-// ─── 侧边栏拖拽调宽 ───
+// ─── 侧边栏宽度：拖拽与复位逻辑已随目录树迁入 CaseFolderTree，这里只保留宽度状态 ───
 const TREE_W_KEY = 'ae_ft_w_cases_nordic'
 const treeWidth = ref(Math.min(500, Math.max(200, +(localStorage.getItem(TREE_W_KEY) || 280))))
-const treeResizing = ref(false)
-
-function applyTreeWidth(w: number) {
-  treeWidth.value = Math.min(500, Math.max(200, Math.round(w)))
-}
-
-let stopTreeResize: (() => void) | null = null
-function startTreeResize(e: MouseEvent) {
-  e.preventDefault()
-  stopTreeResize?.()
-  treeResizing.value = true
-  const startX = e.clientX
-  const startW = treeWidth.value
-  const move = (ev: MouseEvent) => applyTreeWidth(startW + ev.clientX - startX)
-  const up = () => {
-    treeResizing.value = false
-    localStorage.setItem(TREE_W_KEY, String(treeWidth.value))
-    window.removeEventListener('mousemove', move)
-    window.removeEventListener('mouseup', up)
-    stopTreeResize = null
-  }
-  stopTreeResize = up
-  window.addEventListener('mousemove', move)
-  window.addEventListener('mouseup', up)
-}
-
-function resetTreeWidth() {
-  applyTreeWidth(280)
-  localStorage.setItem(TREE_W_KEY, '280')
-  message.info('侧栏宽度已复位为 280px')
-}
 
 const drawerWidth = computed(() => (typeof window !== 'undefined' && window.innerWidth <= 720 ? '100%' : 640))
 
+/** 目录树文件夹节点；结构与 CaseFolderTree 的 CaseTreeFolder 一致，折叠状态由本组件持有。 */
 interface TreeFolder {
   id: string
   name: string
@@ -1211,9 +1089,6 @@ const missingTaskDescription = computed(() => {
   if (['succeeded', 'awaiting_case_confirm'].includes(missingTaskStatus.value || '')) return `任务 ${id} 没有可访问的用例集。`
   return `任务 ${id} 尚未生成对应用例集，完成后刷新即可查看草稿。`
 })
-function caseSetStatusLabel(status: CaseSet['status']): string {
-  return status === 'confirmed' ? '已入库' : status === 'cancelled' ? '已废弃' : '草稿'
-}
 const canEditCases = computed(() => currentSet.value?.status === 'generated'
   && loadedSetId.value === activeSetId.value && !loadingCases.value && !confirmingSet.value)
 
@@ -1485,15 +1360,6 @@ async function scrollToFocusedRow(idx: number) {
 }
 
 watch(focusedCell, cell => { if (cell) void scrollToFocusedRow(cell.rowIdx) })
-
-const filteredFolders = computed(() => {
-  const keyword = treeSearch.value.trim().toLowerCase()
-  if (!keyword) return folders.value
-  return folders.value.map(folder => ({
-    ...folder,
-    items: folder.items.filter((item: CaseSet) => item.name.toLowerCase().includes(keyword)),
-  })).filter(folder => folder.items.length > 0)
-})
 
 // 自定义列
 const customColsMap = ref<Record<string, CustomColumn[]>>({})
@@ -3162,8 +3028,6 @@ onUnmounted(() => {
   supplementRun?.abort()
   window.removeEventListener('keydown', onGlobalKeydown)
   window.removeEventListener('beforeunload', onBeforeUnload)
-  // 拖拽中离开页面时 mouseup 不会到达：主动解绑，避免 window 监听泄漏。
-  stopTreeResize?.()
 })
 </script>
 
