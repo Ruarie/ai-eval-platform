@@ -7,9 +7,11 @@
    其余用例的登录身份通过 dependency_overrides 替换 get_current_user 注入。本路由不按角色
    放行，管理员与普通成员受同一套「提报人不能是复核人」规则约束，这类判断由路由代码
    真实执行，请求体里也不能自带提报人或批准人字段；
-3. 错误路径：请求校验与业务失败都归一为统一错误体，不出现原生 422。
+3. 错误路径：请求校验与业务失败都归一为统一错误体，不出现原生 422；
+4. 缺陷回归：固定修复后的契约——畸形入参归一为 400 + VALIDATION、失败的请求不留下半成品数据、
+   相同的导入请求带回原作业。
 
-测试只读现有实现；发现的缺陷写在任务报告中，不通过修改业务代码迁就测试。
+前三部分只读现有实现；第四部分是已修复缺陷的回归。
 """
 
 from __future__ import annotations
@@ -1321,3 +1323,71 @@ def test_import_requires_approved_release_of_the_same_entry(case):
     _assert_unified_error(case.create_import(entry["id"], release["id"]), ErrorCode.VALIDATION)
     with case.factory() as db:
         assert db.query(DatasetImport).count() == 0
+
+
+# ==== 四、缺陷修复回归 ====
+# 下面固定修复后的契约：畸形入参归一为 400 + VALIDATION，失败的请求不留下半成品数据。
+
+# urlparse 会直接抛 ValueError 的两类畸形地址：残缺的 IPv6 方括号，
+# 以及 NFKC 归一后变质的 netloc。全角冒号（U+FF1A）用码点书写，避免与 ASCII 冒号混淆。
+_MALFORMED_BRACKET_URL = "https://[::1/pay"
+_MALFORMED_FULLWIDTH_URL = f"https://example.com{chr(0xFF1A)}80/pay"
+
+
+@pytest.mark.parametrize(
+    ("target", "url"),
+    [
+        ("entry-create", _MALFORMED_BRACKET_URL),
+        ("entry-create-domains", f"example.com{chr(0xFF1A)}80"),
+        ("entry-update", _MALFORMED_FULLWIDTH_URL),
+        ("release-create", _MALFORMED_BRACKET_URL),
+        ("release-update", _MALFORMED_FULLWIDTH_URL),
+    ],
+    ids=["entry-create", "entry-domains", "entry-update", "release-create", "release-update"],
+)
+def test_malformed_url_is_rejected_as_validation(case, target, url):
+    """畸形地址不再触发 500：五条经过 URL 校验的路径都返回 400 + VALIDATION，且不改写已有记录。"""
+    entry = case.create_entry()
+    release = case.create_release(entry["id"])
+    before_audit = case.audit_actions()
+    before_trail = case.review_trail()
+    artifact_body = _release_body(
+        manifest={**_release_body()["manifest"], "artifacts": [{"url": url, "sha256": "b" * 64}]}
+    )
+    method, path, payload = {
+        "entry-create": (
+            "POST",
+            "/api/dataset-catalog-entries",
+            _entry_body(official_project_url=url),
+        ),
+        "entry-create-domains": (
+            "POST",
+            "/api/dataset-catalog-entries",
+            _entry_body(allowed_domains=[url]),
+        ),
+        "entry-update": (
+            "PUT",
+            f"/api/dataset-catalog-entries/{entry['id']}",
+            _entry_body(official_project_url=url),
+        ),
+        "release-create": (
+            "POST",
+            f"/api/dataset-catalog-entries/{entry['id']}/releases",
+            artifact_body,
+        ),
+        "release-update": ("PUT", f"/api/dataset-catalog-releases/{release['id']}", artifact_body),
+    }[target]
+
+    body = _assert_unified_error(case.client.request(method, path, json=payload), ErrorCode.VALIDATION)
+    assert "HTTPS" in body["message"], body
+    # 失败的请求不新增记录，也不改写已登记的来源与 release。
+    with case.factory() as db:
+        assert db.query(DatasetCatalogEntry).count() == 1
+        assert db.query(DatasetCatalogRelease).count() == 1
+        assert db.get(DatasetCatalogEntry, entry["id"]).official_project_url == "https://example.com/pay"
+        assert db.get(DatasetCatalogEntry, entry["id"]).allowed_domains == [
+            "cdn.example.com", "example.com"
+        ]
+        assert db.get(DatasetCatalogRelease, release["id"]).manifest_hash == release["manifest_hash"]
+    assert case.audit_actions() == before_audit
+    assert case.review_trail() == before_trail

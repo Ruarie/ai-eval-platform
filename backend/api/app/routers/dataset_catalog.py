@@ -54,10 +54,16 @@ def _canonical_hash(value: dict[str, Any]) -> str:
 
 def _validate_https_url(value: str, *, field_name: str) -> str:
     """目录登记仅允许 HTTPS URL，拒绝凭据和非网络协议。"""
-    parsed = urlparse(value)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+    try:
+        parsed = urlparse(value)
+        host = parsed.hostname
+    except ValueError as exc:
+        # 残缺的 IPv6 方括号、NFKC 归一后变质的 netloc 会让 urlparse 抛 ValueError；
+        # 这属于入参问题，归一为 VALIDATION，不作为未处理的服务端异常返回。
+        raise AppError(ErrorCode.VALIDATION, f"{field_name} 必须是无凭据的 HTTPS 地址") from exc
+    if parsed.scheme != "https" or not host or parsed.username or parsed.password:
         raise AppError(ErrorCode.VALIDATION, f"{field_name} 必须是无凭据的 HTTPS 地址")
-    return parsed.hostname.lower()
+    return host.lower()
 
 
 def _review(
