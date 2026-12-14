@@ -194,16 +194,16 @@ jobs:
         env:
           POSTGRES_USER: aieval
           POSTGRES_PASSWORD: aieval
-          POSTGRES_DB: worker
+          POSTGRES_DB: test_worker
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U aieval -d worker"
+          --health-cmd "pg_isready -U aieval -d test_worker"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     env:
-      WORKER_TEST_DATABASE_URL: postgresql+psycopg2://aieval:aieval@localhost:5432/worker
+      WORKER_TEST_DATABASE_URL: postgresql+psycopg2://aieval:aieval@localhost:5432/test_worker
     steps:
       - name: Checkout
         uses: actions/checkout@v4
