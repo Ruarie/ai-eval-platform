@@ -484,57 +484,21 @@
           </div>
         </div>
 
-        <!-- 4. 底部固定分页工具栏 (Table Pagination Bar) -->
-        <div v-if="cases.length > 0" class="table-pagination-bar">
-          <div class="pagination-info">
-            <span class="pagination-total">
-              共 <strong class="mono">{{ displayedCases.length }}</strong> 条用例
-              <span class="pagination-pages mono">（第 {{ page }} / {{ totalPages }} 页）</span>
-            </span>
-            <span v-if="gridSearch.trim() || filterStrategy !== ''" class="pagination-filter-tag">
-              已从全部 {{ cases.length }} 条中过滤
-            </span>
-            <span v-if="selectedCaseIds.length > 0" class="pagination-selection-tag">
-              已勾选 {{ selectedCaseIds.length }} 条
-            </span>
-          </div>
-          <div class="pagination-controls">
-            <n-pagination
-              v-model:page="page"
-              v-model:page-size="pageSize"
-              :item-count="displayedCases.length"
-              :page-sizes="[10, 20, 50, 100]"
-              show-size-picker
-              show-quick-jumper
-            />
-          </div>
-        </div>
-
-        <!-- 5. 底部浮动批量操作栏 (Floating Action Dock) -->
-        <transition name="slide-up">
-          <div v-if="selectedCaseIds.length > 0" class="floating-batch-dock">
-            <div class="batch-dock-info">
-              <span class="batch-dock-badge">{{ selectedCaseIds.length }}</span>
-              <span class="batch-dock-text">已选择 / 筛选共 {{ displayedCases.length }} 条</span>
-            </div>
-            <div class="batch-dock-actions">
-              <button
-                v-if="selectedCaseIds.length < displayedCases.length"
-                class="btn btn-ghost btn-sm"
-                @click="checkAllDisplayedCases"
-              >
-                全选所有筛选用例 ({{ displayedCases.length }})
-              </button>
-              <button v-if="canEditCases" class="btn btn-danger btn-sm" @click="batchDeleteCases">
-                批量删除 ({{ selectedCaseIds.length }})
-              </button>
-              <span v-else class="small tertiary">该用例集仅供查看</span>
-              <button class="btn btn-ghost btn-sm" @click="uncheckAllCases">
-                取消选择
-              </button>
-            </div>
-          </div>
-        </transition>
+        <!-- 4/5. 底部分页栏与浮动批量栏 -->
+        <CaseTableFooter
+          v-model:page="page"
+          v-model:page-size="pageSize"
+          :visible="cases.length > 0"
+          :displayed-count="displayedCases.length"
+          :total-count="cases.length"
+          :total-pages="totalPages"
+          :has-filter="!!gridSearch.trim() || filterStrategy !== ''"
+          :selected-count="selectedCaseIds.length"
+          :can-edit-cases="canEditCases"
+          @check-all-displayed="checkAllDisplayedCases"
+          @batch-delete="batchDeleteCases"
+          @uncheck-all="uncheckAllCases"
+        />
       </main>
 
       <!-- 空态页面 (精致矢量引导态) -->
@@ -756,6 +720,7 @@ import ImportCasesExcelModal from '../components/modals/ImportCasesExcelModal.vu
 import GenerationRecordsDrawer from '../components/drawers/GenerationRecordsDrawer.vue'
 import CaseFolderTree from '../components/cases/CaseFolderTree.vue'
 import CaseGenerationWizard from '../components/cases/CaseGenerationWizard.vue'
+import CaseTableFooter from '../components/cases/CaseTableFooter.vue'
 import AgentGenerationScopePanel from '../components/cases/AgentGenerationScopePanel.vue'
 import { getErrorMessage, getErrorStatus, getErrorFields } from '../utils/error'
 import { caseClassificationLabel, caseClassificationOptions, type CaseClassification } from '../utils/caseClassification'
