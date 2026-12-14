@@ -16,6 +16,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+from shared.case_review_terminal import close_pending_reviews
 from shared.dispatch_config import DEFAULT_MAX_RUNNING_TASKS as DEFAULT_MAX_RUNNING_TASKS
 from shared.dispatch_config import max_running_tasks
 from sqlalchemy import text
@@ -272,17 +273,18 @@ def _expire_stale_case_confirmations(db) -> int:
         # 与 API 确认/废弃共享 CaseSet → Task 锁序，锁内复核截止时间及状态。
         if case_set.status != "generated" or not lease_expired(case_set.expires_at, now):
             continue
+        task = None
+        if case_set.task_id:
+            task = (
+                db.query(Task)
+                .filter(Task.id == case_set.task_id, Task.status == "awaiting_case_confirm")
+                .with_for_update()
+                .populate_existing()
+                .first()
+            )
+        close_pending_reviews(db, case_set, actor_id=None, reason="用例确认已超时，评审请求关闭")
         case_set.status = "cancelled"
         expired_count += 1
-        if not case_set.task_id:
-            continue
-        task = (
-            db.query(Task)
-            .filter(Task.id == case_set.task_id, Task.status == "awaiting_case_confirm")
-            .with_for_update()
-            .populate_existing()
-            .first()
-        )
         if task and task.status == "awaiting_case_confirm":
             task.status = "cancelled"
             task.finished_at = now

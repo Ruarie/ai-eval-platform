@@ -340,7 +340,7 @@
         <!-- 注册引导入口 -->
         <div class="register-prompt-row">
           <span>还没有账号？</span>
-          <button type="button" class="register-link-btn" @click="showRegisterModal = true">立即注册</button>
+          <button type="button" class="register-link-btn" @click="showRegisterModal = true">如何申请账号</button>
         </div>
       </div>
     </div>
@@ -390,17 +390,17 @@
       </template>
     </n-modal>
 
-    <!-- 弹窗 2：立即注册说明 -->
+    <!-- 弹窗 2：账号申请说明 -->
     <n-modal
       v-model:show="showRegisterModal"
       preset="card"
-      title="账号申请与注册"
+      title="账号申请"
       class="custom-dialog-modal"
       style="width: 440px; max-width: calc(100vw - 32px);"
     >
       <div class="dialog-content-body">
         <p class="dialog-p">AI 测试与评估平台采用内部安全接入授权机制，不开放公网自助注册。</p>
-        <p class="dialog-sub-tip">新成员加入请联系所在项目组 Leader 或平台管理员（admin）在「用户管理」模块分配权限账号。</p>
+        <p class="dialog-sub-tip">新成员请联系所在项目组负责人或平台管理员申请账号。</p>
       </div>
       <template #footer>
         <div style="display: flex; justify-content: flex-end">
@@ -414,13 +414,15 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { safeLoginReturn } from '../utils/loginReturn'
 import { useMessage, NModal, NButton } from 'naive-ui'
 import { useAuthStore } from '../stores/auth'
 import { ApiError } from '../api/http'
 
 /** 路由与状态管理 */
 const router = useRouter()
+const route = useRoute()
 const message = useMessage()
 const auth = useAuthStore()
 
@@ -616,7 +618,7 @@ async function submitLogin() {
     await wait(160)
     isSuccessExit.value = true
     await wait(300)
-    router.push('/agent')
+    void router.push(safeLoginReturn(route.query.returnTo) || '/agent')
   } catch (error) {
     loading.value = false
     isLoginSuccess.value = false

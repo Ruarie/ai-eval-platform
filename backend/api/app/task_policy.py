@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from shared.case_review_terminal import close_pending_reviews
 from sqlalchemy.orm import Session
 
 from .errors import AppError, ErrorCode
@@ -28,6 +29,7 @@ def lock_owned_task_for_cancel(db: Session, task_id: str, user_id: str) -> Task:
             db.rollback()
             continue
         if task.status == "awaiting_case_confirm" and case_set and case_set.status == "generated":
+            close_pending_reviews(db, case_set, actor_id=user_id, reason="关联任务已取消，评审请求关闭")
             case_set.status = "cancelled"
         return task
     raise AppError(ErrorCode.CONCURRENCY, "用例集正在生成，请重试取消")

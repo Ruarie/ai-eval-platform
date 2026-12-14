@@ -1,6 +1,18 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
+> 版本：V2.89 ｜ 审查日期：2026-12-14（入口说明与成员选择：完成 B07，部分完成 B06，并防止追加采纳回执覆盖更新后的草稿；契约见 API V2.99、PRD V1.97、设计 V1.35。通知直达具体评审请求仍待实现。）
+>
+> 版本：V2.88 ｜ 审查日期：2026-12-14（集成 A01–A06 与 B03：目录分页及深链、看板口径、采纳意图回执和未知结果恢复；契约见 API V2.98、PRD V1.95、设计 V1.33。迁移先升级至 65ece8a9b8d3 再至 8b70d6c1a9f2；旧客户端不传意图仍沿用旧行为。）
+
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
+> 版本：V2.87 ｜ 审查日期：2026-12-14（废弃、删除、任务取消与到期统一关闭待审评审并更新原提醒，保留历史结论；提供显式只读历史盘点。契约见 API V2.97、PRD V1.94。）
+>
+> 版本：V2.86 ｜ 审查日期：2026-12-14（AI 评审对同修订在途去重，结果、历史和作业终态原子提交，租约或集合失效时丢弃迟到评分；本人可查安全耗时及实际用量。契约见 API V2.96、PRD V1.93。）
+>
+> 版本：V2.85 ｜ 审查日期：2026-12-14（人工评审绑定正文修订和请求快照，保留未解决修改意见，支持差异与留理由撤回；确认不能跳过待审请求。契约见 API V2.95、PRD V1.92、设计 V1.32。）
+>
+> 版本：V2.84 ｜ 审查日期：2026-12-14（修复需求变更影响统计：全量有效关联去重计数，保留多条变更原因，准确标记集合和明细截断；页面提示未关联风险。契约见 API V2.94、PRD V1.91、设计 V1.31。无新 REST/WS 路径、字段或迁移。隔离验证见文末。）
+>
 > 版本：V2.83 ｜ 审查日期：2026-12-13（全模块代码审查修复批次：`/api/admin/workspace-guards` 与媒体 MCP 配置收口管理员；评审要求修改阻断确认并关闭未完成评审请求；>80 条用例拒绝 AI 评审；协议档拒绝链路本地/元数据地址；bash 私有挂载树只暴露当前 scope；模型调用/远程执行/数据集下载增加总时限与响应上限；失败日志脱敏命令与正文；数据集来源字段不再覆盖稳定行 ID；补确认/停用/评审/沙箱/解析回归测试。契约见 API V2.93。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。本机无 Python/Docker，后端测试未运行，详见 V2.83 节。）
 >
 > 版本：V2.82 ｜ 审查日期：2026-12-13（管理设置在执行时生效：多个 Worker 在同一把事务锁里计数并领取，运行中的用例任务与页面 AI 不超过 `max_running_tasks`；用例任务按实测 token 和已有单价记账，超过 `default_max_usd` 停成 `BUDGET_EXCEEDED`；同步模型调用读取 `max_inflight_model_calls`，缺省仍是 8。用量中心仍只展示 token。契约见 API V2.92、PRD V1.90。设计 V1.30、Agent 文档 V1.7.24 不变。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。多副本内存检查点未改。）
@@ -882,3 +894,55 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 - 后端：`routers/tasks.py` 列表投影去掉 `case_source.text`（保留 `text_chars`）；`remote_workspace.py` 单层目录上限 2000；`routers/kb.py` 金标匹配扫描上限 2000 并移除未使用的 `_match_gold_qa`。
 
 第三批验证：前端 typecheck/build、单测 260/260、lint 0 error（64 条存量 warning）通过；Python 经 pyright 解析无语法/未定义错误；`bash -n` 与 `git diff --check` 通过。后端 pytest/ruff 仍未运行。
+
+## V2.84 需求变更影响统计修复（2026-12-14）
+
+- `backend/api/app/requirement_change_service.py`：对旧基线下全部未软删除集合的有效关联去重计数；同一用例的多个需求原因分别返回，集合与原因分别在 100、1000 条之外才标记截断。差异明细超过 500 条时仍计算全部变更，统计与明细在同一 SQL 快照读取。
+- `frontend/src/components/drawers/RequirementCoverageDrawer.vue`：提示未关联和新增需求需要人工核对，标明返回明细截断、各类差异只显示 20 条以及页面只显示前 50 条原因。
+- `backend/api/tests/test_requirements_route.py`、`test_requirements_impact_pg.py`、`frontend/tests/e2e/casesAudit.spec.ts`：覆盖第 101 个集合、99/100/101 集合、999/1000/1001 条原因、重复关联、删除、新增、软删、异常关联及第 501 条差异。PostgreSQL 专项需显式设置 `REQUIREMENTS_IMPACT_TEST_DATABASE_URL`，只接受库名以 `test_` 开头的已迁移隔离库，测试记录在事务中回滚。
+- API V2.94、PRD V1.91、设计 V1.31：同步统计和页面口径。无新路径、字段、数据库迁移或运行时 Skill/MCP 改动。
+
+隔离验证：Python 3.12 SQLite 路由 13/13；已完整迁移的 PostgreSQL 16.16 临时库专项 10/10（含双连接并发软删）；API/shared Ruff 通过。前端 typecheck、build、单测 260/260，lint 0 error/64 条存量 warning；用例工作台浏览器回归 74/74，最后调整差异明细提示后该场景再通过 1/1。未访问生产或真实模型，未提交、推送或部署。
+
+## V2.85 人工评审修订与未解决意见（2026-12-14）
+
+- `backend/shared/models.py`、迁移 `65ece8a9b8d3`：请求记录发起时正文修订与用例/列定义快照，独立保留意见解决时间、人员、关联请求和原因。旧记录缺少修订时不推断为当前版本通过。
+- `backend/api/app/routers/case_reviews.py`、`case_review_service.py`：发起和决策均核对客户端已读修订与请求修订；正文更新使旧通过失效并关闭旧请求，要求修改在新内容通过或明确撤回前持续有效；新增请求差异及留理由撤回接口并写审计。
+- `backend/api/app/routers/cases.py`：保存、导入和改列定义使旧评审失效；仅改名不失效。直接确认仍允许未发起评审的草稿，已发起请求需先完成或明确关闭，未解决意见持续阻断确认。
+- `frontend/src/components/drawers/CaseReviewFlowDrawer.vue`：显示当前/请求修订、未解决意见和差异；未保存正文、版本冲突或操作中禁止对应写入，表单关闭前确认，切集和关闭后的迟到响应丢弃。
+- API V2.95、PRD V1.92、设计 V1.32：记录接口与历史未知。
+
+隔离验证：Python 3.12 用例与评审相关测试 163/163（含 PostgreSQL 16 双连接等待改稿锁）；迁移在隔离库升级、回退、再升级成功，唯一 head 检查通过；API 涉及文件 Ruff 通过。前端 typecheck/build、单测 260/260、用例工作台浏览器 77/77；涉及文件 ESLint 0 error、21 条存量代码警告（另有 1 条测试文件忽略提示）。未访问生产或真实模型，未提交、推送或部署。
+
+## V2.86 AI 评审结果一致性（2026-12-14）
+
+- `backend/api/app/routers/cases.py`、`backend/worker/app/case_ai.py`：在途去重、确认门禁、租约复验和原子落库；失败诊断只投影白名单。
+- `frontend/src/api/http.ts` 和 API、Worker、浏览器测试：覆盖跨成员状态、并发入队、回收、终态、变更、重复消费和回滚。
+- 隔离验证：API 相关 127 通过，PostgreSQL 并发入队 3 通过；Worker 全量 125 通过（含 PostgreSQL 六个评审事务场景）；前端 typecheck/build、单测 260 和用例工作台浏览器 75 通过，lint 0 error/64 条存量 warning。未访问生产或真实模型，未提交、推送或部署。
+
+## V2.87 评审终态一致性（2026-12-14）
+
+- `backend/shared/case_review_terminal.py`、API 与 Worker：按集合→任务→评审锁序关闭待审请求，保留历史决定，清除负责人并更新原通知。
+- `tools/review_orphan_inventory.py`：显式 `CASE_REVIEW_INVENTORY_DATABASE_URL`，只读事务逐条输出孤立请求的状态、时间和关联任务；不输出正文或修改数据。历史修复须另行审批、备份、演练及核数。
+- API 相关 109 通过、Worker 全量 114 通过（均含 PostgreSQL）；额外复跑只读盘点命令通过。Ruff 与前端 typecheck 通过。覆盖各终态、重复扫描、独立进程以及终态先于评审决策。未访问生产或历史业务数据，未提交、推送或部署。
+
+## V2.88 A01–A06 集成与采纳回执（2026-12-14）
+
+- A01–A06 合并到集成工作树：人工与 AI 评审修订一致性、终态清理、影响统计、旧链接恢复及看板口径。
+- `backend/api/app/services/adoption_intents.py`、`case_adoption_receipts` 迁移及采纳路径：成员、操作、目标和内容绑定的保存意图；同一事务完成回执与草稿写入，冲突拒绝。旧客户端省略标识不提供去重保证。
+- `frontend/src/utils/adoptionIntent.ts`、`PendingAdoptionRecovery.vue` 与采纳入口：结果未知先核对或重放原意图；浏览器仅在当前标签页保存随机标识，关闭标签页后无法依此恢复。回执含原响应快照，须纳入数据保留策略。
+- 隔离验证：API 相关测试 208 通过、Worker 127 通过；前端单测 262、采纳浏览器回归 52、工作台/登录/看板浏览器回归 123 通过，typecheck、build 与相关 Ruff 通过。隔离 PostgreSQL 的迁移回退与再升级通过，唯一 head 为 `8b70d6c1a9f2`。未访问生产或真实模型，未提交、推送或部署。
+
+## V2.89 入口说明与评审成员选择（2026-12-14）
+
+- `frontend/src/views/Login.vue`、`router/index.ts` 与 `README.md`：账号申请及重置说明、知识库标题和入口状态清单；`frontend/tests/navigationContract.test.mjs` 自动核对侧栏、路由标题、权限和清单。
+- `backend/api/app/routers/users.py`：成员按创建时间及 ID 稳定分页。`frontend/src/api/http.ts` 和 `CaseReviewFlowDrawer.vue`：读取各页、搜索、停用过滤、失败重试和迟到响应保护；数量标明最近记录。超过 10000 名成员时提示上限，不显示不完整目录。
+- `frontend/src/views/Cases.vue`：追加采纳的未知结果重放后读取最新草稿；修订不一致或草稿已结束时保留本地内容、提示冲突，无法读取最新状态时继续等待核对。
+- 隔离验证：成员 API 5 通过、相关 Ruff 通过；前端单测 263、登录浏览器 15、用例工作台与生成记录浏览器 113 通过，typecheck、build 和涉及文件 ESLint 通过（0 error、12 条存量 warning）。未访问生产或真实模型，未提交、推送或部署。
+- B07 已完成；B06 的通知直达具体请求和已结束请求展示仍待实现。B01、B02、B04、B05 及 C、D 阶段仍待推进。真实脱敏试点与恢复演练须以实际证据验收。
+
+### V2.89 用户授权发布前复验（2026-12-14）
+
+上述未发布说明为开发验收时的快照。用户随后要求提交、推送并部署；发布按功能分支 PR、当前提交检查、主干 CI、Deploy 和线上版本核验执行。集成最新主干拆分出的目录树与生成向导组件，保留目录分页、搜索、滚动恢复及采纳结果未知时的核对行为；同步修正登录返回路径校验的 lint 和旧浏览器测试定位。
+
+隔离 Linux 与 PostgreSQL 环境：API 全量 3156 passed / 16 skipped，Worker 全量 127 passed；迁移从空库升级、回退至 `f1a2b3c4d5e6` 再升级至 `8b70d6c1a9f2` 成功，迁移唯一 head 和 API/shared、Worker Ruff 通过。前端全站浏览器回归 494/494，单测 264/264，typecheck 与 build 通过，lint 0 error / 64 条存量 warning。真实脱敏试点与恢复演练尚未进行。

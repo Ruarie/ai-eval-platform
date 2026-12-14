@@ -231,6 +231,17 @@ p { margin: 0; text-wrap: pretty; }
 /* 无底色轻按钮：跨页面共用，避免仅在个别页面 scoped 定义导致原生灰底 */
 .btn-ghost-subtle { background: transparent; border-color: transparent; color: var(--text-secondary); }
 .btn-ghost-subtle:hover:not(:disabled) { background: var(--row-hover); color: var(--text-primary); }
+/* 中号按钮：此前只在用例页与数据集页 scoped 定义，拆成子组件后子组件拿不到，这里补全局定义。 */
+.btn-md { min-height: 30px; padding: 4px 12px; }
+/* 工作台紧凑按钮：用例页、数据集页及其子组件共用一份定义，替代各页各自的 scoped .btn 覆盖。
+   必须放在上面各尺寸变体之后，才能像原 scoped .btn 那样盖住 .btn-sm/.btn-xs 的圆角与字号。 */
+.btn-compact {
+  gap: 6px;
+  font-size: var(--font-size-md);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
 
 /* 顶栏图标按钮：NotificationBell 等子组件也依赖，必须全局定义 */
 .topbar-icon-btn {

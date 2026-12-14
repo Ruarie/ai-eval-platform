@@ -1,12 +1,15 @@
 """AI 评审只批准被评审的修订，使用真实隔离 ORM 测试编辑竞态。"""
 
 import json
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import event
+from sqlalchemy.orm import Session
 
 from app import case_ai
-from app.models import CaseAiJob, CaseItem, CaseReviewRun, CaseSet, ProtocolProfile, Setting
+from app.models import CaseAiJob, CaseItem, CaseReviewRun, CaseSet, ProtocolProfile, Setting, utcnow
 
 
 def prepare(factory, *, queued_revision=3):
@@ -22,7 +25,8 @@ def prepare(factory, *, queued_revision=3):
             ProtocolProfile(id="profile", name="评审模型", protocol="openai_chat", model="unit", base_url="https://unit.invalid", usages=["agent"]),
             Setting(key="agent_profile_id", value="profile"),
             CaseAiJob(id="job", user_id="owner", kind="review", status="running", payload={"case_set_id": "set",
-                      "revision": queued_revision, "source_text": "FR-301 非属主不能审批 P0", "strategy_weights": {"negative": 100}}),
+                      "revision": queued_revision, "source_text": "FR-301 非属主不能审批 P0", "strategy_weights": {"negative": 100}},
+                      claim_expires_at=utcnow() + timedelta(minutes=5)),
         ])
         db.commit()
 
@@ -82,3 +86,107 @@ def test_review_checks_revision_after_wait_and_keeps_full_input(worker_db_factor
             assert db.query(CaseReviewRun).one().case_count == 1
             check = next(check for check in case_set.checks if check.get("kind") == "ai_review")
             assert check["revision"] == 3 and check["score"] == 85
+
+
+def test_late_review_does_not_apply_after_lease_recovery(worker_db_factory, monkeypatch):
+    """评审超时被回收后，迟到模型结果不能写入检查项或评审历史。"""
+    prepare(worker_db_factory)
+
+    def late_review(*_args, **_kwargs):
+        """模型调用途中由另一个数据库会话回收过期租约。"""
+        with worker_db_factory() as db:
+            db.get(CaseAiJob, "job").claim_expires_at = None
+            db.commit()
+            assert case_ai.recover_expired_case_ai_jobs(db) == 1
+        return SimpleNamespace(text=json.dumps({"score": 88, "verdict": "pass", "summary": "迟到", "issues": []}))
+
+    monkeypatch.setattr(case_ai, "_invoke", late_review)
+    case_ai.run_case_ai_job("job")
+    with worker_db_factory() as db:
+        job = db.get(CaseAiJob, "job")
+        assert job.status == "failed" and job.error_code == "TIMEOUT"
+        assert db.query(CaseReviewRun).count() == 0
+        assert not any(check.get("kind") == "ai_review" for check in db.get(CaseSet, "set").checks)
+
+
+@pytest.mark.parametrize("change", ["expired", "confirmed", "cancelled"])
+def test_late_review_rechecks_lease_and_set_status(worker_db_factory, monkeypatch, change):
+    """租约过期或集合先结束时，即使回收尚未运行也不能写入分数。"""
+    prepare(worker_db_factory)
+
+    def complete_after_change(*_args, **_kwargs):
+        with worker_db_factory() as db:
+            if change == "expired":
+                db.get(CaseAiJob, "job").claim_expires_at = utcnow() - timedelta(seconds=1)
+            else:
+                db.get(CaseSet, "set").status = change
+            db.commit()
+        return SimpleNamespace(text=json.dumps({"score": 88, "verdict": "pass", "issues": []}))
+
+    monkeypatch.setattr(case_ai, "_invoke", complete_after_change)
+    case_ai.run_case_ai_job("job")
+    with worker_db_factory() as db:
+        job = db.get(CaseAiJob, "job")
+        assert job.status == "failed"
+        assert job.error_code == ("TIMEOUT" if change == "expired" else "CONCURRENCY")
+        assert db.query(CaseReviewRun).count() == 0
+        assert not any(check.get("kind") == "ai_review" for check in db.get(CaseSet, "set").checks)
+
+
+def test_review_commit_failure_rolls_back_history_checks_and_success(worker_db_factory, monkeypatch):
+    """评分、历史与作业终态任一提交失败都不会留下半成功。"""
+    prepare(worker_db_factory)
+    monkeypatch.setattr(case_ai, "_invoke", lambda *_args, **_kwargs: SimpleNamespace(
+        text=json.dumps({"score": 88, "verdict": "pass", "issues": []})
+    ))
+
+    def fail_review_commit(session):
+        if any(isinstance(item, CaseReviewRun) for item in session.new):
+            raise RuntimeError("测试事务中断")
+
+    event.listen(Session, "before_commit", fail_review_commit)
+    try:
+        case_ai.run_case_ai_job("job")
+    finally:
+        event.remove(Session, "before_commit", fail_review_commit)
+    with worker_db_factory() as db:
+        assert db.get(CaseAiJob, "job").status == "failed"
+        assert db.query(CaseReviewRun).count() == 0
+        assert not any(check.get("kind") == "ai_review" for check in db.get(CaseSet, "set").checks)
+
+
+def test_repeated_consumption_does_not_duplicate_review(worker_db_factory, monkeypatch):
+    """同一个已完成作业再次消费不能再调用模型或新增历史。"""
+    prepare(worker_db_factory)
+    calls = []
+    def complete(*_args, **_kwargs):
+        calls.append(1)
+        return SimpleNamespace(text=json.dumps({"score": 88, "verdict": "pass", "issues": []}))
+    monkeypatch.setattr(case_ai, "_invoke", complete)
+    case_ai.run_case_ai_job("job")
+    case_ai.run_case_ai_job("job")
+    with worker_db_factory() as db:
+        assert len(calls) == 1
+        assert db.get(CaseAiJob, "job").status == "succeeded"
+        assert db.query(CaseReviewRun).count() == 1
+
+
+def test_review_retains_actual_usage_for_each_model_attempt(worker_db_factory, monkeypatch):
+    """重试前后的实测用量分别保留，缺失的用量不伪造为零。"""
+    prepare(worker_db_factory)
+    responses = iter([
+        SimpleNamespace(text="截断", finish_reason="length", raw={"usage": {"prompt_tokens": 10, "completion_tokens": 4}}),
+        SimpleNamespace(text=json.dumps({"score": 88, "verdict": "pass", "issues": []}), finish_reason="stop", raw={}),
+    ])
+    monkeypatch.setattr(case_ai, "_caller", lambda _profile: lambda *_args, **_kwargs: next(responses))
+    case_ai.run_case_ai_job("job")
+    with worker_db_factory() as db:
+        job = db.get(CaseAiJob, "job")
+        assert job.status == "succeeded"
+        diagnostics = job.result["diagnostics"]
+        assert diagnostics["elapsed_ms"] >= 0
+        assert diagnostics["attempts"][0]["usage"] == {
+            "prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14,
+        }
+        assert diagnostics["attempts"][1]["usage"] is None
+        assert diagnostics["total_usage"] is None

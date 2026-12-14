@@ -208,7 +208,7 @@
                   <span>新增 <b>{{ changeDiff.added_count }}</b></span>
                   <span>删除 <b>{{ changeDiff.removed_count }}</b></span>
                   <span>修改 <b>{{ changeDiff.changed_count }}</b></span>
-                  <span v-if="changeDiff.truncated" class="small tertiary">明细仅展示前 500 条</span>
+                  <span v-if="changeDiff.added_count > 20 || changeDiff.removed_count > 20 || changeDiff.changed_count > 20" class="small tertiary">每类最多展示前 20 条需求</span>
                 </div>
 
                 <div v-if="changeDiff?.added.length" class="req-change-group">
@@ -242,16 +242,18 @@
                 <div v-if="changeImpact" class="req-change-impact">
                   <div class="small">
                     受影响用例集 <b>{{ changeImpact.affected_set_count }}</b> 个 · 用例 <b>{{ changeImpact.affected_case_count }}</b> 条
-                    <span v-if="changeImpact.truncated" class="tertiary">（明细截断）</span>
+                    <span v-if="changeImpact.truncated" class="tertiary">（仅返回部分影响明细，需继续核对）</span>
                   </div>
-                  <div v-if="!changeImpact.affected_case_count" class="small tertiary">
-                    没有已关联用例受本次变更影响；新增需求仍需补充用例。
+                  <div class="small tertiary">
+                    <template v-if="!changeImpact.affected_case_count">未找到与修改或删除需求关联的用例。</template>
+                    未关联的需求仍需人工核对；新增需求需补充用例。
                   </div>
                   <div v-for="item in changeImpact.sets" :key="item.case_set_id" class="req-change-row">
                     <router-link :to="`/cases?set_id=${item.case_set_id}`" class="link">{{ item.name }}</router-link>
                     <span class="small tertiary">{{ item.status }} · {{ item.affected_cases }} 条受影响</span>
                   </div>
                   <div class="req-change-cases">
+                    <div v-if="changeImpact.cases.length > 50" class="small tertiary">仅展示前 50 条关联原因。</div>
                     <div v-for="item in changeImpact.cases.slice(0, 50)" :key="`${item.case_set_id}-${item.case_item_id}-${item.req_no}`" class="req-change-row">
                       <span class="mono small">{{ item.req_no }}</span>
                       <span>{{ item.case_name }}</span>

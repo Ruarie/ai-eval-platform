@@ -47,7 +47,7 @@ test('旧任务页跳转用例生成记录，按服务端分页且不展示虚�
   await expect(page.locator('.sidebar').getByText('任务中心', { exact: true })).toHaveCount(0)
   await expect(page.getByText('第 1 页 · 共 60 项')).toBeVisible()
   await expect(page.getByText('task-060', { exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: '下一页' }).click()
+  await page.getByRole('button', { name: '下一页', exact: true }).click()
   await expect(page.getByText('第 2 页 · 共 60 项')).toBeVisible()
   await expect(page.getByText('task-060', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('Worker 节点在线 8/10')).toHaveCount(0)

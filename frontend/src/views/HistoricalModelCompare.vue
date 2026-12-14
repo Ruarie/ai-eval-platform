@@ -588,11 +588,6 @@ onUnmounted(stopPolling)
     grid-template-columns: 1fr;
   }
 }
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 .field-label {
   font-size: var(--font-size-sm);
   font-weight: 600;

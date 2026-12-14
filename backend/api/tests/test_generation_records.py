@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 
 from app.errors import AppError, ErrorCode
-from app.models import CaseAiJob, CaseSet, Task, utcnow
+from app.models import CaseAdoptionReceipt, CaseAiJob, CaseSet, Task, utcnow
 from app.routers import cases as routes
 from app.schemas import CaseSetFromCandidatesIn, CasesPayload
 from app.services.generation_records import (
@@ -119,6 +119,21 @@ def test_safe_detail_and_failure_projection(cases_db):
     assert caught.value.code == ErrorCode.NOT_FOUND
 
 
+def test_failed_review_exposes_only_safe_diagnostics_to_owner(cases_db):
+    """超时诊断保留实际用量与未知，但不会透传诊断中的任意敏感字段。"""
+    job = _job(cases_db, kind="review", status="failed", error_code="TIMEOUT", result={
+        "diagnostics": {"elapsed_ms": 123, "attempts": [
+            {"elapsed_ms": 120, "usage": {"prompt_tokens": 10, "completion_tokens": None,
+                                           "total_tokens": None, "secret": "凭据哨兵"}},
+        ], "total_usage": None, "secret": "凭据哨兵"},
+    })
+    detail = routes.get_case_ai_job(job.id, cases_db, _actor())
+    assert detail["diagnostics"] == {"elapsed_ms": 123, "attempts": [
+        {"elapsed_ms": 120, "usage": {"prompt_tokens": 10, "completion_tokens": None, "total_tokens": None}},
+    ], "total_usage": None}
+    assert "凭据哨兵" not in str(detail)
+
+
 def test_public_request_cannot_smuggle_nested_secrets():
     """已声明键也校验类型，嵌套任意字典不能混进安全投影。"""
     assert public_job_request({"source_text": {"key": "secret"}, "revision": True,
@@ -216,6 +231,120 @@ def test_candidate_adoption_links_only_after_successful_save(cases_db, new_set):
     assert list_generation_records(cases_db, "owner")["items"][0]["case_set_id"] == set_id
 
 
+def test_adoption_intent_replays_original_draft_and_rejects_different_payload(cases_db):
+    """同一次新建重放原回执，变化内容冲突；另存使用新标识。"""
+    _job(cases_db)
+    content = {"name": "候选", "strategy": "正向", "priority": "HX"}
+    body = CaseSetFromCandidatesIn(name="草稿", cases=[content], source_job_id="job",
+                                   save_intent_id="save-1")
+    first = routes.create_case_set_from_candidates(body, _request(), cases_db, _actor())
+    cases_db.get(CaseSet, first.id).name = "后续改名"
+    cases_db.commit()
+    replay = routes.create_case_set_from_candidates(body, _request(), cases_db, _actor())
+    assert replay.model_dump(mode="json") == first.model_dump(mode="json")
+    assert cases_db.query(CaseSet).count() == 2
+    changed = body.model_copy(update={"name": "另一内容"})
+    with pytest.raises(AppError) as caught:
+        routes.create_case_set_from_candidates(changed, _request(), cases_db, _actor())
+    assert caught.value.code == ErrorCode.CONCURRENCY
+    separate = routes.create_case_set_from_candidates(
+        body.model_copy(update={"save_intent_id": "save-2"}), _request(), cases_db, _actor())
+    assert separate.id != first.id
+    assert cases_db.query(CaseSet).count() == 3
+
+
+def test_adoption_intent_replays_append_before_revision_check(cases_db):
+    """追加响应丢失后以相同意图重放，不因修订递增而失败或追加两次。"""
+    _job(cases_db)
+    body = CasesPayload(cases=[{"name": "候选", "strategy": "正向", "priority": "HX"}],
+                        expected_revision=0, source_job_id="job", save_intent_id="append-1")
+    first = routes.save_cases("set", body, cases_db, _actor())
+    replay = routes.save_cases("set", body, cases_db, _actor())
+    assert replay == first
+    assert cases_db.get(CaseSet, "set").revision == 1
+    with pytest.raises(AppError) as caught:
+        routes.save_cases("set", body.model_copy(update={"expected_revision": 1}), cases_db, _actor())
+    assert caught.value.code == ErrorCode.CONCURRENCY
+
+
+def test_adoption_intent_is_scoped_to_actor_and_operation(cases_db):
+    """标识不跨成员共享，同一成员用在不同目标或操作上必须冲突。"""
+    content = {"name": "候选", "strategy": "正向", "priority": "HX"}
+    body = CaseSetFromCandidatesIn(name="草稿", cases=[content], save_intent_id="same")
+    first = routes.create_case_set_from_candidates(body, _request(), cases_db, _actor())
+    other = routes.create_case_set_from_candidates(body, _request(), cases_db,
+                                                  type("Actor", (), {"id": "other"})())
+    assert first.id != other.id
+    with pytest.raises(AppError) as caught:
+        routes.save_cases("set", CasesPayload(cases=[content], expected_revision=0,
+                          save_intent_id="same"), cases_db, _actor())
+    assert caught.value.code == ErrorCode.CONCURRENCY
+
+
+def test_failed_adoption_rolls_back_receipt_as_well_as_draft(cases_db, monkeypatch):
+    """事务失败后不得留下成功回执；使用相同意图可重新保存。"""
+    original_commit = cases_db.commit
+    def fail_commit():
+        raise RuntimeError("commit failed")
+    monkeypatch.setattr(cases_db, "commit", fail_commit)
+    body = CaseSetFromCandidatesIn(name="草稿", cases=[
+        {"name": "候选", "strategy": "正向", "priority": "HX"}], save_intent_id="failed")
+    with pytest.raises(RuntimeError):
+        routes.create_case_set_from_candidates(body, _request(), cases_db, _actor())
+    assert cases_db.query(CaseAdoptionReceipt).count() == 0
+    assert cases_db.query(CaseSet).count() == 1
+    monkeypatch.setattr(cases_db, "commit", original_commit)
+    saved = routes.create_case_set_from_candidates(body, _request(), cases_db, _actor())
+    assert saved.id
+
+
+def test_adoption_receipt_lookup_is_private_and_respects_deleted_set(cases_db):
+    """只允许本人核对已提交结果，已删除的集合不能从回执重获正文。"""
+    body = CaseSetFromCandidatesIn(name="草稿", cases=[
+        {"name": "候选", "strategy": "正向", "priority": "HX"}], save_intent_id="find")
+    saved = routes.create_case_set_from_candidates(body, _request(), cases_db, _actor())
+    status = routes.get_adoption_intent("find", cases_db, _actor())
+    assert status == {"operation": "create", "case_set_id": saved.id}
+    with pytest.raises(AppError) as caught:
+        routes.get_adoption_intent("find", cases_db, type("Actor", (), {"id": "other"})())
+    assert caught.value.code == ErrorCode.NOT_FOUND
+    cases_db.get(CaseSet, saved.id).deleted_at = utcnow()
+    cases_db.commit()
+    with pytest.raises(AppError) as caught:
+        routes.create_case_set_from_candidates(body, _request(), cases_db, _actor())
+    assert caught.value.code == ErrorCode.NOT_FOUND
+    with pytest.raises(AppError) as caught:
+        routes.get_adoption_intent("find", cases_db, _actor())
+    assert caught.value.code == ErrorCode.NOT_FOUND
+
+
+def test_adoption_http_receipt_replays_and_conflicts(cases_db):
+    """真实 HTTP 响应可回查，重复请求不会新增草稿，异内容返回 409。"""
+    from fastapi.testclient import TestClient
+
+    from app.db import get_db
+    from app.deps import get_current_user
+    from app.main import app
+
+    app.dependency_overrides[get_db] = lambda: cases_db
+    app.dependency_overrides[get_current_user] = _actor
+    try:
+        client = TestClient(app)
+        body = {"name": "草稿", "cases": [{"name": "候选", "strategy": "正向", "priority": "HX"}],
+                "save_intent_id": "http-retry"}
+        first = client.post("/api/case-sets/from-candidates", json=body)
+        assert first.status_code == 201, first.text
+        replay = client.post("/api/case-sets/from-candidates", json=body)
+        assert replay.status_code == 201 and replay.json() == first.json()
+        receipt = client.get("/api/case-sets/adoption-intents/http-retry")
+        assert receipt.status_code == 200
+        assert receipt.json() == {"operation": "create", "case_set_id": first.json()["id"]}
+        conflict = client.post("/api/case-sets/from-candidates", json={**body, "name": "不同草稿"})
+        assert conflict.status_code == 409 and conflict.json()["code"] == "CONCURRENCY"
+        assert cases_db.query(CaseSet).count() == 2
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
 @pytest.mark.parametrize("overrides", [{"status": "running"}, {"kind": "review"}, {"user_id": "other"}])
 def test_invalid_candidate_origin_does_not_create_draft(cases_db, overrides):
     """无效或越权关联使整个采纳回滚，不留下空集合。"""

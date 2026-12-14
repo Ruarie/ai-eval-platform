@@ -56,25 +56,25 @@
             <div v-if="!isGoldQaActive" class="toolbar-action-group">
               <!-- 中频操作组 -->
               <div class="action-btn-group">
-                <button class="btn btn-secondary btn-md" aria-label="新增表格行" @click="addRow">
+                <button class="btn btn-compact btn-secondary btn-md" aria-label="新增表格行" @click="addRow">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                   新增行
                 </button>
-                <button class="btn btn-secondary btn-md" aria-label="新增自定义扩展列" @click="openAddColModal">
+                <button class="btn btn-compact btn-secondary btn-md" aria-label="新增自定义扩展列" @click="openAddColModal">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                   新增列
                 </button>
-                <button class="btn btn-secondary btn-md" aria-label="对比已发布版本" @click="openVersionDiff">
+                <button class="btn btn-compact btn-secondary btn-md" aria-label="对比已发布版本" @click="openVersionDiff">
                   版本对比
                 </button>
-                <button class="btn btn-secondary btn-md" aria-label="打开数据自动合成抽屉" @click="openAiGenDrawer">
+                <button class="btn btn-compact btn-secondary btn-md" aria-label="打开数据自动合成抽屉" @click="openAiGenDrawer">
                   数据合成向导
                 </button>
               </div>
 
               <!-- 保存修改按钮 -->
               <button
-                class="btn btn-save btn-md"
+                class="btn btn-compact btn-save btn-md"
                 :class="{ dirty: hasUnsavedChanges, saved: justSaved }"
                 :disabled="!hasUnsavedChanges || savingRows || (showUploadModal && datasetForUpload?.id === activeDatasetId)"
                 title="快捷键 Ctrl/⌘ + S"
@@ -88,7 +88,7 @@
 
               <!-- 更多低频操作收纳至下拉 -->
               <n-dropdown :options="moreMenuOptions" trigger="click" @select="handleMoreMenuSelect">
-                <button class="btn btn-ghost-subtle btn-md btn-icon-only" title="更多数据操作" aria-label="更多操作">
+                <button class="btn btn-compact btn-ghost-subtle btn-md btn-icon-only" title="更多数据操作" aria-label="更多操作">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="1"></circle>
                     <circle cx="19" cy="12" r="1"></circle>
@@ -181,7 +181,7 @@
                   <div class="empty-message">
                     <template v-if="gridSearch.trim() || filterPendingMode !== 'all'">
                       <p style="margin-bottom: 8px;">未找到符合条件的样本行（当前检索：{{ gridSearch.trim() ? `「${gridSearch.trim()}」` : '' }}{{ filterPendingMode !== 'all' ? ` [${filterPendingMode === 'pending' ? '仅看待补全' : '仅看达标'}]` : '' }}）。</p>
-                      <button class="btn btn-secondary btn-sm" @click="clearAllFilters">
+                      <button class="btn btn-compact btn-secondary btn-sm" @click="clearAllFilters">
                         清空搜索与筛选条件
                       </button>
                     </template>
@@ -224,15 +224,15 @@
           <h3>尚未选择或创建数据集</h3>
           <p class="empty-desc">您可以上传现有的 JSONL / CSV 评测样本，或使用 AI 数据合成向导智能拓展测试问答。</p>
           <div class="empty-buttons">
-            <button class="btn btn-primary btn-md primary-cta" @click="createEmptyDataset(() => openAiGenDrawer())">
+            <button class="btn btn-compact btn-primary btn-md primary-cta" @click="createEmptyDataset(() => openAiGenDrawer())">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
               AI 数据合成向导
             </button>
-            <button class="btn btn-secondary btn-md" @click="openUploadModal(null)">
+            <button class="btn btn-compact btn-secondary btn-md" @click="openUploadModal(null)">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
               上传已有文件
             </button>
-            <button class="btn btn-ghost btn-md" @click="createEmptyDataset()">
+            <button class="btn btn-compact btn-ghost btn-md" @click="createEmptyDataset()">
               + 新建空数据集
             </button>
           </div>
@@ -2045,18 +2045,6 @@ onUnmounted(() => {
 }
 
 /* 按钮通用 */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-size: var(--font-size-md);
-  font-weight: 500;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.12s ease;
-  white-space: nowrap;
-}
 .btn-md {
   min-height: 30px;
   padding: 4px 12px;

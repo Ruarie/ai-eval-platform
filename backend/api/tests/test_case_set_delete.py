@@ -26,9 +26,9 @@ from sqlalchemy.pool import StaticPool
 from app.db import get_db
 from app.deps import get_current_user
 from app.main import app
-from app.models import AuditLog, CaseItem, CaseSet, Task, User
+from app.models import AuditLog, CaseItem, CaseReviewRequest, CaseSet, Notification, Task, User
 
-_NEEDED_MODELS = (User, CaseSet, CaseItem, AuditLog, Task)
+_NEEDED_MODELS = (User, CaseSet, CaseItem, CaseReviewRequest, Notification, AuditLog, Task)
 
 
 @pytest.fixture

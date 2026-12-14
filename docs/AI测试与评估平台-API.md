@@ -1,17 +1,31 @@
 # AI 测试与评估平台 — API 契约
 
+> V2.100（2026-12-14）：导入作业幂等口径与 `reused` 字段说明，不新增路径、字段或迁移。`POST /api/dataset-imports` 的完全相同的请求返回 202 并带回原作业（无论原作业是否已完成）；条件不同的新请求在目标数据集有未完成导入时返回 `CONCURRENCY`。只按 `target_name` 导入时，在全员的数据集里按名称精确匹配已有数据集，`folder_id` 不参与匹配。202 响应的 `reused` 是既有字段，本次补写说明。同时补充 release `metadata` 中 `scenarios`、`language` 的类型口径（提供时必须是字符串列表），登记或修订 release 的请求体含 NaN 或 Infinity 时返回 400 `VALIDATION`。
+
+> V2.99（2026-12-14）：`GET /api/users` 仍按 offset/limit 分页（默认 0/50，limit 最大 200），按创建时间和 ID 倒序稳定排序；响应和鉴权不变。
+
+> V2.98 目录与采纳保存（2026-12-14）：`GET /api/case-sets` 支持 `page`、`page_size`（1–500）与名称 `q`，按创建时间、ID 倒序稳定分页，`total` 为筛选后的总数；旧客户端不同时传两个分页参数时最多返回 500 条。集合与任务深链独立读取，未登录只回跳站内目标。质量看板的旧 `approved_*` 指当前状态为已通过的集合，包含直接入库，不能据此推算人工评审通过数。
+>
+> 新建候选和批量保存均可传 `save_intent_id`（1–64 位 ASCII 字母、数字、下划线或连字符）。按当前成员和标识唯一保存回执，同标识的操作、目标及规范化内容相同则重放原结果，不同则 `CONCURRENCY`（409）；并发请求等待同一事务，失败回滚不占用标识。`GET /api/case-sets/adoption-intents/{intent_id}` 只查询本人已提交回执，返回 `{operation,case_set_id}`；404 也可能是原请求尚未提交，不能证明失败。已删除集合不通过回执读取。另存应生成新的标识；省略标识的旧客户端保留原行为，不能获得重试去重保证。回执保存原响应快照以支持重放，与用例正文一样应纳入数据库备份和数据保留管理。
+
+> V2.97 评审终态一致性（2026-12-14）：用例集废弃、否决、软删除、关联任务取消或确认超时会在同一事务关闭待审请求，记录关闭原因和时间，清除活动负责人；系统到期的 `decided_by` 为 `null`。已结束的结论与意见保留。对应的原待评审通知改为 `review_closed`，不再指向失效操作；重复处理不新增通知。原有任务状态与进度联动继续生效。只读盘点工具可列出历史终态、删除或到期集合中的 pending 请求，历史修复另行决定。
+
+> V2.96 AI 评审原子提交契约（2026-12-14）：AI 评审仅对可编辑草稿入队；同集合、同修订只保留一个有效在途作业。本人重复请求返回已有 `job_id` 和状态供继续查看；其他成员只收到 `{status: "in_progress"}`，不返回他人作业编号、来源或模型信息。当前修订的评审排队或运行且租约有效时暂缓确认入库。Worker 在模型调用结束后依次锁定用例集和作业，重新核对集合状态、修订、作业身份及有效租约，并在一个事务同时保存评分检查项、评审历史和作业成功结果；过期、失效和已结束作业不得更新评分。本人作业的安全诊断记录执行耗时、每次上游尝试耗时和有原始依据的 token 用量；任一尝试用量缺失时汇总为 `null`，不能填零。成功诊断位于 `result.diagnostics`，失败诊断位于详情的 `diagnostics`；回收后迟到的安全诊断可能稍后补齐。失败作业保留错误原因及可得诊断，不保存模型响应原文，旧评审记录不删除。
+
+> V2.95 人工评审修订契约（2026-12-14）：发起和提交结论都必须传 `expected_revision`，同时校验评审请求绑定的正文修订；旧客户端缺少修订时拒绝写入。请求保存当时的用例与列定义快照，工作台返回当前 `revision`、各请求 `revision` 以及 `outstanding_requests` 中尚未解决的要求修改。正文或列定义变更后旧通过不再适用，旧进行中请求关闭。`GET /api/case-sets/{id}/review-requests/{request_id}/diff` 返回 `available`、`base_revision`、`current_revision`，快照可用时另返回增删改数量、截断标记、行差异及前后列定义；历史快照缺失返回 `available=false`。`POST /api/case-sets/{id}/review-requests/{request_id}/withdraw` 传 `reason` 和 `expected_revision`，可关闭待审请求或撤回未解决的要求修改；操作留审计。已发起的人工评审待完成或明确关闭后才能确认入库，未发起评审的草稿仍可直接确认。重提和空保存不解决要求修改；新内容通过复核或明确撤回才能解除确认门禁。历史请求缺少修订或快照时按未知处理，不能推断已复核。
+
 > ⚠️ **当前接口边界（2026-09-28）**：仅测试用例生成任务可新建和重跑；Benchmark、RAG 评测与压测写入口停用，历史任务和报告只读保留。本文旧评测字段与示例仅用于解释历史数据；冲突时以 §3.8、§3.9、§3.10、§5 当前契约及 V2.34–V2.46 修订为准。
 >
 > **文档维护提示（2026-09-11）**：部分章节含已删除模块的历史引用（如 `agent/react.py`、`plan_solve.py`）；当前实现与接口以 `AGENTS.md` 状态地图及本文最新修订为准。
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V2.94 |
-| 本轮审查日期 | 2026-12-14（导入作业幂等口径与 reused 字段说明） |
+| 文档版本 | V2.100 |
+| 本轮审查日期 | 2026-12-14（导入作业幂等口径、reused 字段说明与 release metadata 类型口径） |
 | 上一轮审查 | 2026-12-01（V2.75 同步调用模型接口与远程命令并发上限） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
-| 对应 PRD | V1.90（功能唯一权威） |
-| 对应设计规范 | V1.30（任务进度跟随入库状态） |
+| 对应 PRD | V1.97（功能唯一权威） |
+| 对应设计规范 | V1.35（用例工作台） |
 | 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.24（AgentLoop 单入口；JSON 仍以本文为准） |
 | 对应前端计划 | AgentLoop 前端计划 V0.5 |
 | 对应后端计划 | V1.5 |
@@ -20,8 +34,9 @@
 | 最近修订 | 2026-09-03：V1.67 混合引擎执行落地（H2 Workflow DAG / H3 Agent TAOR）：恢复持久事件 `tool_call` / `tool_result`（payload 见 §4.3，ToolCard 只渲染脱敏摘要，观察全文不进任何事件）；`response.completed` 的 `engine` 从「分流结论」升级为「真实执行引擎」——`workflow`（H2，W0–W7 硬编码 DAG）与 `agent`（H3，plan→discover→orchestrator⇄tools 单图内 TAOR）均已真实执行，`agent_id` 审计随 Worker 目录（§3.6.3）供归属核验；`thought` / `tool_progress` / `tool_output_delta` / `confirm` / `clarify` 仍不产生。历史 `ws_events` 中的旧工具事件仍不重放。 |2026-09-03：V1.66 混合引擎 H1 Router 审计契约：`response.completed` payload 新增可选 `engine` / `router_confidence` / `router_reason`（仅 `hybrid_engine_enabled=true` 时出现，旧客户端忽略未知字段即可）；新增 `GET /api/agents` Worker 只读目录（§3.6.3）。本版不新增 WS 事件名、不恢复 `thought` / `tool_*`；`workflow` / `agent` 引擎在 H1 阶段降级按 `chat` 执行，`engine` 如实记录分流结论并经 `router_reason` 标注降级。2026-09-02：V1.65 工具契约加固（T1–T3）：JSON Schema 子集新增 `minItems`/`maxItems` 并为 8 处数组参数补上限；`output_schema` 从装饰字段升级为强制契约（注册期拒绝未声明，运行期按声明比对展示投影）；`platform.tasks` 三工具补全 `output_schema`；移除 `/api/mcp/tools/{name}/code` 端点与 `code_snippet` 字段。2026-08-28：V1.53 `web_fetch` 直抓路径接入 trafilatura 正文提取：可读性算法识别文章主体，保留标题层级/链接/图片/表格，未安装或提取失败降级回内置 `_TextExtractor`；提取真实产出 Markdown 时才声明 `format=markdown`（§4.3.1）。V1.52 优化 `web_fetch` 长文完整性与卡片预览：模型正文预算 8,000→60,000 字符，卡片预览与 `read` 同源对齐 `TOOL_PREVIEW_MAX_CHARS` 并随 `web.preview_limit_chars` 下发，直接抓取字节窗口 256KB→1MB（§4.3.1）。2026-08-27：V1.51 新增持久事件 `session_title`（§4.3）与会话标题 AI 生成契约（§4.3.2）：默认标题会话首条消息后由 Agent 协议档弱结构化生成标题并落库广播，修复标题不持久化问题。V1.50 统一 Agent 文本附件 staging 与 `read` 的 20MB 边界；`read` 模型窗口为 2,000 行 / 600,000 字符。V1.49 协议档新增 `max_output_tokens`（256–131072，默认 8192），创建/更新/列表/详情均支持；Agent 模型调用从协议档读取输出上限，长文档总结/导出类任务可调大避免回答被截断。2026-08-26：V1.48 同轮多调用默认串行，灰度开启后仅 `read`/`web_search`/`web_fetch` 可并行，回填按原始 `call_id`。V1.47 新增 `GET /api/agent/metrics`，不含正文/参数，不新增 WS 事件。V1.46 明确 native 一次 ToolCall 结束当前上游响应，结果回填后再请求，不新增事件名。V1.45 思考链只下发可展示摘要，隐藏 CoT（`Here's a thinking process` / `Analyze User Input`）由服务端替换，不原样推给前端。V1.44 ToolCall 在执行前持久化，新增瞬态 `tool_progress` / `tool_output_delta`，并冻结原生工具的输出 Schema、权限边界和失败恢复字段。V1.43 思考增量允许合并下发；有思考链时 `think_final` 在 `response.completed` 之前。V1.42 Direct `/help`、未知斜杠与图内防御提示在业务事件后必须再发 `response.completed`（成功 `stop`，校验/防御 `error`），结束整轮生成态。V1.41 确认卡预填与 `confirm_ack` 入队前丢掉已删除的协议档/数据集/知识库 ID，避免 Worker 再报「协议档不存在或已删除」。V1.40 `/cancel` 与 `/stress` 按 §4.4 解禁（仍走 `user_message`）：`/cancel` 取消本会话非终态任务，`/stress` 发出质量任务确认卡且 `with_stress=true`，禁止 `kind=stress`。V1.39 原生工具卡片收起态副标题统一为 `ToolCall`，不在卡片摘要区回显文件路径、命令或写入内容；详细参数仍在展开区展示。V1.38 明确原生基础 ToolCall 卡片使用英文工具名，展开区统一显示 `ToolCall` 与 `输出`，文件、命令和代码/文档结果使用行号展示；MCP/平台短工具仍按下方中文名映射。2026-08-24：V1.24 修复 Agent 附件上下文链路：服务端校验文件归属并在模型窗口解析文本、PDF、DOCX、XLSX，图片按三协议图文内容块发送；历史消息附件补齐安全元数据，前端可在刷新后继续预览。同步调整输入框内附件按钮与用户消息附件位序。V1.23 扩展 Agent 附件契约，支持图片、Word 文档与多附件拖拽上传；保留 `POST /api/files` 后再以既有 `file_id` 引用的消息链路，补充图片缩略图、PDF/文本预览与 Office 文件打开/下载说明。V1.22 修复 V1.21 遗留：§4.4 标题「仅此三条」改「仅此四条」、§9 禁止清单「第四种」改「第五种」并补四类上行事件枚举、§4.3 `tool_result.source` 语义对齐 M7 `Observation.source`（溯源标识字符串，非 short\|long 枚举）、§4.3 共享流规则补 clarify/plan/confirm 持久化广播说明、§4.4 clarify 多副本限制注明、§9 Ask/Plan 补注非 Harness plan 事件；V1.20 及更早版本沿用历史修订记录。 |
 | 适用范围 | V1.0：浏览器 `web/` ↔ `api`；全域 REST + WS 接口规范 |
 
-> V2.94（2026-12-14）：导入作业幂等口径与 `reused` 字段说明，不新增路径、字段或迁移。`POST /api/dataset-imports` 的完全相同的请求返回 202 并带回原作业（无论原作业是否已完成）；条件不同的新请求在目标数据集有未完成导入时返回 `CONCURRENCY`。只按 `target_name` 导入时，在全员的数据集里按名称精确匹配已有数据集，`folder_id` 不参与匹配。202 响应的 `reused` 是既有字段，本次补写说明。同时补充 release `metadata` 中 `scenarios`、`language` 的类型口径（提供时必须是字符串列表），登记或修订 release 的请求体含 NaN 或 Infinity 时返回 400 `VALIDATION`。
+> V2.94（2026-12-14）：需求变更影响分析的集合和用例总数覆盖全部有效关联；同一用例关联多项变更时只计一次，`cases` 保留各条变更原因。集合明细超过 100 条或原因明细超过 1000 条时 `truncated=true`；恰好达到上限不截断。新增需求、没有关联的需求仍须人工核对。无新路径、字段或迁移。
 >
+
 > V2.93（2026-12-13）：全模块审查修复批次，不新增路径/字段或迁移。① `GET/PUT /api/mcp/media-config` 与 `/api/admin/workspace-guards*` 仅管理员可访问，普通成员返回 403 `DENIED`。② `POST /api/case-sets/{id}/ai-review` 对超过 80 条的集合返回 400 `VALIDATION`（Worker 同样拒绝，避免评审覆盖条数小于集合条数导致确认永久失败）。③ `POST /api/case-sets/{id}/confirm` 在 `review_state=changes_requested` 时返回 400；确认/废弃会关闭未完成的评审请求，已确认或废弃的集合不能再提交评审结论。④ 协议档保存、探测、取模与连通检查拒绝链路本地/云元数据地址；`MODEL_BLOCK_PRIVATE_ENDPOINTS=true` 时额外拒绝全部内网/回环地址，`MODEL_ALLOWED_PRIVATE_HOSTS` 可放行显式登记的内网模型主机。⑤ 数据集 staging/版本行不再让来源 `extras` 的 `id/row_no/row_status/warnings/provenance` 覆盖平台稳定字段。⑥ 工具失败日志不再记录 command/content/url 原文；bash 在私有挂载树内只暴露当前工作区 scope。⑦ 活动统计区间最多 92 天；会话列表保持返回全部可见会话（按 500 条分批预取活动任务）；数据集导入 `INTERNAL` 失败可重试；已发布版本行按与投影一致的空文本规则响应 `pending_complete` 筛选；软删除用例集不再出现在搜索、评审与需求绑定路由；版本回滚按统一 `incomplete_case_fields` 重算待补全。⑧ bash 的“总是允许”按权限档隔离，低档授权不再顺带放行高档破坏级命令。⑨ 登录限流不再淘汰已锁定身份；未知/停用账号执行一次 bcrypt 降低枚举时间差；单 IP 失败审计每 5 分钟最多 100 条。⑩ `GET /api/tasks` 列表的 `config.case_source` 只返回 `text_chars`，不再返回来源原文（详情接口仍返回完整快照）；远程目录单层超过 2000 条返回 `VALIDATION`，避免无界读取。以上均为安全与一致性收紧，历史数据不改写。
 >
 > V2.92（2026-12-13）：不新增路径或字段。`max_running_tasks` 在 Worker 领取时与运行数同一把 PostgreSQL 事务锁生效，运行中的 testcase 与页面 AI 之和不得超过该值；V2.89 里「多副本并发领取不是跨进程原子上限」不再作为现行口径。`default_max_usd` 与已有 `stress.price_per_1k_tokens` 用于用例任务的实测 token 记账，超过上限时任务 `failed` 且 `error_code=BUDGET_EXCEEDED`。用量中心仍只返回 token，不读台账、不返回费用。`max_inflight_model_calls` 覆盖 V2.75 四个同步模型接口的进程内上限；该设置缺失或非法时才回退 `SYNC_MODEL_CONCURRENCY`（默认 8）。名额用尽仍是 429 `RATE_LIMITED`。调度页保存的用例并发阈值仍是 `max_running_tasks`。
@@ -394,7 +409,7 @@ V1.84 起不再强制首次改密：登录成功直接进入系统，改密走�
 
 #### `GET /api/users`
 
-获取全部成员账号列表。
+获取成员账号列表。支持 `offset`、`limit` 分页（默认 0/50，limit 最大 200），按创建时间、ID 倒序排列；`total` 为全部成员数量，包含停用账号。
 
 ```json
 {
@@ -1381,7 +1396,7 @@ JSON body 必须传读取时的整数 `expected_revision`，可附 `reason`。�
 
 `POST /api/case-sets/ai-jobs/{job_id}/retry` 仅属主可调用，要求旧作业为 `succeeded/failed`，创建新的 `202 {job_id,status:"queued"}`，不复活旧行，也不在 API 内等待模型。生成和对比按原来源快照、条数、策略重试，并复查参数与当前对比模型可用权限；缺少原来源、条数或策略快照时返回 `VALIDATION`，不静默套用默认值。评审通过既有评审入队逻辑复查存在且未删除的用例集，使用当前 revision，不复制旧评审修订。拒绝不产生新作业。前端必须二次确认；重试不自动采纳候选、不确认入库，也不自动切换模型或借用其它成员的凭据。
 
-`POST /api/case-sets/from-candidates` 与 `PUT /api/case-sets/{id}/cases` 可选增加长度 1–64 的 `source_job_id`。仅接受本人已成功的 generate/compare 作业，和用例保存同一事务、持锁校验，失败不留下空草稿或结果关联。人工采纳保存成功后只在该作业已有 result JSON 中记录 `saved_case_set_id`（最后一次成功采纳的集合），供记录定位；不写入新表、不改变任务状态机、候选内容、现有来源/质量/修订门禁或评审证据。旧客户端省略该字段时行为不变。
+`POST /api/case-sets/from-candidates` 与 `PUT /api/case-sets/{id}/cases` 可选增加长度 1–64 的 `source_job_id`。仅接受本人已成功的 generate/compare 作业，和用例保存同一事务、持锁校验，失败不留下空草稿或结果关联。人工采纳保存成功后在该作业已有 result JSON 中记录 `saved_case_set_id`（最后一次成功采纳的集合），供记录定位；不改变任务状态机、候选内容、现有来源/质量/修订门禁或评审证据。可选 `save_intent_id` 与回执规则见 V2.98；旧客户端省略该字段时行为不变。
 
 前端 `/tasks` 跳转 `/cases?view=records`，旧 `id/task_id` 映射为 `record_task_id`，直接读取当前分页以外的任务详情；不复用用例集定位的 `task_id` 参数，不清空已有工作台。`/api/tasks` 列表/详情/取消/重跑、停用类型历史任务和历史报告接口保留。成功作业仅表示处理完成，不等于评审通过或已确认入库。
 
@@ -4686,6 +4701,8 @@ Excel 导入在本批缓存已写入但尚未 flush 的用例，重复编号按�
 | GET | `/api/case-sets/{set_id}/review` | 聚合返回评审状态、当前请求、评论、AI 历史与版本列表 |
 | POST | `/api/case-sets/{set_id}/review-requests` | 发起评审；同一集合只允许一个 pending |
 | POST | `/api/case-sets/{set_id}/review-requests/{request_id}/decision` | 通过或要求修改 |
+| GET | `/api/case-sets/{set_id}/review-requests/{request_id}/diff` | 查看请求快照与当前正文差异；旧快照缺失时返回未知 |
+| POST | `/api/case-sets/{set_id}/review-requests/{request_id}/withdraw` | 留理由关闭待审请求或撤回未解决的修改意见 |
 | POST | `/api/case-sets/{set_id}/comments` | 新增整体或行级评论 |
 | GET | `/api/case-sets/{set_id}/ai-reviews` | AI 评审历史（最新在前，默认 20 条） |
 
@@ -4926,6 +4943,7 @@ diff 响应：
 - 成功率 = `succeeded_runs / total_runs`；`awaiting_case_confirm` 不计入成功或失败；
 - 采纳率 = `confirmed_count / generated_count`，分母为 0 返回 0；
 - AI 均分只取每个用例集最新一次 `case_review_runs`；没有评分返回 null；
+- `review_approved` 统计样本关联集合当前 `review_state=approved`，包含直接确认入库；不能推断人工评审通过数或独立复核率。历史缺少评审与修订关联时，正式人工评审事实未知；
 - 模型归因取任务结果中的 `profile_id/profile_name/model_name`，缺失显示“未记录”，不猜模型；
 - `series` 每个自然日一行（含零值），长度与 `days` 一致；
 - `modules` 按当前时间窗内用例集的 `case_items.module` 聚合，最多 20 个。
@@ -5027,8 +5045,8 @@ diff 响应：
 - 新版本 `status=draft`，确认前可查看 diff/impact，但不能被用例集绑定；
 - 匹配以需求编号为准；编号改名视为删除+新增，不做模糊匹配；
 - 空值与缺失等价；排序变化不算修改；
-- 影响分析只查旧基线绑定用例集与已有关联，不修改任何用例；
-- 单次 diff 每类明细最多 500 条；影响用例最多 1000 条、用例集最多 100 个，超出置 `truncated`；
+- 影响分析只查旧基线绑定、未软删除的用例集与已有关联，不修改任何用例；集合和用例计数去重并覆盖全部有效关联，未关联不代表没有风险；
+- 单次 diff 每类明细最多 500 条；影响分析返回最多 100 个集合及 1000 条关联原因明细，任一明细超出上限时置 `truncated`，恰好达到上限不截断；同一用例可对应多条原因，计数仍为一条；
 - 本期不提供“自动创建变更草稿”接口，避免分析即改库。
 
 ### 修改代码文件与作用清单
@@ -5597,9 +5615,38 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - `backend/shared/models.py`：台账说明改为执行器写入、用量中心不读。
 - 无新 REST/WS 路径、响应字段或迁移。用量中心契约不变。
 
-## V2.94 导入作业幂等口径与 reused 字段说明（2026-12-14）
+## V2.96 AI 评审结果原子提交（2026-12-14）
 
 ### 修改代码文件与作用清单
 
-- `backend/api/app/routers/dataset_catalog.py`：`POST /api/dataset-imports` 先按幂等指纹带回原作业，再对条件不同的新请求检查未完成导入；只按名称导入时先按名称匹配已有数据集。指纹算法与响应字段不变。写入前校验 release 的 `metadata`（必须是对象，`scenarios`、`language` 提供时必须是字符串列表），请求体含 NaN 或 Infinity 时按 400 `VALIDATION` 拒绝。
-- `backend/api/tests/test_dataset_catalog.py`：重发带回原作业、按名称复用（不限提报成员、`folder_id` 不参与匹配、原作业结束后仍复用）以及不新建同名数据集的回归。另有 `metadata` 类型、NaN / Infinity 拒绝与合法内容不受影响的回归。
+- `backend/api/app/routers/cases.py`：同修订在途评审去重、确认门禁、终态拒绝和失败诊断白名单。
+- `backend/worker/app/case_ai.py`：集合与作业锁内复验，同事务提交评分、历史和作业终态；记录实测耗时及用量。
+- `frontend/src/api/http.ts`：其他成员在途时显示状态，不轮询其个人作业。
+- API、Worker 和浏览器测试：验证并发入队、租约回收、终态、修订变化、重复消费、提交回滚及跨成员显示。
+- 不新增 REST/WS 路径或数据库迁移；不访问生产或调用真实模型。
+
+## V2.97 评审终态一致性（2026-12-14）
+
+### 修改代码文件与作用清单
+
+- `backend/shared/case_review_terminal.py`：持集合锁后关闭待审请求，保留历史结论并更新原通知。
+- `backend/api/app/routers/cases.py`、`task_policy.py`：废弃、否决、软删除和任务取消复用终态处理。
+- `backend/worker/app/main.py`：确认到期扫描在 CaseSet→Task 锁序下复用处理。
+- `frontend/src/views/NotificationCenter.vue`：显示关闭后的提醒类型。
+- `tools/review_orphan_inventory.py`：显式连接、只读事务和 JSON Lines 盘点；不修改历史记录。
+- API、Worker 测试覆盖重复处理、旧意见保留、双连接竞争和独立 Worker 扫描。无新增 REST/WS 路径或迁移。
+
+## V2.99 成员目录稳定分页（2026-12-14）
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/routers/users.py`：相同创建时间时按 ID 倒序，避免同快照内分页顺序不确定。
+- `backend/api/tests/test_users_validation.py`：覆盖同时间成员跨页读取；不改变权限或响应字段。
+
+
+## V2.100 导入作业幂等口径、reused 字段说明与 release metadata 类型口径（2026-12-14）
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/routers/dataset_catalog.py`：`POST /api/dataset-imports` 先按幂等指纹带回原作业，再对条件不同的新请求检查未完成导入；只按名称导入时先按名称匹配已有数据集。release 的 `metadata.scenarios` 与 `language` 提供时必须是字符串列表，读取端对历史数据容错；请求体含 NaN 或 Infinity 时在任何写入之前返回 400 `VALIDATION`。指纹算法与响应字段不变。
+- `backend/api/tests/test_dataset_catalog.py`：重发带回原作业、按名称复用（不限提报成员、`folder_id` 不参与匹配、原作业结束后仍复用）、不新建同名数据集，以及 `scenarios`/`language` 非列表、NaN/Infinity 入参的回归。
