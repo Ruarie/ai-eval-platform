@@ -5,8 +5,8 @@
 | 文档版本 | V1.12 |
 | 文档状态 | 提案稿（2026-12-13 全文回写：§1/§2/§6/§9 与附录 A 的过期现状已按当时代码更新，历史判断保留并标注“已变更”；N-01～N-10 已交付；O-03/T-01 部分完成；§10.5 为进展复核与下一轮分工建议）。不改变 PRD、API.md、AGENTS.md 的现行效力 |
 | 撰写日期 | 2026-11-09 |
-| 代码基线 | 工作区当前代码（分支 `feat/usage-center`，基于 `68c5594`） |
-| 契约基线 | PRD V1.68、AGENTS V2.38、API.md V2.59 |
+| 代码基线 | 2026-12-13 回写基线：`main@d7e59a3`（原文为 2026-11 口径：工作区当前代码，分支 `feat/usage-center`，基于 `68c5594`） |
+| 契约基线 | 2026-12-13 回写基线：PRD V1.90、AGENTS V2.83、API.md V2.93（原文为 2026-11 口径：PRD V1.68、AGENTS V2.38、API.md V2.59） |
 | 适用范围 | 产品、前端、后端、Worker、测试、运维 |
 | 核对方式 | 代码检索 + 文档核对，证据见附录 A |
 
@@ -1076,7 +1076,7 @@ PRD F-CM-05 曾规划终态、退化、会签通知，但从未交付。当前�
 
 | ID | 债务 | 证据 | 建议 | 优先级 |
 | --- | --- | --- | --- | --- |
-| T-01 | 巨型后端文件 | `ws.py` 2583 行、`adapters.py` 1267 行、`models.py` 1163 行、`registry.py` 1359 行 | 按职责拆分：WS 传输/事件持久化/审批/LangGraph 运行；协议适配统一到 `llm/providers`；模型按域拆模块并 re-export | P1 |
+| T-01 | 巨型后端文件 | 2026-12-13 复核（按 `git show d7e59a3:<path> \| wc -l` 计数）：`ws.py` 1558 行、`adapters.py` 730 行、`models.py` 1489 行、`registry.py` 250 行；原数字 2583/1267/1163/1359 为 2026-11 口径 | 按职责拆分：WS 传输/事件持久化/审批/LangGraph 运行；协议适配统一到 `llm/providers`；模型按域拆模块并 re-export | P1 |
 | T-02 | 双 WS / 双 Agent 引擎 | `ws.py` 与 `ws_v2.py`；`agent/loop.py` 与 `taor_nodes/workflow_nodes` | 明确 v2 为唯一入口；旧链路加弃用标记与开关；迁移剩余会话；设删除日期 | P1 |
 | T-03 | 协议适配四份 | `adapters.py`、`llm/providers/*`、`worker/app/protocol.py`、`shared/responses.py` | 以 `llm/providers` 为唯一实现；Worker 复用共享编解码；删除 urllib 旧路径 | P1 |
 | T-04 | 同步 IO | `shared/kb.py` urllib、`adapters.py` urlopen、`sandbox.py` | 请求路径改 `httpx.AsyncClient`；同步只保留在 Worker/脚本 | P2 |
