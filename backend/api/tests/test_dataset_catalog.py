@@ -1391,3 +1391,100 @@ def test_malformed_url_is_rejected_as_validation(case, target, url):
         assert db.get(DatasetCatalogRelease, release["id"]).manifest_hash == release["manifest_hash"]
     assert case.audit_actions() == before_audit
     assert case.review_trail() == before_trail
+
+
+def _corrupt_release_metadata(case, release_id, metadata):
+    """把已登记 release 的 metadata 改成畸形值，模拟写入校验存在之前留下的历史数据。"""
+    with case.factory.begin() as db:
+        stored = db.get(DatasetCatalogRelease, release_id)
+        stored.manifest = {**stored.manifest, "metadata": metadata}
+
+
+@pytest.mark.parametrize(
+    ("route", "metadata"),
+    [
+        ("create", ["payment"]),
+        ("create", None),
+        ("update", ["payment"]),
+        ("update", None),
+    ],
+    ids=["create-list", "create-null", "update-list", "update-null"],
+)
+def test_release_rejects_non_object_metadata_without_writing(case, route, metadata):
+    """manifest.metadata 不是对象时返回 400 + VALIDATION，不留下已写入或被改写的 release。"""
+    entry = case.create_entry()
+    release = case.create_release(entry["id"]) if route == "update" else None
+    before_audit = case.audit_actions()
+    before_trail = case.review_trail()
+    malformed = _release_body(
+        display_version="2027.01.01",
+        manifest={**_release_body()["manifest"], "metadata": metadata},
+    )
+    path = (
+        f"/api/dataset-catalog-releases/{release['id']}"
+        if route == "update"
+        else f"/api/dataset-catalog-entries/{entry['id']}/releases"
+    )
+    response = case.client.request("PUT" if route == "update" else "POST", path, json=malformed)
+
+    body = _assert_unified_error(response, ErrorCode.VALIDATION)
+    assert "metadata" in body["message"], body
+    with case.factory() as db:
+        assert db.query(DatasetCatalogRelease).count() == (1 if release else 0)
+        if release:
+            # 修订被拒绝后，release 仍是修订前的内容。
+            stored = db.get(DatasetCatalogRelease, release["id"])
+            assert stored.manifest == _release_body()["manifest"]
+            assert (stored.manifest_hash, stored.display_version) == (
+                release["manifest_hash"], release["display_version"]
+            )
+    assert case.audit_actions() == before_audit
+    assert case.review_trail() == before_trail
+
+
+@pytest.mark.parametrize("metadata", [["payment"], "payment", None], ids=["list", "string", "null"])
+def test_public_catalog_tolerates_existing_malformed_metadata(case, metadata):
+    """已存在的畸形 metadata 不再让公开目录整体 500：成员与管理员都能拿到列表。"""
+    entry, release = case.approved()
+    _corrupt_release_metadata(case, release["id"], metadata)
+    # 与 metadata 无关的字段照常返回；元数据字段按「未提供」返回。
+    degraded = {**release, "test_availability": None, "estimated_rows": None}
+    for viewer in (MEMBER, THIRD, ADMIN):
+        case.login(viewer)
+        response = case.client.get("/api/dataset-catalog")
+        assert response.status_code == 200, response.text
+        listing = response.json()
+        assert listing["total"] == 1
+        item = listing["items"][0]
+        assert (item["id"], item["name"], item["task_family"]) == (
+            entry["id"], "支付回归集", "generation"
+        )
+        assert (item["scenarios"], item["language"], item["test_availability"]) == ([], [], None)
+        assert item["license_status"] == "allowed"
+        assert item["releases"] == [{**degraded, "status": "approved", "approved_by": THIRD}]
+
+        # 依赖 metadata 的筛选对畸形数据只是「不匹配」，不报错。
+        for params in ({"scenario": "payment"}, {"language": "zh"}, {"test_availability": "private"}):
+            filtered = case.client.get("/api/dataset-catalog", params=params)
+            assert filtered.status_code == 200, filtered.text
+            assert filtered.json() == {"items": [], "total": 0}, params
+
+
+def test_release_transitions_tolerate_existing_malformed_metadata(case):
+    """读取历史畸形 release 的状态迁移端点同样正常返回，提交复核与批准不再在落库后变成 500。"""
+    entry = case.create_entry()
+    release = case.create_release(entry["id"])
+    _corrupt_release_metadata(case, release["id"], ["payment"])
+    degraded = {**release, "test_availability": None, "estimated_rows": None}
+
+    submitted = case.client.post(
+        f"/api/dataset-catalog-releases/{release['id']}/submit-review", json={"note": "请复核"}
+    )
+    assert submitted.status_code == 200, submitted.text
+    assert submitted.json() == {**degraded, "status": "reviewing"}
+
+    case.login(THIRD)
+    approved = case.approve(release["id"])
+    assert approved.status_code == 200, approved.text
+    assert approved.json() == {**degraded, "status": "approved", "approved_by": THIRD}
+    assert case.client.get("/api/dataset-catalog").json()["total"] == 1

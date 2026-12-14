@@ -123,9 +123,22 @@ def _entry_out(entry: DatasetCatalogEntry) -> dict[str, Any]:
     }
 
 
+def _release_metadata(release: DatasetCatalogRelease) -> dict[str, Any]:
+    """读取 release manifest 的 metadata；缺失或不是对象时按空对象处理。
+
+    写入前已校验 metadata 必须是对象，但校验存在之前写入的畸形数据仍可能留在库里。
+    读取端不能因此让整条响应或公开目录失败，这里统一把非对象的 metadata 当作未提供。
+    """
+    manifest = release.manifest
+    if not isinstance(manifest, dict):
+        return {}
+    metadata = manifest.get("metadata", {})
+    return metadata if isinstance(metadata, dict) else {}
+
+
 def _release_out(release: DatasetCatalogRelease) -> dict[str, Any]:
     """返回 release 元数据；manifest 保持可审计但不含凭据字段。"""
-    metadata = release.manifest.get("metadata", {}) if isinstance(release.manifest, dict) else {}
+    metadata = _release_metadata(release)
     return {
         "id": release.id,
         "catalog_entry_id": release.catalog_entry_id,
@@ -166,6 +179,10 @@ def _validate_release_payload(entry: DatasetCatalogEntry, body: CatalogReleaseIn
     artifacts = body.manifest.get("artifacts")
     if not isinstance(artifacts, list) or not artifacts:
         raise AppError(ErrorCode.VALIDATION, "manifest 必须包含 artifacts 制品清单")
+    # metadata 可省略，但提供时必须是对象：响应与公开目录按对象读取它，
+    # 必须在写入之前拒绝，避免 release 已落库而响应失败。
+    if not isinstance(body.manifest.get("metadata", {}), dict):
+        raise AppError(ErrorCode.VALIDATION, "manifest.metadata 必须是对象")
     allowed = set(entry.allowed_domains or [])
     for artifact in artifacts:
         if not isinstance(artifact, dict) or not isinstance(artifact.get("url"), str):
@@ -604,9 +621,7 @@ def list_catalog(
         query = query.filter(DatasetCatalogEntry.name.ilike(f"%{q.strip()}%"))
     items: dict[str, dict[str, Any]] = {}
     for release, entry in query.order_by(DatasetCatalogEntry.name.asc()).all():
-        metadata = (
-            release.manifest.get("metadata", {}) if isinstance(release.manifest, dict) else {}
-        )
+        metadata = _release_metadata(release)
         if scenario and scenario not in metadata.get("scenarios", []):
             continue
         if language and language not in metadata.get("language", []):
