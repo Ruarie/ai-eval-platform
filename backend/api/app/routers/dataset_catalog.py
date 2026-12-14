@@ -236,6 +236,37 @@ def _validate_publish_rows(rows: list[DatasetImportRow]) -> None:
         raise AppError(ErrorCode.VALIDATION, f"选择的 staging 行未通过发布校验：{summary}")
 
 
+def _import_fingerprint(
+    release: DatasetCatalogRelease, body: DatasetImportCreate, dataset_id: str
+) -> str:
+    """按文档口径生成导入幂等指纹：manifest_hash + splits + filters + parser_version + dataset_id。"""
+    return _canonical_hash(
+        {
+            "manifest_hash": release.manifest_hash,
+            "splits": sorted(body.splits),
+            "filters": body.filters,
+            "parser_version": release.parser_version,
+            "dataset_id": dataset_id,
+        }
+    )
+
+
+def _find_reusable_import(
+    db: Session, release: DatasetCatalogRelease, body: DatasetImportCreate, dataset_ids: list[str]
+) -> DatasetImport | None:
+    """在给定数据集上按幂等指纹查找已有作业，供完全相同的请求带回原作业。"""
+    fingerprints = [_import_fingerprint(release, body, dataset_id) for dataset_id in dataset_ids]
+    if not fingerprints:
+        return None
+    return (
+        db.query(DatasetImport)
+        .filter(DatasetImport.request_fingerprint.in_(fingerprints))
+        # 按名称解析出多个同名数据集且各有匹配作业时，取最早登记的那一个。
+        .order_by(DatasetImport.created_at.asc())
+        .first()
+    )
+
+
 @router.post("/dataset-catalog-entries", status_code=201)
 def create_catalog_entry(
     body: CatalogEntryIn,
@@ -670,7 +701,11 @@ def create_import(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """按固定 release 创建幂等导入作业，绝不接收浏览器给出的下载地址。"""
+    """按固定 release 创建幂等导入作业，绝不接收浏览器给出的下载地址。
+
+    完全相同的请求（同一数据集、同一 release manifest、split、筛选条件与 parser 版本）
+    带回原作业，而不是再建一个；只按名称导入时，同名数据集上已有的相同作业同样复用。
+    """
     release = _release_or_404(db, body.release_id)
     entry = _entry_or_404(db, body.catalog_entry_id)
     if (
@@ -694,9 +729,31 @@ def create_import(
             raise AppError(ErrorCode.NOT_FOUND, "目标数据集不存在")
         if body.target_name and body.target_name != dataset.name:
             raise AppError(ErrorCode.VALIDATION, "target_name 与 target_dataset_id 不一致")
+        # 指定已有数据集时，幂等指纹落在这一条数据集上。
+        target_dataset_ids = [dataset.id]
     else:
         if body.folder_id and not db.query(DatasetFolder).filter(DatasetFolder.id == body.folder_id).first():
             raise AppError(ErrorCode.VALIDATION, "目标目录不存在")
+        # 只按名称导入时数据集尚未创建：同名数据集上已有相同请求的作业也属于重发。
+        # 先按名称找到这些数据集去复用原作业，避免重复提交建出第二个同名数据集。
+        target_dataset_ids = [
+            row.id for row in db.query(Dataset.id).filter(Dataset.name == body.target_name).all()
+        ]
+    # 幂等复用先于「未完成导入」检查：完全相同的请求带回原作业（不论它是否已完成）；
+    # CONCURRENCY 只针对同一数据集上条件不同的新作业。
+    reused = _find_reusable_import(db, release, body, target_dataset_ids)
+    if reused:
+        return {
+            "id": reused.id,
+            "dataset_id": reused.dataset_id,
+            "status": reused.status,
+            "stage": reused.stage,
+            "attempt": reused.attempt,
+            "manifest_hash": reused.manifest_hash,
+            "reused": True,
+            "created_at": reused.created_at,
+        }
+    if not body.target_dataset_id:
         dataset = Dataset(
             name=body.target_name or "未命名导入数据集",
             folder_id=body.folder_id,
@@ -712,28 +769,7 @@ def create_import(
         .first()
     ):
         raise AppError(ErrorCode.CONCURRENCY, "目标数据集已有未完成导入作业")
-    fingerprint_payload = {
-        "manifest_hash": release.manifest_hash,
-        "splits": sorted(body.splits),
-        "filters": body.filters,
-        "parser_version": release.parser_version,
-        "dataset_id": dataset.id,
-    }
-    fingerprint = _canonical_hash(fingerprint_payload)
-    reused = (
-        db.query(DatasetImport).filter(DatasetImport.request_fingerprint == fingerprint).first()
-    )
-    if reused:
-        return {
-            "id": reused.id,
-            "dataset_id": reused.dataset_id,
-            "status": reused.status,
-            "stage": reused.stage,
-            "attempt": reused.attempt,
-            "manifest_hash": reused.manifest_hash,
-            "reused": True,
-            "created_at": reused.created_at,
-        }
+    fingerprint = _import_fingerprint(release, body, dataset.id)
     manifest = {
         "release_id": release.id,
         "release_manifest_hash": release.manifest_hash,

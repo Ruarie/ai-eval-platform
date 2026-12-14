@@ -1548,3 +1548,73 @@ def test_updating_release_to_duplicate_manifest_is_rejected_as_validation(case):
         )
     assert case.audit_actions() == before_audit
     assert case.review_trail() == before_trail
+
+
+@pytest.mark.parametrize("status", ["queued", "review_ready"], ids=["queued", "review-ready"])
+def test_replaying_import_on_same_dataset_returns_original_job(case, status):
+    """作业未完成时重发完全相同的导入请求，带回原作业（reused=True），不再返回 409 CONCURRENCY。"""
+    entry, release = case.approved()
+    with case.factory.begin() as db:
+        db.add(Dataset(id="ds-target", name="支付导入数据集", created_by=MEMBER))
+    case.login(MEMBER)
+    body = _import_body(
+        entry["id"], release["id"], target_name=None, target_dataset_id="ds-target"
+    )
+    first = case.client.post("/api/dataset-imports", json=body)
+    assert first.status_code == 202, first.text
+    job = first.json()
+    with case.factory.begin() as db:
+        stored = db.get(DatasetImport, job["id"])
+        stored.status = stored.stage = status
+        stored.summary = {"rows": 42}
+
+    replayed = case.client.post("/api/dataset-imports", json=body)
+
+    assert replayed.status_code == 202, replayed.text
+    # 带回原作业的当前状态；时间字段在 SQLite 往返后时区表示可能不同，单独比较。
+    assert {key: value for key, value in replayed.json().items() if key != "created_at"} == {
+        **{key: value for key, value in job.items() if key != "created_at"},
+        "status": status,
+        "stage": status,
+        "reused": True,
+    }
+    assert replayed.json()["created_at"]
+    with case.factory() as db:
+        assert db.query(DatasetImport).count() == 1
+        assert db.query(Dataset).count() == 1
+    assert case.audit_actions().count("dataset_import_create") == 1
+
+    # 条件不同的新作业仍受「未完成导入」约束：返回 409 + CONCURRENCY，也不新建作业。
+    _assert_unified_error(
+        case.create_import(
+            entry["id"],
+            release["id"],
+            target_name=None,
+            target_dataset_id="ds-target",
+            filters={"difficulty": "easy"},
+        ),
+        ErrorCode.CONCURRENCY,
+    )
+    with case.factory() as db:
+        assert db.query(DatasetImport).count() == 1
+
+
+def test_replaying_import_by_name_returns_original_job_without_second_dataset(case):
+    """只按名称导入时，重复提交带回原作业，不建第二个同名数据集。"""
+    entry, release = case.approved()
+    case.login(MEMBER)
+    first = case.create_import(entry["id"], release["id"])
+    assert first.status_code == 202, first.text
+    job = first.json()
+
+    replayed = case.create_import(entry["id"], release["id"])
+
+    assert replayed.status_code == 202, replayed.text
+    assert replayed.json()["reused"] is True, replayed.text
+    assert (replayed.json()["id"], replayed.json()["dataset_id"]) == (job["id"], job["dataset_id"])
+    assert replayed.json()["status"] == "queued"
+    with case.factory() as db:
+        assert db.query(Dataset).filter(Dataset.name == "支付导入数据集").count() == 1
+        assert db.query(Dataset).count() == 1
+        assert db.query(DatasetImport).count() == 1
+    assert case.audit_actions().count("dataset_import_create") == 1
