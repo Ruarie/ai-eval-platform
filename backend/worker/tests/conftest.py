@@ -1,6 +1,7 @@
 """Worker 持久化回归使用独立 SQLite 文件，不访问配置中的业务数据库。"""
 
 import pytest
+from shared.models import CaseReviewRequest
 from sqlalchemy import BigInteger, create_engine
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.compiler import compiles
@@ -40,7 +41,7 @@ def worker_db_factory(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'worker.db'}")
     for model in (
         Task, TaskEvent, CaseSet, CaseItem, Setting, StoredFile, ProtocolProfile, Notification,
-        CaseAiJob, CaseReviewRun, UsageLedger,
+        CaseAiJob, CaseReviewRequest, CaseReviewRun, UsageLedger,
     ):
         model.__table__.create(engine)
     factory = sessionmaker(engine, autoflush=False)

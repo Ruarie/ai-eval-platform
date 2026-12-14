@@ -1,3 +1,4 @@
+import { safeLoginReturn } from '../utils/loginReturn'
 /**
  * AI 测试与评估平台 — 统一 HTTP 客户端
  * 依据：docs/AI测试与评估平台-API.md (V1.5)
@@ -90,6 +91,7 @@ import {
   type RequirementDiff,
   type RequirementImpact,
   type CaseReviewWorkspace,
+  type CaseReviewRequestDiff,
   type CaseReviewRun,
   type CaseSetVersion,
   type CaseVersionDiff,
@@ -217,7 +219,8 @@ function handleSessionExpired(url: string) {
   // 免登分享报告页的 401 只代表令牌无效，不应被踢去登录。
   if (pathname.startsWith('/reports/') && new URLSearchParams(search).has('share')) return
   sessionExpiredRedirecting = true
-  window.location.assign('/login')
+  const target = safeLoginReturn(pathname + search)
+  window.location.assign(target ? `/login?${new URLSearchParams({ returnTo: target })}` : '/login')
 }
 
 http.interceptors.response.use(
@@ -412,18 +415,33 @@ export const api = {
         throw e
       }
     },
-    /** 管理员页需要全部成员做统计/筛选；按 200 条分页拉全，避免只看到前 50。 */
+    /** 管理员页与评审指派按 200 条分页读取；异常或超出上限时明确失败。 */
     async listAll(): Promise<AuthUser[]> {
       if (getDataMode() === 'mock') return mockStore.users
       const items: AuthUser[] = []
-      for (let offset = 0, page = 0; page < 50; offset += 200, page += 1) {
+      const ids = new Set<string>()
+      let expectedTotal: number | null = null
+      for (let offset = 0; offset < 10000; offset += 200) {
         const { data } = await http.get('/api/users', { params: { offset, limit: 200 } })
-        const batch: AuthUser[] = Array.isArray(data) ? data : data.items || []
-        items.push(...batch)
-        const total = Array.isArray(data) ? batch.length : Number(data.total || 0)
-        if (batch.length === 0 || items.length >= total) break
+        const batch: AuthUser[] = Array.isArray(data) ? data : data?.items
+        const total = Array.isArray(data) ? batch.length : data?.total
+        // 读取期间目录发生可检测的变化时拒绝不完整结果，交由用户重试。
+        if (!Array.isArray(batch) || !Number.isInteger(total) || total < 0 || total > 10000
+          || (expectedTotal !== null && expectedTotal !== total)
+          || batch.length > 200 || items.length + batch.length > total
+          || batch.some(item => !item?.id || ids.has(item.id))) {
+          throw new Error(total > 10000 ? '成员超过可读取上限，请联系管理员' : '成员目录不完整或已变化，请重试')
+        }
+        expectedTotal = total
+        for (const item of batch) {
+          if (ids.has(item.id)) throw new Error('成员目录不完整或已变化，请重试')
+          ids.add(item.id)
+          items.push(item)
+        }
+        if (items.length === total) return items
+        if (batch.length < 200) throw new Error('成员目录不完整或已变化，请重试')
       }
-      return items
+      throw new Error('成员超过可读取上限，请联系管理员')
     },
     async create(payload: { username: string; password?: string; display_name?: string }): Promise<AuthUser> {
       if (getDataMode() === 'mock') {
@@ -633,7 +651,7 @@ export const api = {
         if (!t) throw new ApiError('任务不存在', ErrorCode.NOT_FOUND, 404)
         return t
       }
-      const { data } = await http.get(`/api/tasks/${id}`)
+      const { data } = await http.get(`/api/tasks/${encodeURIComponent(id)}`)
       return data
     },
     async create(taskSpec: TaskSpec): Promise<Task> {
@@ -1046,15 +1064,16 @@ export const api = {
       const { data } = await http.post(`/api/case-sets/ai-jobs/${encodeURIComponent(jobId)}/retry`)
       return data
     },
-    async listSets(): Promise<CaseSet[]> {
-      if (getDataMode() === 'mock') return mockStore.caseSets
-      try {
-        const { data } = await http.get('/api/case-sets')
-        return Array.isArray(data) ? data : data.items || []
-      } catch (e) {
-        if (getDataMode() === 'mock') return mockStore.caseSets
-        throw e
+    async listSets(params: { page: number; page_size: number; q?: string }): Promise<{ items: CaseSet[]; total: number }> {
+      if (getDataMode() === 'mock') {
+        const q = (params.q || '').toLowerCase()
+        const rows = mockStore.caseSets.filter(set => set.name.toLowerCase().includes(q))
+        const start = (params.page - 1) * params.page_size
+        return { items: rows.slice(start, start + params.page_size), total: rows.length }
       }
+      const { data } = await http.get('/api/case-sets', { params })
+      const items: CaseSet[] = Array.isArray(data) ? data : data.items || []
+      return { items, total: typeof data.total === 'number' ? data.total : items.length }
     },
     async getSet(id: string): Promise<CaseSet> {
       if (getDataMode() === 'mock') {
@@ -1062,7 +1081,7 @@ export const api = {
         if (!cs) throw new ApiError('用例集不存在', ErrorCode.NOT_FOUND, 404)
         return { ...cs, cases: mockStore.cases }
       }
-      const { data } = await http.get(`/api/case-sets/${id}`)
+      const { data } = await http.get(`/api/case-sets/${encodeURIComponent(id)}`)
       return data
     },
     // 创建空用例集后仍需保存具体用例，避免把生成候选误当成已入库。
@@ -1089,7 +1108,7 @@ export const api = {
       return data
     },
     /** 将已审核候选一次性保存为草稿；创建失败时服务端不留下空用例集。 */
-    async createSetFromCandidates(payload: { name: string; folder_id?: string | null; cases: TestCaseInput[]; source_job_id?: string }): Promise<CaseSet & { cases: TestCase[] }> {
+    async createSetFromCandidates(payload: { name: string; folder_id?: string | null; cases: TestCaseInput[]; source_job_id?: string; save_intent_id?: string }): Promise<CaseSet & { cases: TestCase[] }> {
       if (getDataMode() === 'mock') {
         const created = await this.createSet({ name: payload.name, folder_id: payload.folder_id })
         const cases = payload.cases.map((item, index) => ({ ...item, id: `c-${Date.now()}-${index}` })) as TestCase[]
@@ -1100,6 +1119,12 @@ export const api = {
         return { ...created, cases }
       }
       const { data } = await http.post('/api/case-sets/from-candidates', payload)
+      return data
+    },
+    /** 查本人已提交回执；404 可能是请求仍在处理，不能视为已失败。 */
+    async getAdoptionIntent(id: string): Promise<{ operation: 'create' | 'append'; case_set_id: string }> {
+      if (getDataMode() === 'mock') throw new ApiError('未找到保存回执', ErrorCode.NOT_FOUND, 404)
+      const { data } = await http.get(`/api/case-sets/adoption-intents/${encodeURIComponent(id)}`)
       return data
     },
     // 契约 PUT /api/case-sets/{id}：更新名称 / 目录归属 / 自定义列 column_schema；
@@ -1117,7 +1142,7 @@ export const api = {
       return data
     },
     // 批量保存用例编辑结果，后端负责已确认用例集的不可编辑校验。
-    async saveCases(id: string, cases: TestCaseInput[], expectedRevision: number, columnSchema: ColumnSchemaItem[], sourceJobId?: string): Promise<{ items: TestCase[]; revision: number; checks?: CaseSet['checks'] }> {
+    async saveCases(id: string, cases: TestCaseInput[], expectedRevision: number, columnSchema: ColumnSchemaItem[], sourceJobId?: string, saveIntentId?: string): Promise<{ items: TestCase[]; revision: number; checks?: CaseSet['checks'] }> {
       if (getDataMode() === 'mock') {
         const cs = mockStore.caseSets.find((x) => x.id === id)
         if (!cs) throw new ApiError('用例集不存在', ErrorCode.NOT_FOUND, 404)
@@ -1128,7 +1153,7 @@ export const api = {
         cs.revision++
         return { items: saved, revision: cs.revision, checks: cs.checks }
       }
-      const { data } = await http.put(`/api/case-sets/${id}/cases`, { cases, expected_revision: expectedRevision, column_schema: columnSchema, ...(sourceJobId ? { source_job_id: sourceJobId } : {}) })
+      const { data } = await http.put(`/api/case-sets/${id}/cases`, { cases, expected_revision: expectedRevision, column_schema: columnSchema, ...(sourceJobId ? { source_job_id: sourceJobId } : {}), ...(saveIntentId ? { save_intent_id: saveIntentId } : {}) })
       return { items: data.items, revision: data.revision, checks: data.checks }
     },
     // 仅生成未落库候选；调用方需要创建用例集并保存候选后才可显示创建成功。
@@ -1266,6 +1291,9 @@ export const api = {
         }
       }
       const posted = await http.post(`/api/case-sets/${id}/ai-review`, payload || {}, { timeout: 20000 })
+      if (posted.data?.status === 'in_progress' && !posted.data?.job_id) {
+        throw new ApiError('此修订已有成员正在评审，请稍后查看结果。', ErrorCode.CONCURRENCY, 409)
+      }
       const data = isQueuedCaseAiJob(posted.data) ? await waitCaseAiJob(posted.data.job_id, 180000) : posted.data
       return data
     },
@@ -1539,9 +1567,11 @@ export const api = {
       if (getDataMode() === 'mock') {
         return {
           case_set_id: setId,
+          revision: 0,
           review_state: 'draft',
           review_assignee_name: '',
           active_request: null,
+          outstanding_requests: [],
           comments: [],
           ai_runs: [],
           versions: [],
@@ -1550,14 +1580,24 @@ export const api = {
       const { data } = await http.get(`/api/case-sets/${setId}/review`)
       return data
     },
-    async createRequest(setId: string, payload: { assignee_id?: string; due_at?: string; note?: string }): Promise<CaseReviewWorkspace> {
+    async createRequest(setId: string, payload: { assignee_id?: string; due_at?: string; note?: string; expected_revision: number }): Promise<CaseReviewWorkspace> {
       if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持人工评审', ErrorCode.VALIDATION, 400)
       const { data } = await http.post(`/api/case-sets/${setId}/review-requests`, payload)
       return data
     },
-    async decide(setId: string, requestId: string, payload: { decision: 'approved' | 'changes_requested'; note?: string }): Promise<CaseReviewWorkspace> {
+    async decide(setId: string, requestId: string, payload: { decision: 'approved' | 'changes_requested'; note?: string; expected_revision: number }): Promise<CaseReviewWorkspace> {
       if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持人工评审', ErrorCode.VALIDATION, 400)
       const { data } = await http.post(`/api/case-sets/${setId}/review-requests/${requestId}/decision`, payload)
+      return data
+    },
+    async requestDiff(setId: string, requestId: string): Promise<CaseReviewRequestDiff> {
+      const { data } = await http.get(`/api/case-sets/${setId}/review-requests/${requestId}/diff`)
+      return data
+    },
+    async withdraw(setId: string, requestId: string, reason: string, expectedRevision: number): Promise<CaseReviewWorkspace> {
+      const { data } = await http.post(`/api/case-sets/${setId}/review-requests/${requestId}/withdraw`, {
+        reason, expected_revision: expectedRevision,
+      })
       return data
     },
     async addComment(setId: string, payload: { body: string; case_item_id?: string }): Promise<CaseReviewWorkspace> {

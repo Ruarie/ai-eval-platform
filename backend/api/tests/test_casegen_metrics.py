@@ -18,12 +18,13 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.case_review_service import invalidate_review_for_edit
 from app.db import get_db
 from app.deps import get_current_user
 from app.main import app
-from app.models import CaseItem, CaseReviewRun, CaseSet, Task, User
+from app.models import AuditLog, CaseItem, CaseReviewRequest, CaseReviewRun, CaseSet, Task, User
 
-_NEEDED_MODELS = (User, Task, CaseSet, CaseItem, CaseReviewRun)
+_NEEDED_MODELS = (User, Task, CaseSet, CaseItem, CaseReviewRun, CaseReviewRequest, AuditLog)
 
 
 @pytest.fixture
@@ -253,3 +254,34 @@ def test_casegen_metrics_validates_days(metrics_case):
     """days 超出 1–365 按统一 VALIDATION 返回 400，不静默截断。"""
     assert metrics_case.client.get("/api/metrics/casegen", params={"days": 0}).status_code == 400
     assert metrics_case.client.get("/api/metrics/casegen", params={"days": 366}).status_code == 400
+
+
+def test_current_approved_state_does_not_distinguish_manual_review(metrics_case):
+    """直接入库、人工通过、改稿失效与重复评审按集合当前状态对账。"""
+    with metrics_case.factory.begin() as db:
+        for name in ("direct", "manual", "edited", "repeated"):
+            db.add(Task(id=f"task-{name}", kind="testcase", status="succeeded", config={}, result={},
+                        created_by="member", created_at=metrics_case.now))
+            db.add(CaseSet(id=f"set-{name}", task_id=f"task-{name}", name=name,
+                           status="confirmed" if name == "direct" else "generated", revision=0,
+                           review_state="approved", created_by="member"))
+        db.flush()
+        for name, revision in (("manual", 0), ("edited", 0), ("repeated", 0), ("repeated", 0)):
+            db.add(CaseReviewRequest(case_set_id=f"set-{name}", status="approved", revision=revision,
+                                     created_by="member", decided_by="member"))
+        db.flush()
+        edited = db.get(CaseSet, "set-edited")
+        edited.revision = 1
+        invalidate_review_for_edit(db, edited, "member")
+
+    response = metrics_case.client.get("/api/metrics/casegen", params={"days": 30})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    # 原夹具还有一条缺少人工评审依据的 approved；不能从状态倒推人工批准数。
+    assert data["review_approved"] == 4
+    states = {row["task_id"]: row["review_state"] for row in data["recent"]}
+    assert states["task-direct"] == states["task-manual"] == states["task-repeated"] == "approved"
+    assert states["task-edited"] == "draft"
+    with metrics_case.factory() as db:
+        assert db.query(CaseReviewRequest).filter_by(case_set_id="set-direct").count() == 0
+        assert db.query(CaseReviewRequest).filter_by(case_set_id="set-repeated").count() == 2

@@ -11,7 +11,7 @@ from shared.case_review import snapshot_cases
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from .models import CaseItem, CaseSet, CaseSetVersion, User, utcnow
+from .models import AuditLog, CaseItem, CaseReviewRequest, CaseSet, CaseSetVersion, User, utcnow
 
 
 def latest_version_number(db: Session, case_set_id: str) -> int:
@@ -37,6 +37,48 @@ def build_snapshot(db: Session, case_set: CaseSet) -> dict[str, Any]:
         "checks": list(case_set.checks or []),
         "column_schema": list(case_set.column_schema or []),
     }
+
+
+def outstanding_requests(db: Session, case_set_id: str) -> list[CaseReviewRequest]:
+    """读取尚未解决的明确修改意见；调用方先持有用例集锁进行写操作。"""
+    return (
+        db.query(CaseReviewRequest)
+        .filter(
+            CaseReviewRequest.case_set_id == case_set_id,
+            CaseReviewRequest.status == "changes_requested",
+            CaseReviewRequest.resolved_at.is_(None),
+        )
+        .order_by(CaseReviewRequest.created_at, CaseReviewRequest.id)
+        .all()
+    )
+
+
+def invalidate_review_for_edit(db: Session, case_set: CaseSet, user_id: str) -> None:
+    """正文修订变化时关闭旧请求，保留尚未解决的修改意见。"""
+    pending = (
+        db.query(CaseReviewRequest)
+        .filter(CaseReviewRequest.case_set_id == case_set.id, CaseReviewRequest.status == "pending")
+        .with_for_update()
+        .all()
+    )
+    previous_state = case_set.review_state
+    for review in pending:
+        review.status = "cancelled"
+        review.decision_note = "用例正文或列定义已变更，原评审请求失效"
+        review.decided_by = user_id
+        review.decided_at = utcnow()
+    case_set.review_assignee_id = None
+    if outstanding_requests(db, case_set.id) or case_set.review_state == "changes_requested":
+        case_set.review_state = "changes_requested"
+    else:
+        case_set.review_state = "draft"
+    if pending or previous_state == "approved":
+        db.add(AuditLog(
+            user_id=user_id, action="case_review_invalidated", target_type="case_set",
+            target_id=case_set.id,
+            detail={"revision": case_set.revision, "requests": [item.id for item in pending],
+                    "previous_state": previous_state},
+        ))
 
 
 def create_version(

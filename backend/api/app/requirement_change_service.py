@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from shared.requirements import diff_requirements, extract_requirements
+from sqlalchemy import and_, func, literal, select, true, union_all
 from sqlalchemy.orm import Session
 
 from .errors import AppError, ErrorCode
@@ -152,13 +153,27 @@ def impact_baselines(
     item_by_req_no = {item.req_no.strip().upper(): item for item in base_items}
     affected_req_ids: set[str] = set()
     change_type: dict[str, str] = {}
-    for item in diff.changed:
-        requirement = item_by_req_no.get(item.req_no.strip().upper())
+    # diff 响应有展示上限，影响计算必须使用全部修改和删除项。
+    if diff.truncated:
+        target_items = baseline_items(db, target.id)
+        complete_diff = diff_requirements(
+            [_item_dict(item) for item in base_items],
+            [_item_dict(item) for item in target_items],
+            limit=max(len(base_items), len(target_items)),
+        )
+        changed_req_nos = [item["req_no"] for item in complete_diff["changed"]]
+        removed_req_nos = [item["req_no"] for item in complete_diff["removed"]]
+    else:
+        changed_req_nos = [item.req_no for item in diff.changed]
+        removed_req_nos = [item.req_no for item in diff.removed]
+
+    for req_no in changed_req_nos:
+        requirement = item_by_req_no.get(req_no.strip().upper())
         if requirement:
             affected_req_ids.add(requirement.id)
             change_type[requirement.id] = "changed"
-    for item in diff.removed:
-        requirement = item_by_req_no.get(item.req_no.strip().upper())
+    for req_no in removed_req_nos:
+        requirement = item_by_req_no.get(req_no.strip().upper())
         if requirement:
             affected_req_ids.add(requirement.id)
             change_type[requirement.id] = "removed"
@@ -172,85 +187,124 @@ def impact_baselines(
             affected_case_count=0,
         )
 
-    sets = (
-        db.query(CaseSet)
+    # 统计与两个展示窗口合并为一条 SQL，避免并发修改导致总数和明细来自不同快照。
+    valid_links = (
+        db.query(
+            CaseRequirementLink.case_set_id.label("set_id"),
+            CaseRequirementLink.case_item_id.label("case_id"),
+            CaseSet.name.label("set_name"),
+            CaseSet.status.label("set_status"),
+            CaseSet.created_at.label("set_created"),
+            CaseItem.name.label("case_name"),
+            CaseRequirementLink.requirement_id.label("requirement_id"),
+            CaseRequirementLink.id.label("link_id"),
+        )
+        .join(CaseSet, CaseSet.id == CaseRequirementLink.case_set_id)
+        .join(
+            CaseItem,
+            and_(
+                CaseItem.id == CaseRequirementLink.case_item_id,
+                CaseItem.case_set_id == CaseSet.id,
+            ),
+        )
         .filter(
             CaseSet.requirement_baseline_id == base.id,
             CaseSet.deleted_at.is_(None),
-        )
-        .order_by(CaseSet.created_at.desc())
-        .limit(MAX_IMPACT_SETS)
-        .all()
-    )
-    set_ids = [case_set.id for case_set in sets]
-    if not set_ids:
-        return RequirementImpactOut(
-            base_id=base.id,
-            target_id=target.id,
-            diff=diff,
-            affected_set_count=0,
-            affected_case_count=0,
-        )
-
-    links = (
-        db.query(CaseRequirementLink)
-        .filter(
-            CaseRequirementLink.case_set_id.in_(set_ids),
             CaseRequirementLink.requirement_id.in_(affected_req_ids),
         )
-        .order_by(CaseRequirementLink.created_at.asc())
-        .all()
+        .cte("impact_links")
     )
-    case_ids = {link.case_item_id for link in links}
-    cases = (
-        db.query(CaseItem).filter(CaseItem.id.in_(case_ids)).all() if case_ids else []
+    # 先在完整有效关联中按集合及用例去重，再统计；不能先截取最近集合。
+    distinct_cases = db.query(valid_links.c.set_id, valid_links.c.case_id).distinct().cte("impact_cases")
+    per_set = (
+        db.query(
+            distinct_cases.c.set_id,
+            func.count().label("case_count"),
+        )
+        .group_by(distinct_cases.c.set_id)
+        .cte("impact_counts")
     )
-    case_by_id = {case.id: case for case in cases}
+    totals = db.query(
+        func.count(per_set.c.set_id).label("set_count"),
+        func.coalesce(func.sum(per_set.c.case_count), 0).label("case_count"),
+    ).cte("impact_totals")
+    sets_page = (
+        db.query(
+            CaseSet.id.label("set_id"), CaseSet.name.label("set_name"),
+            CaseSet.status.label("set_status"), CaseSet.created_at.label("set_created"),
+            per_set.c.case_count.label("set_case_count"),
+        )
+        .join(per_set, per_set.c.set_id == CaseSet.id)
+        .order_by(CaseSet.created_at.desc(), CaseSet.id.asc())
+        .limit(MAX_IMPACT_SETS + 1)
+        .cte("impact_sets_page")
+    )
+    # 一条用例可以由多个需求触发；明细按关联保留所有原因。
+    links_page = (
+        db.query(valid_links)
+        .order_by(
+            valid_links.c.set_created.desc(), valid_links.c.set_id.asc(), valid_links.c.case_id.asc(),
+            valid_links.c.requirement_id.asc(), valid_links.c.link_id.asc(),
+        )
+        .limit(MAX_IMPACT_CASES + 1)
+        .cte("impact_links_page")
+    )
+    set_query = select(
+        literal("set").label("kind"), sets_page.c.set_id, sets_page.c.set_name,
+        sets_page.c.set_status, sets_page.c.set_created,
+        literal(None).label("case_id"), literal(None).label("case_name"),
+        literal(None).label("requirement_id"), literal(None).label("link_id"),
+        sets_page.c.set_case_count, totals.c.set_count, totals.c.case_count,
+    ).select_from(sets_page.join(totals, true()))
+    link_query = select(
+        literal("link").label("kind"), links_page.c.set_id, links_page.c.set_name,
+        links_page.c.set_status, links_page.c.set_created, links_page.c.case_id,
+        links_page.c.case_name, links_page.c.requirement_id, links_page.c.link_id,
+        literal(None).label("set_case_count"), totals.c.set_count, totals.c.case_count,
+    ).select_from(links_page.join(totals, true()))
+    result = db.execute(union_all(set_query, link_query)).all()
+    sets = [row for row in result if row.kind == "set"]
+    links = [row for row in result if row.kind == "link"]
+    # 子查询确定窗口，Python 再稳定排序，避免依赖数据库 UNION 的输出顺序。
+    sets.sort(key=lambda row: row.set_id)
+    sets.sort(key=lambda row: row.set_created, reverse=True)
+    links.sort(key=lambda row: (row.set_id, row.case_id, row.requirement_id, row.link_id))
+    links.sort(key=lambda row: row.set_created, reverse=True)
+    set_count = result[0].set_count if result else 0
+    case_count = result[0].case_count if result else 0
     requirement_by_id = {item.id: item for item in base_items}
-    set_by_id = {case_set.id: case_set for case_set in sets}
 
-    rows: list[RequirementImpactCaseOut] = []
-    per_set: dict[str, int] = {}
-    for link in links:
-        case = case_by_id.get(link.case_item_id)
-        requirement = requirement_by_id.get(link.requirement_id)
-        case_set = set_by_id.get(link.case_set_id)
-        if not case or not requirement or not case_set:
-            continue
-        per_set[case_set.id] = per_set.get(case_set.id, 0) + 1
-        if len(rows) < MAX_IMPACT_CASES:
-            rows.append(
-                RequirementImpactCaseOut(
-                    case_set_id=case_set.id,
-                    set_name=case_set.name,
-                    set_status=case_set.status,
-                    case_item_id=case.id,
-                    case_name=case.name,
-                    req_no=requirement.req_no,
-                    req_title=requirement.title,
-                    change_type=change_type.get(requirement.id, "changed"),
-                )
-            )
-
+    rows = [
+        RequirementImpactCaseOut(
+            case_set_id=link.set_id,
+            set_name=link.set_name,
+            set_status=link.set_status,
+            case_item_id=link.case_id,
+            case_name=link.case_name,
+            req_no=requirement_by_id[link.requirement_id].req_no,
+            req_title=requirement_by_id[link.requirement_id].title,
+            change_type=change_type[link.requirement_id],
+        )
+        for link in links[:MAX_IMPACT_CASES]
+    ]
     sets_out = [
         RequirementImpactSetOut(
-            case_set_id=case.id,
-            name=case.name,
-            status=case.status,
-            affected_cases=per_set.get(case.id, 0),
+            case_set_id=case_set.set_id,
+            name=case_set.set_name,
+            status=case_set.set_status,
+            affected_cases=case_set.set_case_count,
         )
-        for case in sets
-        if per_set.get(case.id, 0) > 0
+        for case_set in sets[:MAX_IMPACT_SETS]
     ]
     return RequirementImpactOut(
         base_id=base.id,
         target_id=target.id,
         diff=diff,
-        affected_set_count=len(sets_out),
-        affected_case_count=sum(per_set.values()),
+        affected_set_count=set_count,
+        affected_case_count=case_count,
         sets=sets_out,
         cases=rows,
-        truncated=len(rows) >= MAX_IMPACT_CASES,
+        truncated=len(sets) > MAX_IMPACT_SETS or len(links) > MAX_IMPACT_CASES,
     )
 
 

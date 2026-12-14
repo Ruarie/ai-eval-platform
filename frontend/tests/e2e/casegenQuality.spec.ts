@@ -53,6 +53,16 @@ test('生成概览、历史参考与统计范围分层，缺模型不猜测', as
   expect(ctx.errors).toEqual([])
 })
 
+test('已通过状态包含直接入库，不能作为人工评审通过数', async ({ page }) => {
+  await setup(page)
+  await complete(page, 0, { review_approved: 4 })
+  await expect(page.locator('.human-review')).toContainText('当前状态为已通过的集合')
+  await expect(page.locator('.human-review')).toContainText('4')
+  await expect(page.locator('.review-note')).toContainText('含直接入库')
+  await expect(page.locator('.review-note')).toContainText('不能用于推断人工评审通过数或独立复核率')
+  await expect(page.getByText('人工评审通过用例集', { exact: true })).toHaveCount(0)
+})
+
 test('空时间窗引导到智能体，不展示虚构零分或保证直接生成会计入', async ({ page }) => {
   const ctx = await setup(page, 'sample=empty')
   await complete(page)

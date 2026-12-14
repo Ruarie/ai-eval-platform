@@ -23,6 +23,7 @@ from app.errors import AppError, ErrorCode
 from app.harness.execution.task_tools import cancel_task_safe
 from app.models import (
     AuditLog,
+    CaseAdoptionReceipt,
     CaseAiJob,
     CaseFolder,
     CaseItem,
@@ -31,6 +32,7 @@ from app.models import (
     CaseSet,
     Dataset,
     DatasetRow,
+    Notification,
     StoredFile,
     Task,
     TaskEvent,
@@ -59,8 +61,8 @@ def cases_db():
     """仅在内存库复制相关 DDL；保留 ORM 行为与事务，适配 JSONB 和自增主键。"""
     metadata = MetaData()
     pending = [model.__table__ for model in (
-        User, CaseFolder, CaseSet, CaseItem, CaseAiJob, CaseReviewRun, CaseReviewRequest,
-        Task, TaskEvent, Dataset, DatasetRow, StoredFile, AuditLog,
+        User, CaseFolder, CaseSet, CaseItem, CaseAiJob, CaseAdoptionReceipt, CaseReviewRun, CaseReviewRequest,
+        Task, TaskEvent, Dataset, DatasetRow, StoredFile, AuditLog, Notification,
     )]
     while pending:
         table = pending.pop()
@@ -135,6 +137,99 @@ def test_confirm_blocks_changes_requested_review(quality_draft):
     assert error.value.code == ErrorCode.VALIDATION
     assert "评审要求修改" in error.value.message
     assert db.get(CaseSet, "set").status == "generated"
+
+
+def test_confirm_blocks_outstanding_objection_even_when_state_is_reviewing(quality_draft):
+    """新请求不应掩盖之前仍未解决的修改意见。"""
+    db = quality_draft
+    db.get(CaseSet, "set").review_state = "reviewing"
+    db.add(CaseReviewRequest(case_set_id="set", status="changes_requested", revision=0,
+                             decision_note="补充边界", created_by="owner"))
+    db.commit()
+    with pytest.raises(AppError) as error:
+        routes.confirm_case_set("set", CaseConfirmIn(ok=True, expected_revision=0), _request(), db, _actor())
+    assert error.value.code == ErrorCode.VALIDATION
+    assert db.get(CaseSet, "set").status == "generated"
+
+
+def test_confirm_requires_pending_manual_review_to_finish_or_be_withdrawn(quality_draft):
+    """已发起的人工评审不能被直接确认悄然取消。"""
+    db = quality_draft
+    db.get(CaseSet, "set").review_state = "reviewing"
+    db.add(CaseReviewRequest(case_set_id="set", status="pending", revision=0, created_by="owner"))
+    db.commit()
+    with pytest.raises(AppError) as error:
+        routes.confirm_case_set("set", CaseConfirmIn(ok=True, expected_revision=0), _request(), db, _actor())
+    assert error.value.code == ErrorCode.VALIDATION
+    assert db.query(CaseReviewRequest).one().status == "pending"
+
+
+@pytest.mark.parametrize("operation", ["save", "import", "columns"])
+def test_content_edit_invalidates_approved_review_and_pending_request(quality_draft, operation):
+    """保存、导入和列定义变化后不再显示旧通过，关闭旧请求并记审计。"""
+    db = quality_draft
+    case_set = db.get(CaseSet, "set")
+    case_set.review_state = "approved"
+    pending = CaseReviewRequest(case_set_id="set", status="pending", revision=0, created_by="owner")
+    db.add(pending)
+    db.commit()
+    row = {"id": "case", "name": "新正文", "strategy": "正向", "priority": "HX",
+           "steps": "1. 填写完整数据\n2. 点击登录", "expected": "进入工作台"}
+    if operation == "save":
+        routes.save_cases("set", CasesPayload(expected_revision=0, cases=[row]), db, _actor())
+    elif operation == "import":
+        routes._write_imported_cases(db, case_set, [row], "xlsx", 0, "replace", "修改.xlsx", _request(), _actor())
+        db.commit()
+    else:
+        routes.update_case_set("set", CaseSetUpdate(expected_revision=0, column_schema=[]), _request(), db, _actor())
+    assert case_set.revision == 1 and case_set.review_state == "draft"
+    assert pending.status == "cancelled"
+    assert db.query(AuditLog).filter(AuditLog.action == "case_review_invalidated").count() == 1
+
+
+def test_rename_does_not_invalidate_review(quality_draft):
+    """仅改集合名称不使正文评审过期。"""
+    db = quality_draft
+    case_set = db.get(CaseSet, "set")
+    case_set.review_state = "approved"
+    db.commit()
+    routes.update_case_set("set", CaseSetUpdate(name="新的集合名"), _request(), db, _actor())
+    assert case_set.revision == 0 and case_set.review_state == "approved"
+
+
+def test_ai_review_same_revision_deduplicates_without_exposing_foreign_job(cases_db):
+    """同一修订只保留一个在途评审，其他成员不能取得其个人作业编号。"""
+    _add_case(cases_db)
+    owner = _actor()
+    first = routes.ai_review_case_set("set", CaseAiReviewIn(), cases_db, owner)
+    repeated = routes.ai_review_case_set("set", CaseAiReviewIn(), cases_db, owner)
+    other = routes.ai_review_case_set("set", CaseAiReviewIn(), cases_db, SimpleNamespace(id="other"))
+    assert repeated["job_id"] == first["job_id"]
+    assert other == {"status": "in_progress"}
+    assert cases_db.query(CaseAiJob).count() == 1
+
+
+def test_confirm_blocks_current_inflight_ai_review(quality_draft):
+    """当前修订已请求 AI 评审时，评审未结束不能先确认入库。"""
+    db = quality_draft
+    db.add(CaseAiJob(user_id="owner", kind="review", status="queued", payload={"case_set_id": "set", "revision": 0}))
+    db.commit()
+    with pytest.raises(AppError) as error:
+        routes.confirm_case_set("set", CaseConfirmIn(ok=True, expected_revision=0), _request(), db, _actor())
+    assert error.value.code == ErrorCode.VALIDATION
+    assert db.get(CaseSet, "set").status == "generated"
+
+
+@pytest.mark.parametrize("status", ["confirmed", "cancelled"])
+def test_ended_case_set_cannot_enqueue_ai_review(cases_db, status):
+    """结束状态不能发起将用于入库的 AI 评审。"""
+    _add_case(cases_db)
+    cases_db.get(CaseSet, "set").status = status
+    cases_db.commit()
+    with pytest.raises(AppError) as error:
+        routes.ai_review_case_set("set", CaseAiReviewIn(), cases_db, _actor())
+    assert error.value.code == ErrorCode.VALIDATION
+    assert cases_db.query(CaseAiJob).count() == 0
 
 
 @pytest.mark.parametrize("field,value", [("name", " "), ("steps", ""), ("expected", " "), ("test_type", "待澄清")])
@@ -789,6 +884,41 @@ def test_task_cancel_transitions_draft_with_case_set_first_lock(cases_db):
     assert locked[:2] == [CaseSet, Task]
 
 
+@pytest.mark.parametrize("action", ["cancel", "confirm_reject", "delete", "task_cancel"])
+def test_ending_draft_closes_pending_review_and_safe_notification(cases_db, action):
+    """各终态入口关闭待审请求，保留旧结论并让原提醒不再跳到失效操作。"""
+    if action == "task_cancel":
+        _waiting_task(cases_db)
+    case_set = cases_db.get(CaseSet, "set")
+    case_set.review_state = "reviewing"
+    case_set.review_assignee_id = "other"
+    cases_db.add_all([
+        CaseReviewRequest(id="pending", case_set_id="set", status="pending", assignee_id="other", note="原说明"),
+        CaseReviewRequest(id="old", case_set_id="set", status="changes_requested", decision_note="旧修改意见"),
+        Notification(user_id="other", type="review_requested", title="待评审", body="旧提醒",
+                     link="/cases?set_id=set", dedupe_key="review:pending:requested"),
+    ])
+    cases_db.commit()
+    if action == "cancel":
+        routes.cancel_case_set("set", CaseCancelIn(expected_revision=0), _request(), cases_db, _actor())
+    elif action == "confirm_reject":
+        routes.confirm_case_set("set", CaseConfirmIn(ok=False, expected_revision=0), _request(), cases_db, _actor())
+    elif action == "delete":
+        routes.delete_case_set("set", _request(), cases_db, _actor())
+    else:
+        task_routes.cancel_task("task", _request(), cases_db, _actor())
+        task_routes.cancel_task("task", _request(), cases_db, _actor())
+    cases_db.expire_all()
+    ended = cases_db.get(CaseSet, "set")
+    assert ended.status == "cancelled" and ended.review_state == "draft"
+    assert ended.review_assignee_id is None
+    closed = cases_db.get(CaseReviewRequest, "pending")
+    assert closed.status == "cancelled" and closed.note == "原说明" and closed.decision_note and closed.decided_at
+    assert cases_db.get(CaseReviewRequest, "old").decision_note == "旧修改意见"
+    notices = cases_db.query(Notification).all()
+    assert len(notices) == 1 and notices[0].type == "review_closed" and not notices[0].link
+
+
 def test_running_legacy_stress_cancel_is_plain_cancellation(cases_db):
     """压测引擎已下线：遗留的运行中压测任务按普通取消处理，不再登记外部停发标记。"""
     cases_db.add(Task(id="stress", kind="stress", created_by="owner", status="running", result={}))
@@ -1203,3 +1333,32 @@ def test_non_testcase_task_is_not_relabelled_as_confirmed(cases_db):
     cases_db.commit()
     detail = task_routes.get_task("bench", cases_db, _actor())
     assert detail["progress"]["message"] == "用例已生成，等待确认入库"
+
+
+def test_paginated_directory_uses_unique_order_for_same_created_time(cases_db):
+    """同一时刻创建的集合跨页不会乱序或重叠。"""
+    db = cases_db
+    created = utcnow()
+    db.add_all([CaseSet(id=value, name="排序目标", created_by="owner", created_at=created)
+                for value in ("order-a", "order-c", "order-b")])
+    db.commit()
+    first = routes.list_case_sets(db, _actor(), page=1, page_size=2, q="排序目标")
+    second = routes.list_case_sets(db, _actor(), page=2, page_size=2, q="排序目标")
+    assert [row.id for row in first["items"]] == ["order-c", "order-b"]
+    assert [row.id for row in second["items"]] == ["order-a"]
+    assert first["total"] == second["total"] == 3
+
+
+def test_directory_pages_and_search_include_501st_set(cases_db):
+    """分页和服务端名称搜索均能发现未分页上限之外的集合。"""
+    db = cases_db
+    created = utcnow()
+    db.add_all([CaseSet(id=f"old-{index:03}", name=f"历史集合{index:03}", created_by="owner", created_at=created)
+                for index in range(501)])
+    db.commit()
+    last = routes.list_case_sets(db, _actor(), page=11, page_size=50, q="历史集合")
+    assert last["total"] == 501
+    assert [row.id for row in last["items"]] == ["old-000"]
+    found = routes.list_case_sets(db, _actor(), page=1, page_size=50, q="历史集合000")
+    assert [row.id for row in found["items"]] == ["old-000"]
+    assert routes.get_case_set("old-000", db, _actor()).id == "old-000"

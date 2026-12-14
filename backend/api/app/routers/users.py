@@ -35,7 +35,7 @@ def list_users(
     """按 API §1.1 统一分页约定列出成员账号（offset 默认 0，limit 默认 50）。"""
     query = db.query(User)
     total = query.count()
-    rows = query.order_by(User.created_at.desc()).offset(offset).limit(limit).all()
+    rows = query.order_by(User.created_at.desc(), User.id.desc()).offset(offset).limit(limit).all()
     return {"items": [UserOut.model_validate(row).model_dump(mode="json") for row in rows], "total": total}
 
 

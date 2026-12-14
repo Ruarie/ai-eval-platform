@@ -6,7 +6,7 @@
 
 > 产品范围以 [PRD](docs/AI测试与评估平台-PRD.md) 为准；接口、字段和 WebSocket 事件以 [API 文档](docs/AI测试与评估平台-API.md) 为准；工程约定见 [AGENTS.md](AGENTS.md)。
 
-> **产品边界说明（2026-09-28 起）**：平台早期的基准评测（Benchmark）、RAG 质量评测与共享压测已**全部停用**，不再新建、领取或派生任务；历史任务、报告、数据集与知识库仅保留只读查询。下文只描述当前可用能力。
+> **产品边界说明（2026-09-28 起）**：平台早期的基准评测（Benchmark）、RAG 质量评测与共享压测已**全部停用**，不再新建、领取或派生任务；历史评测任务与报告保留只读查询；知识库和历史数据集仍可按现有权限维护。下文只描述当前可用能力。
 
 ## 项目介绍
 
@@ -42,7 +42,7 @@ Worker 任务队列（SELECT … FOR UPDATE SKIP LOCKED）
 
 | 层级 | 主要组件 | 职责 |
 | --- | --- | --- |
-| 前端工作台 | Vue 3、TypeScript、Naive UI、Pinia | 智能体对话、用例工作台、评审与资产、能力中心、管理后台 |
+| 前端工作台 | Vue 3、TypeScript、Naive UI、Pinia | 智能体对话、用例工作台、评审与资产、知识库、管理后台 |
 | API 与 Agent | FastAPI、WebSocket、AgentLoop | 短请求、权限、会话、流式事件、专家技能、工具与人工交互 |
 | 异步执行 | Worker | 领取用例生成任务、分批调用模型、写入草稿与通知 |
 | 隔离执行 | Runner | 只读 rootfs + 命名空间隔离的 bash 沙箱，内部令牌鉴权、fail-closed |
@@ -78,11 +78,20 @@ Worker 任务队列（SELECT … FOR UPDATE SKIP LOCKED）
 | 用例评审与版本 | 评审请求与结论、评论、AI 四维评审、版本快照 / diff / 回滚为新草稿 |
 | 需求覆盖 | 需求基线与编号抽取、用例关联与覆盖率、基线版本链与变更影响分析 |
 | 用例资产与质量 | 确认用例物化为资产、跨集合检索与标签、文本查重；采纳率 / 成功率 / AI 评分看板 |
-| 能力中心 | Agent / Skills / Scripts / Rules / RAG 资源与资源广场，MCP 工具只读中心 |
+| 知识库 | 文档管理、检索验证、参考问答和只读知识图谱 |
 | 模型管理 | 服务器环境变量内置模型（页面只读）与三字段个人模型（仅属主可用）；可选高级协议与思考探测；API Key 只写不回显 |
 | 工作区 | 本地工作区与远程 SSH 工作区（只读浏览、两阶段审批的远程命令）；会话绑定与文件预览 |
 | 协作与治理 | 站内通知、Token 用量中心、全局搜索（Cmd/Ctrl+K）、管理后台概览 / 审计日志 / 资源治理 |
-| 历史数据（只读） | 历史评测任务、报告、数据集与知识库（含知识图谱视图）的查询 |
+| 历史记录 | 历史评测任务与报告只读；历史数据集仍支持维护 |
+
+### 入口状态
+
+| 分类 | 入口 | 说明 |
+| --- | --- | --- |
+| 可用 | `/agent`、`/cases`、`/model-compare`、`/case-quality`、`/usage`、`/dispatch`、`/case-assets`、`/kb`、`/datasets`、`/workspaces`、`/memories`、`/my-models`、`/notifications` | 成员入口；通知通过顶栏打开。历史数据集和知识库仍有维护功能，不作为新建评测入口。 |
+| 只读历史 | `/reports`、`/reports/:id` | 历史报告；旧 `/tasks` 链接转至用例生成记录。 |
+| 管理员 | `/admin`、`/admin/audit`、`/mcp`、`/admin/profiles`、`/admin/users` | 平台概览、审计、只读 MCP 工具目录、模型与账号管理。 |
+| 已停用 | `/plaza`、`/agents`、`/skills`、`/scripts`、`/rules`、`/rag`、`/admin/resources` | 原能力中心入口已移除；Benchmark、RAG 评测与压测不再新建任务。 |
 
 ## 项目亮点
 

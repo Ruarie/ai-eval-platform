@@ -29,7 +29,7 @@ async function setup(page: Page, options: { baseline?: boolean; agentScope?: Rec
     revision: 0, generated_count: 1, confirmed_count: 0, checks: [] as Record<string, unknown>[], column_schema: [{ key: 'custom_field', name: '扩展属性', type: 'text' }],
     ...(id === 'a' && options.baseline ? { requirement_baseline_id: 'baseline-1' } : {}) }))
   const rows: Record<string, Record<string, unknown>[]> = { a: [row()], b: [row('row-b', 'B用例')], c: [row('row-c', 'C用例')] }
-  await page.route(/^http:\/\/127\.0\.0\.1:5273\/api\//, async route => {
+  await page.route(/^http:\/\/127\.0\.0\.1:\d+\/api\//, async route => {
     const url = new URL(route.request().url())
     const id = url.pathname.split('/')[3]
     if (url.pathname.endsWith('/ai-review')) {
@@ -71,6 +71,7 @@ async function setup(page: Page, options: { baseline?: boolean; agentScope?: Rec
       return route.fulfill({ status: 201, json: { case_set_id: created.id, ok: true, revision: 1,
         imported_count: 1, skipped_count: 0, generated_count: 1, checks: [], format: 'simple', mode: 'replace' } })
     }
+    if (url.pathname === '/api/users') return route.fulfill({ json: { items: [], total: 0 } })
     if (url.pathname === '/api/case-sets') {
       if (route.request().method() === 'POST') {
         createCalls++
@@ -317,6 +318,43 @@ async function stubConfirmedBaseline(page: Page) {
   return { baseline, result }
 }
 
+test('需求变更影响说明未关联风险和截断的原因明细', async ({ page }) => {
+  await setup(page, { baseline: true })
+  const { result } = await stubConfirmedBaseline(page)
+  await page.route('**/api/case-sets/a/coverage', route => route.fulfill({ json: result(false) }))
+  const target = { id: 'version-2', name: '新版需求', status: 'draft', requirement_count: 1, revision: 2 }
+  const diff = { base_id: 'baseline-1', target_id: target.id, added_count: 21, changed_count: 1,
+    removed_count: 0, added: Array.from({ length: 21 }, (_, i) => ({ id: `req-${i}`, req_no: `FR-${i}`,
+      title: `新增需求 ${i}`, priority: 'P1', module: '退款' })), changed: [], removed: [], truncated: false }
+  let showTruncated = false
+  await page.route('**/api/requirement-baselines/baseline-1/versions', route => route.fulfill({ json: target }))
+  await page.route('**/api/requirement-baselines/version-2/diff**', route => route.fulfill({ json: diff }))
+  await page.route('**/api/requirement-baselines/version-2/impact**', route => route.fulfill({ json: {
+    base_id: 'baseline-1', target_id: target.id, diff, affected_set_count: showTruncated ? 101 : 0,
+    affected_case_count: showTruncated ? 51 : 0, sets: [], truncated: showTruncated,
+    cases: showTruncated ? Array.from({ length: 51 }, (_, i) => ({ case_set_id: 'a', set_name: '用例集A',
+      set_status: 'generated', case_item_id: `item-${i}`, case_name: `用例 ${i}`, req_no: 'FR-101',
+      req_title: '退款超时', change_type: 'changed' })) : [],
+  } }))
+
+  await page.getByRole('button', { name: '查看需求覆盖与缺口' }).click()
+  await page.getByRole('button', { name: '粘贴新版本需求' }).click()
+  await page.getByPlaceholder('粘贴改版后的需求文本；平台只抽取 FR-/NFR-/BR-/SR- 条目并与当前版本对比。').fill('FR-101 新规则')
+  await page.getByRole('button', { name: '解析并分析影响' }).click()
+  await expect(page.locator('.req-change-counts')).toContainText('每类最多展示前 20 条需求')
+  await expect(page.locator('.req-change-group').first().locator('.req-change-row')).toHaveCount(20)
+  await expect(page.locator('.req-change-impact')).toContainText('未关联的需求仍需人工核对')
+  await expect(page.locator('.req-change-impact')).toContainText('新增需求需补充用例')
+
+  showTruncated = true
+  await page.getByRole('button', { name: '重新分析' }).click()
+  await page.getByRole('button', { name: '解析并分析影响' }).click()
+  const impact = page.locator('.req-change-impact')
+  await expect(impact).toContainText('仅返回部分影响明细，需继续核对')
+  await expect(impact).toContainText('仅展示前 50 条关联原因')
+  await expect(impact.locator('.req-change-cases .req-change-row')).toHaveCount(50)
+})
+
 test('从已确认绑定基线只为选中条目补生成，人工采纳后才追加草稿', async ({ page }) => {
   const ctx = await setup(page, { baseline: true })
   const { result } = await stubConfirmedBaseline(page)
@@ -386,6 +424,162 @@ async function rename(page: Page, text: string, index = 0) {
   await cell.getByRole('textbox').fill(text)
   await cell.getByRole('textbox').press('Tab')
 }
+
+test('评审负责人可重试并搜索跨页成员，停用成员不可选', async ({ page }) => {
+  await setup(page)
+  await page.route('**/api/case-sets/a/review', route => route.fulfill({ json: {
+    case_set_id: 'a', revision: 0, review_state: 'draft', review_assignee_name: '',
+    active_request: null, outstanding_requests: [], comments: [], ai_runs: [], versions: [],
+  } }))
+  const users = Array.from({ length: 202 }, (_, index) => ({ id: `u-${index}`, username: `成员${index}`, disabled: index === 201 }))
+  const offsets: number[] = []
+  let fail = true
+  let submitted: Record<string, unknown> | undefined
+  await page.route('**/api/users?*', route => {
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset'))
+    offsets.push(offset)
+    if (fail) { fail = false; return route.fulfill({ status: 503, json: { code: 'UPSTREAM', message: '成员读取失败' } }) }
+    return route.fulfill({ json: { items: users.slice(offset, offset + 200), total: users.length } })
+  })
+  await page.route('**/api/case-sets/a/review-requests', route => {
+    submitted = route.request().postDataJSON()
+    return route.fulfill({ json: { case_set_id: 'a', revision: 0, review_state: 'reviewing',
+      review_assignee_name: '成员150', active_request: null, outstanding_requests: [], comments: [], ai_runs: [], versions: [] } })
+  })
+  await page.getByRole('button', { name: '打开评审工作台' }).click()
+  await expect(page.getByText('成员读取失败')).toBeVisible()
+  await page.getByRole('button', { name: '重试读取成员' }).click()
+  await expect.poll(() => offsets).toEqual([0, 0, 200])
+  const select = page.locator('.rf-field', { hasText: '负责人' }).locator('.n-select')
+  await select.click()
+  await select.locator('input').fill('成员201')
+  await expect(page.locator('.n-base-select-option', { hasText: '成员201' })).toHaveCount(0)
+  await select.locator('input').fill('成员200')
+  await page.locator('.n-base-select-option', { hasText: '成员200' }).click()
+  await expect(select).toContainText('成员200')
+  await page.getByRole('button', { name: '发起评审' }).click()
+  await expect.poll(() => submitted?.assignee_id).toBe('u-200')
+  await expect(page.locator('.rf-summary')).toContainText('最近 0 条评论')
+})
+
+test('切集后迟到的成员目录不会覆盖新目录', async ({ page }) => {
+  await setup(page)
+  await page.route('**/api/case-sets/*/review', route => {
+    const id = new URL(route.request().url()).pathname.split('/')[3]
+    return route.fulfill({ json: { case_set_id: id, revision: 0, review_state: 'draft',
+      review_assignee_name: '', active_request: null, outstanding_requests: [], comments: [], ai_runs: [], versions: [] } })
+  })
+  let first: Route | undefined
+  let calls = 0
+  await page.route('**/api/users?*', route => {
+    calls++
+    if (calls === 1) { first = route; return }
+    return route.fulfill({ json: { items: [{ id: 'new', username: '新目录成员', disabled: false }], total: 1 } })
+  })
+  await page.getByRole('button', { name: '打开评审工作台' }).click()
+  await expect.poll(() => calls).toBe(1)
+  await page.evaluate(() => (window as any).__casesRouter.push('/?set_id=b'))
+  await expect(page.getByText('评审工作台 · 用例集B')).toBeVisible()
+  await expect.poll(() => calls).toBe(2)
+  await first!.fulfill({ json: { items: [{ id: 'old', username: '旧目录成员', disabled: false }], total: 1 } })
+  const select = page.locator('.rf-field', { hasText: '负责人' }).locator('.n-select')
+  await select.click()
+  await expect(page.locator('.n-base-select-option', { hasText: '新目录成员' })).toBeVisible()
+  await expect(page.locator('.n-base-select-option', { hasText: '旧目录成员' })).toHaveCount(0)
+})
+
+test('成员目录超过读取上限时明确提示且可重试', async ({ page }) => {
+  await setup(page)
+  await page.route('**/api/case-sets/a/review', route => route.fulfill({ json: {
+    case_set_id: 'a', revision: 0, review_state: 'draft', review_assignee_name: '',
+    active_request: null, outstanding_requests: [], comments: [], ai_runs: [], versions: [],
+  } }))
+  await page.route('**/api/users?*', route => route.fulfill({ json: { items: [], total: 10001 } }))
+  await page.getByRole('button', { name: '打开评审工作台' }).click()
+  await expect(page.getByText('成员超过可读取上限，请联系管理员')).toBeVisible()
+  await expect(page.getByRole('button', { name: '重试读取成员' })).toBeEnabled()
+})
+
+test('人工评审阻止未保存正文发起或批准', async ({ page }) => {
+  await setup(page)
+  await page.route('**/api/case-sets/a/review', route => route.fulfill({ json: {
+    case_set_id: 'a', revision: 0, review_state: 'reviewing', review_assignee_name: '',
+    active_request: { id: 'request-a', status: 'pending', revision: 0, note: '', decision_note: '',
+      assignee_name: '', created_by_name: '' }, outstanding_requests: [], comments: [], ai_runs: [], versions: [],
+  } }))
+  await rename(page, '尚未保存的正文')
+  await page.getByRole('button', { name: '打开评审工作台' }).click()
+  await expect(page.getByText('当前修改尚未保存，请先保存后再操作。').first()).toBeVisible()
+  await expect(page.getByRole('button', { name: '通过评审' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '要求修改' })).toBeDisabled()
+})
+
+test('人工评审发送已读修订并忽略切集后的迟到结果', async ({ page }) => {
+  await setup(page)
+  const payloads: Record<string, unknown>[] = []
+  let heldDecision: Route | undefined
+  const workspace = (id: string) => ({
+    case_set_id: id, revision: 0, review_state: id === 'a' ? 'reviewing' : 'draft', review_assignee_name: '',
+    active_request: id === 'a' ? { id: 'request-a', status: 'pending', revision: 0, note: '', decision_note: '',
+      assignee_name: '', created_by_name: '' } : null,
+    outstanding_requests: [], comments: [], ai_runs: [], versions: [],
+  })
+  await page.route('**/api/case-sets/*/review', route => {
+    const id = new URL(route.request().url()).pathname.split('/')[3]
+    return route.fulfill({ json: workspace(id) })
+  })
+  await page.route('**/api/case-sets/a/review-requests/request-a/decision', route => {
+    payloads.push(route.request().postDataJSON())
+    heldDecision = route
+  })
+  await page.getByRole('button', { name: '打开评审工作台' }).click()
+  await page.getByRole('button', { name: '通过评审' }).click()
+  await expect.poll(() => payloads.length).toBe(1)
+  expect(payloads[0]).toMatchObject({ decision: 'approved', expected_revision: 0 })
+  await page.evaluate(() => (window as any).__casesRouter.push('/?set_id=b'))
+  await expect(page.getByText('评审工作台 · 用例集B')).toBeVisible()
+  await expect(page.getByRole('button', { name: '发起评审' })).toBeVisible()
+  await heldDecision!.fulfill({ json: { ...workspace('a'), review_state: 'approved', active_request: null } })
+  await expect(page.getByText('评审工作台 · 用例集B')).toBeVisible()
+  await expect(page.getByRole('button', { name: '发起评审' })).toBeVisible()
+  await expect(page.getByText('评审已通过')).toHaveCount(0)
+})
+
+test('人工评审可查看旧请求和当前正文差异', async ({ page }) => {
+  await setup(page)
+  await page.route('**/api/case-sets/a/review', route => route.fulfill({ json: {
+    case_set_id: 'a', revision: 1, review_state: 'draft', review_assignee_name: '', active_request: null,
+    latest_request: { id: 'request-a', status: 'cancelled', revision: 0, note: '', decision_note: '',
+      assignee_name: '', created_by_name: '' }, outstanding_requests: [], comments: [], ai_runs: [], versions: [],
+  } }))
+  await page.route('**/api/case-sets/a/review-requests/request-a/diff', route => route.fulfill({ json: {
+    available: true, base_revision: 0, current_revision: 1, base_count: 1, target_count: 1,
+    added_count: 0, removed_count: 0, changed_count: 1, added: [], removed: [],
+    changed: [{ id: 'row-a', name: '新正文', fields: [{ field: 'name', label: '用例名称', before: '旧正文', after: '新正文' }] }],
+    column_schema_before: [], column_schema_after: [], truncated: false,
+  } }))
+  await page.getByRole('button', { name: '打开评审工作台' }).click()
+  await expect(page.getByText('正文已更新，请刷新用例后再操作。')).toBeVisible()
+  await expect(page.getByRole('button', { name: '发起评审' })).toBeDisabled()
+  await page.getByRole('button', { name: '查看上次请求与当前的差异' }).click()
+  await expect(page.getByText('用例名称：旧正文 → 新正文')).toBeVisible()
+})
+
+test('人工评审关闭前提示未提交的意见并保留输入', async ({ page }) => {
+  await setup(page)
+  await page.route('**/api/case-sets/a/review', route => route.fulfill({ json: {
+    case_set_id: 'a', revision: 0, review_state: 'reviewing', review_assignee_name: '',
+    active_request: { id: 'request-a', status: 'pending', revision: 0, note: '', decision_note: '',
+      assignee_name: '', created_by_name: '' }, outstanding_requests: [], comments: [], ai_runs: [], versions: [],
+  } }))
+  await page.getByRole('button', { name: '打开评审工作台' }).click()
+  const note = page.getByPlaceholder('通过可留空；要求修改时必须说明原因')
+  await note.fill('请补充异常路径')
+  await page.keyboard.press('Escape')
+  await expect(page.getByText('尚有未提交的输入，关闭后将丢失。')).toBeVisible()
+  await page.getByRole('button', { name: '继续编辑' }).click()
+  await expect(note).toHaveValue('请补充异常路径')
+})
 
 async function generateCandidate(page: Page) {
   await page.getByRole('button', { name: 'PRD 用例推导向导', exact: true }).click()
@@ -649,7 +843,7 @@ test('他人更新草稿后拒绝旧版本保存，保留本地编辑供人工�
   await page.getByRole('button', { name: '确认添加' }).click()
   ctx.sets[0].revision++
   ctx.rows.a.push(row('external', '他人新增用例'))
-  const refreshed = page.waitForResponse(response => response.url().endsWith('/api/case-sets') && response.request().method() === 'GET')
+  const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === '/api/case-sets' && response.request().method() === 'GET')
   await page.evaluate(() => (window as any).__casesRouter.push('/?set_id=a'))
   await refreshed
   await page.getByRole('button', { name: '保存用例修改' }).click()
@@ -736,6 +930,35 @@ test('用例页未保存时不创建评审，保存后通过异步作业核对�
   await rename(page, '评审之后的本地修改')
   await expect(page.getByLabel('用例草稿审核信息')).toContainText('AI 评审仅适用于已保存版本，当前修改尚未评审')
   expect(ctx.confirms).toEqual([])
+})
+
+test('其他成员正在评审时显示状态，不轮询其个人作业', async ({ page }) => {
+  const ctx = await setup(page)
+  let posted = 0
+  let polled = 0
+  await page.route('**/api/case-sets/a/ai-review', route => {
+    posted++
+    return route.fulfill({ status: 202, json: { status: 'in_progress' } })
+  })
+  await page.route('**/api/case-sets/ai-jobs/**', route => {
+    polled++
+    return route.abort()
+  })
+  await page.getByRole('button', { name: 'AI 评审当前用例集' }).click()
+  await expect(page.getByText('此修订已有成员正在评审，请稍后查看结果。', { exact: true })).toBeVisible()
+  expect(posted).toBe(1)
+  expect(polled).toBe(0)
+  expect(ctx.confirms).toEqual([])
+  await expect(page.getByLabel('用例草稿审核信息')).not.toContainText('AI 评审通过')
+})
+
+test('在途 AI 评审阻断确认并保留草稿', async ({ page }) => {
+  const ctx = await setup(page)
+  ctx.failConfirm('当前修订的 AI 评审正在进行，请完成后再确认入库')
+  await page.getByRole('button', { name: '确认入库用例集' }).click()
+  await expect(page.getByText('当前修订的 AI 评审正在进行，请完成后再确认入库', { exact: true })).toBeVisible()
+  expect(ctx.confirms).toEqual([])
+  expect(ctx.sets[0].status).toBe('generated')
 })
 
 test('用例保存中打开评审不发请求，保存完成也不自动消耗模型调用', async ({ page }) => {
@@ -1386,4 +1609,80 @@ test('用例表格在工作台内部滚动，长列表不会被裁掉', async ({
   await page.waitForTimeout(300)
   const scrolled = await page.evaluate(() => document.querySelector('.table-container')?.scrollTop ?? 0)
   expect(scrolled).toBeGreaterThan(0)
+})
+
+
+test('目录首批未包含的旧集合可通过深链直接读取', async ({ page }) => {
+  const ctx = await setup(page)
+  ctx.sets.push({ id: 'old-501', task_id: null, name: '第501个集合', status: 'generated',
+    revision: 0, generated_count: 1, confirmed_count: 0, checks: [], column_schema: [] })
+  ctx.rows['old-501'] = [row('old-row', '历史用例')]
+  await page.route(/\/api\/case-sets(?:\?.*)?$/, route => route.fulfill({ json: {
+    items: ctx.sets.slice(0, 3), total: 501, truncated: true,
+  } }))
+  await page.evaluate(() => (window as any).__casesRouter.push('/?set_id=old-501'))
+  await expect(page.locator('.main-dataset-title')).toHaveText('第501个集合')
+  await expect(page.locator('.data-row')).toContainText('历史用例')
+  await expect(page.getByLabel('当前选择不在本页')).toContainText('第501个集合')
+})
+
+
+test('任务深链可根据任务事实打开目录未包含的集合', async ({ page }) => {
+  const ctx = await setup(page)
+  ctx.sets.push({ id: 'old-task-set', task_id: 'task-old', name: '历史任务集合', status: 'generated',
+    revision: 0, generated_count: 1, confirmed_count: 0, checks: [], column_schema: [] })
+  ctx.rows['old-task-set'] = [row('old-task-row', '任务历史用例')]
+  await page.route(/\/api\/case-sets(?:\?.*)?$/, route => route.fulfill({ json: {
+    items: ctx.sets.slice(0, 3), total: 501, truncated: true,
+  } }))
+  await page.route('**/api/tasks/task-old', route => route.fulfill({ json: {
+    id: 'task-old', kind: 'testcase', status: 'succeeded', case_set_id: 'old-task-set',
+  } }))
+  await page.evaluate(() => (window as any).__casesRouter.push('/?task_id=task-old'))
+  await expect(page.locator('.main-dataset-title')).toHaveText('历史任务集合')
+  await expect(page.locator('.data-row')).toContainText('任务历史用例')
+})
+
+for (const sample of [
+  { status: 404, title: '用例集不存在' },
+  { status: 403, title: '无权查看此用例集' },
+  { status: 503, title: '暂时无法读取用例集' },
+]) {
+  test(`集合深链 ${sample.status} 显示对应状态`, async ({ page }) => {
+    await setup(page)
+    await page.route('**/api/case-sets/missing-set', route => route.fulfill({ status: sample.status,
+      json: { error: { code: 'NOT_FOUND', message: 'fixture error' } },
+    }))
+    await page.evaluate(() => (window as any).__casesRouter.push('/?set_id=missing-set'))
+    await expect(page.getByRole('heading', { name: sample.title, exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '尚未选择或创建用例集' })).toHaveCount(0)
+  })
+}
+
+
+test('目录通过服务端分页和名称搜索访问旧集合并保留当前稿', async ({ page }) => {
+  const ctx = await setup(page)
+  const requested: string[] = []
+  await page.route(/\/api\/case-sets(?:\?.*)?$/, route => {
+    const url = new URL(route.request().url())
+    requested.push(url.search)
+    const keyword = url.searchParams.get('q') || ''
+    const pageNumber = Number(url.searchParams.get('page') || '1')
+    const old = { id: 'old-page', task_id: null, name: '第501个集合', status: 'generated',
+      revision: 0, generated_count: 1, confirmed_count: 0, checks: [], column_schema: [] }
+    const items = keyword ? [old] : pageNumber === 2 ? [old] : ctx.sets.slice(0, 3)
+    return route.fulfill({ json: { items, total: keyword ? 1 : 51, truncated: !keyword } })
+  })
+  ctx.sets.push({ id: 'old-page', task_id: null, name: '第501个集合', status: 'generated',
+    revision: 0, generated_count: 1, confirmed_count: 0, checks: [], column_schema: [] })
+  ctx.rows['old-page'] = [row('old-row', '历史用例')]
+  await page.evaluate(() => (window as any).__casesRouter.push('/?set_id=a'))
+  await expect(page.getByText('共 51 个集合')).toBeVisible()
+  await page.getByRole('button', { name: '下一页集合' }).click()
+  await expect(page.getByText('第501个集合', { exact: true })).toBeVisible()
+  await expect(page.locator('.main-dataset-title')).toHaveText('用例集A')
+  await expect.poll(() => requested.some(query => query.includes('page=2') && query.includes('page_size=50'))).toBe(true)
+  await page.getByRole('textbox', { name: '搜索用例集' }).fill('第501')
+  await expect.poll(() => requested.some(query => decodeURIComponent(query).includes('q=第501'))).toBe(true)
+  await expect(page.getByText('第501个集合', { exact: true })).toBeVisible()
 })

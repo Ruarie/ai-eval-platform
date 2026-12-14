@@ -7,6 +7,8 @@ API 只把裁剪后的来源写入 ``case_ai_jobs``。这里领取后调用模�
 from __future__ import annotations
 
 import logging
+import time
+from collections.abc import Callable
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -104,15 +106,23 @@ def _lock_running(db: Session, job_id: str) -> CaseAiJob | None:
     return job
 
 
-def _fail(db: Session, job_id: str, code: str, message: str) -> None:
+def _fail(db: Session, job_id: str, code: str, message: str, diagnostics: dict[str, Any] | None = None) -> None:
     job = _lock_running(db, job_id)
     if job is None:
+        # 其他进程已回收时，只补安全诊断，不改变其失败状态或写入评审结论。
+        if diagnostics is not None:
+            job = db.query(CaseAiJob).filter(CaseAiJob.id == job_id).populate_existing().with_for_update().first()
+            if job is not None and job.kind == "review" and job.status == "failed":
+                job.result = {**(job.result or {}), "diagnostics": diagnostics}
+                db.commit()
         return
     job.status = "failed"
     job.error_code = code
     job.error_message = message[:500]
     job.finished_at = utcnow()
     job.claim_expires_at = None
+    if diagnostics is not None:
+        job.result = {**(job.result or {}), "diagnostics": diagnostics}
     db.commit()
 
 
@@ -196,12 +206,20 @@ def _caller(profile: Any) -> Any:
     return call
 
 
-def _invoke(profile: Any, system: str, user: str, *, temperature: float, max_tokens: int, timeout_s: float) -> Any:
+def _invoke(profile: Any, system: str, user: str, *, temperature: float, max_tokens: int, timeout_s: float,
+            on_attempt: Callable[[Any, int], None] | None = None) -> Any:
     """评审用的单次调用：输出被截断时抬一次预算，仍截断则报预算不足。"""
     call = _caller(profile)
 
     def once(budget: int) -> Any:
-        return call(system, user, temperature=temperature, max_tokens=budget, timeout_s=timeout_s)
+        started = time.monotonic()
+        result = None
+        try:
+            result = call(system, user, temperature=temperature, max_tokens=budget, timeout_s=timeout_s)
+            return result
+        finally:
+            if on_attempt is not None:
+                on_attempt(result, max(0, int((time.monotonic() - started) * 1000)))
 
     result = once(max_tokens)
     if getattr(result, "finish_reason", None) == "length":
@@ -215,6 +233,41 @@ def _invoke(profile: Any, system: str, user: str, *, temperature: float, max_tok
             f"模型输出被长度上限截断（max_tokens={max_tokens}），请减少生成条数或拆分需求后重试",
         )
     return result
+
+
+def _attempt_usage(result: Any) -> dict[str, int | None] | None:
+    """只采信上游原始 usage 明确提供的非负整数，不把缺失项补成零。"""
+    raw = getattr(result, "raw", None)
+    usage = raw.get("usage") if isinstance(raw, dict) else None
+    if not isinstance(usage, dict):
+        return None
+
+    def value(*keys: str) -> int | None:
+        for key in keys:
+            item = usage.get(key)
+            if type(item) is int and item >= 0:
+                return item
+        return None
+
+    prompt = value("prompt_tokens", "input_tokens")
+    completion = value("completion_tokens", "output_tokens")
+    total = value("total_tokens")
+    if total is None and prompt is not None and completion is not None:
+        total = prompt + completion
+    if prompt is None and completion is None and total is None:
+        return None
+    return {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": total}
+
+
+def _review_diagnostics(started: float, attempts: list[dict[str, Any]]) -> dict[str, Any]:
+    """汇总安全耗时和实测用量；只在每次尝试的各项都已知时汇总。"""
+    usage = [item.get("usage") for item in attempts]
+    keys = ("prompt_tokens", "completion_tokens", "total_tokens")
+    total = ({key: sum(item[key] for item in usage) for key in keys}
+             if usage and all(isinstance(item, dict) and all(type(item.get(key)) is int for key in keys)
+                              for item in usage) else None)
+    return {"elapsed_ms": max(0, int((time.monotonic() - started) * 1000)),
+            "attempts": list(attempts), "total_usage": total}
 
 
 def _run_generate(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
@@ -275,16 +328,35 @@ def _run_compare(db: Session, payload: dict[str, Any], user_id: str) -> dict[str
     return result
 
 
-def _run_review(db: Session, payload: dict[str, Any], user_id: str) -> dict[str, Any]:
+def _lock_review_job(db: Session, job_id: str, payload: dict[str, Any], user_id: str) -> CaseAiJob:
+    """持有集合锁后锁作业，核对作业身份、运行状态和未过期租约。"""
+    job = db.query(CaseAiJob).filter(CaseAiJob.id == job_id).populate_existing().with_for_update().first()
+    if (job is None or job.status != "running" or job.kind != "review"
+            or job.user_id != user_id or job.payload != payload):
+        raise PreviewError("CONCURRENCY", "评审作业已失效，结果未应用")
+    expires = job.claim_expires_at
+    # SQLite 测试会丢失时区，生产 PostgreSQL 使用带时区的时间戳。
+    if expires is not None and expires.tzinfo is None:
+        expires = expires.replace(tzinfo=UTC)
+    if expires is None or expires <= datetime.now(UTC):
+        raise PreviewError("TIMEOUT", "评审租约已过期，结果未应用")
+    return job
+
+
+def _run_review(db: Session, payload: dict[str, Any], user_id: str, job_id: str,
+                started: float, attempts: list[dict[str, Any]]) -> dict[str, Any]:
     """评审入队修订并持锁复核，旧结果不能被写成编辑后新版本的通过凭据。"""
     case_set_id = str(payload.get("case_set_id") or "")
     case_set = (db.query(CaseSet).filter(CaseSet.id == case_set_id, CaseSet.deleted_at.is_(None))
                 .populate_existing().with_for_update().first())
     if case_set is None:
         raise PreviewError("NOT_FOUND", "用例集不存在")
+    if case_set.status != "generated":
+        raise PreviewError("CONCURRENCY", "用例集已结束，评审结果未应用")
     revision = payload.get("revision")
     if type(revision) is not int or revision != case_set.revision:
         raise PreviewError("CONCURRENCY", "用例已变化，请对当前修订重新发起 AI 评审")
+    _lock_review_job(db, job_id, payload, user_id)
     items = (
         db.query(CaseItem)
         .filter(CaseItem.case_set_id == case_set_id)
@@ -326,6 +398,9 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str) -> dict[str,
     result = _invoke(
         profile, system, user_prompt,
         temperature=0.1, max_tokens=REVIEW_MAX_TOKENS, timeout_s=REVIEW_TIMEOUT_S,
+        on_attempt=lambda response, elapsed: attempts.append(
+            {"elapsed_ms": elapsed, "usage": _attempt_usage(response)}
+        ),
     )
     try:
         review = parse_review(result.text)
@@ -341,8 +416,11 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str) -> dict[str,
                 .populate_existing().with_for_update().first())
     if case_set is None:
         raise PreviewError("NOT_FOUND", "用例集不存在")
+    if case_set.status != "generated":
+        raise PreviewError("CONCURRENCY", "用例集已结束，评审结果未应用")
     if case_set.revision != revision:
         raise PreviewError("CONCURRENCY", "评审期间用例已更新，旧评审结果未应用，请重新评审")
+    job = _lock_review_job(db, job_id, payload, user_id)
     checks = [
         check for check in (case_set.checks or [])
         if not (isinstance(check, dict) and check.get("kind") == "ai_review")
@@ -361,6 +439,11 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str) -> dict[str,
         profile_id=profile.id,
         created_by=user_id,
     ))
+    # 检查项、历史与作业终态必须同一事务提交，回收后不能再落分数。
+    job.status = "succeeded"
+    job.result = {**review, "diagnostics": _review_diagnostics(started, attempts)}
+    job.finished_at = utcnow()
+    job.claim_expires_at = None
     db.commit()
     return review
 
@@ -368,6 +451,9 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str) -> dict[str,
 def run_case_ai_job(job_id: str) -> None:
     """执行一条已领取的用例 AI 任务。失败只写错误码和固定文案。"""
     db = SessionLocal()
+    started = time.monotonic()
+    attempts: list[dict[str, Any]] = []
+    kind = ""
     try:
         job = db.query(CaseAiJob).filter(CaseAiJob.id == job_id).first()
         if job is None or job.status != "running":
@@ -381,19 +467,21 @@ def run_case_ai_job(job_id: str) -> None:
         elif kind == "compare":
             result = _run_compare(db, payload, user_id)
         elif kind == "review":
-            result = _run_review(db, payload, user_id)
+            _run_review(db, payload, user_id, job_id, started, attempts)
+            return
         else:
             raise PreviewError("VALIDATION", "未知的用例 AI 任务")
         _succeed(db, job_id, result)
     except PreviewError as exc:
         db.rollback()
-        _fail(db, job_id, exc.code, exc.message)
+        _fail(db, job_id, exc.code, exc.message, _review_diagnostics(started, attempts) if kind == "review" else None)
     except ProtocolCallError as exc:
         db.rollback()
-        _fail(db, job_id, exc.code, exc.message)
+        _fail(db, job_id, exc.code, exc.message, _review_diagnostics(started, attempts) if kind == "review" else None)
     except Exception:
         logger.exception("case ai job %s failed", job_id)
         db.rollback()
-        _fail(db, job_id, "INTERNAL", "AI 生成调用失败，请稍后重试")
+        _fail(db, job_id, "INTERNAL", "AI 生成调用失败，请稍后重试",
+              _review_diagnostics(started, attempts) if kind == "review" else None)
     finally:
         db.close()
