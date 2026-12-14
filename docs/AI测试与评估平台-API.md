@@ -1186,7 +1186,7 @@ JSONL 或 CSV UTF-8；列 `question,reference,context?`；≤50MB、≤2 万行�
 }
 ```
 
-也可用 `target_dataset_id` 指向已有容器（若同时传 `target_name` 必须一致）。服务端校验 release/许可证/任务支持状态、split 和 filter schema，冻结 release manifest、来源允许域名、parser 版本与筛选条件，按 `manifest_hash + splits + filters + parser_version + dataset_id` 生成幂等指纹并返回 HTTP 202。条件不同的新请求在目标数据集有未完成导入时返回 `CONCURRENCY`；完全相同的请求返回 202 并带回原作业，沿用该作业的当前状态，不新建作业，原作业是否已完成都一样处理。只按 `target_name` 导入时，先在全员的数据集里按名称精确匹配已有数据集，不限于提报成员本人；匹配到的数据集上已有相同指纹的作业时带回原作业，否则才新建数据集。`folder_id` 不参与匹配：指定了另一个目录的同名同参数请求会带回原作业，不会在该目录下新建数据集。202 响应中的 `reused` 字段在返回已有作业时为 `true`，在新建作业时为 `false`。
+也可用 `target_dataset_id` 指向已有容器（若同时传 `target_name` 必须一致）。服务端校验 release/许可证/任务支持状态、split 和 filter schema，冻结 release manifest、来源允许域名、parser 版本与筛选条件，按 `manifest_hash + splits + filters + parser_version + dataset_id` 生成幂等指纹并返回 HTTP 202。条件不同的新请求在目标数据集有未完成导入时返回 `CONCURRENCY`；完全相同的请求返回 202 并带回原作业，沿用该作业的当前状态，不新建作业，原作业是否已完成都一样处理。只按 `target_name` 导入时，目标数据集此时还没有创建，不会触发 `CONCURRENCY`；条件不同的请求会新建一个数据集。只按 `target_name` 导入时，先在全员的数据集里按名称精确匹配已有数据集，不限于提报成员本人；匹配到的数据集上已有相同指纹的作业时带回原作业，否则才新建数据集。`folder_id` 不参与匹配：指定了另一个目录的同名同参数请求会带回原作业，不会在该目录下新建数据集。202 响应中的 `reused` 字段在返回已有作业时为 `true`，在新建作业时为 `false`。
 
 `DatasetImport` 不是评测 `Task`，不写确认卡或报告。状态为 `queued | downloading | validating | parsing | review_ready | failed | rejected | published`；`GET /api/dataset-imports/{id}` 返回 `id,dataset_id,status,stage,attempt,max_attempts,manifest_hash,staging_revision?,summary,error?,creator_id,reviewer_id`。`POST /api/dataset-imports/{id}/retry` 仅允许 `failed` 且错误码为 `UPSTREAM` 或 `TIMEOUT`、且未超过尝试上限的作业；`POST /api/dataset-imports/{id}/reject` 要求非提报成员拒绝 `review_ready` 作业。全程不新增 WS 事件。
 
