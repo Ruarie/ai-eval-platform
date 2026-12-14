@@ -935,7 +935,9 @@ def publish_import(
         .order_by(DatasetImportRow.row_no)
         .all()
     )
-    if len(rows) != len(set(body.accepted_row_ids)):
+    # 与请求里的原始个数比较（不是去重后的个数）：查询结果每个 ID 至多一行，
+    # 个数不等即说明有无效、重复或已拒绝的行。
+    if len(rows) != len(body.accepted_row_ids):
         raise AppError(ErrorCode.VALIDATION, "存在无效、重复或已拒绝的 staging 行")
     _validate_publish_rows(rows)
     content_hash = _canonical_hash(

@@ -1618,3 +1618,30 @@ def test_replaying_import_by_name_returns_original_job_without_second_dataset(ca
         assert db.query(Dataset).count() == 1
         assert db.query(DatasetImport).count() == 1
     assert case.audit_actions().count("dataset_import_create") == 1
+
+
+def test_publish_import_rejects_duplicated_row_ids(case):
+    """accepted_row_ids 含重复 ID 时返回 400 + VALIDATION，不按去重后的行数发布。"""
+    case.stage_job(creator=MEMBER)
+    case.login(THIRD)
+    path = "/api/datasets/ds-1/publish-import"
+
+    _assert_unified_error(
+        case.client.post(path, json=_publish_body(accepted_row_ids=["row-1", "row-1"])),
+        ErrorCode.VALIDATION,
+    )
+    # 被拒绝的发布不生成版本，导入仍停留在待审，数据集也未被切换为 active。
+    with case.factory() as db:
+        assert db.query(DatasetVersion).count() == 0
+        assert db.query(DatasetVersionRow).count() == 0
+        assert db.get(DatasetImport, "imp-1").status == "review_ready"
+        dataset = db.get(Dataset, "ds-1")
+        assert (dataset.status, dataset.row_count, dataset.active_version_id) == ("draft", 0, None)
+    assert "dataset_import_publish" not in case.audit_actions()
+
+    # 去掉重复后，同一批行照常发布，且只生成一行。
+    published = case.client.post(path, json=_publish_body(accepted_row_ids=["row-1"]))
+    assert published.status_code == 200, published.text
+    with case.factory() as db:
+        assert db.query(DatasetVersionRow).count() == 1
+        assert db.get(Dataset, "ds-1").row_count == 1
