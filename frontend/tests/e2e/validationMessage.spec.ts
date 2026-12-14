@@ -42,7 +42,7 @@ test('后端字段校验失败时提示翻译成人话', async ({ page }) => {
   await mockKb(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/kb')
-  await expect(page.getByText('历史知识库')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '知识库', exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: /新建知识库/ }).click()
   const modal = page.locator('.n-modal')

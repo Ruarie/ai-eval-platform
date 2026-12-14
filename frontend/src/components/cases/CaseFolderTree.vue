@@ -36,8 +36,19 @@
       </div>
     </div>
 
-    <!-- 目录树内容区 -->
-    <div class="tree-content custom-scroll">
+    <div class="directory-pagination" aria-label="用例集目录分页">
+      <span>共 {{ directoryTotal }} 个集合</span>
+      <button class="btn btn-compact btn-secondary btn-xs" aria-label="上一页集合" :disabled="directoryLoading || directoryPage <= 1" @click="emit('change-page', -1)">上一页</button>
+      <span>{{ directoryPage }} / {{ directoryPages }}</span>
+      <button class="btn btn-compact btn-secondary btn-xs" aria-label="下一页集合" :disabled="directoryLoading || directoryPage >= directoryPages" @click="emit('change-page', 1)">下一页</button>
+    </div>
+    <div v-if="directoryError" class="directory-error" role="alert">
+      目录读取失败，<button class="btn btn-compact btn-ghost-subtle btn-xs" @click="emit('retry')">重试</button>
+    </div>
+    <div v-if="currentSet && !folders.some(folder => folder.items.some(item => item.id === currentSet?.id))" class="directory-current" role="status" aria-label="当前选择不在本页">当前选择（不在本页）：{{ currentSet.name }}</div>
+
+    <!-- 搜索和分页由服务端完成；本页为空时保留加载及失败状态。 -->
+    <div ref="treeContentRef" class="tree-content custom-scroll">
       <div v-for="folder in visibleFolders" :key="folder.id" class="folder-group" :data-fid="folder.id">
         <!-- 文件夹节点 -->
         <div
@@ -56,7 +67,7 @@
             <path v-else d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
           </svg>
           <span class="node-name">{{ folder.name }}</span>
-          <span class="node-badge">{{ folder.items.length }}</span>
+          <span class="node-badge" title="本页数量">{{ folder.items.length }}</span>
         </div>
 
         <!-- 用例集子项目 -->
@@ -85,7 +96,7 @@
         </div>
       </div>
 
-      <div v-if="!visibleFolders.length" class="tree-empty">
+      <div v-if="!directoryLoading && !directoryError && !visibleFolders.length" class="tree-empty">
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="empty-icon">
           <circle cx="11" cy="11" r="8" />
           <line x1="21" y1="21" x2="16.65" y2="16.65" />
@@ -125,6 +136,12 @@ const props = defineProps<{
   activeSetId: string
   search: string
   width: number
+  currentSet?: CaseSet
+  directoryPage: number
+  directoryPages: number
+  directoryTotal: number
+  directoryLoading: boolean
+  directoryError: boolean
 }>()
 
 const emit = defineEmits<{
@@ -136,6 +153,8 @@ const emit = defineEmits<{
   (e: 'import-excel'): void
   (e: 'open-ai-gen'): void
   (e: 'create-empty'): void
+  (e: 'change-page', offset: number): void
+  (e: 'retry'): void
 }>()
 
 const message = useMessage()
@@ -145,13 +164,12 @@ const search = computed({
   set: (value: string) => emit('update:search', value),
 })
 
-/** 搜索只过滤用例集条目；无匹配条目的文件夹整体隐藏。 */
-const visibleFolders = computed(() => {
-  const keyword = props.search.trim().toLowerCase()
-  if (!keyword) return props.folders
-  return props.folders
-    .map(folder => ({ ...folder, items: folder.items.filter(item => item.name.toLowerCase().includes(keyword)) }))
-    .filter(folder => folder.items.length > 0)
+/** 目录数字仅代表服务端返回的当前页。 */
+const visibleFolders = computed(() => props.folders.filter(folder => folder.items.length > 0))
+const treeContentRef = ref<HTMLElement | null>(null)
+defineExpose({
+  getScrollTop: () => treeContentRef.value?.scrollTop || 0,
+  setScrollTop: (value: number) => { if (treeContentRef.value) treeContentRef.value.scrollTop = value },
 })
 
 function statusLabel(status: CaseSet['status']): string {

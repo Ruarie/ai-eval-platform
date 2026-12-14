@@ -146,6 +146,7 @@ function typeLabel(type: string): string {
     task_ready: '待确认',
     task_failed: '失败',
     review_requested: '待评审',
+    review_closed: '评审已关闭',
     review_approved: '评审通过',
     review_changes: '要求修改',
   }

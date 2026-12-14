@@ -34,8 +34,10 @@ async function setup(page: Page, options: { empty?: boolean; confirmed?: boolean
   records.push({ ...records[0], id: 'other-task', source: 'task', status: 'running', creator_id: 'other', creator_name: '另一账号',
     progress: { done: 1, total: 3, message: '第一批完成' }, can_cancel: false, can_retry: false, has_result: false })
   const state = { failList: false, failRetry: false, failSave: false, failCreate: false, holdList: false,
+    uncertainCreate: false, uncertainSave: false, receipts: {} as Record<string, { operation: string; case_set_id: string }>,
+    receiptResults: {} as Record<string, unknown>, receiptQueries: [] as string[],
     listCalls: [] as URL[], retries: [] as string[], writes: [] as { path: string; body: Record<string, unknown> }[],
-    creates: [] as { name: string; cases: TestCase[]; source_job_id?: string }[], saves: [] as { cases: TestCase[]; source_job_id?: string }[],
+    creates: [] as { name: string; cases: TestCase[]; source_job_id?: string; save_intent_id?: string }[], saves: [] as { cases: TestCase[]; source_job_id?: string; save_intent_id?: string }[],
     held: [] as Route[], records, jobs, sets }
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
@@ -69,6 +71,11 @@ async function setup(page: Page, options: { empty?: boolean; confirmed?: boolean
       }
       return route.fulfill({ status: jobs[id] ? 200 : 404, json: jobs[id] || { code: 'NOT_FOUND', message: '作业不存在' } })
     }
+    if (path.startsWith('/api/case-sets/adoption-intents/')) {
+      const id = path.split('/').at(-1)!
+      state.receiptQueries.push(id)
+      return route.fulfill({ status: state.receipts[id] ? 200 : 404, json: state.receipts[id] || { code: 'NOT_FOUND', message: '回执尚不可见' } })
+    }
     if (path === '/api/case-sets/from-candidates') {
       // 模拟异步保存请求较慢到达，断言必须等待真实请求与保存结果，不能依赖点击返回。
       if (options.createDelayMs) await new Promise(resolve => setTimeout(resolve, options.createDelayMs))
@@ -79,7 +86,9 @@ async function setup(page: Page, options: { empty?: boolean; confirmed?: boolean
         generated_count: body.cases.length, confirmed_count: 0, checks: [], column_schema: [],
         cases: body.cases.map((item: TestCase, index: number) => ({ ...item, id: `saved-${index}` })) }
       sets.unshift(set)
+      if (body.save_intent_id) state.receipts[body.save_intent_id] = { operation: 'create', case_set_id: set.id }
       if (body.source_job_id) jobs[body.source_job_id].result!.saved_case_set_id = set.id
+      if (state.uncertainCreate) { state.uncertainCreate = false; return route.fulfill({ status: 502, json: { code: 'UPSTREAM', message: '保存响应未确认' } }) }
       return route.fulfill({ status: 201, json: set })
     }
     if (path === '/api/case-sets/ai-generate') {
@@ -93,11 +102,17 @@ async function setup(page: Page, options: { empty?: boolean; confirmed?: boolean
       const body = route.request().postDataJSON()
       state.saves.push(body)
       if (state.failSave) return route.fulfill({ status: 400, json: { code: 'VALIDATION', message: '保存失败，本地草稿保留' } })
+      if (body.save_intent_id && state.receiptResults[body.save_intent_id]) return route.fulfill({ json: state.receiptResults[body.save_intent_id] })
       const set = sets.find(item => item.id === path.split('/')[3])!
       if (body.expected_revision !== set.revision) return route.fulfill({ status: 409, json: { code: 'CONCURRENCY', message: '修订冲突' } })
       set.revision++
       set.cases = body.cases.map((item: TestCase, index: number) => ({ ...item, id: item.id || `saved-${index}` }))
       if (body.source_job_id) jobs[body.source_job_id].result!.saved_case_set_id = set.id
+      if (body.save_intent_id) {
+        state.receipts[body.save_intent_id] = { operation: 'append', case_set_id: set.id }
+        state.receiptResults[body.save_intent_id] = { items: set.cases, revision: set.revision, checks: [] }
+      }
+      if (state.uncertainSave) { state.uncertainSave = false; return route.fulfill({ status: 502, json: { code: 'UPSTREAM', message: '保存响应未确认' } }) }
       return route.fulfill({ json: { items: set.cases, revision: set.revision, checks: [] } })
     }
     if (path === '/api/case-sets') return route.fulfill({ json: { items: sets } })
@@ -202,6 +217,74 @@ test('恢复原候选及裁剪警告，保存失败保留人工编辑，成功�
   expect(ctx.jobs.gen.result?.saved_case_set_id).toBe('new-2')
   expect(ctx.sets[0].status).toBe('generated')
   expect(ctx.state.writes).toEqual([])
+})
+
+test('新草稿响应未知时先查同一回执，不重复创建', async ({ page }) => {
+  const ctx = await setup(page)
+  ctx.state.uncertainCreate = true
+  await restore(page)
+  await page.getByRole('button', { name: '采纳并保存候选 (1 条)', exact: true }).click()
+  await expect(page.locator('.candidate-notice').filter({ hasText: '保存结果暂未确认' })).toBeVisible()
+  expect(ctx.creates).toHaveLength(1)
+  const id = ctx.creates[0].save_intent_id
+  expect(id).toBeTruthy()
+  await page.getByRole('button', { name: '核对保存结果', exact: true }).click()
+  await expect(page.locator('.main-dataset-title')).toContainText('需求用例-')
+  expect(ctx.receiptQueries).toEqual([id])
+  expect(ctx.creates).toHaveLength(1)
+  expect(ctx.sets.filter(set => set.id.startsWith('new-'))).toHaveLength(1)
+})
+
+test('追加响应未知时先查回执，再以原快照和意图恢复', async ({ page }) => {
+  const ctx = await setup(page)
+  ctx.state.uncertainSave = true
+  await restore(page)
+  await page.getByRole('radio', { name: '追加到当前草稿「用例集A」', exact: true }).check()
+  await page.getByRole('button', { name: '采纳并保存候选 (1 条)', exact: true }).click()
+  await expect(page.locator('.candidate-notice').filter({ hasText: '保存结果暂未确认' })).toBeVisible()
+  expect(ctx.saves).toHaveLength(1)
+  const id = ctx.saves[0].save_intent_id
+  expect(id).toBeTruthy()
+  await page.getByRole('button', { name: '核对保存结果', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: '候选 1 用例描述' })).toBeHidden()
+  expect(ctx.receiptQueries).toEqual([id])
+  expect(ctx.saves).toHaveLength(2)
+  expect(ctx.saves[1]).toEqual(ctx.saves[0])
+  expect(ctx.sets[0].cases).toHaveLength(2)
+})
+
+test('追加回执重放后若草稿已被更新，保留本地内容并提示冲突', async ({ page }) => {
+  const ctx = await setup(page)
+  ctx.state.uncertainSave = true
+  await restore(page)
+  await page.getByRole('radio', { name: '追加到当前草稿「用例集A」', exact: true }).check()
+  await page.getByRole('button', { name: '采纳并保存候选 (1 条)', exact: true }).click()
+  await expect(page.locator('.candidate-notice').filter({ hasText: '保存结果暂未确认' })).toBeVisible()
+  ctx.sets[0].revision++
+  await page.getByRole('button', { name: '核对保存结果', exact: true }).click()
+  await expect(page.getByText('本次采纳已保存，但草稿随后已更新或结束；本地内容已保留，请备份后刷新核对')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: '候选 1 用例描述' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '版本冲突，请先核对' })).toBeDisabled()
+  expect(ctx.saves).toHaveLength(2)
+  expect(ctx.sets[0].cases).toHaveLength(2)
+})
+
+test('刷新后可用不含正文的标识核对上次采纳', async ({ page }) => {
+  const ctx = await setup(page)
+  ctx.state.uncertainCreate = true
+  await restore(page)
+  await page.getByRole('button', { name: '采纳并保存候选 (1 条)', exact: true }).click()
+  await expect(page.locator('.candidate-notice').filter({ hasText: '保存结果暂未确认' })).toBeVisible()
+  const id = ctx.creates[0].save_intent_id
+  const saved = await page.evaluate(() => sessionStorage.getItem('case-adoption-pending-v1'))
+  expect(saved).toContain(id)
+  expect(saved).not.toContain('恢复的登录候选')
+  page.on('dialog', dialog => dialog.accept())
+  await page.reload()
+  await page.getByRole('button', { name: '核对上次保存', exact: true }).click()
+  await expect(page.getByRole('link', { name: '打开上次保存的草稿', exact: true })).toBeVisible()
+  expect(ctx.receiptQueries).toEqual([id])
+  expect(ctx.creates).toHaveLength(1)
 })
 
 test('恢复历史对比先选模型侧，保存沿用对比作业身份且不新调用模型', async ({ page }) => {

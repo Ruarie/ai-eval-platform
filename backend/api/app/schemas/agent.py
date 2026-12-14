@@ -467,6 +467,7 @@ class CasegenMetricsOut(ApiModel):
     adoption_rate: float = 0.0
     ai_scored_runs: int = 0
     avg_ai_score: float | None = None
+    # 当前状态为 approved 的集合，含直接入库，不能视为人工评审通过数。
     review_approved: int = 0
     series: list[CasegenSeriesOut] = Field(default_factory=list)
     by_model: list[CasegenModelOut] = Field(default_factory=list)

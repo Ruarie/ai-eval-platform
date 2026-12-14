@@ -159,12 +159,20 @@ class CaseReviewRequestIn(ApiModel):
     assignee_id: str | None = Field(default=None, max_length=64)
     due_at: Any | None = None
     note: str = Field(default="", max_length=2000)
+    expected_revision: int = Field(ge=0)
 
 class CaseReviewDecisionIn(ApiModel):
     """评审结论；要求修改必须给出原因。"""
 
     decision: Literal["approved", "changes_requested"]
     note: str = Field(default="", max_length=2000)
+    expected_revision: int = Field(ge=0)
+
+class CaseReviewWithdrawIn(ApiModel):
+    """关闭评审或撤回修改意见，必须留下理由。"""
+
+    reason: str = Field(min_length=1, max_length=2000)
+    expected_revision: int = Field(ge=0)
 
 class CaseReviewCommentIn(ApiModel):
     """新增评审评论；case_item_id 为空表示整体评论。"""
@@ -196,6 +204,9 @@ class CaseReviewRequestOut(ApiModel):
     created_by_name: str = ""
     created_at: Any | None = None
     decided_at: Any | None = None
+    revision: int | None = None
+    resolved_at: Any | None = None
+    resolution_note: str | None = None
 
 class CaseReviewRunOut(ApiModel):
     """AI 评审历史行。"""
@@ -245,11 +256,13 @@ class CaseReviewWorkspaceOut(ApiModel):
     """评审工作台聚合响应：状态、请求、评论、AI 历史与版本列表。"""
 
     case_set_id: str
+    revision: int
     review_state: str = "draft"
     review_assignee_id: str | None = None
     review_assignee_name: str = ""
     active_request: CaseReviewRequestOut | None = None
     latest_request: CaseReviewRequestOut | None = None
+    outstanding_requests: list[CaseReviewRequestOut] = Field(default_factory=list)
     comments: list[CaseReviewCommentOut] = Field(default_factory=list)
     ai_runs: list[CaseReviewRunOut] = Field(default_factory=list)
     versions: list[CaseSetVersionOut] = Field(default_factory=list)

@@ -1,5 +1,6 @@
 <template>
   <div class="cases-workbench" @keydown="onWorkbenchKeydown">
+    <PendingAdoptionRecovery />
     <div class="cases-pagebar">
       <span>用例库 <span class="pagebar-hint">生成、审核与入库</span></span>
       <button class="btn btn-compact btn-secondary btn-md" aria-label="打开生成记录" :aria-expanded="recordsOpen" @click="setRecordsOpen(true)">
@@ -10,11 +11,20 @@
     <div class="nordic-layout" :class="{ 'tree-collapsed': caseTreeCollapsed }" :style="{ '--tree-w': treeWidth + 'px' }">
       <!-- ─── 左侧：用例集资源树侧边栏 ─── -->
       <CaseFolderTree
+        ref="treeRef"
         v-show="!caseTreeCollapsed"
         v-model:search="treeSearch"
         v-model:width="treeWidth"
         :folders="folders"
         :active-set-id="activeSetId"
+        :current-set="currentSet"
+        :directory-page="directoryPage"
+        :directory-pages="directoryPages"
+        :directory-total="directoryTotal"
+        :directory-loading="directoryLoading"
+        :directory-error="directoryError"
+        @change-page="changeDirectoryPage"
+        @retry="loadCaseSets(false)"
         @toggle-folder="folder => { folder.open = !folder.open }"
         @select-set="requestSelectCaseSet"
         @context-menu="openCtxMenu"
@@ -109,7 +119,7 @@
                   :disabled="!canEditCases || !hasUnsavedChanges || savingCases"
                   title="快捷键 Ctrl/⌘ + S"
                   aria-label="保存用例修改"
-                  @click="persistCases"
+                  @click="persistCases()"
                 >
                   <span v-if="justSaved" class="saved-icon">✓</span>
                   {{ savingCases ? '保存中…' : justSaved ? '已保存' : '保存修改' }}
@@ -513,11 +523,12 @@
               <polyline points="10 9 9 9 8 9" />
             </svg>
           </div>
-          <h3>{{ pendingTaskId ? missingTaskTitle : '尚未选择或创建用例集' }}</h3>
-          <p v-if="pendingTaskId" class="empty-desc">{{ missingTaskDescription }}</p>
+          <h3>{{ pendingSetId ? missingSetTitle : pendingTaskId ? missingTaskTitle : '尚未选择或创建用例集' }}</h3>
+          <p v-if="pendingSetId" class="empty-desc">{{ missingSetDescription }}</p>
+          <p v-else-if="pendingTaskId" class="empty-desc">{{ missingTaskDescription }}</p>
           <p v-else class="empty-desc">您可以基于 PRD 或接口需求文档一键自动推导六大策略测试用例，或新建空集手动录入。</p>
           <div class="empty-buttons">
-            <button v-if="pendingTaskId" class="btn btn-compact btn-secondary btn-md" @click="loadCaseSets">刷新用例集</button>
+            <button v-if="pendingTaskId || pendingSetId" class="btn btn-compact btn-secondary btn-md" @click="loadCaseSets()">刷新用例集</button>
             <button class="btn btn-compact btn-primary btn-md primary-cta" @click="openAiGenDrawer">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
               PRD 用例推导向导
@@ -547,6 +558,9 @@
       :set-name="currentSet?.name"
       :case-set-status="currentSet?.status"
       :cases="cases"
+      :set-revision="loadedRevision"
+      :has-unsaved-changes="hasUnsavedChanges"
+      :busy="savingCases || loadingCases || confirmingSet"
       @restored="onReviewRestored"
     />
     <RequirementCoverageDrawer
@@ -579,6 +593,7 @@
       :current-set="currentSet"
       :saving-cases="savingCases"
       :save-conflict="saveConflict"
+      :uncertain-adoption="uncertainAdoption"
       :unread-text="unreadCandidateText"
       :dimension-labels="DIMENSION_LABELS"
       :has-clarification-marker="hasClarificationMarker"
@@ -592,6 +607,7 @@
       @run-compare="runAiCompare()"
       @run-generate="runAiGenerateCases()"
       @commit-candidates="commitAiCandidates"
+      @resolve-adoption="resolveAdoption"
     />
 
     <!-- 弹窗与抽屉组件 (全居中显示) -->
@@ -722,7 +738,10 @@ import CaseFolderTree from '../components/cases/CaseFolderTree.vue'
 import CaseGenerationWizard from '../components/cases/CaseGenerationWizard.vue'
 import CaseTableFooter from '../components/cases/CaseTableFooter.vue'
 import AgentGenerationScopePanel from '../components/cases/AgentGenerationScopePanel.vue'
+import PendingAdoptionRecovery from '../components/cases/PendingAdoptionRecovery.vue'
 import { getErrorMessage, getErrorStatus, getErrorFields } from '../utils/error'
+import { createRequestId } from '../utils/requestId'
+import { forgetAdoption, rememberAdoption } from '../utils/adoptionIntent'
 import { caseClassificationLabel, caseClassificationOptions, type CaseClassification } from '../utils/caseClassification'
 import { supplementSource, SUPPLEMENT_MAX_CASES, SUPPLEMENT_SOURCE_LIMIT } from '../utils/caseSupplement'
 
@@ -792,6 +811,30 @@ function setRecordsOpen(show: boolean) {
 watch(() => route.query.view, value => { recordsOpen.value = value === 'records' })
 
 const treeSearch = ref('')
+const directoryPage = ref(1)
+const treeRef = ref<InstanceType<typeof CaseFolderTree> | null>(null)
+let restoringDirectory = false
+const directoryPageSize = 50
+const directoryTotal = ref(0)
+const directoryLoading = ref(false)
+const directoryError = ref(false)
+const directoryPages = computed(() => Math.max(1, Math.ceil(directoryTotal.value / directoryPageSize)))
+let directorySearchTimer: ReturnType<typeof setTimeout> | undefined
+watch(treeSearch, () => {
+  if (restoringDirectory) return
+  directoryPage.value = 1
+  ++caseSetListRequest
+  directoryLoading.value = false
+  clearTimeout(directorySearchTimer)
+  directorySearchTimer = setTimeout(() => {
+    directoryPage.value = 1
+    void loadCaseSets(false)
+  }, 250)
+}, { flush: 'sync' })
+function changeDirectoryPage(delta: number) {
+  directoryPage.value = Math.min(directoryPages.value, Math.max(1, directoryPage.value + delta))
+  void loadCaseSets(false)
+}
 const gridSearch = ref('')
 const caseTreeCollapsed = ref(false)
 const expandCaseText = ref(false)
@@ -865,7 +908,21 @@ async function onCasesImported(setId: string) {
   await loadCaseSets()
   requestSelectCaseSet(setId)
 }
-const missingTaskStatus = ref<TaskStatus | 'missing' | 'unavailable' | null>(null)
+const missingSetStatus = ref<'loading' | 'missing' | 'forbidden' | 'unavailable' | null>(null)
+const pendingSetId = computed(() => typeof route.query.set_id === 'string' ? route.query.set_id : '')
+const missingSetTitle = computed(() => {
+  if (missingSetStatus.value === 'missing') return '用例集不存在'
+  if (missingSetStatus.value === 'forbidden') return '无权查看此用例集'
+  if (missingSetStatus.value === 'unavailable') return '暂时无法读取用例集'
+  return '正在读取用例集'
+})
+const missingSetDescription = computed(() => {
+  if (missingSetStatus.value === 'missing') return '请检查链接，或该用例集已被删除。'
+  if (missingSetStatus.value === 'forbidden') return '请联系管理员核对访问权限。'
+  if (missingSetStatus.value === 'unavailable') return '网络或服务暂不可用，请稍后重试。'
+  return '正在核对链接，请稍候。'
+})
+const missingTaskStatus = ref<TaskStatus | 'missing' | 'forbidden' | 'unavailable' | null>(null)
 const pendingTaskId = computed(() => {
   const taskId = route.query.task_id
   return typeof taskId === 'string' && !caseSets.value.some(s => s.task_id === taskId) ? taskId : ''
@@ -873,6 +930,7 @@ const pendingTaskId = computed(() => {
 const missingTaskTitle = computed(() => {
   if (missingTaskStatus.value === 'failed') return '测试用例生成失败'
   if (missingTaskStatus.value === 'cancelled') return '测试用例生成已取消'
+  if (missingTaskStatus.value === 'forbidden') return '无权查看此任务或用例集'
   if (missingTaskStatus.value === 'unavailable') return '暂时无法获取任务状态'
   if (missingTaskStatus.value === 'missing' || ['succeeded', 'awaiting_case_confirm'].includes(missingTaskStatus.value || '')) return '未找到关联用例集'
   return '测试用例生成中'
@@ -881,6 +939,7 @@ const missingTaskDescription = computed(() => {
   const id = pendingTaskId.value
   if (missingTaskStatus.value === 'failed') return `任务 ${id} 已失败，请打开生成记录查看原因或重新生成。`
   if (missingTaskStatus.value === 'cancelled') return `任务 ${id} 已取消，不会再生成用例集。`
+  if (missingTaskStatus.value === 'forbidden') return `无权读取任务 ${id} 或关联用例集，请联系管理员。`
   if (missingTaskStatus.value === 'unavailable') return `暂时无法读取任务 ${id}，请稍后刷新。`
   if (missingTaskStatus.value === 'missing') return `未找到任务 ${id}，请检查任务链接。`
   if (['succeeded', 'awaiting_case_confirm'].includes(missingTaskStatus.value || '')) return `任务 ${id} 没有可访问的用例集。`
@@ -1303,6 +1362,11 @@ async function selectCaseSet(id: string) {
 }
 
 function requestSelectCaseSet(id: string, after?: () => void) {
+  if (uncertainAdoption.value) {
+    aiGen.value.show = true
+    message.warning('保存结果暂未确认，请先核对保存结果')
+    return
+  }
   if (caseEdit.value.show) {
     message.warning('请先保存或关闭当前用例编辑窗口')
     return
@@ -1411,24 +1475,65 @@ function casePayload(c: ExtendedTestCase): TestCaseInput {
   }
 }
 
-/** 保存使用提交时快照；并发调用共享结果，迟到响应仅更新相同视图。 */
-async function persistCases(): Promise<boolean> {
+const uncertainAdoption = ref(false)
+let pendingAppend: { setId: string; version: number; expectedRevision: number; rows: ExtendedTestCase[];
+  snapshot: string; columns: string; sourceJobId: string; intentId: string } | null = null
+let pendingCreate: { payload: { name: string; cases: TestCaseInput[]; source_job_id?: string; save_intent_id: string };
+  batch: number; count: number; rehome: boolean } | null = null
+
+/** 保存使用提交时快照；未知的采纳结果仅允许先查回执再重放。 */
+async function persistCases(recover = false): Promise<boolean> {
   if (saveRequest) return saveRequest
+  if (uncertainAdoption.value && !recover) {
+    message.warning('保存结果暂未确认，请先在候选窗口核对保存结果')
+    return false
+  }
   const set = currentSet.value
   if (!set || set.status !== 'generated' || loadedSetId.value !== set.id || loadedRevision.value === null || loadingCases.value) return false
-  const version = loadVersion
-  const expectedRevision = loadedRevision.value
-  const rows = cases.value.slice()
+  if (recover && (!pendingAppend || pendingAppend.setId !== set.id)) return false
+  const version = pendingAppend?.version ?? loadVersion
+  const expectedRevision = pendingAppend?.expectedRevision ?? loadedRevision.value
+  const rows = pendingAppend?.rows ?? cases.value.slice()
   const submittedIds = new Set(rows.map(row => row.id))
-  const snapshot = JSON.stringify(rows.map(casePayload))
-  const columns = JSON.stringify(customCols.value)
-  const sourceJobId = aiGen.value.appliedToSetId === set.id && aiGen.value.appliedCaseIds.length > 0
+  const snapshot = pendingAppend?.snapshot ?? JSON.stringify(rows.map(casePayload))
+  const columns = pendingAppend?.columns ?? JSON.stringify(customCols.value)
+  const adopting = aiGen.value.appliedToSetId === set.id && aiGen.value.appliedCaseIds.length > 0
     && aiGen.value.appliedCaseIds.every(id => submittedIds.has(id)) ? aiGen.value.sourceJobId : ''
+  const sourceJobId = pendingAppend?.sourceJobId ?? adopting
+  if (!pendingAppend && aiGen.value.appliedToSetId === set.id && aiGen.value.appliedCaseIds.length > 0) {
+    pendingAppend = { setId: set.id, version, expectedRevision, rows, snapshot, columns, sourceJobId, intentId: createRequestId() }
+  }
+  const intentId = pendingAppend?.intentId
+  if (intentId && !recover) {
+    try { rememberAdoption({ id: intentId, operation: 'append' }) }
+    catch (err) { pendingAppend = null; message.error(getErrorMessage(err)); return false }
+  }
   saveConflict.value = false
   savingCases.value = true
   saveRequest = (async () => {
     try {
-      const saved = await api.cases.saveCases(set.id, JSON.parse(snapshot), expectedRevision, JSON.parse(columns), sourceJobId || undefined)
+      const saved = await api.cases.saveCases(set.id, JSON.parse(snapshot), expectedRevision, JSON.parse(columns), sourceJobId || undefined, intentId)
+      if (recover && intentId) {
+        // 重放的回执是当时的快照；其他人可能已继续修改或结束草稿。
+        let latest: CaseSet
+        try { latest = await api.cases.getSet(set.id) }
+        catch {
+          message.warning('已收到保存回执，但无法读取最新草稿，请稍后再核对')
+          return false
+        }
+        if (latest.revision !== saved.revision || latest.status !== 'generated') {
+          try { forgetAdoption(intentId) } catch (err) { message.warning(getErrorMessage(err)) }
+          pendingAppend = null
+          uncertainAdoption.value = false
+          saveConflict.value = true
+          hasUnsavedChanges.value = true
+          message.warning('本次采纳已保存，但草稿随后已更新或结束；本地内容已保留，请备份后刷新核对')
+          return false
+        }
+      }
+      if (intentId) try { forgetAdoption(intentId) } catch (err) { message.warning(getErrorMessage(err)) }
+      pendingAppend = null
+      uncertainAdoption.value = false
       set.revision = saved.revision
       set.column_schema = JSON.parse(columns)
       if (saved.checks) set.checks = saved.checks
@@ -1459,6 +1564,15 @@ async function persistCases(): Promise<boolean> {
       message.success(unchanged ? '已保存用例集修改' : '已保存提交版本，后续修改仍待保存')
       return unchanged
     } catch (err: unknown) {
+      const status = getErrorStatus(err)
+      if (pendingAppend && (!status || status === 408 || status >= 500)) {
+        uncertainAdoption.value = true
+        message.warning('保存结果暂未确认，请先核对保存结果')
+        return false
+      }
+      if (intentId) try { forgetAdoption(intentId) } catch (forgetError) { message.warning(getErrorMessage(forgetError)) }
+      pendingAppend = null
+      uncertainAdoption.value = false
       if (getErrorStatus(err) === 409) {
         if (version === loadVersion && activeSetId.value === set.id) {
           saveConflict.value = true
@@ -1597,48 +1711,86 @@ async function loadCases(setId: string) {
 }
 
 let caseSetListRequest = 0
-async function loadCaseSets() {
+async function loadCaseSets(refreshCurrent = true) {
   const request = ++caseSetListRequest
+  directoryLoading.value = true
+  directoryError.value = false
   missingTaskStatus.value = null
+  missingSetStatus.value = pendingSetId.value ? 'loading' : null
   try {
-    const list = await api.cases.listSets()
+    const response = await api.cases.listSets({ page: directoryPage.value, page_size: directoryPageSize, q: treeSearch.value.trim() || undefined })
     if (request !== caseSetListRequest) return
-    const activeDraft = hasUnsavedChanges.value ? caseSets.value.find(s => s.id === activeSetId.value) : undefined
-    if (activeDraft && !list.some(s => s.id === activeDraft.id)) {
-      list.unshift(activeDraft)
-      message.warning('当前草稿不在最新列表中；本地修改已保留，请核对后处理')
+    const list = response.items
+    directoryTotal.value = response.total
+    if (directoryPage.value > directoryPages.value) {
+      directoryPage.value = directoryPages.value
+      await loadCaseSets(refreshCurrent)
+      return
     }
-    caseSets.value = list
+    const entries = [...list]
+    const active = caseSets.value.find(s => s.id === activeSetId.value)
+    if (active && !entries.some(s => s.id === active.id)) entries.unshift(active)
+    caseSets.value = entries
     let root = folders.value.find(f => f.id === 'cases')
     if (!root) {
       root = { id: 'cases', name: '用例集目录', open: true, items: [] }
       folders.value = [root]
     }
     root.items = list
-    const requested = hasCaseSetQuery() ? requestedCaseSet(list) : undefined
+    let requested = hasCaseSetQuery() ? requestedCaseSet(entries) : undefined
+    const setId = route.query.set_id
+    if (!requested && typeof setId === 'string' && setId) {
+      try {
+        const detail = await api.cases.getSet(setId)
+        if (request !== caseSetListRequest || route.query.set_id !== setId) return
+        requested = detail
+        entries.unshift(detail)
+        missingSetStatus.value = null
+      } catch (err: unknown) {
+        if (request !== caseSetListRequest || route.query.set_id !== setId) return
+        const status = getErrorStatus(err)
+        missingSetStatus.value = status === 404 ? 'missing' : status === 403 ? 'forbidden' : 'unavailable'
+      }
+    }
+    const taskId = route.query.task_id
+    if (!requested && !setId && typeof taskId === 'string' && taskId) {
+      try {
+        const task = await api.tasks.get(taskId)
+        if (request !== caseSetListRequest || route.query.task_id !== taskId) return
+        missingTaskStatus.value = task.status || 'missing'
+        const linkedSetId = task.case_set_id || task.result?.case_set_id
+        if (linkedSetId) {
+          const detail = await api.cases.getSet(linkedSetId)
+          if (request !== caseSetListRequest || route.query.task_id !== taskId) return
+          // 任务与集合两端都需对应，避免陈旧结果指向别的集合。
+          if (detail.task_id === taskId) {
+            requested = detail
+            entries.unshift(detail)
+          } else missingTaskStatus.value = 'missing'
+        }
+      } catch (err: unknown) {
+        if (request !== caseSetListRequest || route.query.task_id !== taskId) return
+        const status = getErrorStatus(err)
+        missingTaskStatus.value = status === 404 ? 'missing' : status === 403 ? 'forbidden' : 'unavailable'
+      }
+    }
     if (hasCaseSetQuery() && !requested) {
       requestSelectCaseSet('')
-      const taskId = route.query.task_id
-      if (typeof taskId === 'string' && taskId) {
-        try {
-          const task = await api.tasks.get(taskId)
-          if (request === caseSetListRequest && route.query.task_id === taskId) missingTaskStatus.value = task.status || 'missing'
-        } catch (err: unknown) {
-          if (request === caseSetListRequest && route.query.task_id === taskId) missingTaskStatus.value = getErrorStatus(err) === 404 ? 'missing' : 'unavailable'
-        }
-      }
       return
     }
-    const selected = requested || list.find((s: CaseSet) => s.id === activeSetId.value) || list[0]
+    const selected = requested || entries.find((s: CaseSet) => s.id === activeSetId.value) || list[0]
     if (selected) {
       if (selected.id !== activeSetId.value) requestSelectCaseSet(selected.id)
-      else if (!hasUnsavedChanges.value) await selectCaseSet(selected.id)
+      else if (refreshCurrent && !hasUnsavedChanges.value) await selectCaseSet(selected.id)
     } else requestSelectCaseSet('')
   } catch (err: unknown) {
     if (request !== caseSetListRequest) return
-    if (!hasUnsavedChanges.value) caseSets.value = []
+    directoryError.value = true
     missingTaskStatus.value = 'unavailable'
+    if (pendingSetId.value) missingSetStatus.value = 'unavailable'
     message.error(getErrorMessage(err, '加载用例集失败'))
+  } finally {
+    if (request === caseSetListRequest) directoryLoading.value = false
   }
 }
 
@@ -2148,6 +2300,7 @@ function setCandidateScope(input: GenerationInputSnapshot | null, scope?: CaseGe
 
 /** 从记录查看结果时走原有草稿切换保护；不存在的集合不留下虚假入口。 */
 async function openRecordedSet(id: string) {
+  if (uncertainAdoption.value) { aiGen.value.show = true; message.warning('请先核对保存结果'); return }
   if (savingCases.value || loadingCases.value || confirmingSet.value || aiBusy.value || caseEdit.value.show) {
     message.warning('请先完成当前编辑或保存操作')
     return
@@ -2171,6 +2324,7 @@ async function openRecordedSet(id: string) {
 
 /** 恢复使用作业的真实需求快照，只进入原候选向导，不改当前草稿或历史质量证据。 */
 function resumeRecordedJob(job: CaseAiJobDetail) {
+  if (uncertainAdoption.value) { aiGen.value.show = true; message.warning('请先核对保存结果'); return }
   if (aiBusy.value || aiGen.value.sourceUploading || savingCases.value || caseEdit.value.show) {
     message.warning('请先完成当前候选操作或编辑')
     return
@@ -2655,9 +2809,59 @@ function finishCandidateRehome() {
   state.target = 'new'
 }
 
+/** 成功后才关闭候选；重复核对只定位同一草稿。 */
+function completeCandidateCreate(created: CaseSet, pending: NonNullable<typeof pendingCreate>) {
+  if (pending.rehome) finishCandidateRehome()
+  if (!caseSets.value.some(set => set.id === created.id)) caseSets.value.unshift(created)
+  const root = folders.value.find(folder => folder.id === 'cases')
+  if (root) root.items = caseSets.value
+  if (pending.batch === candidateVersion) {
+    aiGen.value.candidates = []
+    aiGen.value.sourceJobId = ''
+    aiGen.value.show = false
+  }
+  try { forgetAdoption(pending.payload.save_intent_id) } catch (err) { message.warning(getErrorMessage(err)) }
+  pendingCreate = null
+  uncertainAdoption.value = false
+  message.success(`已保存 ${pending.count} 条候选到新草稿「${created.name}」，审核后再确认入库`)
+  requestSelectCaseSet(created.id)
+}
+
+/** 404 仅说明回执暂不可见；使用原意图重发会等待或重放同一事务。 */
+async function resolveAdoption() {
+  if (!uncertainAdoption.value || aiGen.value.applying) return
+  const pending = pendingCreate || pendingAppend
+  if (!pending) return
+  aiGen.value.applying = true
+  try {
+    const intentId = pendingCreate?.payload.save_intent_id || pendingAppend!.intentId
+    let receipt: Awaited<ReturnType<typeof api.cases.getAdoptionIntent>> | null = null
+    try { receipt = await api.cases.getAdoptionIntent(intentId) }
+    catch (err: unknown) { if (getErrorStatus(err) !== 404) throw err }
+    if (pendingCreate) {
+      if (receipt && receipt.operation !== 'create') throw new Error('保存回执与当前操作不一致')
+      const created = receipt ? await api.cases.getSet(receipt.case_set_id)
+        : await api.cases.createSetFromCandidates(pendingCreate.payload)
+      completeCandidateCreate(created, pendingCreate)
+    } else if (pendingAppend) {
+      if (receipt && (receipt.operation !== 'append' || receipt.case_set_id !== pendingAppend.setId)) {
+        throw new Error('保存回执与当前草稿不一致')
+      }
+      if (await persistCases(true)) {
+        aiGen.value.show = false
+        message.success('已核对并恢复本次保存')
+      }
+    }
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '暂时无法核对保存结果，请稍后再试'))
+  } finally {
+    aiGen.value.applying = false
+  }
+}
+
 /** 新草稿原子创建，当前草稿采纳后保存；失败时保留候选以便核对与重试。 */
 async function commitAiCandidates() {
-  if (aiBusy.value) return
+  if (aiBusy.value || uncertainAdoption.value) return
   const selected = aiGen.value.candidates.filter(c => c.selected)
   if (!selected.length) return
   const batch = candidateVersion
@@ -2676,19 +2880,13 @@ async function commitAiCandidates() {
         }
         syncAppliedCandidateRows()
       }
-      const created = await api.cases.createSetFromCandidates({ name, cases: selected.map(candidatePayload),
-        ...(aiGen.value.sourceJobId ? { source_job_id: aiGen.value.sourceJobId } : {}) })
-      if (aiGen.value.rehomePending) finishCandidateRehome()
-      caseSets.value.unshift(created)
-      const root = folders.value.find(folder => folder.id === 'cases')
-      if (root) root.items = caseSets.value
-      if (batch === candidateVersion) {
-        aiGen.value.candidates = []
-        aiGen.value.sourceJobId = ''
-        aiGen.value.show = false
-      }
-      message.success(`已保存 ${selected.length} 条候选到新草稿「${name}」，审核后再确认入库`)
-      requestSelectCaseSet(created.id)
+      pendingCreate = { payload: { name, cases: selected.map(candidatePayload), save_intent_id: createRequestId(),
+        ...(aiGen.value.sourceJobId ? { source_job_id: aiGen.value.sourceJobId } : {}) },
+      batch, count: selected.length, rehome: aiGen.value.rehomePending }
+      try { rememberAdoption({ id: pendingCreate.payload.save_intent_id, operation: 'create' }) }
+      catch (err) { pendingCreate = null; message.error(getErrorMessage(err)); return }
+      const created = await api.cases.createSetFromCandidates(pendingCreate.payload)
+      completeCandidateCreate(created, pendingCreate)
       return
     }
     if (!canEditCases.value || !currentSet.value) {
@@ -2735,7 +2933,7 @@ async function commitAiCandidates() {
         message.info('候选已保存，后续本地修改仍待保存')
         return
       }
-      if (!saveConflict.value) message.warning('候选已保留在当前草稿，保存失败；可重试保存')
+      if (!saveConflict.value && !uncertainAdoption.value) message.warning('候选已保留在当前草稿，保存失败；可重试保存')
       return
     }
     aiGen.value.appliedToSetId = ''
@@ -2748,7 +2946,15 @@ async function commitAiCandidates() {
     }
     message.success(`已保存 ${selected.length} 条候选到当前草稿，审核后再确认入库`)
   } catch (err: unknown) {
-    message.error(getErrorMessage(err, '采纳候选失败，候选仍保留在审核列表'))
+    const status = getErrorStatus(err)
+    if (pendingCreate && (!status || status === 408 || status >= 500)) {
+      uncertainAdoption.value = true
+      message.warning('保存结果暂未确认，请先核对保存结果')
+    } else {
+      if (pendingCreate) try { forgetAdoption(pendingCreate.payload.save_intent_id) } catch (forgetError) { message.warning(getErrorMessage(forgetError)) }
+      pendingCreate = null
+      message.error(getErrorMessage(err, '采纳候选失败，候选仍保留在审核列表'))
+    }
   } finally {
     aiGen.value.applying = false
   }
@@ -2765,12 +2971,23 @@ function onGlobalKeydown(e: KeyboardEvent) {
 
 /** 浏览器刷新/关闭时提示未保存修改，避免整页刷新静默丢失编辑。 */
 function onBeforeUnload(event: BeforeUnloadEvent) {
-  if (!hasUnsavedChanges.value) return
+  if (!hasUnsavedChanges.value && !uncertainAdoption.value) return
   event.preventDefault()
   event.returnValue = ''
 }
 
 onBeforeRouteLeave(async () => {
+  // 筛选和滚动只保留在本条浏览器历史，返回时恢复；不会写入地址或账号设置。
+  try {
+    window.history.replaceState({ ...window.history.state, caseDirectory: {
+      search: treeSearch.value, page: directoryPage.value, scroll: treeRef.value?.getScrollTop() || 0,
+    } }, '')
+  } catch { /* 浏览器禁用历史写入时仍允许离开。 */ }
+  if (uncertainAdoption.value) {
+    aiGen.value.show = true
+    message.warning('保存结果暂未确认，请先核对保存结果')
+    return false
+  }
   if (!hasUnsavedChanges.value) return true
   if (savingCases.value) {
     message.warning('正在保存，请稍候再离开')
@@ -2796,13 +3013,24 @@ onBeforeRouteLeave(async () => {
 })
 
 onMounted(() => {
-  void loadCaseSets()
+  const saved = window.history.state?.caseDirectory
+  let scroll = 0
+  if (saved && typeof saved === 'object') {
+    restoringDirectory = true
+    if (typeof saved.search === 'string') treeSearch.value = saved.search
+    if (Number.isInteger(saved.page) && saved.page > 0 && saved.page <= 100000) directoryPage.value = saved.page
+    if (typeof saved.scroll === 'number' && Number.isFinite(saved.scroll)) scroll = Math.max(0, saved.scroll)
+    restoringDirectory = false
+  }
+  void loadCaseSets().then(() => nextTick(() => { treeRef.value?.setScrollTop(scroll) }))
   if (route.query.generate === '1') openAiGenDrawer()
   window.addEventListener('keydown', onGlobalKeydown)
   window.addEventListener('beforeunload', onBeforeUnload)
 })
 
 onUnmounted(() => {
+  clearTimeout(directorySearchTimer)
+  caseSetListRequest++
   loadVersion++
   supplementRun?.abort()
   window.removeEventListener('keydown', onGlobalKeydown)

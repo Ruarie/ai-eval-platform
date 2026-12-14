@@ -92,6 +92,7 @@
       </div>
 
       <div v-show="state.step === 2" class="drawer-body">
+        <p v-if="uncertainAdoption" class="candidate-notice check-warning" role="status">保存结果暂未确认。请先核对本次保存；核对前保留原候选和保存意图。</p>
         <!-- 候选阶段即展示自检与裁剪提示：不必保存入库后才发现缺项 -->
         <div v-if="state.checks.length || state.sourceTruncated || droppedTotal" class="candidate-notices" role="status" aria-live="polite">
           <p v-if="state.sourceTruncated" class="candidate-notice check-warning">
@@ -105,7 +106,7 @@
         <CaseGenerationGaps
           v-if="state.step === 2 && state.candidates.length"
           :scope="state.generationScope" :source-truncated="state.sourceTruncated" :unread-text="unreadText"
-          :disabled="state.applying || state.generating || state.comparing || state.coverageLoading || !!state.appliedToSetId"
+          :disabled="uncertainAdoption || state.applying || state.generating || state.comparing || state.coverageLoading || !!state.appliedToSetId"
           :busy="state.supplementing" :remaining="Math.max(0, 80 - state.candidates.length)" :reset-key="state.supplementReset"
           @supplement="text => emit('run-supplement', text)"
         />
@@ -119,7 +120,7 @@
             <button
               class="btn btn-compact btn-secondary btn-sm"
               type="button"
-              :disabled="state.coverageLoading || busy"
+              :disabled="uncertainAdoption || state.coverageLoading || busy"
               @click="emit('run-coverage-check')"
             >
               {{ state.coverageLoading ? '检查中…' : '检查需求覆盖' }}
@@ -145,23 +146,23 @@
         <div class="field">
           <label class="field-label">采纳目标</label>
           <div class="candidate-targets">
-            <label v-if="canEditCases && (!state.supplementSetId || state.supplementSetId === currentSet?.id)" class="candidate-target"><input v-model="state.target" type="radio" value="current" :disabled="busy || !!state.appliedToSetId" />追加到当前草稿「{{ currentSet?.name }}」</label>
-            <label class="candidate-target"><input v-model="state.target" type="radio" value="new" :disabled="busy || !!state.appliedToSetId" />新建草稿并保存候选</label>
+            <label v-if="canEditCases && (!state.supplementSetId || state.supplementSetId === currentSet?.id)" class="candidate-target"><input v-model="state.target" type="radio" value="current" :disabled="uncertainAdoption || busy || !!state.appliedToSetId" />追加到当前草稿「{{ currentSet?.name }}」</label>
+            <label class="candidate-target"><input v-model="state.target" type="radio" value="new" :disabled="uncertainAdoption || busy || !!state.appliedToSetId" />新建草稿并保存候选</label>
           </div>
-          <n-input v-if="state.target === 'new'" v-model:value="state.newSetName" :input-props="{ 'aria-label': '新草稿名称' }" placeholder="输入新草稿名称" />
+          <n-input v-if="state.target === 'new'" v-model:value="state.newSetName" :disabled="uncertainAdoption || state.applying" :input-props="{ 'aria-label': '新草稿名称' }" placeholder="输入新草稿名称" />
         </div>
         <div class="row-between mb8">
           <span class="bold" style="font-size: var(--font-size-md)">候选用例列表 (共 {{ state.candidates.length }} 条)</span>
-          <button class="link-btn" :disabled="state.applying || !!state.appliedToSetId" @click="emit('toggle-all-candidates')">全选 / 全不选</button>
+          <button class="link-btn" :disabled="uncertainAdoption || state.applying || !!state.appliedToSetId" @click="emit('toggle-all-candidates')">全选 / 全不选</button>
         </div>
         <div class="candidate-list custom-scroll">
           <article v-for="(cand, ci) in state.candidates" :key="ci" class="candidate-card">
             <div class="candidate-card-head">
-              <label><input v-model="cand.selected" type="checkbox" :disabled="state.applying || !!state.appliedToSetId" :aria-label="`采纳候选 ${ci + 1}`" />候选 {{ ci + 1 }}</label>
+              <label><input v-model="cand.selected" type="checkbox" :disabled="uncertainAdoption || state.applying || !!state.appliedToSetId" :aria-label="`采纳候选 ${ci + 1}`" />候选 {{ ci + 1 }}</label>
               <span v-if="candidateNeedsClarification(cand)" class="status-badge-amber">待澄清</span>
-              <button class="link-btn danger" :disabled="state.applying || !!state.appliedToSetId" @click="state.candidates.splice(ci, 1)">移除</button>
+              <button class="link-btn danger" :disabled="uncertainAdoption || state.applying || !!state.appliedToSetId" @click="state.candidates.splice(ci, 1)">移除</button>
             </div>
-            <fieldset class="candidate-fields" :disabled="state.applying || !!state.appliedToSetId">
+            <fieldset class="candidate-fields" :disabled="uncertainAdoption || state.applying || !!state.appliedToSetId">
               <div class="field"><label class="field-label">模块</label><n-input v-model:value="cand.module" :maxlength="100" :input-props="{ 'aria-label': `候选 ${ci + 1} 模块` }" /></div>
               <div class="field"><label class="field-label">子模块</label><n-input v-model:value="cand.submodule" :maxlength="100" :input-props="{ 'aria-label': `候选 ${ci + 1} 子模块` }" /></div>
               <div class="field candidate-wide"><label class="field-label">测试点描述</label><n-input v-model:value="cand.feature_point" type="textarea" :maxlength="100" :autosize="{ minRows: 2, maxRows: 4 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 测试点描述` }" /></div>
@@ -169,10 +170,10 @@
               <div class="field candidate-wide"><label class="field-label">前提条件</label><n-input v-model:value="cand.preconditions" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 前提条件` }" /></div>
               <div class="field candidate-wide"><label class="field-label">操作步骤（每行一步）</label><n-input v-model:value="cand.stepsText" type="textarea" :autosize="{ minRows: 3, maxRows: 8 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 操作步骤` }" /></div>
               <div class="field candidate-wide"><label class="field-label">预期结果</label><n-input v-model:value="cand.expected_result" type="textarea" :autosize="{ minRows: 2, maxRows: 5 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 预期结果` }" /></div>
-              <div class="field candidate-wide"><label class="field-label">用例分类</label><n-select v-model:value="cand.priority" :disabled="state.applying || !!state.appliedToSetId" :options="caseClassificationOptions(cand.priority)" :aria-label="`候选 ${ci + 1} 用例分类`" /></div>
+              <div class="field candidate-wide"><label class="field-label">用例分类</label><n-select v-model:value="cand.priority" :disabled="uncertainAdoption || state.applying || !!state.appliedToSetId" :options="caseClassificationOptions(cand.priority)" :aria-label="`候选 ${ci + 1} 用例分类`" /></div>
               <details class="case-advanced candidate-wide">
                 <summary>高级信息：测试策略</summary>
-                <div class="field"><label class="field-label">测试策略（用于生成配比与质量检查）</label><n-select v-model:value="cand.strategy" :disabled="state.applying || !!state.appliedToSetId" :options="strategies.map(s => ({ label: s, value: s }))" :aria-label="`候选 ${ci + 1} 策略`" /></div>
+                <div class="field"><label class="field-label">测试策略（用于生成配比与质量检查）</label><n-select v-model:value="cand.strategy" :disabled="uncertainAdoption || state.applying || !!state.appliedToSetId" :options="strategies.map(s => ({ label: s, value: s }))" :aria-label="`候选 ${ci + 1} 策略`" /></div>
               </details>
             </fieldset>
           </article>
@@ -181,15 +182,16 @@
 
       <template #footer>
         <div class="drawer-footer-row">
-          <n-button v-if="state.step === 2" :disabled="busy || !!state.appliedToSetId" @click="state.step = 1">← 返回调整 PRD</n-button>
+          <n-button v-if="state.step === 2" :disabled="uncertainAdoption || busy || !!state.appliedToSetId" @click="state.step = 1">← 返回调整 PRD</n-button>
           <span v-else></span>
           <div class="row" style="gap: 8px">
-            <n-button v-if="state.appliedToSetId && !state.applying" :disabled="savingCases" @click="emit('move-candidates-to-new-draft')">{{ state.rehomePending ? '返回当前草稿' : '改存新草稿' }}</n-button>
+            <n-button v-if="state.appliedToSetId && !state.applying" :disabled="savingCases || uncertainAdoption" @click="emit('move-candidates-to-new-draft')">{{ state.rehomePending ? '返回当前草稿' : '改存新草稿' }}</n-button>
             <n-button :disabled="state.applying || state.supplementing" @click="state.show = false">取消</n-button>
             <n-button v-if="state.step === 1" :loading="state.comparing" :disabled="state.sourceUploading || busy || !strategyWeightsValid || !canCompareModels" @click="emit('run-compare')">对比两个模型</n-button>
             <n-button v-if="state.step === 1" type="primary" :loading="state.generating" :disabled="state.sourceUploading || busy || !strategyWeightsValid" @click="emit('run-generate')">
               {{ state.generating ? '正在推导用例中…' : '推导候选用例 →' }}
             </n-button>
+            <n-button v-else-if="uncertainAdoption" type="primary" :loading="state.applying" @click="emit('resolve-adoption')">核对保存结果</n-button>
             <n-button v-else type="primary" :loading="state.applying" :disabled="selectedCount === 0 || busy || (!!state.appliedToSetId && !state.rehomePending && saveConflict)" @click="emit('commit-candidates')">
               {{ state.rehomePending ? `采纳并保存候选 (${selectedCount} 条)` : state.appliedToSetId ? (saveConflict ? '版本冲突，请先核对' : '重试保存候选') : `采纳并保存候选 (${selectedCount} 条)` }}
             </n-button>
@@ -292,6 +294,7 @@ const props = defineProps<{
   currentSet?: CaseSet
   savingCases: boolean
   saveConflict: boolean
+  uncertainAdoption: boolean
   unreadText: string
   dimensionLabels: Record<string, string>
   hasClarificationMarker: (value: string) => boolean
@@ -308,6 +311,7 @@ const emit = defineEmits<{
   (e: 'run-compare'): void
   (e: 'run-generate'): void
   (e: 'commit-candidates'): void
+  (e: 'resolve-adoption'): void
 }>()
 
 const sourceFileInput = ref<HTMLInputElement | null>(null)
