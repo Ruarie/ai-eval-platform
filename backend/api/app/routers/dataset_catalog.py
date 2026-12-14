@@ -139,6 +139,16 @@ def _release_metadata(release: DatasetCatalogRelease) -> dict[str, Any]:
     return metadata if isinstance(metadata, dict) else {}
 
 
+def _metadata_strings(metadata: dict[str, Any], key: str) -> list[str]:
+    """读取 metadata 中的字符串列表字段（scenarios、language）。
+
+    写入前已校验这两个字段是字符串列表；校验之前写入的历史数据可能不是列表，
+    读取端按空列表处理，避免带筛选条件的公开目录查询因此失败。
+    """
+    value = metadata.get(key, [])
+    return value if isinstance(value, list) else []
+
+
 def _release_out(release: DatasetCatalogRelease) -> dict[str, Any]:
     """返回 release 元数据；manifest 保持可审计但不含凭据字段。"""
     metadata = _release_metadata(release)
@@ -182,10 +192,18 @@ def _validate_release_payload(entry: DatasetCatalogEntry, body: CatalogReleaseIn
     artifacts = body.manifest.get("artifacts")
     if not isinstance(artifacts, list) or not artifacts:
         raise AppError(ErrorCode.VALIDATION, "manifest 必须包含 artifacts 制品清单")
+    metadata = body.manifest.get("metadata", {})
     # metadata 可省略，但提供时必须是对象：响应与公开目录按对象读取它，
     # 必须在写入之前拒绝，避免 release 已落库而响应失败。
-    if not isinstance(body.manifest.get("metadata", {}), dict):
+    if not isinstance(metadata, dict):
         raise AppError(ErrorCode.VALIDATION, "manifest.metadata 必须是对象")
+    for field in ("scenarios", "language"):
+        # 这两个字段可省略；提供时（包括显式 null）必须是字符串列表，
+        # 公开目录按列表读取并用它们筛选，不是列表会让带筛选条件的查询失败。
+        if field in metadata and not (
+            isinstance(metadata[field], list) and all(isinstance(item, str) for item in metadata[field])
+        ):
+            raise AppError(ErrorCode.VALIDATION, f"manifest.metadata.{field} 必须是字符串列表")
     allowed = set(entry.allowed_domains or [])
     for artifact in artifacts:
         if not isinstance(artifact, dict) or not isinstance(artifact.get("url"), str):
@@ -667,9 +685,11 @@ def list_catalog(
     items: dict[str, dict[str, Any]] = {}
     for release, entry in query.order_by(DatasetCatalogEntry.name.asc()).all():
         metadata = _release_metadata(release)
-        if scenario and scenario not in metadata.get("scenarios", []):
+        scenarios = _metadata_strings(metadata, "scenarios")
+        languages = _metadata_strings(metadata, "language")
+        if scenario and scenario not in scenarios:
             continue
-        if language and language not in metadata.get("language", []):
+        if language and language not in languages:
             continue
         if license_status and (release.license or {}).get("status") != license_status:
             continue
@@ -680,9 +700,9 @@ def list_catalog(
             {
                 "id": entry.id,
                 "name": entry.name,
-                "scenarios": metadata.get("scenarios", []),
+                "scenarios": scenarios,
                 "task_family": release.task_family,
-                "language": metadata.get("language", []),
+                "language": languages,
                 "license": release.license,
                 "license_status": (release.license or {}).get("status"),
                 "test_availability": metadata.get("test_availability"),

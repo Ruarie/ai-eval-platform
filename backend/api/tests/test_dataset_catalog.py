@@ -1645,3 +1645,73 @@ def test_publish_import_rejects_duplicated_row_ids(case):
     with case.factory() as db:
         assert db.query(DatasetVersionRow).count() == 1
         assert db.get(Dataset, "ds-1").row_count == 1
+
+
+# ==== 五、metadata 字段边界与按名称复用 ====
+# scenarios、language 不是列表，以及 NaN / Infinity 数值，同属「畸形数据落库后公开目录对全员 500」
+# 这一类问题：写入前拒绝，读取端对历史数据容错。
+
+def test_release_rejects_non_list_scenarios_or_language_without_writing(case):
+    """scenarios 或 language 提供时不是字符串列表，返回 400 + VALIDATION，不写入也不改写 release。"""
+    entry = case.create_entry()
+    release = case.create_release(entry["id"])
+    before_audit = case.audit_actions()
+    before_trail = case.review_trail()
+    well_formed = _release_body()["manifest"]
+    routes = (
+        ("POST", f"/api/dataset-catalog-entries/{entry['id']}/releases"),
+        ("PUT", f"/api/dataset-catalog-releases/{release['id']}"),
+    )
+    # 依次是：字符串而不是列表、显式 null、列表里有非字符串元素。
+    for field in ("scenarios", "language"):
+        for value in ("payment", None, ["payment", 1]):
+            malformed = {
+                **well_formed,
+                "metadata": {**well_formed["metadata"], field: value},
+            }
+            for method, path in routes:
+                response = case.client.request(method, path, json=_release_body(manifest=malformed))
+
+                body = _assert_unified_error(response, ErrorCode.VALIDATION)
+                assert field in body["message"], body
+    with case.factory() as db:
+        assert db.query(DatasetCatalogRelease).count() == 1
+        assert db.get(DatasetCatalogRelease, release["id"]).manifest == well_formed
+    assert case.audit_actions() == before_audit
+    assert case.review_trail() == before_trail
+
+    # 正常的字符串列表（含空列表）不受影响。
+    accepted = case.create_release(
+        entry["id"],
+        display_version="2027.01.01",
+        manifest={
+            **well_formed,
+            "metadata": {**well_formed["metadata"], "scenarios": [], "language": ["en", "zh"]},
+        },
+    )
+    assert accepted["status"] == "draft"
+
+
+def test_public_catalog_tolerates_existing_non_list_scenarios_or_language(case):
+    """库里已有的 scenarios 或 language 不是列表时，公开目录照常返回，带筛选条件也不再抛 TypeError。"""
+    entry, release = case.approved()
+    _corrupt_release_metadata(
+        case, release["id"], {"scenarios": 5, "language": "zh", "test_availability": "private"}
+    )
+
+    # 依赖这两个字段的筛选条件对畸形数据只是「不匹配」，不报错。
+    for params in ({"scenario": "payment"}, {"language": "zh"}, {"scenario": "5"}):
+        filtered = case.client.get("/api/dataset-catalog", params=params)
+        assert filtered.status_code == 200, filtered.text
+        assert filtered.json() == {"items": [], "total": 0}, params
+
+    # 不带筛选时这两个字段按空列表返回，其余字段照常。
+    response = case.client.get("/api/dataset-catalog")
+    assert response.status_code == 200, response.text
+    listing = response.json()
+    assert listing["total"] == 1
+    item = listing["items"][0]
+    assert (item["scenarios"], item["language"], item["test_availability"]) == ([], [], "private")
+    assert item["releases"] == [
+        {**release, "estimated_rows": None, "status": "approved", "approved_by": THIRD}
+    ]
