@@ -192,12 +192,13 @@ def _validate_release_payload(entry: DatasetCatalogEntry, body: CatalogReleaseIn
     artifacts = body.manifest.get("artifacts")
     if not isinstance(artifacts, list) or not artifacts:
         raise AppError(ErrorCode.VALIDATION, "manifest 必须包含 artifacts 制品清单")
+    # 对整个请求体试序列化，而不只看 manifest：license、filter_schema 等字段同样会落库并在响应里回显。
     try:
-        json.dumps(body.manifest, allow_nan=False)
+        json.dumps(body.model_dump(), allow_nan=False)
     except ValueError:
-        # NaN / Infinity 不是合法的 JSON 数值。宽松的客户端能把它们送进来，也能写入数据库，
-        # 但之后的响应无法序列化；必须在写入之前拒绝。
-        raise AppError(ErrorCode.VALIDATION, "manifest 含 NaN 或 Infinity，不是合法的 JSON 数值") from None
+        # 只把 NaN / Infinity 归一为入参错误：它们不是合法的 JSON 数值，宽松的客户端能把它们
+        # 送进请求体，落库后响应无法序列化。其它序列化问题（例如 TypeError）不在此处理。
+        raise AppError(ErrorCode.VALIDATION, "请求体含 NaN 或 Infinity，不是合法的 JSON 数值") from None
     metadata = body.manifest.get("metadata", {})
     # metadata 可省略，但提供时必须是对象：响应与公开目录按对象读取它，
     # 必须在写入之前拒绝，避免 release 已落库而响应失败。

@@ -1775,6 +1775,94 @@ def test_release_rejects_non_finite_numbers_in_manifest_without_writing(case):
     assert case.review_trail() == before_trail
 
 
+def test_release_rejects_non_finite_numbers_outside_manifest_without_writing(case):
+    """license、filter_schema 等请求体其它字段含 NaN 或 Infinity 时同样返回 400 + VALIDATION，合法内容不受影响。"""
+    entry = case.create_entry()
+    release = case.create_release(entry["id"])
+    routes = (
+        ("POST", f"/api/dataset-catalog-entries/{entry['id']}/releases"),
+        ("PUT", f"/api/dataset-catalog-releases/{release['id']}"),
+    )
+    artifact = _release_body()["manifest"]["artifacts"][0]
+    # 对照：嵌套对象、中文、大整数、布尔值、null、日期时间样式的字符串和小浮点数都是合法内容，
+    # 修订与登记都不应被误拒。
+    legal = _release_body(
+        display_version="2027.01.01",
+        manifest={
+            **_release_body()["manifest"],
+            "artifacts": [{**artifact, "size_bytes": 10**33}],
+            "metadata": {
+                **_release_body()["manifest"]["metadata"],
+                "published_at": "2026-12-14T10:00:00+08:00",
+                "nullable": None,
+                "enabled": True,
+                "ratio": 1.5e-7,
+                "nested": {"标签": {"深度": [1, "二", False, None]}},
+                "note": "中文与符号㊙ 🧪",
+            },
+        },
+        license={
+            "status": "allowed",
+            "name": "CC-BY-4.0",
+            "spdx": None,
+            "redistribution": True,
+            "upstream": {"contact": "维护组", "since": "2020-01"},
+        },
+        filter_schema={
+            "version": 1,
+            "fields": {
+                "difficulty": {
+                    "type": "string",
+                    "weight": 0.5,
+                    "options": ["简单", "困难"],
+                    "meta": {"deprecated": False, "limit": None},
+                }
+            },
+        },
+    )
+    legal_manifest = legal["manifest"]
+
+    revised = _send_json_text(case, "PUT", routes[1][1], legal)
+    assert revised.status_code == 200, revised.text
+    other_manifest = {**legal_manifest, "artifacts": [{**artifact, "sha256": "e" * 64}]}
+    accepted = _send_json_text(case, "POST", routes[0][1], {**legal, "manifest": other_manifest})
+    assert accepted.status_code == 201, accepted.text
+    with case.factory() as db:
+        stored = db.get(DatasetCatalogRelease, release["id"])
+        assert stored.manifest["artifacts"][0]["size_bytes"] == 10**33
+        assert stored.manifest["metadata"]["nested"] == {"标签": {"深度": [1, "二", False, None]}}
+        assert (stored.manifest["metadata"]["enabled"], stored.manifest["metadata"]["nullable"]) == (
+            True, None
+        )
+        assert stored.manifest["metadata"]["ratio"] == 1.5e-7
+        assert stored.license["upstream"] == {"contact": "维护组", "since": "2020-01"}
+        assert stored.filter_schema["fields"]["difficulty"]["weight"] == 0.5
+
+    before_audit = case.audit_actions()
+    before_trail = case.review_trail()
+    with case.factory() as db:
+        before_hash = db.get(DatasetCatalogRelease, release["id"]).manifest_hash
+    # NaN / Infinity 出现在 manifest 之外：license 里和 filter_schema 的深层嵌套里。
+    fresh_manifest = {**legal_manifest, "artifacts": [{**artifact, "sha256": "f" * 64}]}
+    for field, value in (
+        ("license", float("nan")),
+        ("license", float("-inf")),
+        ("filter_schema", float("inf")),
+        ("filter_schema", float("nan")),
+    ):
+        malformed = {**legal, "manifest": fresh_manifest, field: {**legal[field], "weight": value}}
+        for method, path in routes:
+            response = _send_json_text(case, method, path, malformed)
+
+            body = _assert_unified_error(response, ErrorCode.VALIDATION)
+            assert "NaN" in body["message"], body
+    with case.factory() as db:
+        assert db.query(DatasetCatalogRelease).count() == 2
+        assert db.get(DatasetCatalogRelease, release["id"]).manifest_hash == before_hash
+    assert case.audit_actions() == before_audit
+    assert case.review_trail() == before_trail
+
+
 # ---- 按名称复用导入作业的三个约定 ----
 # 只按名称导入时：匹配不限于提交人自己；folder_id 不参与匹配；原作业结束后重发仍带回原作业。
 
