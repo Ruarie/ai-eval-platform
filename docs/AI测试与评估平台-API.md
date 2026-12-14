@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — API 契约
 
+> V2.100（2026-12-14）：导入作业幂等口径与 `reused` 字段说明，不新增路径、字段或迁移。`POST /api/dataset-imports` 的完全相同的请求返回 202 并带回原作业（无论原作业是否已完成）；条件不同的新请求在目标数据集有未完成导入时返回 `CONCURRENCY`。只按 `target_name` 导入时，在全员的数据集里按名称精确匹配已有数据集，`folder_id` 不参与匹配。202 响应的 `reused` 是既有字段，本次补写说明。同时补充 release `metadata` 中 `scenarios`、`language` 的类型口径（提供时必须是字符串列表），登记或修订 release 的请求体含 NaN 或 Infinity 时返回 400 `VALIDATION`。
+
 > V2.99（2026-12-14）：`GET /api/users` 仍按 offset/limit 分页（默认 0/50，limit 最大 200），按创建时间和 ID 倒序稳定排序；响应和鉴权不变。
 
 > V2.98 目录与采纳保存（2026-12-14）：`GET /api/case-sets` 支持 `page`、`page_size`（1–500）与名称 `q`，按创建时间、ID 倒序稳定分页，`total` 为筛选后的总数；旧客户端不同时传两个分页参数时最多返回 500 条。集合与任务深链独立读取，未登录只回跳站内目标。质量看板的旧 `approved_*` 指当前状态为已通过的集合，包含直接入库，不能据此推算人工评审通过数。
@@ -18,8 +20,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V2.99 |
-| 本轮审查日期 | 2026-12-14（人工评审绑定正文修订） |
+| 文档版本 | V2.100 |
+| 本轮审查日期 | 2026-12-14（导入作业幂等口径、reused 字段说明与 release metadata 类型口径） |
 | 上一轮审查 | 2026-12-01（V2.75 同步调用模型接口与远程命令并发上限） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
 | 对应 PRD | V1.97（功能唯一权威） |
@@ -1183,7 +1185,7 @@ JSONL 或 CSV UTF-8；列 `question,reference,context?`；≤50MB、≤2 万行�
 - `POST /api/dataset-catalog-entries/{entry_id}/releases`、`PUT /api/dataset-catalog-releases/{release_id}`：登记固定 release draft。`manifest.artifacts[]` 的每项必须有无凭据 HTTPS `url` 和 SHA-256；`source_revision` 不得是 `main/master/latest`；同时提供 `license.status`、`allowed_splits`、`filter_schema:{version:1,fields:{...}}`、固定 `parser_id/parser_version`、`task_family` 和 `support_status`。标记为 `supported` 时，`parser_id` 必须已由 Worker 注册；`review_required` 与 `planned` 仍可登记待实现 parser，但不得批准为可导入。
 - `POST /api/dataset-catalog-releases/{id}/submit-review`、`/approve`、`/block`、`/resolve-block`：请求体为 `{note?}`（解除封禁还含 `decision:"approved"|"blocked"`）。批准与解除封禁不能由提报者完成；解除封禁还不能由原封禁者完成。
 
-`GET /api/dataset-catalog` **只**返回 `active` 来源下 `approved` release，绝不在请求时访问 Hugging Face、GitHub 或第三方站点。可选 query 为 `scenario,task_family,language,license_status,test_availability,support_status,q`。release 的 `metadata` 可提供 `scenarios,language,test_availability,estimated_rows`；响应同时返回 `license_status`、风险标签、允许 split、固定 parser 及 manifest 哈希。
+`GET /api/dataset-catalog` **只**返回 `active` 来源下 `approved` release，绝不在请求时访问 Hugging Face、GitHub 或第三方站点。可选 query 为 `scenario,task_family,language,license_status,test_availability,support_status,q`。release 的 `metadata` 可提供 `scenarios,language,test_availability,estimated_rows`，其中 `scenarios` 与 `language` 可以省略，提供时必须是字符串列表（空列表允许），显式的 `null` 不被接受，否则登记或修订 release 时返回 400 `VALIDATION`；响应同时返回 `license_status`、风险标签、允许 split、固定 parser 及 manifest 哈希。登记或修订 release 的请求体含 NaN 或 Infinity 时返回 400 `VALIDATION`。
 
 `POST /api/dataset-imports` 只接受已批准目录的 ID 与受限筛选，绝不接受任意 URL、Cookie、Header、Token、脚本或路径：
 
@@ -1199,7 +1201,7 @@ JSONL 或 CSV UTF-8；列 `question,reference,context?`；≤50MB、≤2 万行�
 }
 ```
 
-也可用 `target_dataset_id` 指向已有容器（若同时传 `target_name` 必须一致）。服务端校验 release/许可证/任务支持状态、split 和 filter schema，冻结 release manifest、来源允许域名、parser 版本与筛选条件，按 `manifest_hash + splits + filters + parser_version + dataset_id` 生成幂等指纹并返回 HTTP 202。目标数据集存在未完成导入时返回 `CONCURRENCY`。
+也可用 `target_dataset_id` 指向已有容器（若同时传 `target_name` 必须一致）。服务端校验 release/许可证/任务支持状态、split 和 filter schema，冻结 release manifest、来源允许域名、parser 版本与筛选条件，按 `manifest_hash + splits + filters + parser_version + dataset_id` 生成幂等指纹并返回 HTTP 202。条件不同的新请求在目标数据集有未完成导入时返回 `CONCURRENCY`；完全相同的请求返回 202 并带回原作业，沿用该作业的当前状态，不新建作业，原作业是否已完成都一样处理。只按 `target_name` 导入时，目标数据集此时还没有创建，不会触发 `CONCURRENCY`；条件不同的请求会新建一个数据集。只按 `target_name` 导入时，先在全员的数据集里按名称精确匹配已有数据集，不限于提报成员本人；匹配到的数据集上已有相同指纹的作业时带回原作业，否则才新建数据集。`folder_id` 不参与匹配：指定了另一个目录的同名同参数请求会带回原作业，不会在该目录下新建数据集。202 响应中的 `reused` 字段在返回已有作业时为 `true`，在新建作业时为 `false`。
 
 `DatasetImport` 不是评测 `Task`，不写确认卡或报告。状态为 `queued | downloading | validating | parsing | review_ready | failed | rejected | published`；`GET /api/dataset-imports/{id}` 返回 `id,dataset_id,status,stage,attempt,max_attempts,manifest_hash,staging_revision?,summary,error?,creator_id,reviewer_id`。`POST /api/dataset-imports/{id}/retry` 仅允许 `failed` 且错误码为 `UPSTREAM` 或 `TIMEOUT`、且未超过尝试上限的作业；`POST /api/dataset-imports/{id}/reject` 要求非提报成员拒绝 `review_ready` 作业。全程不新增 WS 事件。
 
@@ -5640,3 +5642,11 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 
 - `backend/api/app/routers/users.py`：相同创建时间时按 ID 倒序，避免同快照内分页顺序不确定。
 - `backend/api/tests/test_users_validation.py`：覆盖同时间成员跨页读取；不改变权限或响应字段。
+
+
+## V2.100 导入作业幂等口径、reused 字段说明与 release metadata 类型口径（2026-12-14）
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/routers/dataset_catalog.py`：`POST /api/dataset-imports` 先按幂等指纹带回原作业，再对条件不同的新请求检查未完成导入；只按名称导入时先按名称匹配已有数据集。release 的 `metadata.scenarios` 与 `language` 提供时必须是字符串列表，读取端对历史数据容错；请求体含 NaN 或 Infinity 时在任何写入之前返回 400 `VALIDATION`。指纹算法与响应字段不变。
+- `backend/api/tests/test_dataset_catalog.py`：重发带回原作业、按名称复用（不限提报成员、`folder_id` 不参与匹配、原作业结束后仍复用）、不新建同名数据集，以及 `scenarios`/`language` 非列表、NaN/Infinity 入参的回归。
