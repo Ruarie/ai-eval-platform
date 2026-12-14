@@ -946,3 +946,5 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 上述未发布说明为开发验收时的快照。用户随后要求提交、推送并部署；发布按功能分支 PR、当前提交检查、主干 CI、Deploy 和线上版本核验执行。集成最新主干拆分出的目录树与生成向导组件，保留目录分页、搜索、滚动恢复及采纳结果未知时的核对行为；同步修正登录返回路径校验的 lint 和旧浏览器测试定位。
 
 隔离 Linux 与 PostgreSQL 环境：API 全量 3156 passed / 16 skipped，Worker 全量 127 passed；迁移从空库升级、回退至 `f1a2b3c4d5e6` 再升级至 `8b70d6c1a9f2` 成功，迁移唯一 head 和 API/shared、Worker Ruff 通过。前端全站浏览器回归 494/494，单测 264/264，typecheck 与 build 通过，lint 0 error / 64 条存量 warning。真实脱敏试点与恢复演练尚未进行。
+
+主干 CI 的 Worker 作业随后暴露测试库名不匹配：并发评审测试要求 `test_` 前缀，而工作流设置为 `worker`。`.github/workflows/ci.yml` 将数据库、健康检查和连接地址统一为 `test_worker`，不放宽测试安全校验。隔离 PostgreSQL 同名库复跑 Worker 127/127；隔离 Linux 部署脚本测试 77 项（2 skipped）、Shell 语法及工作流配置一致性检查通过。修复仍需经过 PR、主干 CI、Deploy 和线上核验。
