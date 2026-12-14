@@ -11,7 +11,7 @@
 4. 缺陷回归：固定修复后的契约——畸形入参归一为 400 + VALIDATION、失败的请求不留下半成品数据、
    相同的导入请求带回原作业。
 
-前三部分只读现有实现；第四部分是已修复缺陷的回归。
+前三部分只读现有实现；第四、五部分是已修复缺陷与既定约定的回归。
 """
 
 from __future__ import annotations
@@ -1773,3 +1773,97 @@ def test_release_rejects_non_finite_numbers_in_manifest_without_writing(case):
         assert db.get(DatasetCatalogRelease, release["id"]).manifest == well_formed
     assert case.audit_actions() == before_audit
     assert case.review_trail() == before_trail
+
+
+# ---- 按名称复用导入作业的三个约定 ----
+# 只按名称导入时：匹配不限于提交人自己；folder_id 不参与匹配；原作业结束后重发仍带回原作业。
+
+def test_replaying_import_by_name_as_another_member_keeps_original_creator(case):
+    """另一名成员用相同的名称和条件重发时带回原作业；数据与审计不变，权限检查仍以原作业的真实创建人为准。"""
+    entry, release = case.approved()
+    case.login(MEMBER)
+    job = case.create_import(entry["id"], release["id"]).json()
+    before_audit = case.audit_actions()
+
+    case.login(THIRD)
+    replayed = case.create_import(entry["id"], release["id"])
+
+    assert replayed.status_code == 202, replayed.text
+    assert replayed.json()["reused"] is True, replayed.text
+    assert (replayed.json()["id"], replayed.json()["dataset_id"]) == (job["id"], job["dataset_id"])
+    with case.factory() as db:
+        assert db.query(Dataset).count() == 1
+        assert db.query(DatasetImport).count() == 1
+        assert db.get(DatasetImport, job["id"]).created_by == MEMBER
+        creates = db.query(AuditLog).filter(AuditLog.action == "dataset_import_create").all()
+        assert [row.user_id for row in creates] == [MEMBER]
+    assert case.audit_actions() == before_audit
+
+    # 重发的成员不是创建人，可以拒绝待审导入；创建人本人不能。
+    with case.factory.begin() as db:
+        stored = db.get(DatasetImport, job["id"])
+        stored.status = stored.stage = "review_ready"
+        stored.staging_revision = 1
+    path = f"/api/dataset-imports/{job['id']}/reject"
+    case.login(MEMBER)
+    _assert_unified_error(
+        case.client.post(path, json={"note": "自查"}), ErrorCode.VALIDATION
+    )
+    case.login(THIRD)
+    rejected = case.client.post(path, json={"note": "参考答案质量不足"})
+    assert rejected.status_code == 200, rejected.text
+    with case.factory() as db:
+        stored = db.get(DatasetImport, job["id"])
+        assert (stored.created_by, stored.reviewed_by, stored.status) == (MEMBER, THIRD, "rejected")
+
+
+def test_replaying_import_by_name_with_another_folder_reuses_original_job(case):
+    """指定另一个目录重发同名同参数的请求时带回原作业，不会在那个目录下新建数据集。"""
+    entry, release = case.approved()
+    with case.factory.begin() as db:
+        db.add(DatasetFolder(id="folder-source", name="导入目录"))
+        db.add(DatasetFolder(id="folder-other", name="另一个目录"))
+    case.login(MEMBER)
+    job = case.create_import(entry["id"], release["id"], folder_id="folder-source").json()
+    before_audit = case.audit_actions()
+
+    replayed = case.create_import(entry["id"], release["id"], folder_id="folder-other")
+
+    assert replayed.status_code == 202, replayed.text
+    assert replayed.json()["reused"] is True, replayed.text
+    assert (replayed.json()["id"], replayed.json()["dataset_id"]) == (job["id"], job["dataset_id"])
+    with case.factory() as db:
+        assert db.query(Dataset).count() == 1
+        assert db.get(Dataset, job["dataset_id"]).folder_id == "folder-source"
+        assert db.query(Dataset).filter(Dataset.folder_id == "folder-other").count() == 0
+        assert db.query(DatasetImport).count() == 1
+    assert case.audit_actions() == before_audit
+
+
+def test_replaying_import_by_name_after_job_finished_reuses_original_job(case):
+    """原作业已经结束（例如被拒绝）时，按名称重发仍然带回原作业，不新建数据集或作业。"""
+    entry, release = case.approved()
+    case.login(MEMBER)
+    job = case.create_import(entry["id"], release["id"]).json()
+    # 模拟复核人已经拒绝这次导入。
+    with case.factory.begin() as db:
+        stored = db.get(DatasetImport, job["id"])
+        stored.status = stored.stage = "rejected"
+        stored.reviewed_by = THIRD
+    before_audit = case.audit_actions()
+
+    replayed = case.create_import(entry["id"], release["id"])
+
+    assert replayed.status_code == 202, replayed.text
+    # 带回的是原作业当前的结局；时间字段在 SQLite 往返后时区表示可能不同，单独比较。
+    assert {key: value for key, value in replayed.json().items() if key != "created_at"} == {
+        **{key: value for key, value in job.items() if key != "created_at"},
+        "status": "rejected",
+        "stage": "rejected",
+        "reused": True,
+    }
+    with case.factory() as db:
+        assert db.query(Dataset).count() == 1
+        assert db.query(DatasetImport).count() == 1
+        assert db.get(DatasetImport, job["id"]).reviewed_by == THIRD
+    assert case.audit_actions() == before_audit
