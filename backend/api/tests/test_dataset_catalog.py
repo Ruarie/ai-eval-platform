@@ -1715,3 +1715,61 @@ def test_public_catalog_tolerates_existing_non_list_scenarios_or_language(case):
     assert item["releases"] == [
         {**release, "estimated_rows": None, "status": "approved", "approved_by": THIRD}
     ]
+
+
+def _send_json_text(case, method, path, payload):
+    """按宽松客户端的方式直接发出 JSON 文本。
+
+    测试客户端的 ``json=`` 参数在编码时就会拒绝 NaN 和 Infinity，这两个非标准数值
+    只能写成字面量放进请求体，才能到达服务端。
+    """
+    text = json.dumps(payload, ensure_ascii=False)
+    return case.client.request(
+        method, path, content=text.encode("utf-8"), headers={"Content-Type": "application/json"}
+    )
+
+
+def test_release_rejects_non_finite_numbers_in_manifest_without_writing(case):
+    """manifest 含 NaN 或 Infinity 时返回 400 + VALIDATION，不写入也不改写 release。"""
+    entry = case.create_entry()
+    release = case.create_release(entry["id"])
+    # 对照：同一发送通道里的合法 manifest 照常登记（换一份制品清单，避免与上面的 release 重复）。
+    valid = _release_body(
+        display_version="2027.01.01",
+        manifest={
+            **_release_body()["manifest"],
+            "artifacts": [{"url": "https://example.com/pay/test-v2.jsonl", "sha256": "c" * 64}],
+        },
+    )
+    assert _send_json_text(
+        case, "POST", f"/api/dataset-catalog-entries/{entry['id']}/releases", valid
+    ).status_code == 201
+    before_audit = case.audit_actions()
+    before_trail = case.review_trail()
+
+    well_formed = _release_body()["manifest"]
+    # 非标准数值可以出现在 metadata 里，也可以出现在制品的扩展字段里。
+    malformed_manifests = [
+        {**well_formed, "metadata": {**well_formed["metadata"], "estimated_rows": value}}
+        for value in (float("nan"), float("inf"), float("-inf"))
+    ]
+    malformed_manifests.append(
+        {
+            **well_formed,
+            "artifacts": [{**well_formed["artifacts"][0], "size_bytes": float("nan")}],
+        }
+    )
+    for malformed in malformed_manifests:
+        for method, path in (
+            ("POST", f"/api/dataset-catalog-entries/{entry['id']}/releases"),
+            ("PUT", f"/api/dataset-catalog-releases/{release['id']}"),
+        ):
+            response = _send_json_text(case, method, path, _release_body(manifest=malformed))
+
+            body = _assert_unified_error(response, ErrorCode.VALIDATION)
+            assert "NaN" in body["message"], body
+    with case.factory() as db:
+        assert db.query(DatasetCatalogRelease).count() == 2
+        assert db.get(DatasetCatalogRelease, release["id"]).manifest == well_formed
+    assert case.audit_actions() == before_audit
+    assert case.review_trail() == before_trail
