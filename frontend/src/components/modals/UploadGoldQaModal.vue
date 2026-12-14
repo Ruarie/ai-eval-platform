@@ -177,11 +177,6 @@ onBeforeUnmount(() => { epoch += 1; confirmation?.destroy() })
 .gold-upload-modal :deep(.n-button), .gold-upload-modal :deep(.n-input), .gold-upload-modal :deep(.n-upload) { font-size: var(--font-size-base); }
 .gold-upload-help { color: var(--text-secondary); overflow-wrap: anywhere; }
 .gold-upload-error { color: var(--danger); overflow-wrap: anywhere; margin: 0; }
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 .field-label {
   font-size: var(--font-size-md);
   font-weight: 500;

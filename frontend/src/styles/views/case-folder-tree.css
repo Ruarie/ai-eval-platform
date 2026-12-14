@@ -11,18 +11,6 @@
 }
 
 /* 侧边栏操作按钮：与 cases.css 工作台按钮保持同一套 scoped 定义，保证拆分前后外观一致 */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-size: var(--font-size-md);
-  font-weight: 500;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.12s ease;
-  white-space: nowrap;
-}
 .btn-xs {
   min-height: 24px;
   padding: 2px 7px;

@@ -159,11 +159,6 @@ async function handleUpload() {
   flex-direction: column;
   gap: 12px;
 }
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 .field-label {
   font-size: var(--font-size-md);
   font-weight: 500;

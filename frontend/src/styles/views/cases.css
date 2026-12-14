@@ -226,22 +226,6 @@
 }
 
 /* 按钮通用 */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-size: var(--font-size-md);
-  font-weight: 500;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.12s ease;
-  white-space: nowrap;
-}
-.btn-md {
-  min-height: 30px;
-  padding: 4px 12px;
-}
 .btn-sm {
   min-height: 26px;
   padding: 3px 10px;
