@@ -8,6 +8,7 @@ import { describeFieldErrors, GENERIC_VALIDATION_MESSAGE } from './fieldErrors.t
 import { kbCatalog, kbChunks, kbDocuments, kbGoldQas, kbGraph, kbQueryResult } from '../utils/kbWorkbench.ts'
 import { createCasesMock } from './mock/cases.ts'
 import { createDatasetsMock } from './mock/datasets.ts'
+import { createKbMock } from './mock/kb.ts'
 import {
   clearAllSshPasswords,
   purgeLegacySshPasswordStorage,
@@ -287,6 +288,13 @@ const casesMock = createCasesMock({ store: mockStore, ApiError })
 
 /** datasets 的 mock 实现实例；依赖与 cases 同理通过参数传入。 */
 const datasetsMock = createDatasetsMock({
+  store: mockStore,
+  ApiError,
+  readUser: () => { try { return localStorage.getItem('ae_user') } catch { return null } },
+})
+
+/** kb 的 mock 实现实例；依赖与 cases 同理通过参数传入。 */
+const kbMock = createKbMock({
   store: mockStore,
   ApiError,
   readUser: () => { try { return localStorage.getItem('ae_user') } catch { return null } },
@@ -1502,70 +1510,36 @@ export const api = {
   // 8. 知识库与 RAG
   kb: {
     async list(signal?: AbortSignal): Promise<KnowledgeBase[]> {
-      if (getDataMode() === 'mock') return kbCatalog(mockStore.kbs)
+      if (getDataMode() === 'mock') return kbMock.list()
       const { data } = await http.get('/api/kb', { signal })
       return kbCatalog(data)
     },
     async get(id: string): Promise<KnowledgeBase> {
-      if (getDataMode() === 'mock') {
-        const kb = mockStore.kbs.find((x) => x.id === id)
-        if (!kb) throw new ApiError('知识库不存在', ErrorCode.NOT_FOUND, 404)
-        return kb
-      }
+      if (getDataMode() === 'mock') return kbMock.get(id)
       const { data } = await http.get(`/api/kb/${id}`)
       return data
     },
     async create(payload: { name: string; kind: 'lightrag' | 'external_chat'; profile_id?: string }): Promise<KnowledgeBase> {
-      if (getDataMode() === 'mock') {
-        const kb: KnowledgeBase = {
-          id: 'kb-' + Date.now(),
-          name: payload.name,
-          kind: payload.kind,
-          doc_count: payload.kind === 'lightrag' ? 0 : null,
-          is_core: false,
-          owner: localStorage.getItem('ae_user') || 'admin',
-          profile_id: payload.profile_id,
-          created_at: new Date().toISOString(),
-        }
-        mockStore.kbs.unshift(kb)
-        return kb
-      }
+      if (getDataMode() === 'mock') return kbMock.create(payload)
       const { data } = await http.post('/api/kb', payload)
       return data
     },
     async update(id: string, payload: Partial<KnowledgeBase>): Promise<KnowledgeBase> {
-      if (getDataMode() === 'mock') {
-        const idx = mockStore.kbs.findIndex((x) => x.id === id)
-        if (idx >= 0) mockStore.kbs[idx] = { ...mockStore.kbs[idx], ...payload }
-        return mockStore.kbs[idx]
-      }
+      if (getDataMode() === 'mock') return kbMock.update(id, payload)
       const { data } = await http.put(`/api/kb/${id}`, payload)
       return data
     },
     async delete(id: string): Promise<void> {
-      if (getDataMode() === 'mock') {
-        mockStore.kbs = mockStore.kbs.filter((x) => x.id !== id)
-        return
-      }
+      if (getDataMode() === 'mock') return kbMock.delete(id)
       await http.delete(`/api/kb/${id}`)
     },
     async listDocs(id: string, signal?: AbortSignal): Promise<KbDocument[]> {
-      if (getDataMode() === 'mock') return kbDocuments(mockStore.kbDocs)
+      if (getDataMode() === 'mock') return kbMock.listDocs(id)
       const { data } = await http.get(`/api/kb/${id}/documents`, { signal })
       return kbDocuments(data)
     },
     async uploadDoc(id: string, file: File): Promise<KbDocument> {
-      if (getDataMode() === 'mock') {
-        const doc: KbDocument = {
-          doc_id: 'd-' + Date.now(),
-          filename: file.name,
-          status: 'indexed',
-          size: (file.size / 1024).toFixed(1) + ' KB',
-          created_at: new Date().toISOString(),
-        }
-        mockStore.kbDocs.push(doc)
-        return doc
-      }
+      if (getDataMode() === 'mock') return kbMock.uploadDoc(id, file)
       const formData = new FormData()
       formData.append('file', file)
       const { data } = await http.post(`/api/kb/${id}/documents`, formData, {
@@ -1574,63 +1548,23 @@ export const api = {
       return kbDocuments([data])[0]
     },
     async deleteDoc(id: string, docId: string): Promise<void> {
-      if (getDataMode() === 'mock') {
-        mockStore.kbDocs = mockStore.kbDocs.filter((x) => x.doc_id !== docId)
-        return
-      }
+      if (getDataMode() === 'mock') return kbMock.deleteDoc(id, docId)
       await http.delete(`/api/kb/${id}/documents/${docId}`)
     },
     // 读取服务端按当前切块参数生成的预览，浏览器不自行伪造切块文本。
     async getDocChunks(id: string, docId: string, params: { chunk_size: number; overlap: number }, signal?: AbortSignal): Promise<KbChunk[]> {
-      if (getDataMode() === 'mock') {
-        const count = params.chunk_size === 256 ? 14 : params.chunk_size === 1024 ? 4 : 8
-        return Array.from({ length: count }, (_, index) => ({
-          chunk_id: `${docId}#c${String(index + 1).padStart(2, '0')}`,
-          doc_id: docId,
-          tokens: Math.round(params.chunk_size * (0.75 + ((index * 37) % 25) / 100)),
-          text: `第 ${index + 1} 个服务端切块预览。`,
-        }))
-      }
+      if (getDataMode() === 'mock') return kbMock.getDocChunks(id, docId, params)
       const { data } = await http.get(`/api/kb/${id}/documents/${docId}/chunks`, { params, signal })
       return kbChunks(data)
     },
     async query(id: string, queryPayload: { query: string; mode?: string; k?: number }, signal?: AbortSignal): Promise<KbQueryResult> {
-      if (getDataMode() === 'mock') {
-        return kbQueryResult({
-          query: queryPayload.query,
-          mode: queryPayload.mode || 'hybrid',
-          items: [
-            { chunk_id: 'd-01#c03', doc_name: 'product-manual.pdf', text: 'AI 测试与评估平台产品手册第一章：评测引擎与两类协议调度规范...', similarity: 0.89, hit: true },
-            { chunk_id: 'd-02#c11', doc_name: 'faq-2026.md', text: 'FAQ 常见问题第 12 条：关于黄金 QA 集制作及 Hit Rate 指标定义...', similarity: 0.82, hit: false },
-          ],
-          // 重排后最终序，供「重排对比」右列渲染排名位移。
-          reranked_ids: ['d-01#c03', 'd-01#c01', 'd-02#c01', 'd-01#c05', 'd-03#c02'],
-          metrics: { hit_rate: 0.8, mrr: 0.74, recall: 0.85, contain: 0.83 },
-          engine: 'lightrag', degraded: false, answer: null,
-          evaluation: { match: 'none', expected_doc_ids: [] },
-        })
-      }
+      if (getDataMode() === 'mock') return kbMock.query(id, queryPayload)
       const { data } = await http.post(`/api/kb/${id}/query`, queryPayload, { signal })
       return kbQueryResult(data)
     },
     // 读取实体关系子图；后端按知识库过滤，空数组表示尚未抽出实体。
     async getGraph(id: string, limit = 150, signal?: AbortSignal): Promise<KbGraph> {
-      if (getDataMode() === 'mock') {
-        return {
-          kb_id: id,
-          nodes: [
-            { id: '退款', entity_type: '业务', description: '退款业务对象，覆盖申请到入账', degree: 2, doc_ids: ['d-01'] },
-            { id: '到账', entity_type: '流程', description: '退款到账时长 1-3 个工作日', degree: 2, doc_ids: ['d-01'] },
-            { id: '订单页', entity_type: '界面', description: '退款进度查询入口', degree: 1, doc_ids: ['d-02'] },
-          ],
-          edges: [
-            { source: '退款', target: '到账', description: '退款 1-3 个工作日到账', weight: 1 },
-            { source: '退款', target: '订单页', description: '退款进度可在订单页查询', weight: 0.8 },
-          ],
-          truncated: false,
-          engine: 'lightrag',
-        }
-      }
+      if (getDataMode() === 'mock') return kbMock.getGraph(id)
       const { data } = await http.get(`/api/kb/${id}/graph`, { params: { limit }, signal })
       return kbGraph(data, id)
     },
@@ -1639,24 +1573,12 @@ export const api = {
       return data
     },
     async getGoldQA(id: string, signal?: AbortSignal): Promise<GoldQA[]> {
-      if (getDataMode() === 'mock') return kbGoldQas(mockStore.goldQAs.filter((x) => x.kb_id === id), id)
+      if (getDataMode() === 'mock') return kbMock.getGoldQA(id)
       const { data } = await http.get(`/api/kb/${id}/gold-qa`, { signal })
       return kbGoldQas(data, id)
     },
     async uploadGoldQA(id: string, file: File, name: string): Promise<GoldQA> {
-      if (getDataMode() === 'mock') {
-        const qa: GoldQA = {
-          id: 'gq-' + Date.now(),
-          kb_id: id,
-          name: name || 'qa-upload',
-          version: 1,
-          row_count: 20,
-          owner: localStorage.getItem('ae_user') || 'admin',
-          created_at: new Date().toISOString(),
-        }
-        mockStore.goldQAs.push(qa)
-        return qa
-      }
+      if (getDataMode() === 'mock') return kbMock.uploadGoldQA(id, file, name)
       const formData = new FormData()
       formData.append('file', file)
       formData.append('name', name)
