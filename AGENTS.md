@@ -506,6 +506,9 @@ except AppError as exc:
 2. **通信与重连**：API 使用相对路径 `/api/*`；WS 使用相对路径 `/ws/agent?ticket=${ticket}`，支持断线按 `last_event_id` 自动补发事件流。关闭码 `4401` 重新领票，`4404` 视为会话不存在。
 3. **确认卡默认值** 与 API.md §5 / PRD 5.2.2 同一份，禁止前端另备 sample_size=20 等第二套默认；后端侧默认值唯一来源在 `backend/api/app/agent/defaults.py`，前后端各存一份，改默认值必须双端同步（H2 批次 2 起混合引擎开启时 Workflow W5 恢复确认卡产出，默认关闭时不产出；双端同步约定持续有效）。
 4. ContextMeter 只读 `GET /api/sessions/{id}/messages` 的 `context_meter`；骨架化后斜杠命令已整体移除，前端不再请求 `/api/slash-commands`。
+5. **改页面前先查公共件**：`components/common/` 已有 `StatusBadge`（任务状态徽章）、`EmptyState`（图标+标题+描述+操作槽的空态）、`KindTag`（任务类型标签）、`ProviderLogo`（供应商图标）。需要同类表现时优先复用，不要在页面里另写一套。注意各页面自建的状态徽章语义不同（用例集用 `confirmed/cancelled/generated`，任务用 `queued/running/succeeded`），不属同一套，不得为「统一」而强行合并。
+6. **纯数据转换放 `utils/`**：不依赖 Vue 响应式的字段映射、归一化与判定（如 `utils/caseModel.ts`）抽成独立模块并配 `node:test` 单测，页面只保留状态与副作用。跨组件共享的类放 `styles/components/`，不要写在组件文件的非 scoped `<style>` 块里。
+7. **被测模块的运行时相对导入带 `.ts` 扩展名**：单测加载器只转译 `.ts`、不解析无扩展名导入，缺扩展名会让该模块无法被单测加载。
 
 ---
 
