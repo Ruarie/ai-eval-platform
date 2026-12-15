@@ -6,6 +6,7 @@ import { safeLoginReturn } from '../utils/loginReturn.ts'
 import axios from 'axios'
 import { describeFieldErrors, GENERIC_VALIDATION_MESSAGE } from './fieldErrors.ts'
 import { kbCatalog, kbChunks, kbDocuments, kbGoldQas, kbGraph, kbQueryResult } from '../utils/kbWorkbench.ts'
+import { createCasesMock } from './mock/cases.ts'
 import {
   clearAllSshPasswords,
   purgeLegacySshPasswordStorage,
@@ -273,6 +274,15 @@ const mockStore = {
     } as AgentSession,
   ],
 }
+
+/**
+ * cases 的 mock 实现实例。
+ *
+ * 依赖通过参数传入（mockStore 与 ApiError）而非直接 import，避免与本模块形成
+ * 循环依赖。生产构建时 `__MOCK_ENABLED__` 为 false，所有 mock 分支被静态剔除，
+ * 本实例随之不进入产物。
+ */
+const casesMock = createCasesMock({ store: mockStore, ApiError })
 
 /**
  * 获取报告详情。默认返回 JSON 对象；传 fmt='md' 时走服务端导出（GET /api/reports/{id}?fmt=md），
@@ -1035,22 +1045,7 @@ export const api = {
   cases: {
     /** 统一记录由服务端筛选、排序和分页，实时失败不回退演示数据。 */
     async generationRecords(params: { kind?: string; status?: string; q?: string; offset?: number; limit?: number } = {}): Promise<{ items: GenerationRecord[]; total: number }> {
-      if (getDataMode() === 'mock') {
-        const rows: GenerationRecord[] = mockStore.tasks.filter(task => task.kind === 'testcase').map<GenerationRecord>(task => ({
-          id: task.id, source: 'task', kind: 'generate', status: task.status,
-          created_at: task.created_at, started_at: null, finished_at: null,
-          creator_id: task.creator_id || task.created_by || '', creator_name: task.creator_name || task.creator || null,
-          case_set_id: mockStore.caseSets.find(set => set.task_id === task.id)?.id || null,
-          case_set_name: mockStore.caseSets.find(set => set.task_id === task.id)?.name || null,
-          case_set_status: mockStore.caseSets.find(set => set.task_id === task.id)?.status || null,
-          progress: task.progress || null,
-          error: task.status === 'failed' ? { code: task.result?.error_code || 'INTERNAL', message: task.result?.error_message || '示例生成失败' } : null,
-          can_cancel: false, can_retry: false, has_result: mockStore.caseSets.some(set => set.task_id === task.id),
-        })).filter(row => (!params.kind || row.kind === params.kind) && (!params.status || row.status === params.status)
-          && (!params.q || `${row.id} ${row.creator_name || ''} ${row.case_set_name || ''}`.toLowerCase().includes(params.q.toLowerCase())))
-          .sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id))
-        return { items: rows.slice(params.offset || 0, (params.offset || 0) + (params.limit || 50)), total: rows.length }
-      }
+      if (getDataMode() === 'mock') return casesMock.generationRecords(params)
       const { data } = await http.get('/api/case-sets/generation-records', { params })
       return data
     },
@@ -1065,115 +1060,50 @@ export const api = {
       return data
     },
     async listSets(params: { page: number; page_size: number; q?: string }): Promise<{ items: CaseSet[]; total: number }> {
-      if (getDataMode() === 'mock') {
-        const q = (params.q || '').toLowerCase()
-        const rows = mockStore.caseSets.filter(set => set.name.toLowerCase().includes(q))
-        const start = (params.page - 1) * params.page_size
-        return { items: rows.slice(start, start + params.page_size), total: rows.length }
-      }
+      if (getDataMode() === 'mock') return casesMock.listSets(params)
       const { data } = await http.get('/api/case-sets', { params })
       const items: CaseSet[] = Array.isArray(data) ? data : data.items || []
       return { items, total: typeof data.total === 'number' ? data.total : items.length }
     },
     async getSet(id: string): Promise<CaseSet> {
-      if (getDataMode() === 'mock') {
-        const cs = mockStore.caseSets.find((x) => x.id === id)
-        if (!cs) throw new ApiError('用例集不存在', ErrorCode.NOT_FOUND, 404)
-        return { ...cs, cases: mockStore.cases }
-      }
+      if (getDataMode() === 'mock') return casesMock.getSet(id)
       const { data } = await http.get(`/api/case-sets/${encodeURIComponent(id)}`)
       return data
     },
     // 创建空用例集后仍需保存具体用例，避免把生成候选误当成已入库。
     async createSet(payload: { name: string; folder_id?: string | null }): Promise<CaseSet> {
-      if (getDataMode() === 'mock') {
-        const item: CaseSet = {
-          id: 'cs-' + Date.now(),
-          task_id: '',
-          name: payload.name,
-          status: 'generated',
-          revision: 0,
-          generated_count: 0,
-          confirmed_count: 0,
-          folder_id: payload.folder_id || null,
-          expires_in_h: 72,
-          checks: [],
-          cases: [],
-          created_at: new Date().toISOString(),
-        }
-        mockStore.caseSets.unshift(item)
-        return item
-      }
+      if (getDataMode() === 'mock') return casesMock.createSet(payload)
       const { data } = await http.post('/api/case-sets', payload)
       return data
     },
     /** 将已审核候选一次性保存为草稿；创建失败时服务端不留下空用例集。 */
     async createSetFromCandidates(payload: { name: string; folder_id?: string | null; cases: TestCaseInput[]; source_job_id?: string; save_intent_id?: string }): Promise<CaseSet & { cases: TestCase[] }> {
-      if (getDataMode() === 'mock') {
-        const created = await this.createSet({ name: payload.name, folder_id: payload.folder_id })
-        const cases = payload.cases.map((item, index) => ({ ...item, id: `c-${Date.now()}-${index}` })) as TestCase[]
-        mockStore.cases = cases
-        created.revision = 1
-        created.generated_count = cases.length
-        created.cases = cases
-        return { ...created, cases }
-      }
+      if (getDataMode() === 'mock') return casesMock.createSetFromCandidates(payload)
       const { data } = await http.post('/api/case-sets/from-candidates', payload)
       return data
     },
     /** 查本人已提交回执；404 可能是请求仍在处理，不能视为已失败。 */
     async getAdoptionIntent(id: string): Promise<{ operation: 'create' | 'append'; case_set_id: string }> {
-      if (getDataMode() === 'mock') throw new ApiError('未找到保存回执', ErrorCode.NOT_FOUND, 404)
+      if (getDataMode() === 'mock') return casesMock.getAdoptionIntent()
       const { data } = await http.get(`/api/case-sets/adoption-intents/${encodeURIComponent(id)}`)
       return data
     },
     // 契约 PUT /api/case-sets/{id}：更新名称 / 目录归属 / 自定义列 column_schema；
     // 已确认用例集的非法修改由后端返回 VALIDATION，前端不做伪造成功。
     async updateSet(id: string, payload: { name?: string; folder_id?: string | null; column_schema?: Array<{ key: string; name: string; type?: string; sort_order?: number }>; expected_revision?: number }): Promise<CaseSet> {
-      if (getDataMode() === 'mock') {
-        const cs = mockStore.caseSets.find((x) => x.id === id)
-        if (!cs) throw new ApiError('用例集不存在', ErrorCode.NOT_FOUND, 404)
-        if (payload.name) cs.name = payload.name
-        if (payload.folder_id !== undefined) cs.folder_id = payload.folder_id
-        if (payload.column_schema) (cs as CaseSet & Record<string, unknown>).column_schema = payload.column_schema
-        return cs
-      }
+      if (getDataMode() === 'mock') return casesMock.updateSet(id, payload)
       const { data } = await http.put(`/api/case-sets/${id}`, payload)
       return data
     },
     // 批量保存用例编辑结果，后端负责已确认用例集的不可编辑校验。
     async saveCases(id: string, cases: TestCaseInput[], expectedRevision: number, columnSchema: ColumnSchemaItem[], sourceJobId?: string, saveIntentId?: string): Promise<{ items: TestCase[]; revision: number; checks?: CaseSet['checks'] }> {
-      if (getDataMode() === 'mock') {
-        const cs = mockStore.caseSets.find((x) => x.id === id)
-        if (!cs) throw new ApiError('用例集不存在', ErrorCode.NOT_FOUND, 404)
-        if (cs.revision !== expectedRevision) throw new ApiError('用例已由其他操作更新，请刷新后再保存', ErrorCode.CONCURRENCY, 409)
-        const saved = cases.map((item, index) => ({ ...item, id: item.id || `c-${Date.now()}-${index}` })) as TestCase[]
-        mockStore.cases = saved
-        cs.column_schema = columnSchema
-        cs.revision++
-        return { items: saved, revision: cs.revision, checks: cs.checks }
-      }
+      if (getDataMode() === 'mock') return casesMock.saveCases(id, cases, expectedRevision, columnSchema)
       const { data } = await http.put(`/api/case-sets/${id}/cases`, { cases, expected_revision: expectedRevision, column_schema: columnSchema, ...(sourceJobId ? { source_job_id: sourceJobId } : {}), ...(saveIntentId ? { save_intent_id: saveIntentId } : {}) })
       return { items: data.items, revision: data.revision, checks: data.checks }
     },
     // 仅生成未落库候选；调用方需要创建用例集并保存候选后才可显示创建成功。
     async generateCases(payload: CaseGenerateInput & { source_doc_id?: string }, options?: { signal?: AbortSignal }): Promise<CaseGenerateResult> {
-      if (getDataMode() === 'mock') {
-        return {
-          items: [{
-            id: 'c-ai-' + Date.now(),
-            strategy: '反向',
-            priority: 'FHX',
-            module: '通用',
-            name: 'AI 候选：异常输入校验',
-            expected: '系统拒绝无效输入并返回明确错误信息',
-            precondition: '服务已就绪',
-          }],
-          checks: [],
-          sourceTruncated: false,
-          dropped: { dropped_unknown_strategy: 0, dropped_over_quota: 0 },
-        }
-      }
+      if (getDataMode() === 'mock') return casesMock.generateCases(payload)
       // 入队后由 Worker 生成。客户端继续等到结果，但每次请求都很短。
       const posted = await http.post('/api/case-sets/ai-generate', payload, { timeout: 20000, signal: options?.signal })
       const data = isQueuedCaseAiJob(posted.data) ? await waitCaseAiJob(posted.data.job_id, CASE_AI_WAIT_MS, options?.signal) : posted.data
@@ -1189,60 +1119,13 @@ export const api = {
     },
     /** 来源准备仅解析已有正文与规则候选，不调用模型或写入需求基线。 */
     async prepareCompareSource(payload: { source_text?: string; source_doc_id?: string }, signal?: AbortSignal): Promise<CaseCompareSourceResult> {
-      if (getDataMode() === 'mock') {
-        if (!payload.source_text?.trim()) throw new ApiError('演示模式请粘贴需求文本，不读取真实附件', ErrorCode.VALIDATION)
-        const source = payload.source_text.slice(0, 20000)
-        return { source_text: source, source_sha256: '0'.repeat(64), source_truncated: payload.source_text.length > 20000,
-          requirements: [], requirements_truncated: false }
-      }
+      if (getDataMode() === 'mock') return casesMock.prepareCompareSource(payload)
       const { data } = await http.post('/api/case-sets/compare-source', payload, { timeout: 30000, signal })
       return data
     },
     // 同一需求并行交给两个模型。退出页面仅停止客户端等待，不取消后台作业。
     async compareCases(payload: CaseCompareInput, options?: { signal?: AbortSignal; onQueued?: (jobId: string) => void }): Promise<CaseCompareResult> {
-      if (getDataMode() === 'mock') {
-        const sample = (name: string, feature: string): TestCase => ({
-          id: 'c-cmp-' + name,
-          strategy: '正向',
-          priority: 'HX',
-          module: '通用',
-          name,
-          feature_point: feature,
-          expected: '系统展示成功提示并跳转首页',
-          precondition: '服务已就绪',
-          steps: '1. 提交表单\n2. 核对结果',
-        })
-        const run = (id: string, name: string, feature: string) => ({
-          profile_id: id,
-          profile_name: name,
-          model: name,
-          ok: true,
-          error: null,
-          elapsed_ms: 20,
-          items: [sample(name, feature)],
-          checks: [],
-          dropped: { dropped_unknown_strategy: 0, dropped_over_quota: 0 },
-          usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
-        })
-        return {
-          sourceTruncated: false,
-          snapshot: { source_text: payload.source_text, source_sha256: payload.source_sha256 || '0'.repeat(64),
-            source_truncated: false, confirmed_requirements: payload.confirmed_requirements || [],
-            strategy_weights: { ...payload.strategy_weights }, max_count: payload.max_count, prompt_version: 'mock-example' },
-          runs: [run(payload.profile_ids[0], '模型 A', '登录成功'), run(payload.profile_ids[1], '模型 B', '登录失败提示')],
-          comparison: {
-            winner: 'tie',
-            summary: '示例模式：两个模型本轮结构分接近。共同功能点 0 个，模型 A 独有 1 个，模型 B 独有 1 个。',
-            scores: [
-              { side: 'a', score: 80, grade: 'B', case_count: 1, dimensions: { complete: 0.8, actionable: 1, strategy: 0.6, review: 0 }, issues: [] },
-              { side: 'b', score: 80, grade: 'B', case_count: 1, dimensions: { complete: 0.8, actionable: 1, strategy: 0.6, review: 0 }, issues: [] },
-            ],
-            shared_points: [],
-            only_a: ['登录成功'],
-            only_b: ['登录失败提示'],
-          },
-        }
-      }
+      if (getDataMode() === 'mock') return casesMock.compareCases(payload)
       const posted = await http.post('/api/case-sets/ai-compare', payload, { timeout: 20000, signal: options?.signal })
       const queued = isQueuedCaseAiJob(posted.data)
       if (queued) options?.onQueued?.(posted.data.job_id)
@@ -1270,26 +1153,7 @@ export const api = {
       source_truncated: boolean
       revision: number
     }> {
-      if (getDataMode() === 'mock') {
-        return {
-          verdict: 'needs_fix',
-          score: 72,
-          dimensions: {
-            coverage: { score: 70, note: '示例模式：报告与运营模块覆盖偏少' },
-            executability: { score: 82, note: '多数预期可判定' },
-            dedup: { score: 88, note: '未发现明显重复' },
-            distribution: { score: 60, note: '边界用例偏少' },
-          },
-          issues: [
-            { case: '示例用例', type: 'distribution', detail: '示例模式：边界用例占比低于 20%', fix: '补充边界值用例' },
-          ],
-          summary: '示例模式返回的评审结果，不代表真实模型输出。',
-          case_count: 0,
-          reviewed_at: new Date().toISOString(),
-          source_truncated: false,
-          revision: 0,
-        }
-      }
+      if (getDataMode() === 'mock') return casesMock.reviewSet()
       const posted = await http.post(`/api/case-sets/${id}/ai-review`, payload || {}, { timeout: 20000 })
       if (posted.data?.status === 'in_progress' && !posted.data?.job_id) {
         throw new ApiError('此修订已有成员正在评审，请稍后查看结果。', ErrorCode.CONCURRENCY, 409)
@@ -1303,9 +1167,7 @@ export const api = {
       source_doc_id?: string
       cases: Array<{ name: string; strategy?: string; module?: string; feature_point?: string }>
     }): Promise<CaseCoverageResult> {
-      if (getDataMode() === 'mock') {
-        return { uncovered: [], notes: '示例模式：未执行真实覆盖检查', sourceTruncated: false, caseCount: payload.cases.length }
-      }
+      if (getDataMode() === 'mock') return casesMock.checkCoverage(payload)
       const { data } = await http.post('/api/case-sets/ai-coverage', payload, { timeout: 150000 })
       return {
         uncovered: Array.isArray(data?.uncovered) ? data.uncovered : [],
@@ -1316,90 +1178,47 @@ export const api = {
     },
     // 契约 POST /api/case-sets/{id}/ai-fill：行级 AI 补全，仅返回未落库候选，需随“保存修改”写入。
     async aiFillCases(id: string, payload: { case_ids: string[]; instruction?: string; fields?: string[] }): Promise<Array<Partial<TestCase> & { id: string }>> {
-      if (getDataMode() === 'mock') {
-        return payload.case_ids.map(cid => ({
-          id: cid,
-          expected: '系统返回正确的业务结果与明确提示信息',
-          precondition: '前置服务已启动，测试数据已插桩',
-          test_type: '自动化回归',
-        }))
-      }
+      if (getDataMode() === 'mock') return casesMock.aiFillCases(id, payload)
       const { data } = await http.post(`/api/case-sets/${id}/ai-fill`, payload, { timeout: 130000 })
       return Array.isArray(data) ? data : data.items || []
     },
     async confirmSet(id: string, payload: { ok: boolean; expected_revision: number; p0_waiver_reason?: string }): Promise<void> {
-      if (getDataMode() === 'mock') {
-        const cs = mockStore.caseSets.find((x) => x.id === id)
-        if (cs) {
-          if (cs.revision !== payload.expected_revision) throw new ApiError('用例已由其他操作更新，请刷新后再确认', ErrorCode.CONCURRENCY, 409)
-          cs.status = payload.ok ? 'confirmed' : 'cancelled'
-          if (payload.ok) cs.confirmed_count = cs.generated_count
-        }
-        return
-      }
+      if (getDataMode() === 'mock') return casesMock.confirmSet(id, payload)
       await http.post(`/api/case-sets/${id}/confirm`, payload)
     },
     /** 删除用例集：服务端软删，列表与详情不再返回，历史版本仍可追溯。 */
     async removeSet(id: string): Promise<void> {
-      if (getDataMode() === 'mock') {
-        const idx = mockStore.caseSets.findIndex((x) => x.id === id)
-        if (idx < 0) throw new ApiError('用例集不存在', ErrorCode.NOT_FOUND, 404)
-        mockStore.caseSets.splice(idx, 1)
-        return
-      }
+      if (getDataMode() === 'mock') return casesMock.removeSet(id)
       await http.delete(`/api/case-sets/${id}`)
     },
     async cancelSet(id: string, expectedRevision: number, reason?: string): Promise<void> {
-      if (getDataMode() === 'mock') {
-        const cs = mockStore.caseSets.find((x) => x.id === id)
-        if (!cs) throw new ApiError('用例集不存在', ErrorCode.NOT_FOUND, 404)
-        if (cs.revision !== expectedRevision) throw new ApiError('用例已由其他操作更新，请刷新后再废弃', ErrorCode.CONCURRENCY, 409)
-        cs.status = 'cancelled'
-        return
-      }
+      if (getDataMode() === 'mock') return casesMock.cancelSet(id, expectedRevision)
       await http.post(`/api/case-sets/${id}/cancel`, { reason, expected_revision: expectedRevision })
     },
     async mapCases(id: string, payload: { target: 'dataset' | 'gold_qa'; target_id: string; case_ids: string[] }): Promise<void> {
-      if (getDataMode() === 'mock') {
-        mockStore.cases = mockStore.cases.map(item => payload.case_ids.includes(item.id) ? { ...item, mapped: true, pending: false } : item)
-        return
-      }
+      if (getDataMode() === 'mock') return casesMock.mapCases(id, payload)
       await http.post(`/api/case-sets/${id}/map`, payload)
     },
     // 导出由服务端生成，前端仅负责触发文件下载。
     async exportSet(id: string, fmt: 'xlsx' | 'xmind'): Promise<Blob> {
-      if (getDataMode() === 'mock') {
-        return new Blob([JSON.stringify(mockStore.cases, null, 2)], { type: 'application/json' })
-      }
+      if (getDataMode() === 'mock') return casesMock.exportSet(id, fmt)
       const { data } = await http.get(`/api/case-sets/${id}/export`, { params: { fmt }, responseType: 'blob' })
       return data
     },
     async downloadImportTemplate(): Promise<Blob> {
-      if (getDataMode() === 'mock') {
-        return new Blob(['mock-template'], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
-      }
+      if (getDataMode() === 'mock') return casesMock.downloadImportTemplate()
       const { data } = await http.get('/api/case-sets/import-template', { responseType: 'blob' })
       return data
     },
     async importExcel(id: string, file: File, mode: 'append' | 'replace', expectedRevision: number): Promise<CaseImportResult> {
-      if (getDataMode() === 'mock') {
-        const cs = mockStore.caseSets.find((x) => x.id === id)
-        if (!cs) throw new ApiError('用例集不存在', ErrorCode.NOT_FOUND, 404)
-        if (cs.revision !== expectedRevision) throw new ApiError('用例已由其他操作更新，请刷新后再导入', ErrorCode.CONCURRENCY, 409)
-        cs.revision++
-        return { ok: true, format: 'platform', mode, revision: cs.revision, imported_count: 1, skipped_count: 0, generated_count: 1, checks: [] }
-      }
+      if (getDataMode() === 'mock') return casesMock.importExcel(id, file, mode, expectedRevision)
       const formData = new FormData()
       formData.append('file', file)
       const { data } = await http.post(`/api/case-sets/${id}/import`, formData, { params: { mode, expected_revision: expectedRevision } })
       return data
     },
     async importExcelAsNew(name: string, file: File, folderId?: string): Promise<CaseImportResult & { case_set_id: string }> {
-      if (getDataMode() === 'mock') {
-        const created = await this.createSet({ name, folder_id: folderId })
-        const result = await this.importExcel(created.id, file, 'replace', created.revision)
-        return { case_set_id: created.id, ...result }
-      }
+      if (getDataMode() === 'mock') return casesMock.importExcelAsNew(name, file, folderId)
       const formData = new FormData()
       formData.append('file', file)
       formData.append('name', name)
@@ -1408,26 +1227,22 @@ export const api = {
       return data
     },
     async listFolders(): Promise<CaseFolder[]> {
-      if (getDataMode() === 'mock') return []
+      if (getDataMode() === 'mock') return casesMock.listFolders()
       const { data } = await http.get('/api/case-folders')
       return Array.isArray(data) ? data : data.items || []
     },
     async createFolder(payload: { name: string; parent_id?: string | null }): Promise<CaseFolder> {
-      if (getDataMode() === 'mock') {
-        return { id: 'f-' + Date.now(), name: payload.name, parent_id: payload.parent_id || null, sort_order: 0, created_at: new Date().toISOString() }
-      }
+      if (getDataMode() === 'mock') return casesMock.createFolder(payload)
       const { data } = await http.post('/api/case-folders', payload)
       return data
     },
     async updateFolder(id: string, payload: { name?: string }): Promise<CaseFolder> {
-      if (getDataMode() === 'mock') {
-        return { id, name: payload.name || '目录', sort_order: 0, created_at: new Date().toISOString() }
-      }
+      if (getDataMode() === 'mock') return casesMock.updateFolder(id, payload)
       const { data } = await http.put(`/api/case-folders/${id}`, payload)
       return data
     },
     async deleteFolder(id: string): Promise<void> {
-      if (getDataMode() === 'mock') return
+      if (getDataMode() === 'mock') return casesMock.deleteFolder(id)
       await http.delete(`/api/case-folders/${id}`)
     },
   },
