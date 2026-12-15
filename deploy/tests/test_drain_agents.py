@@ -157,6 +157,7 @@ timeout() { shift; "$@"; }
 docker() {
     case "$*" in
         'compose ps -q api') echo api1 ;;
+        'compose ps -q worker') echo worker1 ;;
         'compose ps --all -q worker') echo worker1 ;;
         *'.State.Health'*) echo healthy ;;
         'inspect --format {{.Image}} api1') echo sha:api ;;
@@ -178,3 +179,101 @@ echo publish-marker
                                         timeout=15)
                 self.assertEqual(result.returncode == 0, scenario == "ready", result.stderr)
                 self.assertEqual("publish-marker" in result.stdout, scenario == "ready")
+
+    def test_compose_query_failure_is_fail_closed(self):
+        """docker compose ps 查询失败不能当成服务未运行而跳过健康检查。"""
+        script = r'''
+set -euo pipefail
+source SCRIPT_PATH
+DEPLOY_SERVICES=(web)
+docker() {
+    case "$*" in
+        'compose ps -q api'|'compose ps -q worker') return 1 ;;
+        *) return 1 ;;
+    esac
+}
+verify_deployed_api_health
+verify_deployed_worker_health
+echo published
+'''.replace("SCRIPT_PATH", shlex.quote((ROOT / "deploy/drain-agents.sh").as_posix()))
+        result = subprocess.run([BASH, "-c", script], capture_output=True, text=True,
+                                encoding="utf-8", timeout=15)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("published", result.stdout)
+
+    def test_paused_api_and_worker_skipped_when_not_deployed(self):
+        """未纳入本轮部署的暂停容器属于保留状态，不能因 docker exec 失败阻塞部署。"""
+        script = r'''
+set -euo pipefail
+source SCRIPT_PATH
+DEPLOY_SERVICES=(web)
+docker() {
+    case "$*" in
+        'compose ps -q api') echo paused-api ;;
+        'compose ps -q worker') echo paused-worker ;;
+        inspect*'State.Paused'*) echo 'true|healthy' ;;
+        *) return 1 ;;
+    esac
+}
+verify_deployed_api_health
+verify_deployed_worker_health
+echo paused-skipped
+'''.replace("SCRIPT_PATH", shlex.quote((ROOT / "deploy/drain-agents.sh").as_posix()))
+        result = subprocess.run([BASH, "-c", script], capture_output=True, text=True,
+                                encoding="utf-8", timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("paused-skipped", result.stdout)
+
+    def test_paused_new_container_fails_deployment(self):
+        """本轮部署的服务若处于暂停状态必须失败，不能写成功基准。"""
+        for service in ("api", "worker"):
+            with self.subTest(service=service):
+                script = r'''
+set -euo pipefail
+source SCRIPT_PATH
+DEPLOY_SERVICES=(__SERVICE__)
+target_image_id() { echo sha:target; }
+seq() { echo 1; }
+docker() {
+    case "$*" in
+        'compose ps -q __SERVICE__') echo paused-new ;;
+        inspect*'State.Paused'*) echo 'true|healthy' ;;
+        *) return 1 ;;
+    esac
+}
+verify_deployed___VERIFY__
+echo published
+'''.replace("SCRIPT_PATH", shlex.quote((ROOT / "deploy/drain-agents.sh").as_posix()))
+                script = script.replace("__SERVICE__", service).replace(
+                    "__VERIFY__", "api_health" if service == "api" else "worker_health",
+                )
+                result = subprocess.run([BASH, "-c", script], capture_output=True, text=True,
+                                        encoding="utf-8", timeout=15)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertNotIn("published", result.stdout)
+
+    def test_stopped_api_and_worker_keeps_state_and_skips_checks(self):
+        """服务未纳入本轮部署且已停止时，不把保留的停止状态判成部署失败。"""
+        script = r'''
+set -euo pipefail
+source SCRIPT_PATH
+DEPLOY_SERVICES=(web)
+sleep() { :; }
+timeout() { shift; "$@"; }
+docker() {
+    case "$*" in
+        'compose ps -q api') return 0 ;;
+        'compose ps -q worker') return 0 ;;
+        'compose ps --all -q api') echo stopped-api ;;
+        'compose ps --all -q worker') echo stopped-worker ;;
+        *) return 1 ;;
+    esac
+}
+verify_deployed_api_health
+verify_deployed_worker_health
+echo stopped-preserved
+'''.replace("SCRIPT_PATH", shlex.quote((ROOT / "deploy/drain-agents.sh").as_posix()))
+        result = subprocess.run([BASH, "-c", script], capture_output=True, text=True,
+                                encoding="utf-8", timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("stopped-preserved", result.stdout)

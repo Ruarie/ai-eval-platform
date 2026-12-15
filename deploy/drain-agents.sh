@@ -77,24 +77,66 @@ target_image_id() {
     docker image inspect --format '{{.Id}}' "$target"
 }
 
+container_paused_or_status() {
+    # 输出 "是否暂停|健康状态或容器状态"；保持兼容只返回健康文案的测试替身。
+    docker inspect --format '{{.State.Paused}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1" 2>/dev/null || true
+}
+
 verify_deployed_api_health() {
     # 正常滚动更新也要等 API 容器健康检查通过再写成功基准。旧流程只在
     # “首次升级停机”场景检查；docker compose up -d 在容器创建后即返回，
     # 迁移失败或配置错误导致的崩溃循环会被误记为成功，并成为下次增量基准。
-    local attempt containers container status all_healthy unhealthy expected_image image
+    local attempt containers container all_healthy unhealthy expected_image image
+    local api_deployed=0 all_containers state_info paused status inspected
     if [[ " ${DEPLOY_SERVICES[*]:-} " == *" api "* ]]; then
+        api_deployed=1
         expected_image=$(target_image_id api) || return 1
     fi
     for attempt in $(seq 1 150); do
-        containers=$(docker compose ps -q api 2>/dev/null || true)
+        if ! containers=$(docker compose ps -q api 2>/dev/null); then
+            echo "错误：无法查询 API 容器状态，不推进成功基准" >&2
+            return 1
+        fi
         if [ -z "$containers" ]; then
+            if [ "$api_deployed" != "1" ]; then
+                # API 未纳入本轮部署且没有运行实例：尊重用户主动停止/暂停状态。
+                echo "==> API 未纳入本次部署且未运行，跳过健康检查"
+                return 0
+            fi
+            # 本轮创建但已退出/崩溃的容器快速失败，不等满 300 秒。
+            if ! all_containers=$(docker compose ps --all -q api 2>/dev/null); then
+                echo "错误：无法查询 API 历史容器状态，不推进成功基准" >&2
+                return 1
+            fi
+            for container in $all_containers; do
+                state_info=$(container_paused_or_status "$container")
+                paused="${state_info%%|*}"
+                status="${state_info#*|}"
+                if [ "$paused" = "true" ] || [ "$status" = "unhealthy" ] || [ "$status" = "exited" ] || [ "$status" = "dead" ]; then
+                    echo "错误：API 容器启动后异常退出或暂停，不推进成功基准" >&2
+                    docker compose logs --tail=80 api >&2 || true
+                    return 1
+                fi
+            done
             sleep 2
             continue
         fi
         all_healthy=1
         unhealthy=0
+        inspected=0
         for container in $containers; do
-            status=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container" 2>/dev/null || true)
+            state_info=$(container_paused_or_status "$container")
+            paused="${state_info%%|*}"
+            status="${state_info#*|}"
+            if [ "$paused" = "true" ]; then
+                if [ "$api_deployed" = "1" ]; then
+                    echo "错误：本轮部署的 API 容器处于暂停状态，不推进成功基准" >&2
+                    return 1
+                fi
+                # 未纳入本轮部署的暂停容器属于用户保留状态，不参与健康检查。
+                continue
+            fi
+            inspected=1
             image=$(docker inspect --format '{{.Image}}' "$container" 2>/dev/null || true)
             if [ "$status" != "healthy" ] \
                 || { [ -n "${expected_image:-}" ] && [ "$image" != "$expected_image" ]; } \
@@ -106,6 +148,10 @@ verify_deployed_api_health() {
                 unhealthy=1
             fi
         done
+        if [ "$inspected" = "0" ] && [ "$api_deployed" != "1" ]; then
+            echo "==> API 未纳入本次部署且仅保留暂停容器，跳过健康检查"
+            return 0
+        fi
         if [ "$all_healthy" = "1" ]; then
             echo "==> API 容器健康检查通过"
             return 0
@@ -124,21 +170,65 @@ verify_deployed_api_health() {
 
 verify_deployed_worker_health() {
     # Docker 健康状态可能缓存上一个探测结果；部署再对每个运行实例现场检查。
-    local attempt containers container all_ready image expected_image
+    local attempt containers container all_ready image expected_image worker_deployed=0 all_containers
+    local state_info paused status inspected
     if [[ " ${DEPLOY_SERVICES[*]:-} " == *" worker "* ]]; then
+        worker_deployed=1
         expected_image=$(target_image_id worker) || return 1
     fi
     for attempt in $(seq 1 45); do
-        containers=$(docker compose ps --all -q worker 2>/dev/null || true)
+        # ps -q 会包含暂停容器；未部署的暂停实例由循环内按保留状态跳过。
+        if ! containers=$(docker compose ps -q worker 2>/dev/null); then
+            echo "错误：无法查询 Worker 容器状态，不推进成功基准" >&2
+            return 1
+        fi
+        if [ -z "$containers" ]; then
+            if [ "$worker_deployed" != "1" ]; then
+                echo "==> Worker 未纳入本次部署且未运行，跳过心跳检查"
+                return 0
+            fi
+            if ! all_containers=$(docker compose ps --all -q worker 2>/dev/null); then
+                echo "错误：无法查询 Worker 历史容器状态，不推进成功基准" >&2
+                return 1
+            fi
+            for container in $all_containers; do
+                state_info=$(container_paused_or_status "$container")
+                paused="${state_info%%|*}"
+                status="${state_info#*|}"
+                if [ "$paused" = "true" ] || [ "$status" = "unhealthy" ] || [ "$status" = "exited" ] || [ "$status" = "dead" ]; then
+                    echo "错误：Worker 容器启动后异常退出或暂停，不推进成功基准" >&2
+                    docker compose logs --tail=80 worker >&2 || true
+                    return 1
+                fi
+            done
+            sleep 2
+            continue
+        fi
         all_ready=1
-        [ -n "$containers" ] || all_ready=0
+        inspected=0
         for container in $containers; do
+            state_info=$(container_paused_or_status "$container")
+            paused="${state_info%%|*}"
+            status="${state_info#*|}"
+            if [ "$paused" = "true" ]; then
+                if [ "$worker_deployed" = "1" ]; then
+                    echo "错误：本轮部署的 Worker 容器处于暂停状态，不推进成功基准" >&2
+                    return 1
+                fi
+                continue
+            fi
+            inspected=1
             image=$(docker inspect --format '{{.Image}}' "$container" 2>/dev/null || true)
             if { [ -n "${expected_image:-}" ] && [ "$image" != "$expected_image" ]; } \
+                || [ "$status" = "unhealthy" ] || [ "$status" = "exited" ] || [ "$status" = "dead" ] \
                 || ! timeout 10 docker exec "$container" python -m app.health >/dev/null 2>&1; then
                 all_ready=0
             fi
         done
+        if [ "$inspected" = "0" ] && [ "$worker_deployed" != "1" ]; then
+            echo "==> Worker 未纳入本次部署且仅保留暂停容器，跳过心跳检查"
+            return 0
+        fi
         if [ "$all_ready" = "1" ]; then
             echo "==> Worker 目标容器轮询与心跳验证通过"
             return 0
