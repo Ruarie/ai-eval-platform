@@ -10,3 +10,5 @@ SUPPORTED_DATASET_IMPORT_PARSERS: dict[str, str] = {
 }
 
 DATASET_IMPORT_RUNNING_STATUSES = frozenset({"downloading", "validating", "parsing"})
+# 单次 release 制品数量上限，避免无界下载/解析循环绕过租约与总耗时预期。
+DATASET_IMPORT_MAX_ARTIFACTS = 50

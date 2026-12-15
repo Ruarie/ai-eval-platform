@@ -18,7 +18,8 @@ import time
 from dataclasses import dataclass
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import Request
 
 from shared.model_urls import model_request_url
 from shared.reasoning_templates import (
@@ -27,6 +28,7 @@ from shared.reasoning_templates import (
     background_reasoning,
 )
 from shared.responses import response_body, response_text, response_usage
+from shared.safe_http import assert_not_link_local, open_no_redirect
 
 # 契约支持的两类协议（与 protocol_profiles 的 CHECK 约束一致）
 SUPPORTED_PROTOCOLS = ("openai_chat", "openai_responses", "anthropic_messages")
@@ -95,7 +97,8 @@ def _post_json(url: str, body: dict, headers: dict, timeout_s: float) -> dict:
     """
     deadline = time.monotonic() + timeout_s
     request = Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
-    with urlopen(request, timeout=timeout_s) as response:
+    # 不跟随重定向：302 会把 Bearer/x-api-key 带到未审核主机或内网目标。
+    with open_no_redirect(request, timeout=timeout_s) as response:
         chunks: list[bytes] = []
         total = 0
         # read1 在有任意可用字节时即返回；read(n) 会一直等到凑满 n 字节或 EOF，
@@ -170,6 +173,10 @@ def call_protocol(
             base_url=base_url, model=model, protocol=protocol, max_tokens=max_tokens,
         )
         url = model_request_url(base_url, protocol, full_url=full_url)
+        parsed_url = urlsplit(url)
+        if not parsed_url.hostname:
+            raise ValueError("缺少主机名")
+        assert_not_link_local(parsed_url.hostname)
     except TemplateConfigError as exc:
         raise ProtocolCallError("VALIDATION", str(exc)) from exc
     except ValueError as exc:

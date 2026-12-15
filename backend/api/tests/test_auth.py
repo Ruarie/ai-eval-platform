@@ -253,3 +253,25 @@ def test_locked_identity_is_not_evicted_by_identity_flood():
         assert len(auth_routes._recent_login_failures(victim)) >= auth_routes.LOGIN_MAX_FAILURES
     finally:
         auth_routes._reset_login_rate_limits()
+
+
+def test_new_target_is_tracked_when_cache_is_full_of_locked_bait(monkeypatch):
+    """全部容量被诱饵锁定身份占满时，新目标计数不被淘汰，且早期锁定目标保留。"""
+    auth_routes._reset_login_rate_limits()
+    monkeypatch.setattr(auth_routes, "_MAX_TRACKED_IDENTITIES", 5)
+    try:
+        victim = auth_routes._login_identity("victim", "198.51.100.7")
+        for _ in range(auth_routes.LOGIN_MAX_FAILURES):
+            auth_routes._record_login_failure(victim)
+        for index in range(4):
+            bait = auth_routes._login_identity(f"bait{index}", "203.0.113.9")
+            for _ in range(auth_routes.LOGIN_MAX_FAILURES):
+                auth_routes._record_login_failure(bait)
+        target = auth_routes._login_identity("attacker-target", "192.0.2.44")
+        for expected in range(1, auth_routes.LOGIN_MAX_FAILURES + 1):
+            auth_routes._record_login_failure(target)
+            assert len(auth_routes._recent_login_failures(target)) == expected
+        assert len(auth_routes._recent_login_failures(target)) >= auth_routes.LOGIN_MAX_FAILURES
+        assert len(auth_routes._recent_login_failures(victim)) >= auth_routes.LOGIN_MAX_FAILURES
+    finally:
+        auth_routes._reset_login_rate_limits()

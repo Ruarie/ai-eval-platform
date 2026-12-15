@@ -197,6 +197,60 @@ def test_requirement_baseline_create_confirm_and_coverage(requirement_case):
     assert body["unlinked_case_count"] == 1
 
 
+def test_requirement_link_rejects_duplicate_case_entries(requirement_case):
+    """同一用例重复出现在关联请求时拒绝，避免同事务合并两组关联或撞唯一键。"""
+    client = requirement_case.client
+    created = client.post(
+        "/api/requirement-baselines",
+        json={
+            "name": "登录需求",
+            "source_text": "### 4.1 登录\n| FR-101 | 支持登录 | P0 | 登录 |\n| FR-102 | 错误提示 | P1 | 登录 |\n",
+        },
+    )
+    assert created.status_code == 201, created.text
+    baseline = created.json()
+    baseline_id = baseline["id"]
+    req_ids = [item["id"] for item in baseline["requirements"]]
+    assert client.post(f"/api/requirement-baselines/{baseline_id}/confirm").status_code == 200
+    bound = client.post(
+        "/api/case-sets/set-1/requirement-baseline", json={"baseline_id": baseline_id}
+    )
+    assert bound.status_code == 200, bound.text
+    revision = bound.json()["case_revision"]
+
+    duplicate = client.post(
+        "/api/case-sets/set-1/requirements/link",
+        json={
+            "baseline_id": baseline_id,
+            "expected_revision": revision,
+            "links": [
+                {"case_item_id": "case-1", "requirement_ids": [req_ids[0]]},
+                {"case_item_id": "case-1", "requirement_ids": [req_ids[1]]},
+            ],
+        },
+    )
+    assert duplicate.status_code == 400, duplicate.text
+    assert duplicate.json()["code"] == "VALIDATION"
+    with requirement_case.factory() as db:
+        assert db.query(CaseRequirementLink).count() == 0
+
+    # 正常批量替换仍一次删除旧关联并写入全部用例的新关联。
+    ok = client.post(
+        "/api/case-sets/set-1/requirements/link",
+        json={
+            "baseline_id": baseline_id,
+            "expected_revision": revision,
+            "links": [
+                {"case_item_id": "case-1", "requirement_ids": [req_ids[0]]},
+                {"case_item_id": "case-2", "requirement_ids": [req_ids[1]]},
+            ],
+        },
+    )
+    assert ok.status_code == 200, ok.text
+    coverage = client.get("/api/case-sets/set-1/coverage").json()
+    assert coverage["covered"] == 2 and coverage["coverage_percent"] == 100.0
+
+
 def test_requirement_baseline_rejects_text_without_numbers(requirement_case):
     """没有编号时不创建空基线，避免覆盖率分母为 0 的假象。"""
     response = requirement_case.client.post(

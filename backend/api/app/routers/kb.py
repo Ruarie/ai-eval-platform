@@ -76,9 +76,13 @@ MAX_GOLD_QA_ROWS = 10_000
 GOLD_QA_COLUMNS = {"question", "reference", "expected_doc_ids"}
 
 
-def _get_kb_or_404(db: Session, kb_id: str) -> KnowledgeBase:
-    """读取知识库或抛出 NOT_FOUND。"""
-    kb = db.query(KnowledgeBase).filter(KnowledgeBase.id == kb_id).first()
+def _get_kb_or_404(db: Session, kb_id: str, *, lock: bool = False) -> KnowledgeBase:
+    """读取知识库或抛出 NOT_FOUND；``lock`` 时同时串行化同库写入。"""
+    query = db.query(KnowledgeBase).filter(KnowledgeBase.id == kb_id)
+    if lock:
+        # 与并发上传/覆盖共用知识库行锁，避免同名 QA 重复建集或版本覆盖交错。
+        query = query.populate_existing().with_for_update()
+    kb = query.first()
     if not kb:
         raise AppError(ErrorCode.NOT_FOUND, "知识库不存在")
     return kb
@@ -313,6 +317,8 @@ def delete_kb(
     for doc in docs:
         if doc.storage_path:
             Path(doc.storage_path).unlink(missing_ok=True)
+    # 与黄金 QA 上传共用知识库行锁：两者都必须先锁知识库再删子表，避免反向锁序死锁。
+    kb = _get_kb_or_404(db, kb_id, lock=True)
     db.query(KbDocument).filter(KbDocument.kb_id == kb.id).delete()
 
     qa_ids = [qa.id for qa in db.query(GoldQa).filter(GoldQa.kb_id == kb.id).all()]
@@ -945,9 +951,12 @@ async def upload_gold_qa(
     if len(rows) > MAX_GOLD_QA_ROWS:
         raise AppError(ErrorCode.VALIDATION, f"行数超过上限 {MAX_GOLD_QA_ROWS}")
 
+    # 文件解析完成后才持知识库行锁，避免等待 IO 时占用数据库锁；锁内重查同名集。
+    _get_kb_or_404(db, kb_id, lock=True)
     qa_name = name.strip()
     existing = (
         db.query(GoldQa)
+        .populate_existing()
         .filter(GoldQa.kb_id == kb_id, GoldQa.name == qa_name)
         .first()
     )

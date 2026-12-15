@@ -23,7 +23,7 @@ def test_post_json_rejects_oversized_response(monkeypatch):
         def __exit__(self, *_args):
             return False
 
-    monkeypatch.setattr(protocol, "urlopen", lambda _request, timeout: _Response())
+    monkeypatch.setattr(protocol, "open_no_redirect", lambda _request, timeout: _Response())
     with pytest.raises(protocol.ProtocolCallError, match="响应体超过上限"):
         protocol._post_json("https://unit.invalid", {}, {}, 5)
 
@@ -159,7 +159,7 @@ def test_post_json_enforces_wall_clock_deadline(monkeypatch):
         def read(self, _size):
             return b"{"
 
-    monkeypatch.setattr(protocol, "urlopen", lambda *_a, **_k: SlowResponse())
+    monkeypatch.setattr(protocol, "open_no_redirect", lambda *_a, **_k: SlowResponse())
     monkeypatch.setattr(protocol.time, "monotonic", lambda: next(clock))
     with pytest.raises(TimeoutError):
         protocol._post_json("https://unit.invalid", {}, {}, timeout_s=10.0)
@@ -177,3 +177,15 @@ def test_connection_reset_mid_body_is_upstream(monkeypatch):
         protocol.call_protocol(protocol="openai_chat", base_url="https://unit.invalid",
                                model="unit", api_key="unit", messages=[])
     assert error.value.code == "UPSTREAM"
+
+
+def test_call_protocol_rejects_link_local_endpoint_before_network(monkeypatch):
+    """协议档端点指向云元数据/链路本地地址时在发请求前拒绝。"""
+    def fail_post(*_args, **_kwargs):
+        raise AssertionError("链路本地目标不应发起请求")
+
+    monkeypatch.setattr(protocol, "_post_json", fail_post)
+    with pytest.raises(protocol.ProtocolCallError) as error:
+        protocol.call_protocol(protocol="openai_chat", base_url="http://169.254.169.254",
+                               model="unit", api_key="unit", messages=[])
+    assert error.value.code == "VALIDATION"

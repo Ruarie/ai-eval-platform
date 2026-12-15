@@ -11,12 +11,13 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from fastapi import Request as FastApiRequest
-from shared.case_review import diff_snapshots
+from shared.case_review import CASE_DIFF_FIELDS, diff_snapshots
 from shared.casegen import incomplete_case_fields
 from sqlalchemy.orm import Session
 
@@ -307,6 +308,31 @@ def create_review_request(
     return _workspace(db, case_set)
 
 
+def _snapshot_case_content(cases: Any) -> list[str] | None:
+    """提取与顺序无关的业务内容签名；排序调整不算修改正文。"""
+    if not isinstance(cases, list):
+        return None
+    rows: list[str] = []
+    for case in cases:
+        if not isinstance(case, dict):
+            return None
+        payload = {field: case.get(field) for field in ("id", *CASE_DIFF_FIELDS)}
+        rows.append(json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str))
+    return sorted(rows)
+
+
+def _has_review_content_change(previous: dict[str, Any], current: dict[str, Any]) -> bool:
+    """判断旧修改意见之后是否真的改了正文或列定义；仅重排不应解除阻断。"""
+    if previous.get("column_schema") != current.get("column_schema"):
+        return True
+    before = _snapshot_case_content(previous.get("cases"))
+    after = _snapshot_case_content(current.get("cases"))
+    if before is not None and after is not None:
+        return before != after
+    # 旧/损坏快照无法规范化时退回原始比较，保守视为内容可能已变化。
+    return previous.get("cases") != current.get("cases")
+
+
 @router.post("/{set_id}/review-requests/{request_id}/decision", response_model=CaseReviewWorkspaceOut)
 def decide_review_request(
     set_id: str,
@@ -346,11 +372,10 @@ def decide_review_request(
         current = build_snapshot(db, case_set)
         for objection in outstanding:
             previous = objection.snapshot
-            # 单纯重新保存相同内容或历史来源未知不能自动消除明确反对意见。
+            # 单纯重新保存相同内容、仅调整排序或历史来源未知不能自动消除明确反对意见。
             if (objection.revision is None or not isinstance(previous, dict)
                     or case_set.revision <= objection.revision
-                    or (previous.get("cases") == current.get("cases")
-                        and previous.get("column_schema") == current.get("column_schema"))):
+                    or not _has_review_content_change(previous, current)):
                 raise AppError(ErrorCode.VALIDATION, "仍有未解决的修改意见，请修改正文或明确撤回")
         for objection in outstanding:
             objection.resolved_at = utcnow()

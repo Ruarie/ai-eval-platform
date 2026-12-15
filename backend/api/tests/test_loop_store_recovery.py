@@ -446,6 +446,25 @@ def test_worker_awaiting_case_confirmation_is_not_terminal(pg):
     assert log.snapshot()[1]["tasks"][0]["status"] == "awaiting_case_confirm"
 
 
+def test_process_exited_evidence_requires_request_fingerprint():
+    """process_exited 收据缺少请求指纹不能靠 not_started 特例绕过校验。"""
+    from types import SimpleNamespace
+    guard = SimpleNamespace(
+        execution_id="e",
+        evidence={"runner_instance_id": "runner", "request_fingerprint": "request"},
+    )
+    base = {
+        "execution_id": "e", "runner_instance_id": "runner",
+        "process_tree_terminated": True, "status": "succeeded",
+        "termination_evidence": "process_exited",
+    }
+    with pytest.raises(AppError):
+        SessionLog._validate_evidence(guard, base)
+    with pytest.raises(AppError):
+        SessionLog._validate_evidence(guard, {**base, "request_fingerprint": "wrong"})
+    SessionLog._validate_evidence(guard, {**base, "request_fingerprint": "request"})
+
+
 def test_remote_known_result_requires_original_runner_stop_evidence(pg):
     """远端自称成功不足以释放 guard，收据还必须匹配实例及请求指纹。"""
     create, factory, _ = pg

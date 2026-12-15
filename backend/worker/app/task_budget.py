@@ -22,6 +22,9 @@ def budget_limits(db: Session) -> tuple[float, float]:
     """读取任务预算上限和每千 token 单价。非法或缺失时用缺省，不把任务直接判失败。"""
     rows = (
         db.query(Setting)
+        # 长任务跨批次复用同一 Session；管理设置运行中被修改时必须回读最新值，
+        # 不能返回 identity map 中缓存的旧 Setting 行。
+        .populate_existing()
         .filter(Setting.key.in_(("default_max_usd", "stress")))
         .all()
     )

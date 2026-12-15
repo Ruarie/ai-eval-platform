@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, Field
 
-from .upstream import MediaSettings, MediaUpstreamClient, MediaUpstreamError
+from .upstream import MediaSettings, MediaUpstreamClient, MediaUpstreamError, validate_task_id
 
 _SIZE_PATTERN = re.compile(r"[0-9]{1,5}[x*][0-9]{1,5}")
 
@@ -110,9 +110,7 @@ async def create_video(
 @mcp.tool(name="video.status", title="查询视频任务", structured_output=True)
 async def get_video_status(upstream_task_id: str) -> MediaToolResponse:
     """查询已提交视频任务；成功后的临时视频地址应尽快由平台归档。"""
-    task_id = upstream_task_id.strip()
-    if not task_id or len(task_id) > 200:
-        raise ValueError("upstream_task_id 非法")
+    task_id = validate_task_id(upstream_task_id)
     try:
         return MediaToolResponse(**await _client().get_video(upstream_task_id=task_id))
     except MediaUpstreamError as exc:

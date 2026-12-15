@@ -7,7 +7,7 @@ import json
 import httpx
 import pytest
 
-from app.upstream import MediaSettings, MediaUpstreamClient, MediaUpstreamError
+from app.upstream import MediaSettings, MediaUpstreamClient, MediaUpstreamError, validate_task_id
 
 
 def _settings() -> MediaSettings:
@@ -106,3 +106,25 @@ async def test_upstream_error_is_safely_normalized() -> None:
     )
     with pytest.raises(MediaUpstreamError, match="认证失败"):
         await client.get_video(upstream_task_id="task-1")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "bad_id",
+    ["../../files", "task/other", "task?x=1", "task#fragment", "..", "task 1", "a" * 201],
+)
+async def test_video_status_rejects_path_injection_before_request(bad_id: str) -> None:
+    """任务标识不能逃逸任务查询路径，非法输入发起上游请求前即拒绝。"""
+    called = False
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(200, json={"output": {"task_status": "PENDING"}})
+
+    with pytest.raises(ValueError):
+        validate_task_id(bad_id)
+    client = MediaUpstreamClient(_settings(), transport=httpx.MockTransport(handler))
+    with pytest.raises(MediaUpstreamError, match="标识非法"):
+        await client.get_video(upstream_task_id=bad_id)
+    assert called is False

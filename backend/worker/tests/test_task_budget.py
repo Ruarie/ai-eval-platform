@@ -126,3 +126,21 @@ def test_budget_comparison_allows_the_exact_limit(worker_db_factory):
         )
         assert (cost, limit) == (1, 1)
         assert budget_exceeded(cost, limit) is False
+
+
+def test_budget_limits_rereads_changed_settings_in_same_session(worker_db_factory):
+    """任务运行中修改上限/单价后，同一 Session 下一批必须按新值估算。"""
+    from app.task_budget import budget_limits
+
+    with worker_db_factory() as db:
+        _prepare(db, max_usd=5, price=0.002)
+    with worker_db_factory() as reader, worker_db_factory() as writer:
+        assert budget_limits(reader) == (5.0, 0.002)
+        db_reader = reader.query(Setting).filter(Setting.key == "default_max_usd").one()
+        assert db_reader.value == 5
+        db_writer = writer.query(Setting).filter(Setting.key == "default_max_usd").one()
+        db_writer.value = 1.5
+        stress = writer.query(Setting).filter(Setting.key == "stress").one()
+        stress.value = {"price_per_1k_tokens": 0.5}
+        writer.commit()
+        assert budget_limits(reader) == (1.5, 0.5)
