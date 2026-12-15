@@ -1,16 +1,16 @@
-import { safeLoginReturn } from '../utils/loginReturn'
+import { safeLoginReturn } from '../utils/loginReturn.ts'
 /**
  * AI 测试与评估平台 — 统一 HTTP 客户端
  * 依据：docs/AI测试与评估平台-API.md (V1.5)
  */
 import axios from 'axios'
-import { describeFieldErrors, GENERIC_VALIDATION_MESSAGE } from './fieldErrors'
-import { kbCatalog, kbChunks, kbDocuments, kbGoldQas, kbGraph, kbQueryResult } from '../utils/kbWorkbench'
+import { describeFieldErrors, GENERIC_VALIDATION_MESSAGE } from './fieldErrors.ts'
+import { kbCatalog, kbChunks, kbDocuments, kbGoldQas, kbGraph, kbQueryResult } from '../utils/kbWorkbench.ts'
 import {
   clearAllSshPasswords,
   purgeLegacySshPasswordStorage,
   sshPasswordHeaderFor,
-} from '../utils/sshPasswordVault'
+} from '../utils/sshPasswordVault.ts'
 import {
   ErrorCode,
   ERROR_MESSAGES,
@@ -107,7 +107,7 @@ import {
   type TraceTurnDetail,
   type UsageSummary,
   type GlobalSearchResult,
-} from './types'
+} from './types.ts'
 import {
   MOCK_PROFILES,
   MOCK_DATASETS,
@@ -123,7 +123,7 @@ import {
   MOCK_REPORTS,
   MOCK_MCP_TOOLS,
   buildMockReportMarkdown,
-} from './mockData'
+} from './mockData.ts'
 
 // Mock 数据只允许在开发构建或显式开启的演示构建中使用：
 // 生产构建若保留运行时开关，任意成员加一个 ?data=mock 就会看到伪造的用例与报告。

@@ -3,9 +3,9 @@
  * 依据：docs/AI测试与评估平台-PRD.md (PRD 5.8 路由表，禁止增减业务路由)
  */
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
-import { useAuthStore } from '../stores/auth'
-import { legacyTasksLocation } from '../utils/generationRecords'
-import { safeLoginReturn } from '../utils/loginReturn'
+import { useAuthStore } from '../stores/auth.ts'
+import { legacyTasksLocation } from '../utils/generationRecords.ts'
+import { safeLoginReturn } from '../utils/loginReturn.ts'
 
 declare module 'vue-router' {
   interface RouteMeta {

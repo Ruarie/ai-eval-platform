@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { api } from '../api/http'
+import { api } from '../api/http.ts'
 import type { AuthUser, Role } from '../api/types'
 
 export type { Role }

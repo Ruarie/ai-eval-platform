@@ -1,5 +1,5 @@
 /** 用户主动维护的长期记忆；使用统一鉴权和错误处理，不提供模型写入口。 */
-import http from './http'
+import http from './http.ts'
 
 /** 常用偏好用于跨私有对话建议，事实资料按当前问题召回。 */
 export type MemoryCategory = 'preference' | 'fact'
