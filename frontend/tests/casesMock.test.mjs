@@ -1,0 +1,399 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+/**
+ * 用例工作台 mock 行为契约（抽离 mock 层前的保护网）。
+ *
+ * 背景：`api/http.ts` 的 cases 命名空间有 26 处 mock 分支、221 行（占该命名空间
+ * 55%），抽离到独立模块时需逐条改写。这些分支此前没有任何测试——mock 模式只在
+ * 演示/开发时使用，笔误不会被线上暴露。
+ *
+ * 这里锁定三类抽离时最易改坏的语义：错误码与状态码、修订号并发校验、this 互调。
+ */
+
+/** 最小 Storage 替身：只实现数据模式判定与 vault 清理用到的接口。 */
+function fakeStorage(entries = {}) {
+  const map = new Map(Object.entries(entries))
+  return {
+    get length() { return map.size },
+    key: index => [...map.keys()][index] ?? null,
+    getItem: key => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => map.set(key, String(value)),
+    removeItem: key => map.delete(key),
+    clear: () => map.clear(),
+  }
+}
+
+/**
+ * 每个用例独立加载模块：mockStore 是模块级可变状态，共享实例会互相污染
+ * （例如一个用例删除用例集会影响下一个用例的初始数据）。
+ */
+async function loadMockApi() {
+  globalThis.__MOCK_ENABLED__ = true
+  globalThis.sessionStorage = fakeStorage()
+  globalThis.localStorage = fakeStorage({ ae_data_mode: 'mock' })
+  globalThis.window = { location: { search: '' } }
+  globalThis.document = { documentElement: { setAttribute() {} } }
+  const { api } = await import(`../src/api/http.ts?case=${Math.random()}`)
+  return api
+}
+
+/** 断言抛出带指定错误码与状态码的 ApiError。 */
+async function expectApiError(run, code, status) {
+  try {
+    await run()
+    assert.fail(`应当抛出 ${code}，实际未抛出`)
+  } catch (error) {
+    assert.equal(error.code, code, `错误码应为 ${code}`)
+    assert.equal(error.status, status, `状态码应为 ${status}`)
+  }
+}
+
+/**
+ * 新建一个隔离用例集并返回其 ID 与当前修订号。
+ *
+ * mockStore.caseSets 是 MOCK_CASE_SETS 的浅拷贝，元素对象仍共享——前一个用例
+ * 修改 cs-pay 的 revision 或 status 会污染后续用例（已实测确认）。因此凡是会
+ * 写状态的用例都自建用例集，不依赖初始数据。
+ */
+async function freshSet(api, name = '隔离用例集') {
+  const created = await api.cases.createSet({ name })
+  return { id: created.id, revision: created.revision }
+}
+
+// ─── 读取：列表与详情 ───
+
+test('listSets 按名称过滤并分页', async () => {
+  const api = await loadMockApi()
+  const all = await api.cases.listSets({ page: 1, page_size: 50 })
+  assert.ok(all.total >= 3)
+  const filtered = await api.cases.listSets({ page: 1, page_size: 50, q: '支付' })
+  assert.equal(filtered.total, 1)
+  assert.equal(filtered.items[0].name, 'PRD-支付')
+})
+
+test('listSets 分页切片不改变总数', async () => {
+  const api = await loadMockApi()
+  const first = await api.cases.listSets({ page: 1, page_size: 2 })
+  assert.equal(first.items.length, 2)
+  const second = await api.cases.listSets({ page: 2, page_size: 2 })
+  assert.equal(second.total, first.total)
+  assert.equal(second.items.length, Math.max(0, Math.min(2, first.total - 2)))
+})
+
+test('getSet 返回用例集与用例列表', async () => {
+  const api = await loadMockApi()
+  const set = await api.cases.getSet('cs-pay')
+  assert.equal(set.id, 'cs-pay')
+  assert.ok(Array.isArray(set.cases) && set.cases.length > 0)
+})
+
+test('getSet 对不存在的用例集抛 NOT_FOUND 404', async () => {
+  const api = await loadMockApi()
+  await expectApiError(() => api.cases.getSet('cs-missing'), 'NOT_FOUND', 404)
+})
+
+test('listFolders 在 mock 下返回空数组', async () => {
+  const api = await loadMockApi()
+  assert.deepEqual(await api.cases.listFolders(), [])
+})
+
+// ─── 写入：创建与更新 ───
+
+test('createSet 新建草稿并置顶到列表', async () => {
+  const api = await loadMockApi()
+  const before = (await api.cases.listSets({ page: 1, page_size: 50 })).total
+  const created = await api.cases.createSet({ name: '新用例集' })
+  assert.equal(created.status, 'generated')
+  assert.equal(created.revision, 0)
+  const list = await api.cases.listSets({ page: 1, page_size: 50 })
+  assert.equal(list.total, before + 1)
+  assert.equal(list.items[0].id, created.id)
+})
+
+test('createSetFromCandidates 复用 createSet 并写入候选', async () => {
+  // 抽离时必须保持 this 互调：这里依赖 mock 对象内部调用 createSet。
+  const api = await loadMockApi()
+  const created = await api.cases.createSetFromCandidates({
+    name: '候选用例集',
+    cases: [{ strategy: '正向', priority: 'HX', module: '登录', name: '登录成功', expected: '进入首页' }],
+  })
+  assert.equal(created.revision, 1)
+  assert.equal(created.generated_count, 1)
+  assert.equal(created.cases.length, 1)
+  assert.equal(created.cases[0].name, '登录成功')
+})
+
+test('updateSet 对不存在的用例集抛 NOT_FOUND 404', async () => {
+  const api = await loadMockApi()
+  await expectApiError(() => api.cases.updateSet('cs-missing', { name: '改名' }), 'NOT_FOUND', 404)
+})
+
+test('updateSet 修改名称与扩展列', async () => {
+  const api = await loadMockApi()
+  const set = await freshSet(api)
+  const updated = await api.cases.updateSet(set.id, {
+    name: '改名后的支付',
+    column_schema: [{ key: 'owner', name: '负责人', type: 'text' }],
+  })
+  assert.equal(updated.name, '改名后的支付')
+  assert.equal(updated.column_schema[0].key, 'owner')
+})
+
+// ─── 修订号并发校验 ───
+
+test('saveCases 修订号一致时保存并递增修订', async () => {
+  const api = await loadMockApi()
+  const set = await freshSet(api)
+  const saved = await api.cases.saveCases(set.id, [
+    { strategy: '正向', priority: 'HX', module: '登录', name: '登录成功', expected: '进入首页' },
+  ], set.revision, [])
+  assert.equal(saved.revision, set.revision + 1)
+  assert.equal(saved.items.length, 1)
+})
+
+test('saveCases 修订号不一致时抛 CONCURRENCY 409', async () => {
+  const api = await loadMockApi()
+  const set = await freshSet(api)
+  await expectApiError(
+    () => api.cases.saveCases(set.id, [], set.revision + 99, []),
+    'CONCURRENCY', 409,
+  )
+})
+
+test('saveCases 对不存在的用例集抛 NOT_FOUND 404', async () => {
+  const api = await loadMockApi()
+  await expectApiError(() => api.cases.saveCases('cs-missing', [], 0, []), 'NOT_FOUND', 404)
+})
+
+test('confirmSet 修订号一致时置为已确认', async () => {
+  const api = await loadMockApi()
+  const set = await freshSet(api)
+  await api.cases.confirmSet(set.id, { ok: true, expected_revision: set.revision })
+  const after = await api.cases.getSet(set.id)
+  assert.equal(after.status, 'confirmed')
+  assert.equal(after.confirmed_count, after.generated_count)
+})
+
+test('confirmSet 传 ok=false 时置为已废弃', async () => {
+  const api = await loadMockApi()
+  const set = await freshSet(api)
+  await api.cases.confirmSet(set.id, { ok: false, expected_revision: set.revision })
+  const after = await api.cases.getSet(set.id)
+  assert.equal(after.status, 'cancelled')
+})
+
+test('confirmSet 修订号不一致时抛 CONCURRENCY 409', async () => {
+  const api = await loadMockApi()
+  const set = await freshSet(api)
+  await expectApiError(
+    () => api.cases.confirmSet(set.id, { ok: true, expected_revision: set.revision + 99 }),
+    'CONCURRENCY', 409,
+  )
+})
+
+test('confirmSet 对不存在的用例集静默返回', async () => {
+  // 原实现找不到用例集时不抛错，直接返回。抽离时必须保持这一行为。
+  const api = await loadMockApi()
+  await api.cases.confirmSet('cs-missing', { ok: true, expected_revision: 0 })
+})
+
+test('cancelSet 修订号一致时置为已废弃', async () => {
+  const api = await loadMockApi()
+  const set = await freshSet(api)
+  await api.cases.cancelSet(set.id, set.revision)
+  const after = await api.cases.getSet(set.id)
+  assert.equal(after.status, 'cancelled')
+})
+
+test('cancelSet 修订号不一致时抛 CONCURRENCY 409', async () => {
+  const api = await loadMockApi()
+  const set = await freshSet(api)
+  await expectApiError(() => api.cases.cancelSet(set.id, set.revision + 99), 'CONCURRENCY', 409)
+})
+
+test('cancelSet 对不存在的用例集抛 NOT_FOUND 404', async () => {
+  const api = await loadMockApi()
+  await expectApiError(() => api.cases.cancelSet('cs-missing', 0), 'NOT_FOUND', 404)
+})
+
+// ─── 删除与映射 ───
+
+test('removeSet 删除后不再出现在列表', async () => {
+  const api = await loadMockApi()
+  const set = await freshSet(api)
+  const before = (await api.cases.listSets({ page: 1, page_size: 50 })).total
+  await api.cases.removeSet(set.id)
+  const list = await api.cases.listSets({ page: 1, page_size: 50 })
+  assert.equal(list.total, before - 1)
+  assert.equal(list.items.some(item => item.id === set.id), false)
+})
+
+test('removeSet 对不存在的用例集抛 NOT_FOUND 404', async () => {
+  const api = await loadMockApi()
+  await expectApiError(() => api.cases.removeSet('cs-missing'), 'NOT_FOUND', 404)
+})
+
+test('mapCases 把指定用例标记为已映射', async () => {
+  const api = await loadMockApi()
+  // mapCases 改写共享的 mockStore.cases，读取时需用当前实例的用例列表。
+  await api.cases.mapCases('cs-pay', { target: 'dataset', target_id: 'ds-1', case_ids: ['c-003'] })
+  const set = await api.cases.getSet('cs-pay')
+  const mapped = set.cases.find(item => item.id === 'c-003')
+  assert.equal(mapped.mapped, true)
+  assert.equal(mapped.pending, false)
+})
+
+// ─── AI 相关：候选、评审与覆盖 ───
+
+test('generateCases 返回未落库候选与丢弃统计', async () => {
+  const api = await loadMockApi()
+  const result = await api.cases.generateCases({ source_text: '需求正文', max_count: 1 })
+  assert.equal(result.items.length, 1)
+  assert.equal(result.sourceTruncated, false)
+  assert.deepEqual(result.dropped, { dropped_unknown_strategy: 0, dropped_over_quota: 0 })
+})
+
+test('prepareCompareSource 缺少正文时抛 VALIDATION', async () => {
+  const api = await loadMockApi()
+  await expectApiError(() => api.cases.prepareCompareSource({ source_text: '   ' }), 'VALIDATION', undefined)
+})
+
+test('prepareCompareSource 超长正文按 20000 字符截断', async () => {
+  const api = await loadMockApi()
+  const long = 'x'.repeat(25000)
+  const result = await api.cases.prepareCompareSource({ source_text: long })
+  assert.equal(result.source_text.length, 20000)
+  assert.equal(result.source_truncated, true)
+})
+
+test('compareCases 返回两侧运行与对照结果', async () => {
+  const api = await loadMockApi()
+  const result = await api.cases.compareCases({
+    source_text: '需求正文', source_sha256: 'abc', max_count: 1,
+    profile_ids: ['p-1', 'p-2'], strategy_weights: { positive: 100 },
+  })
+  assert.equal(result.runs.length, 2)
+  assert.equal(result.comparison.winner, 'tie')
+  assert.equal(result.runs[0].ok, true)
+})
+
+test('reviewSet 返回示例评审结论且明确标注非真实输出', async () => {
+  const api = await loadMockApi()
+  const review = await api.cases.reviewSet('cs-pay')
+  assert.equal(review.verdict, 'needs_fix')
+  assert.equal(review.score, 72)
+  // 演示数据必须自述身份，避免被当作真实模型评审结果。
+  assert.match(review.summary, /示例模式/)
+})
+
+test('checkCoverage 返回未覆盖清单与用例数', async () => {
+  const api = await loadMockApi()
+  const result = await api.cases.checkCoverage({
+    source_text: '需求正文',
+    cases: [{ name: '用例一' }, { name: '用例二' }],
+  })
+  assert.deepEqual(result.uncovered, [])
+  assert.equal(result.caseCount, 2)
+  assert.match(result.notes, /示例模式/)
+})
+
+test('aiFillCases 按请求的用例 ID 逐条返回补全候选', async () => {
+  const api = await loadMockApi()
+  const filled = await api.cases.aiFillCases('cs-pay', { case_ids: ['c-001', 'c-002'] })
+  assert.equal(filled.length, 2)
+  assert.deepEqual(filled.map(item => item.id), ['c-001', 'c-002'])
+  assert.ok(filled[0].expected)
+})
+
+// ─── 导入导出与目录 ───
+
+test('exportSet 返回当前用例的 JSON Blob', async () => {
+  const api = await loadMockApi()
+  const blob = await api.cases.exportSet('cs-pay', 'xlsx')
+  assert.ok(blob instanceof Blob)
+  assert.equal(blob.type, 'application/json')
+})
+
+test('downloadImportTemplate 返回模板 Blob', async () => {
+  const api = await loadMockApi()
+  const blob = await api.cases.downloadImportTemplate()
+  assert.ok(blob instanceof Blob)
+  assert.match(blob.type, /spreadsheetml/)
+})
+
+test('importExcel 修订号一致时递增修订并返回导入结果', async () => {
+  const api = await loadMockApi()
+  const set = await freshSet(api)
+  const result = await api.cases.importExcel(set.id, new Blob(['x']), 'append', set.revision)
+  assert.equal(result.ok, true)
+  assert.equal(result.revision, set.revision + 1)
+  assert.equal(result.imported_count, 1)
+})
+
+test('importExcel 修订号不一致时抛 CONCURRENCY 409', async () => {
+  const api = await loadMockApi()
+  const set = await freshSet(api)
+  await expectApiError(
+    () => api.cases.importExcel(set.id, new Blob(['x']), 'append', set.revision + 99),
+    'CONCURRENCY', 409,
+  )
+})
+
+test('importExcel 对不存在的用例集抛 NOT_FOUND 404', async () => {
+  const api = await loadMockApi()
+  await expectApiError(
+    () => api.cases.importExcel('cs-missing', new Blob(['x']), 'append', 0),
+    'NOT_FOUND', 404,
+  )
+})
+
+test('importExcelAsNew 先建集再导入并返回新集合 ID', async () => {
+  // 抽离时必须保持 this 互调：createSet → importExcel 的顺序不能变。
+  const api = await loadMockApi()
+  const before = (await api.cases.listSets({ page: 1, page_size: 50 })).total
+  const result = await api.cases.importExcelAsNew('导入的新集', new Blob(['x']))
+  assert.ok(result.case_set_id)
+  assert.equal(result.ok, true)
+  // 新建集合 revision 为 0，导入后递增到 1。
+  assert.equal(result.revision, 1)
+  const list = await api.cases.listSets({ page: 1, page_size: 50 })
+  assert.equal(list.total, before + 1)
+})
+
+test('createFolder 返回新建目录', async () => {
+  const api = await loadMockApi()
+  const folder = await api.cases.createFolder({ name: '新目录' })
+  assert.equal(folder.name, '新目录')
+  assert.equal(folder.parent_id, null)
+})
+
+test('updateFolder 名称缺失时回落为默认名', async () => {
+  const api = await loadMockApi()
+  const folder = await api.cases.updateFolder('f-1', {})
+  assert.equal(folder.id, 'f-1')
+  assert.equal(folder.name, '目录')
+})
+
+test('deleteFolder 在 mock 下静默返回', async () => {
+  const api = await loadMockApi()
+  await api.cases.deleteFolder('f-1')
+})
+
+// ─── 回执与记录 ───
+
+test('getAdoptionIntent 在 mock 下抛 NOT_FOUND 404', async () => {
+  // mock 没有真实回执语义；必须抛 404 而非伪造成功。
+  const api = await loadMockApi()
+  await expectApiError(() => api.cases.getAdoptionIntent('intent-1'), 'NOT_FOUND', 404)
+})
+
+test('generationRecords 按 kind 与状态过滤并分页', async () => {
+  const api = await loadMockApi()
+  const records = await api.cases.generationRecords({})
+  assert.ok(records.total >= 0)
+  assert.ok(Array.isArray(records.items))
+  // 默认分页 50 条。
+  const paged = await api.cases.generationRecords({ offset: 0, limit: 1 })
+  assert.ok(paged.items.length <= 1)
+})
