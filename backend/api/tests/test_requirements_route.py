@@ -179,6 +179,7 @@ def test_requirement_baseline_create_confirm_and_coverage(requirement_case):
         "/api/case-sets/set-1/requirements/link",
         json={
             "baseline_id": baseline_id,
+            "expected_revision": bound.json()["case_revision"],
             "links": [{"case_item_id": "case-1", "requirement_ids": [requirement_id]}],
         },
     )
@@ -239,6 +240,7 @@ def test_requirement_version_diff_and_impact(requirement_case):
         "/api/case-sets/set-1/requirements/link",
         json={
             "baseline_id": base_id,
+            "expected_revision": 0,
             "links": [{"case_item_id": "case-1", "requirement_ids": [req_101]}],
         },
     ).status_code == 200
@@ -341,9 +343,9 @@ def test_impact_counts_unique_cases_across_all_sets_and_retains_reasons(requirem
         db.add_all([_impact_item(0, "impact-set-0000"), _impact_item(101, "impact-set-0101")])
         db.flush()
         db.add_all([
-            CaseRequirementLink(case_set_id="impact-set-0000", case_item_id="impact-case-0000", requirement_id="impact-req-1"),
-            CaseRequirementLink(case_set_id="impact-set-0000", case_item_id="impact-case-0000", requirement_id="impact-req-2"),
-            CaseRequirementLink(case_set_id="impact-set-0101", case_item_id="impact-case-0101", requirement_id="impact-req-1"),
+            CaseRequirementLink(case_set_id="impact-set-0000", case_item_id="impact-case-0000", requirement_id="impact-req-1", verified_current=True),
+            CaseRequirementLink(case_set_id="impact-set-0000", case_item_id="impact-case-0000", requirement_id="impact-req-2", verified_current=True),
+            CaseRequirementLink(case_set_id="impact-set-0101", case_item_id="impact-case-0101", requirement_id="impact-req-1", verified_current=True),
         ])
 
     response = requirement_case.client.get("/api/requirement-baselines/impact-target/impact")
@@ -372,7 +374,7 @@ def test_impact_set_limit_is_reported_only_when_exceeded(requirement_case, count
         db.add_all(cases)
         db.flush()
         db.add_all(CaseRequirementLink(
-            case_set_id=case_set.id, case_item_id=case.id, requirement_id="impact-req-1"
+            case_set_id=case_set.id, case_item_id=case.id, requirement_id="impact-req-1", verified_current=True
         ) for case_set, case in zip(sets, cases, strict=True))
 
     report = requirement_case.client.get("/api/requirement-baselines/impact-target/impact").json()
@@ -399,7 +401,7 @@ def test_impact_case_detail_limit_is_reported_only_when_exceeded(requirement_cas
         db.flush()
         db.add_all(CaseRequirementLink(
             case_set_id=case_set.id, case_item_id=case.id, requirement_id="impact-req-1",
-            created_at=timestamp, id=f"impact-link-{i:04d}",
+            created_at=timestamp, id=f"impact-link-{i:04d}", verified_current=True,
         ) for i, case in enumerate(cases))
 
     report = requirement_case.client.get("/api/requirement-baselines/impact-target/impact").json()
@@ -433,7 +435,8 @@ def test_impact_uses_changes_beyond_diff_display_limit(requirement_case):
         db.flush()
         db.add(case)
         db.flush()
-        db.add(CaseRequirementLink(case_set_id=case_set.id, case_item_id=case.id, requirement_id="old-500"))
+        db.add(CaseRequirementLink(case_set_id=case_set.id, case_item_id=case.id, requirement_id="old-500",
+                                   verified_current=True))
 
     report = requirement_case.client.get("/api/requirement-baselines/impact-target/impact").json()
     assert report["diff"]["truncated"] is True
@@ -452,7 +455,8 @@ def test_impact_ignores_cross_set_inconsistent_link(requirement_case):
         db.add(_impact_item(1, "impact-set-0001"))
         db.flush()
         db.add(CaseRequirementLink(
-            case_set_id="impact-set-0000", case_item_id="impact-case-0001", requirement_id="impact-req-1"
+            case_set_id="impact-set-0000", case_item_id="impact-case-0001", requirement_id="impact-req-1",
+            verified_current=True,
         ))
 
     report = requirement_case.client.get("/api/requirement-baselines/impact-target/impact").json()

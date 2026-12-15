@@ -20,7 +20,14 @@ from shared.case_review import diff_snapshots
 from shared.casegen import incomplete_case_fields
 from sqlalchemy.orm import Session
 
-from ..case_review_service import build_snapshot, create_version, outstanding_requests, user_names
+from ..case_review_service import (
+    build_snapshot,
+    confirmation_method,
+    create_version,
+    latest_review_request,
+    outstanding_requests,
+    user_names,
+)
 from ..db import get_db
 from ..deps import get_current_user
 from ..errors import AppError, ErrorCode
@@ -156,12 +163,7 @@ def _version_out(version: CaseSetVersion, names: dict[str, str]) -> CaseSetVersi
 
 def _workspace(db: Session, case_set: CaseSet) -> CaseReviewWorkspaceOut:
     """聚合评审工作台：当前请求、评论、AI 历史与版本列表。"""
-    latest = (
-        db.query(CaseReviewRequest)
-        .filter(CaseReviewRequest.case_set_id == case_set.id)
-        .order_by(CaseReviewRequest.created_at.desc())
-        .first()
-    )
+    latest = latest_review_request(db, case_set.id)
     active = (
         db.query(CaseReviewRequest)
         .filter(
@@ -216,6 +218,7 @@ def _workspace(db: Session, case_set: CaseSet) -> CaseReviewWorkspaceOut:
         case_set_id=case_set.id,
         revision=case_set.revision,
         review_state=state,
+        confirmation_method=confirmation_method(db, case_set, latest),
         review_assignee_id=case_set.review_assignee_id,
         review_assignee_name=names.get(case_set.review_assignee_id or "", ""),
         active_request=_request_out(active, names) if active else None,
@@ -669,8 +672,13 @@ def restore_case_version(
         revision=0,
         folder_id=source_set.folder_id,
         column_schema=list(snapshot.get("column_schema") or []),
-        checks=list(snapshot.get("checks") or []),
-        requirement_baseline_id=source_set.requirement_baseline_id,
+        # 原评分只属于原集合的快照，不能被修订为 0 的新集合继承。
+        checks=[
+            check for check in (snapshot.get("checks") or [])
+            if isinstance(check, dict) and check.get("kind") != "ai_review"
+        ],
+        # 历史快照未存绑定字段时保留旧导航，但不会继承关系或评审来源。
+        requirement_baseline_id=snapshot.get("requirement_baseline_id", source_set.requirement_baseline_id),
         created_by=user.id,
     )
     db.add(new_set)

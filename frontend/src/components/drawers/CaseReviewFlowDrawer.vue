@@ -313,7 +313,13 @@ const VERDICT_LABELS: Record<string, string> = {
   reject: '不通过',
 }
 
-const stateLabel = computed(() => STATE_LABELS[workspace.value?.review_state || 'draft'] || '未评审')
+const stateLabel = computed(() => {
+  const method = workspace.value?.confirmation_method
+  if (method === 'human_review') return '人工评审通过'
+  if (method === 'direct') return '直接确认入库'
+  if (method === 'unknown' || props.caseSetStatus === 'confirmed') return '已入库 · 确认方式未知'
+  return STATE_LABELS[workspace.value?.review_state || 'draft'] || '未评审'
+})
 const writing = computed(() => starting.value || deciding.value || commenting.value || versioning.value || withdrawing.value || restoring.value)
 const blockedReason = computed(() => {
   if (props.busy) return '正在加载、保存或确认用例，请完成后再操作。'

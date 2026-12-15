@@ -36,9 +36,9 @@
       pending.delete(index)
       request.reject({ message })
     }
-    api.cases.reviewSet = id => new Promise((resolve, reject) => {
+    api.cases.reviewSet = (id, payload) => new Promise((resolve, reject) => {
       const index = calls.length
-      calls.push({ id, revision: state.setRevision, caseCount: state.caseCount })
+      calls.push({ id, revision: state.setRevision, caseCount: state.caseCount, sourceBaselineId: payload?.source_baseline_id })
       pending.set(index, { resolve, reject })
       if (state.autoComplete) setTimeout(() => complete(index), 150)
     })

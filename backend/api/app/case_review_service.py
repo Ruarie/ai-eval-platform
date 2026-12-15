@@ -11,7 +11,16 @@ from shared.case_review import snapshot_cases
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from .models import AuditLog, CaseItem, CaseReviewRequest, CaseSet, CaseSetVersion, User, utcnow
+from .models import (
+    AuditLog,
+    CaseItem,
+    CaseReviewRequest,
+    CaseSet,
+    CaseSetVersion,
+    Task,
+    User,
+    utcnow,
+)
 
 
 def latest_version_number(db: Session, case_set_id: str) -> int:
@@ -36,7 +45,79 @@ def build_snapshot(db: Session, case_set: CaseSet) -> dict[str, Any]:
         "cases": snapshot_cases(items),
         "checks": list(case_set.checks or []),
         "column_schema": list(case_set.column_schema or []),
+        "requirement_baseline_id": case_set.requirement_baseline_id,
     }
+
+
+def restore_origin(db: Session, set_id: str) -> dict[str, Any] | None:
+    """查找服务端写入的恢复回执；空回执与手工草稿分开处理。"""
+    row = db.query(AuditLog.detail).filter(
+        AuditLog.action == "case_set_version_restore",
+        AuditLog.target_type == "case_set",
+        AuditLog.target_id == set_id,
+    ).order_by(AuditLog.id.desc()).first()
+    if row is None:
+        return None
+    return row.detail if isinstance(row.detail, dict) else {}
+
+
+def generation_origin(db: Session, case_set: CaseSet) -> tuple[Task | None, bool]:
+    """沿真实恢复回执定位原生成任务，不把派生集合当作任务的活动草稿。"""
+    from .errors import AppError, ErrorCode
+
+    seen: set[str] = set()
+    restored = False
+    while case_set.id not in seen and len(seen) < 64:
+        seen.add(case_set.id)
+        if case_set.task_id:
+            task = db.get(Task, case_set.task_id)
+            if restored and (task is None or task.kind != "testcase"):
+                break
+            return task, restored
+        origin = restore_origin(db, case_set.id)
+        if origin is None:
+            return None, restored
+        restored = True
+        source_id, version = origin.get("source_set_id"), origin.get("source_version")
+        if not isinstance(source_id, str) or type(version) is not int:
+            break
+        snapshot_exists = db.query(CaseSetVersion.id).filter_by(
+            case_set_id=source_id, version=version,
+        ).first()
+        source_set = db.get(CaseSet, source_id)
+        if not snapshot_exists or source_set is None:
+            break
+        # 软删除保留审计与版本，不能把删除原集当作免除派生草稿的门禁。
+        case_set = source_set
+    raise AppError(ErrorCode.VALIDATION, "无法核验恢复稿的生成来源，请核对原版本后重新生成")
+
+
+def current_human_approval(case_set: CaseSet, latest: CaseReviewRequest | None) -> bool:
+    """只承认绑定当前修订的真实人工批准。"""
+    return bool(case_set.review_state == "approved" and latest
+                and latest.status == "approved" and latest.revision == case_set.revision)
+
+
+def latest_review_request(db: Session, set_id: str) -> CaseReviewRequest | None:
+    """按同一顺序确定确认和工作台所用的最新请求。"""
+    return db.query(CaseReviewRequest).filter_by(case_set_id=set_id).order_by(
+        CaseReviewRequest.created_at.desc(), CaseReviewRequest.id.desc(),
+    ).first()
+
+
+def confirmation_method(db: Session, case_set: CaseSet, latest: CaseReviewRequest | None) -> str | None:
+    """使用新确认审计或可核验的历史批准；缺少证据时不猜测。"""
+    if case_set.status != "confirmed":
+        return None
+    row = db.query(AuditLog.detail).filter(
+        AuditLog.action == "case_set_confirm", AuditLog.target_type == "case_set",
+        AuditLog.target_id == case_set.id,
+    ).order_by(AuditLog.id.desc()).first()
+    if row and isinstance(row.detail, dict) and row.detail.get("ok") is True:
+        method = row.detail.get("confirmation_method")
+        if method in ("human_review", "direct"):
+            return method
+    return "human_review" if current_human_approval(case_set, latest) else "unknown"
 
 
 def outstanding_requests(db: Session, case_set_id: str) -> list[CaseReviewRequest]:

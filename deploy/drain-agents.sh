@@ -69,13 +69,21 @@ verify_bootstrap_api() {
     return 1
 }
 
+target_image_id() {
+    # 从 Compose 插值结果读取，包含环境文件设定的本地镜像名。
+    local target
+    target=$(docker compose config --format json | python3 -c \
+        'import json, sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$1") || return 1
+    docker image inspect --format '{{.Id}}' "$target"
+}
+
 verify_deployed_api_health() {
     # 正常滚动更新也要等 API 容器健康检查通过再写成功基准。旧流程只在
     # “首次升级停机”场景检查；docker compose up -d 在容器创建后即返回，
     # 迁移失败或配置错误导致的崩溃循环会被误记为成功，并成为下次增量基准。
-    local attempt containers container status all_healthy unhealthy
-    if [[ " ${DEPLOY_SERVICES[*]:-} " != *" api "* ]]; then
-        return 0
+    local attempt containers container status all_healthy unhealthy expected_image image
+    if [[ " ${DEPLOY_SERVICES[*]:-} " == *" api "* ]]; then
+        expected_image=$(target_image_id api) || return 1
     fi
     for attempt in $(seq 1 150); do
         containers=$(docker compose ps -q api 2>/dev/null || true)
@@ -87,7 +95,11 @@ verify_deployed_api_health() {
         unhealthy=0
         for container in $containers; do
             status=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container" 2>/dev/null || true)
-            if [ "$status" != "healthy" ]; then
+            image=$(docker inspect --format '{{.Image}}' "$container" 2>/dev/null || true)
+            if [ "$status" != "healthy" ] \
+                || { [ -n "${expected_image:-}" ] && [ "$image" != "$expected_image" ]; } \
+                || ! timeout 12 docker exec "$container" python -c \
+                'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/api/ready", timeout=4).close()' >/dev/null 2>&1; then
                 all_healthy=0
             fi
             if [ "$status" = "unhealthy" ] || [ "$status" = "exited" ] || [ "$status" = "dead" ]; then
@@ -107,6 +119,34 @@ verify_deployed_api_health() {
     done
     echo "错误：API 未在 300 秒内通过健康检查，不推进成功基准" >&2
     docker compose logs --tail=80 api >&2 || true
+    return 1
+}
+
+verify_deployed_worker_health() {
+    # Docker 健康状态可能缓存上一个探测结果；部署再对每个运行实例现场检查。
+    local attempt containers container all_ready image expected_image
+    if [[ " ${DEPLOY_SERVICES[*]:-} " == *" worker "* ]]; then
+        expected_image=$(target_image_id worker) || return 1
+    fi
+    for attempt in $(seq 1 45); do
+        containers=$(docker compose ps --all -q worker 2>/dev/null || true)
+        all_ready=1
+        [ -n "$containers" ] || all_ready=0
+        for container in $containers; do
+            image=$(docker inspect --format '{{.Image}}' "$container" 2>/dev/null || true)
+            if { [ -n "${expected_image:-}" ] && [ "$image" != "$expected_image" ]; } \
+                || ! timeout 10 docker exec "$container" python -m app.health >/dev/null 2>&1; then
+                all_ready=0
+            fi
+        done
+        if [ "$all_ready" = "1" ]; then
+            echo "==> Worker 目标容器轮询与心跳验证通过"
+            return 0
+        fi
+        sleep 2
+    done
+    echo "错误：Worker 镜像、轮询或心跳未通过检查，不推进成功基准" >&2
+    docker compose logs --tail=80 worker >&2 || true
     return 1
 }
 

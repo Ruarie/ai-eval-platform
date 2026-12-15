@@ -355,6 +355,35 @@ test('需求变更影响说明未关联风险和截断的原因明细', async ({
   await expect(impact.locator('.req-change-cases .req-change-row')).toHaveCount(50)
 })
 
+test('待复核需求不计入覆盖，逐项确认时绑定当前修订', async ({ page }) => {
+  await setup(page, { baseline: true })
+  const { result } = await stubConfirmedBaseline(page)
+  const snapshot = result(false)
+  let posted: unknown
+  const requirements = snapshot.requirements.map((item, index) => ({
+    ...item, stale_case_ids: [`case-${index}`], stale_case_names: [`当前正文 ${index}`],
+  }))
+  await page.route('**/api/case-sets/a/coverage', route => route.fulfill({
+    json: { ...snapshot, case_revision: 4, requirements, uncovered: requirements },
+  }))
+  await page.route('**/api/case-sets/a/requirements/link', route => {
+    posted = route.request().postDataJSON()
+    return route.fulfill({ json: { ok: true } })
+  })
+  await page.getByRole('button', { name: '查看需求覆盖与缺口' }).click()
+  await page.getByText('2 条需求有待复核的关联', { exact: true }).click()
+  await expect(page.locator('.req-card').filter({ hasText: 'P0 覆盖率' })).toContainText('0%')
+  await page.getByRole('button', { name: '核对旧关联' }).click()
+  const candidate = page.locator('.req-candidate').filter({ hasText: '当前正文 0' }).getByRole('checkbox')
+  await expect(candidate).not.toBeChecked()
+  await candidate.check()
+  await page.getByRole('button', { name: '确认关联 1 条' }).click()
+  await expect.poll(() => posted).toEqual({
+    baseline_id: 'baseline-1', expected_revision: 4, reverify_only: true,
+    links: [{ case_item_id: 'case-0', requirement_ids: ['r1'] }],
+  })
+})
+
 test('从已确认绑定基线只为选中条目补生成，人工采纳后才追加草稿', async ({ page }) => {
   const ctx = await setup(page, { baseline: true })
   const { result } = await stubConfirmedBaseline(page)
@@ -922,6 +951,7 @@ test('用例页未保存时不创建评审，保存后通过异步作业核对�
   await expect.poll(() => ctx.saves.length).toBe(1)
   await expect(page.getByRole('button', { name: '保存用例修改' })).toBeDisabled()
   await page.getByRole('button', { name: 'AI 评审当前用例集' }).click()
+  await page.getByRole('button', { name: '开始评审', exact: true }).click()
   await expect(page.getByText('评审修订 r1 · 当前 r1', { exact: true })).toBeVisible()
   expect(ctx.reviews).toEqual([{ id: 'a', revision: 1, caseCount: 1 }])
   await page.locator('.n-drawer').getByRole('button', { name: 'close', exact: true }).click()
@@ -945,6 +975,7 @@ test('其他成员正在评审时显示状态，不轮询其个人作业', async
     return route.abort()
   })
   await page.getByRole('button', { name: 'AI 评审当前用例集' }).click()
+  await page.getByRole('button', { name: '开始评审', exact: true }).click()
   await expect(page.getByText('此修订已有成员正在评审，请稍后查看结果。', { exact: true })).toBeVisible()
   expect(posted).toBe(1)
   expect(polled).toBe(0)

@@ -1,6 +1,11 @@
 """本地验证正式发布只认可源自本仓库主干推送的应用 CI。"""
 
+import os
 import re
+import shutil
+import subprocess
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -8,6 +13,46 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class DeployWorkflowGateTest(unittest.TestCase):
+    def test_missing_known_hosts_fails_preflight_before_deploy_step(self) -> None:
+        workflow = (ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
+        step = workflow.split("      - name: Check deploy secrets\n", 1)[1].split(
+            "      - name: Deploy verified target\n", 1
+        )[0]
+        script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        bash = shutil.which("bash") or "C:/Program Files/Git/bin/bash.exe"
+        if not Path(bash).exists():
+            self.skipTest("需要 Bash")
+
+        with tempfile.TemporaryDirectory(prefix="deploy-preflight-") as directory:
+            output_file = Path(directory) / "github-output"
+            result = subprocess.run(
+                [bash, "-eo", "pipefail", "-c", script],
+                env={
+                    **os.environ,
+                    "SSH_HOST": "deploy.example.invalid",
+                    "SSH_KEY": "test-key",
+                    "SSH_KNOWN_HOSTS": "",
+                    "GITHUB_OUTPUT": output_file.as_posix(),
+                },
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            output_exists = output_file.exists()
+
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("SSH_KNOWN_HOSTS", result.stdout + result.stderr)
+        self.assertFalse(output_exists)
+
+    def test_deploy_step_receives_known_hosts_for_strict_host_key_check(self) -> None:
+        workflow = (ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
+        deploy_step = workflow.split("      - name: Deploy verified target\n", 1)[1].split(
+            "        run: |\n", 1
+        )[0]
+
+        self.assertIn("SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}", deploy_step)
+
     def test_automatic_gate_checks_source_event_and_repository(self) -> None:
         workflow = (ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
         plan = workflow.split("  plan:\n", 1)[1].split("    runs-on:", 1)[0]

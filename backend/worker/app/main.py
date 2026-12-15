@@ -30,6 +30,7 @@ from .dataset_import import (
 from .db import SessionLocal
 from .dispatch_presence import Presence
 from .events import push_ws
+from .health import POLL_PROOF
 from .models import CaseAiJob, CaseSet, Setting, Task, TaskEvent
 from .task_state import (
     TASK_LEASE_SECONDS,
@@ -119,33 +120,31 @@ def running_workload_count(db) -> int:
     return running
 
 
-def claim_bounded_work(db, worker_id: str) -> tuple[str | None, str | None]:
+def claim_bounded_work(db, worker_id: str, *, prefer_task: bool = False) -> tuple[str | None, str | None]:
     """在容量锁内计数，并最多领取一条页面 AI 作业或一条 testcase。
 
     返回 ``(task_id, case_ai_job_id)``。达到 ``max_running_tasks`` 时两条都是 None，
-    排队记录保持 queued。页面 AI 优先于批量用例任务。锁一直持有到本次领取提交，
+    排队记录保持 queued。调用方轮换页面 AI 和批量用例任务的优先级。
+    锁一直持有到本次领取提交，
     另一个 Worker 要等运行数已经包含这一条之后才能再数。
     """
     lock_claim_capacity(db)
-    _paused, limit = _dispatch_settings(db)
-    if running_workload_count(db) >= limit:
+    paused, limit = _dispatch_settings(db)
+    if paused or running_workload_count(db) >= limit:
         return None, None
-    # 页面上的生成、对比、评审在等结果，先于批量用例任务领取。
-    # 领到作业时该函数会提交，咨询锁随之释放；提交后的状态已是 running。
-    case_ai_job_id = claim_next_case_ai_job(db)
-    if case_ai_job_id:
-        return None, case_ai_job_id
-    if running_workload_count(db) >= limit:
-        return None, None
+    if not prefer_task:
+        case_ai_job_id = claim_next_case_ai_job(db)
+        if case_ai_job_id:
+            return None, case_ai_job_id
     task = (
         db.query(Task)
         .filter(Task.status == "queued", Task.kind == "testcase")
-        .order_by(Task.created_at.asc())
+        .order_by(Task.created_at.asc(), Task.id.asc())
         .with_for_update(skip_locked=True)
         .first()
     )
     if not task:
-        return None, None
+        return None, claim_next_case_ai_job(db) if prefer_task else None
     task.status = "running"
     task.started_at = datetime.now(UTC)
     task.claimed_by_worker_id = worker_id
@@ -153,6 +152,32 @@ def claim_bounded_work(db, worker_id: str) -> tuple[str | None, str | None]:
     task.attempt = (task.attempt or 0) + 1
     db.commit()
     return task.id, None
+
+
+class ClaimRotation:
+    """每个进程跟随上次成功领取轮换，空队列或满额时仍能服务其他队列。"""
+
+    def __init__(self) -> None:
+        self.prefer_import = True
+        self.prefer_task = False
+
+    def claim(self, db, worker_id: str) -> tuple[str | None, str | None, tuple[str, str] | None]:
+        """三条队列都有积压时，导入与受限队列轮转，后者内部再交替。"""
+        if self.prefer_import:
+            import_claim = claim_next_dataset_import(db)
+            if import_claim:
+                self.prefer_import = False
+                return None, None, import_claim
+        task_id, job_id = claim_bounded_work(db, worker_id, prefer_task=self.prefer_task)
+        if task_id or job_id:
+            self.prefer_import = True
+            self.prefer_task = bool(job_id)
+            return task_id, job_id, None
+        if not self.prefer_import:
+            # 这一轮没有受限名额或可领行，先让出事务锁再查独立导入队列。
+            db.rollback()
+            return None, None, claim_next_dataset_import(db)
+        return None, None, None
 
 
 def _run_task(task_id: str) -> None:
@@ -323,7 +348,9 @@ def loop() -> None:
     # 调度星图使用稳定节点 ID，见 dispatch_presence。
     worker_id = uuid4().hex
     presence = Presence()
+    POLL_PROOF.unlink(missing_ok=True)
     presence.start()
+    rotation = ClaimRotation()
     idle_interval = IDLE_POLL_MIN_S
     while True:
         db = SessionLocal()
@@ -352,13 +379,9 @@ def loop() -> None:
             paused = _dispatch_settings(db)[0]
             claimable = presence.allows_claim() and not paused
             if claimable:
-                import_claim = claim_next_dataset_import(db)
-            # 平台并发闸门（PRD 3.4）：计数和领取在同一把锁里。
-            # 达到 max_running_tasks 时不领取，queued 保持排队。
-            # 会话内串行仍由 tasks 表的部分唯一索引 uq_tasks_active_session 保证。
-            # 数据集导入沿用原顺序，不占这个名额。
-            if claimable and not import_claim:
-                task_id, case_ai_job_id = claim_bounded_work(db, worker_id)
+                task_id, case_ai_job_id, import_claim = rotation.claim(db, worker_id)
+            # 已完成一次实际数据库轮询；暂停或排空是有效轮次，无需制造生产任务。
+            POLL_PROOF.touch()
             error_streak = 0
         except Exception:
             error_streak += 1
