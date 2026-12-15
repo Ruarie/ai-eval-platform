@@ -996,9 +996,8 @@ async function hydrateAttachments() {
   }
 }
 </script>
-<style>
-.loop-control{background:transparent;color:inherit;border:1px solid transparent;border-radius:7px;padding:7px 9px;font-size:var(--font-size-sm);cursor:pointer}.loop-control:hover{background:#eaf3ee}.loop-primary{background:#174a3a!important;color:#fff!important}.loop-workspace button:focus-visible,.loop-workspace input:focus-visible,.loop-workspace summary:focus-visible{outline:2px solid #16977a;outline-offset:2px}
-</style>
+// 跨组件共享的 .loop-control / .loop-primary / 焦点环已迁至
+// styles/components/agent-loop.css（由 main.ts 全局引入），本组件不再保留全局样式块。
 <style scoped>
 .generated-files{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}.generated-files a{padding:6px 10px;border:1px solid #d5e5db;border-radius:8px;color:#175a40;text-decoration:none;overflow-wrap:anywhere}
 
