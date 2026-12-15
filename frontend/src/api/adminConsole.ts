@@ -1,5 +1,5 @@
 /** 管理后台：总览聚合与审计查询。 */
-import http from './http'
+import http from './http.ts'
 
 export interface AdminOverview {
   users: { total: number; new_7d: number; active_7d: number; disabled: number }

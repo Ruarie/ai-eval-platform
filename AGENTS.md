@@ -510,7 +510,7 @@ except AppError as exc:
 4. ContextMeter 只读 `GET /api/sessions/{id}/messages` 的 `context_meter`；骨架化后斜杠命令已整体移除，前端不再请求 `/api/slash-commands`。
 5. **改页面前先查公共件**：`components/common/` 已有 `StatusBadge`（任务状态徽章）、`EmptyState`（图标+标题+描述+操作槽的空态）、`KindTag`（任务类型标签）、`ProviderLogo`（供应商图标）。需要同类表现时优先复用，不要在页面里另写一套。注意各页面自建的状态徽章语义不同（用例集用 `confirmed/cancelled/generated`，任务用 `queued/running/succeeded`），不属同一套，不得为「统一」而强行合并。
 6. **纯数据转换放 `utils/`**：不依赖 Vue 响应式的字段映射、归一化与判定（如 `utils/caseModel.ts`）抽成独立模块并配 `node:test` 单测，页面只保留状态与副作用。跨组件共享的类放 `styles/components/`，不要写在组件文件的非 scoped `<style>` 块里。
-7. **被测模块的运行时相对导入带 `.ts` 扩展名**：单测加载器只转译 `.ts`、不解析无扩展名导入，缺扩展名会让该模块无法被单测加载。
+7. **被测模块的运行时相对导入带 `.ts` 扩展名**：单测加载器只转译 `.ts`、不解析无扩展名导入，缺扩展名会让该模块无法被单测加载。注意这条沿导入链传递——`api/http.ts` 自身合规后，仍会因 `utils/sshPasswordVault`、`api/mockData` 等下游模块缺扩展名而加载失败；新增运行时导入时（含多行 `import { … } from '…'`）一律带扩展名。
 
 ---
 
