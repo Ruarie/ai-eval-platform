@@ -7,6 +7,7 @@ import axios from 'axios'
 import { describeFieldErrors, GENERIC_VALIDATION_MESSAGE } from './fieldErrors.ts'
 import { kbCatalog, kbChunks, kbDocuments, kbGoldQas, kbGraph, kbQueryResult } from '../utils/kbWorkbench.ts'
 import { createCasesMock } from './mock/cases.ts'
+import { createDatasetsMock } from './mock/datasets.ts'
 import {
   clearAllSshPasswords,
   purgeLegacySshPasswordStorage,
@@ -283,6 +284,13 @@ const mockStore = {
  * 本实例随之不进入产物。
  */
 const casesMock = createCasesMock({ store: mockStore, ApiError })
+
+/** datasets 的 mock 实现实例；依赖与 cases 同理通过参数传入。 */
+const datasetsMock = createDatasetsMock({
+  store: mockStore,
+  ApiError,
+  readUser: () => { try { return localStorage.getItem('ae_user') } catch { return null } },
+})
 
 /**
  * 获取报告详情。默认返回 JSON 对象；传 fmt='md' 时走服务端导出（GET /api/reports/{id}?fmt=md），
@@ -894,26 +902,23 @@ export const api = {
   // 6. 数据集管理
   datasets: {
     async list(): Promise<Dataset[]> {
-      if (getDataMode() === 'mock') return mockStore.datasets
+      if (getDataMode() === 'mock') return datasetsMock.list()
       try {
         const { data } = await http.get('/api/datasets')
         return Array.isArray(data) ? data : data.items || []
       } catch (e) {
-        if (getDataMode() === 'mock') return mockStore.datasets
+        // live 请求失败后在 mock 模式下回退本地数据；实时模式继续抛出。
+        if (getDataMode() === 'mock') return datasetsMock.list()
         throw e
       }
     },
     async get(id: string): Promise<Dataset> {
-      if (getDataMode() === 'mock') {
-        const ds = mockStore.datasets.find((x) => x.id === id)
-        if (!ds) throw new ApiError('数据集不存在', ErrorCode.NOT_FOUND, 404)
-        return ds
-      }
+      if (getDataMode() === 'mock') return datasetsMock.get(id)
       const { data } = await http.get(`/api/datasets/${id}`)
       return data
     },
     async versions(id: string): Promise<{ items: Array<{ id: string; version_no: number; published_at: string; current: boolean }>; total: number }> {
-      if (getDataMode() === 'mock') return { items: [], total: 0 }
+      if (getDataMode() === 'mock') return datasetsMock.versions(id)
       const { data } = await http.get(`/api/datasets/${id}/versions`)
       return data
     },
@@ -928,48 +933,21 @@ export const api = {
       return data
     },
     async create(payload: { name: string; metric?: string }): Promise<Dataset> {
-      if (getDataMode() === 'mock') {
-        const ds: Dataset = {
-          id: 'ds-' + Date.now(),
-          name: payload.name,
-          version: 1,
-          row_count: 0,
-          pending_complete_count: 0,
-          metric: (payload.metric as any) || 'contain',
-          owner: localStorage.getItem('ae_user') || 'admin',
-          created_at: new Date().toISOString(),
-        }
-        mockStore.datasets.unshift(ds)
-        return ds
-      }
+      if (getDataMode() === 'mock') return datasetsMock.create(payload)
       const { data } = await http.post('/api/datasets', payload)
       return data
     },
     async update(id: string, payload: Partial<Dataset>): Promise<Dataset> {
-      if (getDataMode() === 'mock') {
-        const idx = mockStore.datasets.findIndex((x) => x.id === id)
-        if (idx >= 0) mockStore.datasets[idx] = { ...mockStore.datasets[idx], ...payload }
-        return mockStore.datasets[idx]
-      }
+      if (getDataMode() === 'mock') return datasetsMock.update(id, payload)
       const { data } = await http.put(`/api/datasets/${id}`, payload)
       return data
     },
     async delete(id: string): Promise<void> {
-      if (getDataMode() === 'mock') {
-        mockStore.datasets = mockStore.datasets.filter((x) => x.id !== id)
-        return
-      }
+      if (getDataMode() === 'mock') return datasetsMock.delete(id)
       await http.delete(`/api/datasets/${id}`)
     },
     async upload(id: string, file: File): Promise<{ version: number; row_count: number }> {
-      if (getDataMode() === 'mock') {
-        const ds = mockStore.datasets.find((x) => x.id === id)
-        if (ds) {
-          ds.version += 1
-          ds.row_count = 25
-        }
-        return { version: ds ? ds.version : 2, row_count: 25 }
-      }
+      if (getDataMode() === 'mock') return datasetsMock.upload(id)
       const formData = new FormData()
       formData.append('file', file)
       const { data } = await http.post(`/api/datasets/${id}/upload`, formData, {
@@ -978,65 +956,40 @@ export const api = {
       return data
     },
     async getRows(id: string, params: { pending_complete?: boolean } = {}): Promise<{ items: DatasetRow[]; version: number }> {
-      if (getDataMode() === 'mock') {
-        const version = mockStore.datasets.find((dataset) => dataset.id === id)?.version ?? 1
-        if (params.pending_complete) return { items: mockStore.pendingRows, version }
-        return { items: [
-          { row_no: 1, question: '如何修改密码？', reference: '在右上角点击个人头像并选择修改密码', context: null },
-          { row_no: 2, question: '平台支持哪些协议？', reference: '支持 OpenAI Chat 和 Anthropic Messages', context: null },
-          ...mockStore.pendingRows,
-        ], version }
-      }
+      if (getDataMode() === 'mock') return datasetsMock.getRows(id, params)
       const { data } = await http.get(`/api/datasets/${id}/rows`, { params })
       return { items: data.items || [], version: data.version }
     },
     // 批量保存表格编辑结果，确保行内编辑不会只停留在浏览器内存。
     async saveRows(id: string, rows: Array<DatasetRow & Record<string, unknown>>, expectedVersion: number): Promise<{ items: DatasetRow[]; version: number }> {
-      if (getDataMode() === 'mock') {
-        const dataset = mockStore.datasets.find((item) => item.id === id)
-        if (dataset) dataset.version = expectedVersion + 1
-        return { items: rows, version: expectedVersion + 1 }
-      }
+      if (getDataMode() === 'mock') return datasetsMock.saveRows(id, rows, expectedVersion)
       const { data } = await http.put(`/api/datasets/${id}/rows`, { rows }, { params: { expected_version: expectedVersion } })
       return { items: data.items, version: data.version }
     },
     // 请求 AI 候选行；候选必须由页面确认后再经 saveRows 落库。
     async generateRows(payload: Record<string, unknown>): Promise<Array<DatasetRow & Record<string, unknown>>> {
-      if (getDataMode() === 'mock') {
-        return [{
-          row_no: Number(payload.row_no) || Date.now(),
-          question: 'AI 候选：如何查看任务执行进度？',
-          reference: '在用例页生成记录中选择对应任务，即可查看实时进度与事件。',
-          context: '平台操作',
-          tags: '生成记录,AI候选',
-          difficulty: '简单',
-        }]
-      }
+      if (getDataMode() === 'mock') return datasetsMock.generateRows(payload)
       const { data } = await http.post('/api/datasets/ai-generate', payload)
       return Array.isArray(data) ? data : data.items || []
     },
     // 数据集目录树：与用例目录一致，直接读写后端 /api/dataset-folders。
     async listFolders(): Promise<DatasetFolder[]> {
-      if (getDataMode() === 'mock') return []
+      if (getDataMode() === 'mock') return datasetsMock.listFolders()
       const { data } = await http.get('/api/dataset-folders')
       return Array.isArray(data) ? data : data.items || []
     },
     async createFolder(payload: { name: string; parent_id?: string | null }): Promise<DatasetFolder> {
-      if (getDataMode() === 'mock') {
-        return { id: 'f-' + Date.now(), name: payload.name, parent_id: payload.parent_id || null, sort_order: 0, created_at: new Date().toISOString() }
-      }
+      if (getDataMode() === 'mock') return datasetsMock.createFolder(payload)
       const { data } = await http.post('/api/dataset-folders', payload)
       return data
     },
     async updateFolder(id: string, payload: { name?: string }): Promise<DatasetFolder> {
-      if (getDataMode() === 'mock') {
-        return { id, name: payload.name || '目录', sort_order: 0, created_at: new Date().toISOString() }
-      }
+      if (getDataMode() === 'mock') return datasetsMock.updateFolder(id, payload)
       const { data } = await http.put(`/api/dataset-folders/${id}`, payload)
       return data
     },
     async deleteFolder(id: string): Promise<void> {
-      if (getDataMode() === 'mock') return
+      if (getDataMode() === 'mock') return datasetsMock.deleteFolder(id)
       await http.delete(`/api/dataset-folders/${id}`)
     },
   },
