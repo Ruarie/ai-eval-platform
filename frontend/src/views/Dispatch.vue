@@ -288,8 +288,9 @@ const message = useMessage()
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
-// live 模式接真实调度 API（§3.13）；mock 模式保留本地仿真演示
-const liveMode = !api.isMock()
+// live 模式接真实调度 API（§3.13）；仅允许 mock 的构建才保留本地仿真演示。
+// 生产构建 __MOCK_ENABLED__ 为 false，使 mock 数据与仿真分支可被静态剔除。
+const liveMode = __MOCK_ENABLED__ ? !api.isMock() : true
 
 // 沉浸式大星图悬浮控制坞展开/收折状态；移动端默认收折左右浮坞，避免遮住星图
 const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 700
@@ -948,12 +949,13 @@ function addRippleAtWorker(workerId: string | null | undefined) {
 
 /* ─── mock 调度分发循环：按策略选节点 → 工单飞向节点 → 进度推进 → 完成涟漪 + 甘特沉淀 ─── */
 let enqueueSeq = 200
-const QUEUE_TPL: { kind: TaskKind; label: string; prio: string; parentId?: string }[] = [
+// 生产构建下 __MOCK_ENABLED__ 为 false，使演示工单文案不进入静态产物。
+const QUEUE_TPL: { kind: TaskKind; label: string; prio: string; parentId?: string }[] = __MOCK_ENABLED__ ? [
   { kind: 'benchmark', label: '2 模型 × 数据集 smoke-20 v3 · 规则评分', prio: 'P1' },
   { kind: 'rag', label: '知识库 default · 黄金 QA qa-v1 · naive/local 对比', prio: 'P1' },
   { kind: 'testcase', label: 'PRD-支付链路 用例生成（40/25/15/10/5/5）', prio: 'P2' },
   { kind: 'stress', label: '派生压测 · env=test · 10 QPS', prio: 'P2', parentId: 'q-101' },
-]
+] : []
 
 // mock 甘特历史：完成的编排段沉淀于此（最近 12 条）
 interface GanttRow {

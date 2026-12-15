@@ -455,18 +455,33 @@ const newWorkspaceName = ref('')
 const creatingWorkspace = ref(false)
 
 const sessionTier = ref<string>('')
+let tierRequest = 0
+watch(() => props.sessionId, () => {
+  // 切换会话/新建草稿后，旧会话的档位响应必须作废，并立即恢复目标会话的档位显示。
+  tierRequest += 1
+  sessionTier.value = props.session?.permission_tier || ''
+})
 watch(() => props.session?.permission_tier, (value) => { sessionTier.value = value || '' }, { immediate: true })
 async function handleTierChange(value: string) {
+  const targetSessionId = props.sessionId
   const previous = sessionTier.value
   sessionTier.value = value || ''
-  if (!props.sessionId) return
+  if (!targetSessionId) return
+  const request = ++tierRequest
+  const isCurrent = () => request === tierRequest && props.sessionId === targetSessionId
   const tier = (value || null) as 'tier1' | 'tier2' | 'tier3' | null
   try {
-    const updated = await api.sessions.updatePermissionTier(props.sessionId, tier)
+    const updated = await api.sessions.updatePermissionTier(targetSessionId, tier)
+    if (!isCurrent()) {
+      // 请求已成功但用户已切换会话：只回写父级会话缓存，不改当前草稿的档位显示。
+      emit('session-tier', targetSessionId, updated.permission_tier || null)
+      return
+    }
     sessionTier.value = updated.permission_tier || ''
-    emit('session-tier', props.sessionId, updated.permission_tier || null)
+    emit('session-tier', targetSessionId, updated.permission_tier || null)
     message.success('本会话权限档位已更新')
   } catch (err: unknown) {
+    if (!isCurrent()) return
     // 保存失败时回到服务端仍生效的旧档位，不能只改本地显示。
     sessionTier.value = previous
     message.error(getErrorMessage(err, '权限档位更新失败'))

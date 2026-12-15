@@ -12,10 +12,14 @@ async function setup(page: Page, options: { goldQa?: boolean } = {}) {
   const creations: string[] = []
   const uploads: string[] = []
   const metadataUpdates: string[] = []
+  const deletions: string[] = []
   let failSave = true
   let failUpload = false
+  let failUploadUncertain = false
   let holdUpload = false
   let heldUpload: { route: Route; id: string } | null = null
+  let holdGenerate = false
+  let heldGenerate: { route: Route; datasetId: string } | null = null
   let holdSave = false
   let holdSaveBeforeCommit = false
   let heldSave: { route: Route; id: string; data: Record<string, unknown>[]; expectedVersion: number; commitOnRelease: boolean } | null = null
@@ -46,7 +50,14 @@ async function setup(page: Page, options: { goldQa?: boolean } = {}) {
     if (parts[2] === 'datasets' && parts[4] === 'upload') {
       const id = parts[3]
       uploads.push(id)
-      if (failUpload) return route.fulfill({ status: 400, json: { error: { code: 'VALIDATION', message: '上传失败' } } })
+      if (failUpload) {
+        failUpload = false
+        return route.fulfill({ status: 400, json: { code: 'VALIDATION', message: '上传失败' } })
+      }
+      if (failUploadUncertain) {
+        failUploadUncertain = false
+        return route.abort('failed')
+      }
       if (holdUpload) {
         heldUpload = { route, id }
         holdUpload = false
@@ -66,6 +77,26 @@ async function setup(page: Page, options: { goldQa?: boolean } = {}) {
       Object.assign(dataset, route.request().postDataJSON())
       metadataUpdates.push(dataset.id)
       return route.fulfill({ json: dataset })
+    }
+    if (parts[2] === 'datasets' && parts[3] && !parts[4] && route.request().method() === 'DELETE') {
+      const id = parts[3]
+      deletions.push(id)
+      const index = datasets.findIndex(item => item.id === id)
+      if (index >= 0) datasets.splice(index, 1)
+      delete rows[id]
+      return route.fulfill({ status: 204 })
+    }
+    if (url.pathname === '/api/datasets/ai-generate') {
+      const body = route.request().postDataJSON()
+      const datasetId = String(body.dataset_id || '')
+      if (holdGenerate) {
+        heldGenerate = { route, datasetId }
+        holdGenerate = false
+        return
+      }
+      return route.fulfill({ json: [{
+        question: `候选-${datasetId}`, reference: `答案-${datasetId}`, context: '', tags: '', difficulty: '简单',
+      }] })
     }
     if (parts[2] === 'datasets' && parts[4] === 'rows') {
       const id = parts[3]
@@ -104,7 +135,7 @@ async function setup(page: Page, options: { goldQa?: boolean } = {}) {
   })
   await page.goto('/tests/datasets-audit-fixture.html')
   await expect(page.locator('.data-row')).toHaveCount(1)
-  return { saves, creations, uploads, metadataUpdates,
+  return { saves, creations, uploads, metadataUpdates, deletions,
     allowSave: () => { failSave = false },
     overwriteOutsidePage: () => {
       datasets[0].version++
@@ -116,7 +147,19 @@ async function setup(page: Page, options: { goldQa?: boolean } = {}) {
     },
     serverRows: (id: string) => rows[id],
     failNextUpload: () => { failUpload = true },
+    failNextUploadUncertain: () => { failUploadUncertain = true },
+    datasetIds: () => datasets.map(item => item.id),
     holdNextUpload: () => { holdUpload = true },
+    holdNextGenerate: () => { holdGenerate = true },
+    isGenerateHeld: () => heldGenerate !== null,
+    releaseGenerate: async () => {
+      if (!heldGenerate) throw new Error('生成请求未挂起')
+      const pending = heldGenerate
+      heldGenerate = null
+      await pending.route.fulfill({ json: [{
+        question: `迟到候选-${pending.datasetId}`, reference: '迟到答案', context: '', tags: '', difficulty: '简单',
+      }] })
+    },
     isUploadHeld: () => heldUpload !== null,
     releaseUpload: async () => {
       if (!heldUpload) throw new Error('上传请求未挂起')
@@ -442,4 +485,132 @@ test('上传新数据集后保留已选中的黄金 QA 资产', async ({ page })
   await expect.poll(() => ctx.creations.length).toBe(1)
   await expect(page.locator('.main-dataset-title')).toHaveText('黄金QA')
   await expect(page.locator('.asset-type-badge')).toHaveText('黄金 QA')
+})
+
+test('A 的迟到生成结果不会写进切换到 B 的合成抽屉', async ({ page }) => {
+  const ctx = await setup(page)
+  await expect(page.locator('.main-dataset-title')).toHaveText('数据集A')
+  await page.getByRole('button', { name: '打开数据自动合成抽屉' }).click()
+  await expect(page.getByRole('button', { name: '生成候选样本 →' })).toBeVisible()
+  ctx.holdNextGenerate()
+  await page.getByRole('button', { name: '生成候选样本 →' }).click()
+  await expect.poll(ctx.isGenerateHeld).toBe(true)
+  await page.locator('.n-drawer').getByRole('button', { name: '取消', exact: true }).click()
+  await expect(page.getByRole('button', { name: '生成候选样本 →' })).toHaveCount(0)
+
+  await page.locator('.file-node').filter({ hasText: '数据集B' }).click()
+  await expect(page.locator('.main-dataset-title')).toHaveText('数据集B')
+  await expect(page.locator('.data-row')).toContainText('B 原始问句')
+  await page.getByRole('button', { name: '打开数据自动合成抽屉' }).click()
+  await expect(page.getByRole('button', { name: '生成候选样本 →' })).toBeVisible()
+  await ctx.releaseGenerate()
+  await page.waitForTimeout(150)
+  await expect(page.getByRole('button', { name: '生成候选样本 →' })).toBeVisible()
+  await expect(page.getByText('迟到候选-A')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /采纳导入数据集/ })).toHaveCount(0)
+})
+
+test('新建数据集上传失败后重试复用同一空数据集', async ({ page }) => {
+  const ctx = await setup(page)
+  await page.getByRole('button', { name: '上传数据集文件' }).click()
+  await page.getByPlaceholder('例如：smoke-20 或 支付问答集').fill('重试数据集')
+  await chooseUploadFile(page)
+  ctx.failNextUpload()
+  await page.getByRole('button', { name: '上传并创建' }).click()
+  await expect.poll(() => ctx.uploads).toEqual(['new'])
+  await expect(page.getByText('上传失败')).toBeVisible()
+  expect(ctx.creations).toEqual(['重试数据集'])
+
+  await page.getByRole('button', { name: '上传并创建' }).click()
+  await expect.poll(() => ctx.uploads).toEqual(['new', 'new'])
+  expect(ctx.creations).toEqual(['重试数据集'])
+  expect(ctx.deletions).toEqual([])
+})
+
+test('新建数据集上传失败后取消会清理空数据集', async ({ page }) => {
+  const ctx = await setup(page)
+  await page.getByRole('button', { name: '上传数据集文件' }).click()
+  await page.getByPlaceholder('例如：smoke-20 或 支付问答集').fill('待清理数据集')
+  await chooseUploadFile(page)
+  ctx.failNextUpload()
+  await page.getByRole('button', { name: '上传并创建' }).click()
+  await expect.poll(() => ctx.uploads).toEqual(['new'])
+  await expect(page.getByText('上传失败')).toBeVisible()
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  await expect.poll(() => ctx.deletions).toEqual(['new'])
+})
+
+test('上传结果不确定时取消不删除可能已入库的数据集', async ({ page }) => {
+  const ctx = await setup(page)
+  await page.getByRole('button', { name: '上传数据集文件' }).click()
+  await page.getByPlaceholder('例如：smoke-20 或 支付问答集').fill('结果未知数据集')
+  await chooseUploadFile(page)
+  ctx.failNextUploadUncertain()
+  await page.getByRole('button', { name: '上传并创建' }).click()
+  await expect.poll(() => ctx.uploads).toEqual(['new'])
+  await expect(page.getByRole('button', { name: '上传并创建' })).toBeEnabled()
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(page.getByText('结果未知数据集')).toHaveCount(0)
+  expect(ctx.deletions).toEqual([])
+  expect(ctx.datasetIds()).toContain('new')
+})
+
+test('未保存数据集离开路由前确认，保存并离开后写入服务端', async ({ page }) => {
+  const ctx = await setup(page)
+  ctx.allowSave()
+  await editQuestion(page, 'A 路由离开草稿')
+  await page.evaluate(() => { void (window as any).__datasetsRouter.push('/elsewhere') })
+  await expect(page.getByText('存在未保存的数据集修改')).toBeVisible()
+  await page.getByRole('button', { name: '留在本页', exact: true }).click()
+  await expect(page.getByText('存在未保存的数据集修改')).toHaveCount(0)
+  await expect(page.locator('.data-row')).toContainText('A 路由离开草稿')
+
+  await page.evaluate(() => { void (window as any).__datasetsRouter.push('/elsewhere') })
+  await expect(page.getByText('存在未保存的数据集修改')).toBeVisible()
+  await page.getByRole('button', { name: '保存并离开', exact: true }).click()
+  await expect.poll(() => ctx.saves.length).toBe(1)
+  await expect(page.locator('.elsewhere-page')).toBeVisible()
+})
+
+test('离开时保存失败可留在本页或明确放弃草稿离开', async ({ page }) => {
+  await setup(page)
+  await editQuestion(page, '保存失败仍可离开草稿')
+  await page.evaluate(() => { void (window as any).__datasetsRouter.push('/elsewhere') })
+  await expect(page.getByText('存在未保存的数据集修改')).toBeVisible()
+  await page.getByRole('button', { name: '保存并离开', exact: true }).click()
+  await expect(page.getByText('保存失败，是否放弃修改？')).toBeVisible()
+  await page.getByRole('button', { name: '留在本页', exact: true }).last().click()
+  await expect(page.locator('.data-row')).toContainText('保存失败仍可离开草稿')
+  await page.evaluate(() => { void (window as any).__datasetsRouter.push('/elsewhere') })
+  await expect(page.getByText('存在未保存的数据集修改')).toBeVisible()
+  await page.getByRole('button', { name: '保存并离开', exact: true }).click()
+  await expect(page.getByText('保存失败，是否放弃修改？')).toBeVisible()
+  await page.getByRole('button', { name: '放弃修改并离开', exact: true }).click()
+  await expect(page.locator('.elsewhere-page')).toBeVisible()
+})
+
+test('未保存数据集阻止 beforeunload，干净状态不阻止', async ({ page }) => {
+  await setup(page)
+  const prevented = () => page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  })
+  expect(await prevented()).toBe(false)
+  await editQuestion(page, 'A 刷新保护草稿')
+  await expect(page.getByRole('button', { name: '保存当前修改' })).toBeEnabled()
+  expect(await prevented()).toBe(true)
+})
+
+test('表格搜索框输入空格不被网格键盘导航劫持', async ({ page }) => {
+  await setup(page)
+  const firstCell = page.locator('.data-row').first().locator('td').nth(2)
+  await firstCell.click()
+  await page.keyboard.press('Escape')
+  const search = page.getByLabel('在当前表中极速筛选')
+  await search.click()
+  await search.fill('')
+  await search.pressSequentially('A 原始问句')
+  await expect(search).toHaveValue('A 原始问句')
+  await expect(page.locator('.data-row').first().locator('.clean-chk-box.checked')).toHaveCount(0)
 })

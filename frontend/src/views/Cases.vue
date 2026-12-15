@@ -740,6 +740,7 @@ import CaseTableFooter from '../components/cases/CaseTableFooter.vue'
 import AgentGenerationScopePanel from '../components/cases/AgentGenerationScopePanel.vue'
 import PendingAdoptionRecovery from '../components/cases/PendingAdoptionRecovery.vue'
 import { getErrorMessage, getErrorStatus, getErrorFields } from '../utils/error'
+import { readStorage } from '../utils/storage'
 import { createRequestId } from '../utils/requestId'
 import { forgetAdoption, rememberAdoption } from '../utils/adoptionIntent'
 import { caseClassificationLabel, caseClassificationOptions, type CaseClassification } from '../utils/caseClassification'
@@ -870,7 +871,7 @@ function handleMoreMenuSelect(key: string) {
 
 // ─── 侧边栏宽度：拖拽与复位逻辑已随目录树迁入 CaseFolderTree，这里只保留宽度状态 ───
 const TREE_W_KEY = 'ae_ft_w_cases_nordic'
-const treeWidth = ref(Math.min(500, Math.max(200, +(localStorage.getItem(TREE_W_KEY) || 280))))
+const treeWidth = ref(Math.min(500, Math.max(200, +(readStorage('local', TREE_W_KEY) || 280))))
 
 const drawerWidth = computed(() => (typeof window !== 'undefined' && window.innerWidth <= 720 ? '100%' : 640))
 
