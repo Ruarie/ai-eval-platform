@@ -359,28 +359,7 @@
       style="width: 480px; max-width: calc(100vw - 32px);"
     >
       <div class="dialog-content-body">
-        <!-- 演示账号与明文密码仅开发环境展示，生产环境不向未登录访客暴露。 -->
-        <template v-if="isDev">
-        <p class="dialog-p">本平台为内部用例生成系统，开发环境已内置以下演示账号（全员同权）：</p>
-        <div class="account-pill-list">
-          <div class="account-pill">
-            <span class="pill-name">admin</span>
-            <span class="pill-pwd">admin123</span>
-          </div>
-          <div class="account-pill">
-            <span class="pill-name">alice</span>
-            <span class="pill-pwd">Alice123</span>
-          </div>
-          <div class="account-pill">
-            <span class="pill-name">bob</span>
-            <span class="pill-pwd">Bob12345</span>
-          </div>
-          <div class="account-pill">
-            <span class="pill-name">boss</span>
-            <span class="pill-pwd">Boss1234</span>
-          </div>
-        </div>
-        </template>
+        <!-- 不在前端源码或生产产物中保留任何演示账号/明文口令；由管理员线下发放。 -->
         <p class="dialog-sub-tip">如您已修改过个人密码并遗忘，请联系系统管理员或通过团队内部审批流申请重置。</p>
       </div>
       <template #footer>

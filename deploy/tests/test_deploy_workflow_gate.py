@@ -119,3 +119,17 @@ class DeployWorkflowGateTest(unittest.TestCase):
             env["IMAGE_PREFIX"] = ""
             subprocess.run(cmd, env=env, check=True)
             self.assertIn("--force-recreate", capture.read_text(encoding="utf-8"))
+
+    def test_nginx_bind_config_change_forces_recreate_and_checks_syntax(self) -> None:
+        """单文件 bind mount 被 git 替换 inode 后必须重建 https，并校验新配置。"""
+        deploy = (ROOT / "deploy/deploy.sh").read_text(encoding="utf-8")
+        self.assertIn("deploy/https/nginx.conf", deploy)
+        self.assertIn("--force-recreate --no-deps https", deploy)
+        self.assertIn("docker compose exec -T https nginx -t", deploy)
+
+    def test_ghcr_cleanup_strips_tag_before_prefix_match(self) -> None:
+        """GHCR 镜像引用包含 :tag 时必须先剥离 tag，否则历史镜像永不清理。"""
+        deploy = (ROOT / "deploy/deploy.sh").read_text(encoding="utf-8")
+        self.assertIn('api_repo="${api_image%%@*}"', deploy)
+        self.assertIn('api_repo="${api_repo%:*}"', deploy)
+        self.assertIn('case "$api_repo" in', deploy)

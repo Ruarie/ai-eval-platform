@@ -12,7 +12,8 @@ from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Query, Request
-from shared.dataset_import import SUPPORTED_DATASET_IMPORT_PARSERS
+from shared.dataset_import import DATASET_IMPORT_MAX_ARTIFACTS, SUPPORTED_DATASET_IMPORT_PARSERS
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -95,20 +96,41 @@ def _review(
     )
 
 
-def _entry_or_404(db: Session, entry_id: str) -> DatasetCatalogEntry:
-    """读取目录来源，不存在时使用统一 NOT_FOUND 错误。"""
-    entry = db.query(DatasetCatalogEntry).filter(DatasetCatalogEntry.id == entry_id).first()
+def _entry_or_404(
+    db: Session, entry_id: str, *, lock: bool = False
+) -> DatasetCatalogEntry:
+    """读取目录来源；``lock`` 时持行锁串行化状态迁移与修订。"""
+    query = db.query(DatasetCatalogEntry).filter(DatasetCatalogEntry.id == entry_id)
+    if lock:
+        query = query.populate_existing().with_for_update()
+    entry = query.first()
     if not entry:
         raise AppError(ErrorCode.NOT_FOUND, "目录来源不存在")
     return entry
 
 
-def _release_or_404(db: Session, release_id: str) -> DatasetCatalogRelease:
-    """读取固定 release，不存在时使用统一 NOT_FOUND 错误。"""
-    release = db.query(DatasetCatalogRelease).filter(DatasetCatalogRelease.id == release_id).first()
+def _release_or_404(
+    db: Session, release_id: str, *, lock: bool = False
+) -> DatasetCatalogRelease:
+    """读取固定 release；``lock`` 时持行锁后再复核状态与许可字段。"""
+    query = db.query(DatasetCatalogRelease).filter(DatasetCatalogRelease.id == release_id)
+    if lock:
+        query = query.populate_existing().with_for_update()
+    release = query.first()
     if not release:
         raise AppError(ErrorCode.NOT_FOUND, "目录 release 不存在")
     return release
+
+
+def _lock_import_target_name(db: Session, name: str) -> None:
+    """按目标名称取得事务级互斥，避免并发按名导入各自建出同名数据集。"""
+    if db.get_bind().dialect.name != "postgresql":
+        # SQLite 测试环境由单写者串行化；生产 PostgreSQL 使用事务级 advisory lock。
+        return
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:key)::bigint)"),
+        {"key": f"dataset-import-name:{name}"},
+    )
 
 
 def _entry_out(entry: DatasetCatalogEntry) -> dict[str, Any]:
@@ -192,6 +214,11 @@ def _validate_release_payload(entry: DatasetCatalogEntry, body: CatalogReleaseIn
     artifacts = body.manifest.get("artifacts")
     if not isinstance(artifacts, list) or not artifacts:
         raise AppError(ErrorCode.VALIDATION, "manifest 必须包含 artifacts 制品清单")
+    if len(artifacts) > DATASET_IMPORT_MAX_ARTIFACTS:
+        raise AppError(
+            ErrorCode.VALIDATION,
+            f"manifest 制品数量超过上限（{DATASET_IMPORT_MAX_ARTIFACTS} 个）",
+        )
     # 对整个请求体试序列化，而不只看 manifest：license、filter_schema 等字段同样会落库并在响应里回显。
     try:
         json.dumps(body.model_dump(), allow_nan=False)
@@ -345,7 +372,7 @@ def update_catalog_entry(
     user: User = Depends(get_current_user),
 ):
     """仅允许提报成员在 draft 阶段修订来源身份，避免破坏已审核 release。"""
-    entry = _entry_or_404(db, entry_id)
+    entry = _entry_or_404(db, entry_id, lock=True)
     if entry.submitted_by != user.id or entry.status != "draft":
         raise AppError(ErrorCode.VALIDATION, "仅提报成员可修改 draft 来源")
     _validate_https_url(body.official_project_url, field_name="official_project_url")
@@ -387,7 +414,7 @@ def create_catalog_release(
     user: User = Depends(get_current_user),
 ):
     """登记带 SHA-256 的固定 release 草稿，禁止浮动 revision 和任意制品地址。"""
-    entry = _entry_or_404(db, entry_id)
+    entry = _entry_or_404(db, entry_id, lock=True)
     if entry.status == "archived":
         raise AppError(ErrorCode.VALIDATION, "已归档来源不能新增 release")
     manifest_hash = _validate_release_payload(entry, body)
@@ -446,10 +473,10 @@ def update_catalog_release(
     user: User = Depends(get_current_user),
 ):
     """草稿修订会重算 manifest 哈希；提交审核后必须新建 release。"""
-    release = _release_or_404(db, release_id)
+    release = _release_or_404(db, release_id, lock=True)
     if release.submitted_by != user.id or release.status != "draft":
         raise AppError(ErrorCode.VALIDATION, "仅提报成员可修改 draft release")
-    entry = _entry_or_404(db, release.catalog_entry_id)
+    entry = _entry_or_404(db, release.catalog_entry_id, lock=True)
     manifest_hash = _validate_release_payload(entry, body)
     release.display_version = body.display_version
     release.source_revision = body.source_revision
@@ -501,10 +528,10 @@ def submit_release_review(
     user: User = Depends(get_current_user),
 ):
     """将自己的草稿提交复核，提交后不允许原地修改 manifest。"""
-    release = _release_or_404(db, release_id)
+    release = _release_or_404(db, release_id, lock=True)
     if release.submitted_by != user.id or release.status != "draft":
         raise AppError(ErrorCode.VALIDATION, "仅提报成员可提交处于 draft 的 release")
-    entry = _entry_or_404(db, release.catalog_entry_id)
+    entry = _entry_or_404(db, release.catalog_entry_id, lock=True)
     release.status = "reviewing"
     _review(
         db,
@@ -538,12 +565,12 @@ def approve_release(
     user: User = Depends(get_current_user),
 ):
     """非提报成员复核 release；许可证未允许时不得批准为可导入。"""
-    release = _release_or_404(db, release_id)
+    release = _release_or_404(db, release_id, lock=True)
     if release.status != "reviewing" or release.submitted_by == user.id:
         raise AppError(ErrorCode.VALIDATION, "release 必须由非提报成员在 reviewing 状态批准")
     if (release.license or {}).get("status") != "allowed" or release.support_status != "supported":
         raise AppError(ErrorCode.VALIDATION, "许可证或任务族尚未满足可导入条件")
-    entry = _entry_or_404(db, release.catalog_entry_id)
+    entry = _entry_or_404(db, release.catalog_entry_id, lock=True)
     release.status = "approved"
     release.approved_by = user.id
     release.approved_at = utcnow()
@@ -580,10 +607,10 @@ def block_release(
     user: User = Depends(get_current_user),
 ):
     """任一成员可紧急封禁 release，立即阻止新导入并保留复核审计。"""
-    release = _release_or_404(db, release_id)
+    release = _release_or_404(db, release_id, lock=True)
     if release.status not in {"approved", "reviewing"}:
         raise AppError(ErrorCode.VALIDATION, "当前 release 不可封禁")
-    entry = _entry_or_404(db, release.catalog_entry_id)
+    entry = _entry_or_404(db, release.catalog_entry_id, lock=True)
     previous = release.status
     release.status = "blocked"
     _review(
@@ -618,7 +645,7 @@ def resolve_release_block(
     user: User = Depends(get_current_user),
 ):
     """封禁解除必须由不同成员复核；恢复时再次执行许可证与能力门禁。"""
-    release = _release_or_404(db, release_id)
+    release = _release_or_404(db, release_id, lock=True)
     if release.status != "blocked":
         raise AppError(ErrorCode.VALIDATION, "仅 blocked release 可以处理封禁复核")
     latest_block = (
@@ -631,7 +658,7 @@ def resolve_release_block(
     )
     if not latest_block or user.id in {release.submitted_by, latest_block.actor_id}:
         raise AppError(ErrorCode.VALIDATION, "封禁复核必须由不同于提报和封禁成员的成员完成")
-    entry = _entry_or_404(db, release.catalog_entry_id)
+    entry = _entry_or_404(db, release.catalog_entry_id, lock=True)
     if body.decision == "approved":
         if (release.license or {}).get(
             "status"
@@ -733,8 +760,8 @@ def create_import(
     完全相同的请求（同一数据集、同一 release manifest、split、筛选条件与 parser 版本）
     带回原作业，而不是再建一个；只按名称导入时，同名数据集上已有的相同作业同样复用。
     """
-    release = _release_or_404(db, body.release_id)
-    entry = _entry_or_404(db, body.catalog_entry_id)
+    release = _release_or_404(db, body.release_id, lock=True)
+    entry = _entry_or_404(db, body.catalog_entry_id, lock=True)
     if (
         release.catalog_entry_id != entry.id
         or entry.status != "active"
@@ -761,7 +788,10 @@ def create_import(
     else:
         if body.folder_id and not db.query(DatasetFolder).filter(DatasetFolder.id == body.folder_id).first():
             raise AppError(ErrorCode.VALIDATION, "目标目录不存在")
-        # 只按名称导入时数据集尚未创建：同名数据集上已有相同请求的作业也属于重发。
+        # 只按名称导入时数据集尚未创建：先按名称取得事务级互斥，再查重/建集，
+        # 避免两个相同请求并发时各自建出同名数据集和作业。
+        _lock_import_target_name(db, str(body.target_name or ""))
+        # 同名数据集上已有相同请求的作业也属于重发。
         # 先按名称找到这些数据集去复用原作业，避免重复提交建出第二个同名数据集。
         target_dataset_ids = [
             row.id for row in db.query(Dataset.id).filter(Dataset.name == body.target_name).all()

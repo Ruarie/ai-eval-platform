@@ -167,12 +167,30 @@ def test_usage_summary_aggregates(usage_case):
     assert users["member"]["total_tokens"] == 180
     assert users["other"]["total_tokens"] == 100
 
-    assert len(data["recent"]) == 3
+    assert len(data["recent"]) == 2
+    assert all(item["session_id"] != "session-2" for item in data["recent"])
     assert all("content" not in item for item in data["recent"])
     # 未超过扫描上限：必须明确告知前端这是全量样本
     assert data["truncated"] is False
     assert data["scanned_messages"] == 3
     assert data["sample_limit"] == 5000
+
+
+def test_usage_recent_follows_visibility_and_soft_delete(usage_case):
+    """最近记录不泄露他人私有/已删除会话；团队会话仍可见。"""
+    response = usage_case.client.get("/api/usage/summary", params={"days": 30})
+    assert response.status_code == 200
+    assert {item["session_id"] for item in response.json()["recent"]} == {"session-1"}
+
+    with usage_case.factory.begin() as db:
+        db.get(AgentSession, "session-2").visibility = "team"
+    visible = usage_case.client.get("/api/usage/summary", params={"days": 30}).json()
+    assert {item["session_id"] for item in visible["recent"]} == {"session-1", "session-2"}
+
+    with usage_case.factory.begin() as db:
+        db.get(AgentSession, "session-2").deleted_at = datetime.now(UTC)
+    deleted = usage_case.client.get("/api/usage/summary", params={"days": 30}).json()
+    assert {item["session_id"] for item in deleted["recent"]} == {"session-1"}
 
 
 def test_usage_summary_marks_truncated_sample(usage_case, monkeypatch):

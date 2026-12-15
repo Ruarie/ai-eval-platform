@@ -123,7 +123,7 @@ DEPLOY_NOTIFY_WEBHOOK=https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxxx
 | `git fetch 连续 3 次失败` | 服务器到 GitHub SSH 连通性：`ssh -T git@github.com`；检查部署密钥 |
 | `deploy.sh 退出非 0` | 查看 `logs/auto-deploy.log` 尾部构建输出；常见为本地构建内存不足（web 构建默认 `NODE_BUILD_MEMORY=1536`，低内存机器需先停非关键容器） |
 | 健康检查 150 秒未通过 | `docker compose logs -n 100 api` / `web`；确认 `/api/health` 可达；若宝塔 Nginx 占用 80 端口，改 `.auto-deploy.env` 的 `WEB_HEALTH_URL` |
-| 需要回滚上一版本 | `cd /opt/ai-eval-platform && git reset --hard <旧提交> && bash deploy/deploy.sh`（旧提交可用 `git reflog` 或告警消息中的 `PREV_SHA` 定位） |
+| 需要回滚上一版本 | 首选 `git revert` 并推送 `main`，避免备用巡检下次又部署坏提交；仅临时恢复服务器时，先 `echo actions > /opt/ai-eval-platform/.deploy-mode`，再 `cd /opt/ai-eval-platform && git reset --hard <旧提交> && DEPLOY_COMMIT=$(git rev-parse HEAD) DEPLOY_SCRIPT_RELOADED=1 bash deploy/deploy.sh`（精确 `DEPLOY_COMMIT` 阻止同步 `origin/main`，`DEPLOY_SCRIPT_RELOADED=1` 阻止旧提交脚本重载/再次同步，兼容不支持 `DEPLOY_CURRENT_HEAD` 的旧提交；旧提交可用 `git reflog` 或告警消息中的 `PREV_SHA` 定位） |
 | 部署进程被中途打断（SSH 断开 / 远程后台任务超时强杀） | 无需干预：下一轮巡检按 `.deploy-success-sha` 基准自动续跑（V1.2）；构建失败的轮次旧容器持续服务 |
 
 ## 8. 约束与边界

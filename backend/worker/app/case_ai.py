@@ -71,6 +71,19 @@ def claim_next_case_ai_job(db: Session) -> str | None:
     return job.id
 
 
+def _as_utc(value: datetime | None) -> datetime | None:
+    """SQLite 丢失时区时按 UTC 补齐，避免 naive/aware 比较抛 TypeError。"""
+    if value is not None and value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value
+
+
+def _lease_expired(job: CaseAiJob, now: datetime | None = None) -> bool:
+    """带租约的作业过期后不得继续调用模型或写入终态。"""
+    expires = _as_utc(job.claim_expires_at)
+    return expires is not None and expires <= (now or datetime.now(UTC))
+
+
 def recover_expired_case_ai_jobs(db: Session) -> int:
     """租约过期的运行中任务记为失败，不自动再调一次模型。"""
     now = datetime.now(UTC)
@@ -82,7 +95,7 @@ def recover_expired_case_ai_jobs(db: Session) -> int:
     )
     failed = 0
     for job in rows:
-        expires = job.claim_expires_at
+        expires = _as_utc(job.claim_expires_at)
         if expires is not None and expires > now:
             continue
         job.status = "failed"
@@ -96,18 +109,25 @@ def recover_expired_case_ai_jobs(db: Session) -> int:
     return failed
 
 
-def _lock_running(db: Session, job_id: str) -> CaseAiJob | None:
+def _lock_running(db: Session, job_id: str, *, allow_expired: bool = False) -> CaseAiJob | None:
+    """锁定仍持有有效租约的运行中作业；过期结果只能失败收束，不能写成功。"""
     job = (
         db.query(CaseAiJob)
+        .populate_existing()
         .filter(CaseAiJob.id == job_id, CaseAiJob.status == "running")
         .with_for_update()
         .first()
     )
+    if job is not None and not allow_expired and _lease_expired(job):
+        db.rollback()
+        return None
     return job
 
 
 def _fail(db: Session, job_id: str, code: str, message: str, diagnostics: dict[str, Any] | None = None) -> None:
-    job = _lock_running(db, job_id)
+    # 失败/超时收束允许写回已过期但尚未被回收的运行中作业，避免评审只留在 running；
+    # 成功结果仍必须持有效租约，见 `_succeed` 调用的默认严格模式。
+    job = _lock_running(db, job_id, allow_expired=True)
     if job is None:
         # 其他进程已回收时，只补安全诊断，不改变其失败状态或写入评审结论。
         if diagnostics is not None:
@@ -458,8 +478,12 @@ def run_case_ai_job(job_id: str) -> None:
     attempts: list[dict[str, Any]] = []
     kind = ""
     try:
-        job = db.query(CaseAiJob).filter(CaseAiJob.id == job_id).first()
+        job = db.query(CaseAiJob).populate_existing().filter(CaseAiJob.id == job_id).first()
         if job is None or job.status != "running":
+            return
+        if _lease_expired(job):
+            # 租约已过期：不再发起模型调用；由回收流程统一记为 TIMEOUT。
+            db.rollback()
             return
         payload = dict(job.payload or {})
         kind = job.kind

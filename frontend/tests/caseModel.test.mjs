@@ -5,6 +5,7 @@ import {
   editableCase,
   hasClarificationMarker,
   normalizeCaseStrategy,
+  parseCoverageResult,
 } from '../src/utils/caseModel.ts'
 
 /**
@@ -95,4 +96,37 @@ test('转换：固定字段之外的未知字段收进 extras，保存时可原�
 test('转换：target_dataset_id 非字符串时不写入', () => {
   assert.equal(editableCase({ target_dataset_id: 'ds-1' }, 'set-1', 0).target_dataset_id, 'ds-1')
   assert.equal(editableCase({ target_dataset_id: 42 }, 'set-1', 0).target_dataset_id, undefined)
+})
+
+test('覆盖检查响应：完整结构按契约映射', () => {
+  assert.deepEqual(parseCoverageResult({
+    uncovered: [{ requirement: '退款到账', reason: '缺少到账时限' }],
+    notes: '仅检查显式需求',
+    source_truncated: true,
+    case_count: 3,
+  }), {
+    uncovered: [{ requirement: '退款到账', reason: '缺少到账时限' }],
+    notes: '仅检查显式需求',
+    sourceTruncated: true,
+    caseCount: 3,
+  })
+  assert.deepEqual(parseCoverageResult({
+    uncovered: [], notes: '', source_truncated: false, case_count: 0,
+  }), { uncovered: [], notes: '', sourceTruncated: false, caseCount: 0 })
+})
+
+test('覆盖检查响应：畸形 200 返回 null，不能补成空清单成功', () => {
+  const invalid = [
+    null, undefined, [], 'ok', {},
+    { uncovered: null, notes: '', source_truncated: false, case_count: 1 },
+    { uncovered: ['退款'], notes: '', source_truncated: false, case_count: 1 },
+    { uncovered: [{ requirement: '退款', reason: 1 }], notes: '', source_truncated: false, case_count: 1 },
+    { uncovered: [], notes: 1, source_truncated: false, case_count: 1 },
+    { uncovered: [], notes: '', source_truncated: 'false', case_count: 1 },
+    { uncovered: [], notes: '', source_truncated: false, case_count: -1 },
+    { uncovered: [], notes: '', source_truncated: false, case_count: 1.5 },
+  ]
+  for (const payload of invalid) {
+    assert.equal(parseCoverageResult(payload), null, JSON.stringify(payload))
+  }
 })

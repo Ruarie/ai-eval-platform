@@ -271,6 +271,9 @@ jobs:
       - name: Build (vite)
         run: npm run build
 
+      - name: Check production bundle for demo credentials and mock data
+        run: npm run check:bundle
+
   # lightrag 适配层与 media_mcp 之前完全没有 CI 作业：前者 46 项契约单测、
   # 后者 5 项上游客户端用例（含 4 项 async），代码改了也不会被验证。
   # 两者依赖各自独立且与 api 冲突（pydantic 版本不同），因此各自建作业。

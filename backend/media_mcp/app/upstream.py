@@ -10,17 +10,27 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 
 logger = logging.getLogger("media_mcp.upstream")
 
 _SIZE_PATTERN = re.compile(r"(\d{2,5})[x*](\d{2,5})")
+# 任务标识仅允许安全字符；禁止路径分隔符、查询串和 `..` 防止改写上游请求路径。
+_TASK_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$")
 
 
 class MediaUpstreamError(RuntimeError):
     """上游响应、认证或网络异常的安全归一错误。"""
+
+
+def validate_task_id(value: object) -> str:
+    """校验视频任务标识；只接受长度受限的安全字符并拒绝路径片段。"""
+    task_id = str(value or "").strip()
+    if not _TASK_ID_PATTERN.fullmatch(task_id) or ".." in task_id:
+        raise ValueError("upstream_task_id 非法")
+    return task_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,7 +263,13 @@ class MediaUpstreamClient:
 
     async def get_video(self, *, upstream_task_id: str) -> dict[str, Any]:
         """读取视频任务状态；成功时返回最多 24 小时有效的上游视频地址。"""
-        data = await self._request("GET", f"{self._settings.origin}/api/v1/tasks/{upstream_task_id}")
+        try:
+            task_id = validate_task_id(upstream_task_id)
+        except ValueError as exc:
+            raise MediaUpstreamError("视频任务标识非法") from exc
+        # 标识作为单个路径段编码；即使上游返回异常字符也不能逃逸任务查询路径。
+        encoded_id = quote(task_id, safe="")
+        data = await self._request("GET", f"{self._settings.origin}/api/v1/tasks/{encoded_id}")
         output = data.get("output")
         if not isinstance(output, dict):
             raise MediaUpstreamError("媒体上游未返回视频任务状态")

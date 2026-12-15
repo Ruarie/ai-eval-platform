@@ -29,6 +29,7 @@ from app.models import (
     Setting,
     User,
     Workspace,
+    WorkspaceExecutionGuard,
     utcnow,
 )
 from app.routers.collaborations import _safe_event
@@ -45,7 +46,7 @@ def collaboration_db():
     metadata = MetaData()
     models = (
         User, Workspace, Session, ProtocolProfile, Setting, AgentCollaboration,
-        AgentInstance, AgentRun, AgentRunEvent, AgentCommandReceipt,
+        AgentInstance, AgentRun, AgentRunEvent, AgentCommandReceipt, WorkspaceExecutionGuard,
     )
     for model in models:
         table = model.__table__.to_metadata(metadata)
@@ -121,6 +122,27 @@ def test_run_event_projection_removes_reasoning_and_protocol_state():
         },
     })
     assert projected["data"] == {"turn": 1, "content": "可展示结论"}
+
+
+def _seed_runs(factory, *run_ids: str) -> None:
+    """为子运行日志测试创建协作、实例与运行行。"""
+    with factory() as db:
+        db.add(AgentCollaboration(
+            id="c1", session_id="s1", owner_id="u1", root_turn=1, goal="并行核对",
+        ))
+        db.flush()
+        for run_id in run_ids:
+            instance = AgentInstance(
+                id=f"i-{run_id}", collaboration_id="c1", expert_id="general",
+                expert_snapshot={}, profile_snapshot={}, permission_snapshot={}, depth=1,
+            )
+            db.add(instance)
+            db.flush()
+            db.add(AgentRun(
+                id=run_id, collaboration_id="c1", instance_id=instance.id,
+                goal="核对", output_contract="文本",
+            ))
+        db.commit()
 
 
 def test_subagent_log_orders_and_isolates_runs(collaboration_db):
@@ -506,3 +528,83 @@ async def test_root_cleanup_persists_last_model_call(collaboration_db, monkeypat
         assert snapshot["active"] == 0
         assert snapshot["by_run"]["root:s1"] == 1
     await children.close()
+
+
+def test_subagent_log_creates_and_releases_workspace_guard(collaboration_db, tmp_path):
+    """子运行派发登记 guard，父子重叠 scope 互斥，结果到达后释放。"""
+    _seed_runs(collaboration_db, "r1", "r2")
+    root = str(tmp_path / "session")
+    child_scope = str(tmp_path / "session" / ".subagents" / "r1")
+    child = SubagentLog("s1", "r1", collaboration_db, actor_id="u1")
+    call = child.append("tool/call", {
+        "turn": 1, "step": 1, "attempt_id": "a-1", "call_id": "call-1", "name": "write",
+    })
+    child.append("tool/dispatch", {
+        "turn": 1, "step": 1, "attempt_id": "a-1", "call_id": "call-1", "name": "write",
+        "call_seq": call["seq"], "execution_id": "exec-child",
+        "scope_path": child_scope, "access": "write",
+    })
+    with collaboration_db() as db:
+        guard = db.get(WorkspaceExecutionGuard, "exec-child")
+        assert guard is not None and guard.status == "active"
+        assert (guard.session_id, guard.owner_id) == ("s1", "u1")
+        assert guard.evidence["engine"] == "subagent"
+        assert guard.evidence["run_id"] == "r1"
+    parent = SubagentLog("s1", "r2", collaboration_db, actor_id="u1")
+    parent_call = parent.append("tool/call", {
+        "turn": 1, "step": 1, "attempt_id": "a-2", "call_id": "call-2", "name": "bash",
+    })
+    with pytest.raises(AppError) as error:
+        parent.append("tool/dispatch", {
+            "turn": 1, "step": 1, "attempt_id": "a-2", "call_id": "call-2", "name": "bash",
+            "call_seq": parent_call["seq"], "execution_id": "exec-parent",
+            "scope_path": root, "access": "write",
+        })
+    assert error.value.code == "CONCURRENCY"
+    child.append("tool/result", {
+        "turn": 1, "step": 1, "attempt_id": "a-1", "call_id": "call-1", "name": "write",
+        "call_seq": call["seq"], "status": "succeeded", "is_error": False,
+        "content": "ok", "metadata": {},
+    })
+    with collaboration_db() as db:
+        guard = db.get(WorkspaceExecutionGuard, "exec-child")
+        assert guard.status == "released" and guard.evidence["status"] == "succeeded"
+    parent.append("tool/dispatch", {
+        "turn": 1, "step": 1, "attempt_id": "a-2", "call_id": "call-2", "name": "bash",
+        "call_seq": parent_call["seq"], "execution_id": "exec-parent",
+        "scope_path": root, "access": "write",
+    })
+    with collaboration_db() as db:
+        assert db.get(WorkspaceExecutionGuard, "exec-parent").status == "active"
+
+
+def test_subagent_outcome_unknown_quarantines_guard(collaboration_db, tmp_path):
+    """结果未知时子运行 guard 保持隔离，后续重叠派发即使只读也被拒绝。"""
+    _seed_runs(collaboration_db, "r1")
+    scope = str(tmp_path / "session" / ".subagents" / "r1")
+    log = SubagentLog("s1", "r1", collaboration_db, actor_id="u1")
+    call = log.append("tool/call", {
+        "turn": 1, "step": 1, "attempt_id": "a-q", "call_id": "call-q", "name": "bash",
+    })
+    log.append("tool/dispatch", {
+        "turn": 1, "step": 1, "attempt_id": "a-q", "call_id": "call-q", "name": "bash",
+        "call_seq": call["seq"], "execution_id": "exec-q", "scope_path": scope, "access": "write",
+    })
+    log.append("tool/result", {
+        "turn": 1, "step": 1, "attempt_id": "a-q", "call_id": "call-q", "name": "bash",
+        "call_seq": call["seq"], "status": "outcome_unknown", "is_error": True,
+        "content": "unknown", "metadata": {},
+    })
+    with collaboration_db() as db:
+        guard = db.get(WorkspaceExecutionGuard, "exec-q")
+        assert guard.status == "quarantined" and guard.evidence["status"] == "outcome_unknown"
+    next_call = log.append("tool/call", {
+        "turn": 2, "step": 1, "attempt_id": "a-q2", "call_id": "call-q2", "name": "read",
+    })
+    with pytest.raises(AppError) as error:
+        log.append("tool/dispatch", {
+            "turn": 2, "step": 1, "attempt_id": "a-q2", "call_id": "call-q2", "name": "read",
+            "call_seq": next_call["seq"], "execution_id": "exec-q2",
+            "scope_path": scope, "access": "read",
+        })
+    assert error.value.code == "CONCURRENCY"

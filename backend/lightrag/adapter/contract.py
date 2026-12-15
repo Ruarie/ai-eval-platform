@@ -138,8 +138,8 @@ def map_chunks(payload: dict, kb_id: str, top_k: int, max_per_doc: int = 0) -> l
         if chunk_uid in seen_ids:
             continue
         text = str(chunk.get("content") or "")
-        # 相邻切块有重叠窗口，文本前缀相同视为同一段内容，避免重复占位。
-        fingerprint = text[:80]
+        # 只去重完整正文相同的重复召回；仅共享模板前缀的不同切块不能误删。
+        fingerprint = text
         if fingerprint and fingerprint in seen_text:
             continue
         seen_ids.add(chunk_uid)

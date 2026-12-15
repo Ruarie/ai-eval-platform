@@ -36,6 +36,7 @@ class DeployTargetGuardTest(unittest.TestCase):
             "print(json.dumps({'build_services': [], 'deploy_services': []}))\n",
             encoding="utf-8",
         )
+        shutil.copyfile(ROOT / "deploy/deploy.sh", self.root / "deploy" / "deploy.sh")
         (self.root / "example.txt").write_text("main\n", encoding="utf-8")
         self.git("add", "deploy", "example.txt")
         self.git("commit", "-m", "baseline")
@@ -49,22 +50,27 @@ class DeployTargetGuardTest(unittest.TestCase):
             encoding="utf-8",
         ).stdout.strip()
 
-    def deploy(self, *, target=None, base=None):
+    def deploy(self, *, target=None, base=None, current_head=False, reload_script=False):
         env = {
             **os.environ,
             "APP_DIR": self.root.as_posix(),
             "DEPLOY_LOCK_ACQUIRED": "1",
-            "DEPLOY_SCRIPT_RELOADED": "1",
             "FORCE_REDEPLOY": "0",
             "PYTHONIOENCODING": "utf-8",
             "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
         }
+        env.pop("DEPLOY_SCRIPT_RELOADED", None)
         env.pop("DEPLOY_COMMIT", None)
         env.pop("DEPLOY_BASE_COMMIT", None)
+        env.pop("DEPLOY_CURRENT_HEAD", None)
+        if not reload_script:
+            env["DEPLOY_SCRIPT_RELOADED"] = "1"
         if target is not None:
             env["DEPLOY_COMMIT"] = target
         if base is not None:
             env["DEPLOY_BASE_COMMIT"] = base
+        if current_head:
+            env["DEPLOY_CURRENT_HEAD"] = "1"
         return subprocess.run(
             [BASH, (ROOT / "deploy/deploy.sh").as_posix()], env=env,
             capture_output=True, text=True, encoding="utf-8", timeout=20,
@@ -183,6 +189,35 @@ class DeployTargetGuardTest(unittest.TestCase):
         result = self.deploy(target=self.target)
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.marker.read_text(encoding="utf-8"), self.target + "\n")
+
+    def test_deploy_current_head_deploys_rollback_target_without_syncing_origin(self):
+        """回滚到旧提交后显式部署 HEAD，不能被脚本重新同步回坏提交。"""
+        (self.root / "example.txt").write_text("bad release\n", encoding="utf-8")
+        self.git("commit", "-am", "bad release")
+        self.git("reset", "--hard", self.target)
+        self.marker.write_text(self.target + "\n", encoding="utf-8")
+        # 把成功标记改成新坏提交，模拟回滚前已发布坏版本的场景。
+        self.marker.write_text("bad-release-sha\n", encoding="utf-8")
+
+        result = self.deploy(current_head=True)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.target)
+        self.assertEqual(self.marker.read_text(encoding="utf-8"), self.target + "\n")
+
+    def test_deploy_current_head_survives_script_reload(self):
+        """手动回滚启用真实脚本重载时，已解析的 DEPLOY_COMMIT 不应触发冲突。"""
+        (self.root / "example.txt").write_text("bad release\n", encoding="utf-8")
+        self.git("commit", "-am", "bad release")
+        self.git("reset", "--hard", self.target)
+        self.marker.write_text("bad-release-sha\n", encoding="utf-8")
+
+        result = self.deploy(current_head=True, reload_script=True)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("重新加载当前提交的部署脚本", result.stdout)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.target)
         self.assertEqual(self.marker.read_text(encoding="utf-8"), self.target + "\n")
 
 

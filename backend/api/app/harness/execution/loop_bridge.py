@@ -161,6 +161,15 @@ class PlatformLoopTool:
         return (not special or self.callback is not None) and self.definition.execution_mode == "short"
 
     @property
+    def awaits_user(self) -> bool:
+        """交互工具由回调按审批时限等待用户，不能再叠加普通短工具超时。"""
+        return (
+            self.definition.name in {"ask_user_question", "task.create"}
+            or self.definition.requires_confirmation
+            or self.definition.permission_policy.confirmation_required
+        )
+
+    @property
     def metadata(self) -> dict[str, Any]:
         """平台风险映射到源调度元数据，交互不会与其他调用并发。
 
@@ -308,7 +317,8 @@ class PlatformLoopTool:
                 )
             try:
                 timeout_s = float(self.definition.timeout_s or 0)
-                if self.definition.name != "bash" and timeout_s > 0:
+                # 交互工具自己按审批时限等待用户；外层短超时会在用户作答前取消卡片。
+                if self.definition.name != "bash" and not self.awaits_user and timeout_s > 0:
                     # 原生短工具没有外层 wait_for；grep/glob 卡住时会把调度槽占死。
                     output = await asyncio.wait_for(
                         self.callback(self.definition, normalized, self.context, identity),
@@ -319,7 +329,8 @@ class PlatformLoopTool:
             except TimeoutError:
                 if self.definition.name == "bash":
                     return ToolExecutionResult("无法证实远端执行结果", "outcome_unknown", "runner_outcome_unknown")
-                return ToolExecutionResult("工具执行超时（TIMEOUT）", "timeout", "tool_timeout")
+                # 工具终态只允许六态；超时统一记为失败并保留专用错误码。
+                return ToolExecutionResult("工具执行超时（TIMEOUT）", "failed", "tool_timeout")
             except (ConnectionError, OSError):
                 if self.definition.name != "bash":
                     raise
@@ -378,7 +389,7 @@ class PlatformLoopTool:
                     pass
 
             work.add_done_callback(_consume)
-            return ToolExecutionResult("工具执行超时（TIMEOUT）", "timeout", "tool_timeout")
+            return ToolExecutionResult("工具执行超时（TIMEOUT）", "failed", "tool_timeout")
         except asyncio.CancelledError:
             output = await _join(work)
         return normalize_tool_output(output)

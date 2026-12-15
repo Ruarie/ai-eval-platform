@@ -13,7 +13,9 @@ import logging
 from collections.abc import Mapping
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request
+
+from shared.safe_http import assert_not_link_local, open_no_redirect
 
 from .adapters_models import service_base_url
 from .errors import AppError, ErrorCode
@@ -129,8 +131,17 @@ def ask_external_chat(
     """向绑定的 OpenAI Chat 地址发一次提问，并解析答案与上下文。"""
     root = service_base_url(base_url or "")
     parsed = urlsplit(root)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+    ):
         raise AppError(ErrorCode.VALIDATION, "协议档地址不合法")
+    try:
+        assert_not_link_local(parsed.hostname)
+    except ValueError as exc:
+        raise AppError(ErrorCode.VALIDATION, "协议档地址不合法") from exc
     url = f"{root}/v1/chat/completions"
     body = json.dumps(
         {
@@ -151,7 +162,8 @@ def ask_external_chat(
         method="POST",
     )
     try:
-        with urlopen(request, timeout=timeout_s) as response:
+        # 不跟随重定向，避免把 Bearer 凭据转发到未审核主机或内网地址。
+        with open_no_redirect(request, timeout=timeout_s) as response:
             raw = response.read(_MAX_BODY + 1)
     except HTTPError as exc:
         logger.warning("外部 RAG 调用失败 status=%s", exc.code)

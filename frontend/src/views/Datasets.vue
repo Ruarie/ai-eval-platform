@@ -392,6 +392,7 @@
 <script setup lang="ts">
 import { copyText } from '../utils/clipboard'
 import { ref, computed, reactive, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
 import { useMessage, useDialog, type DropdownOption } from 'naive-ui'
 import { api, ApiError } from '../api/http'
 import {
@@ -410,6 +411,7 @@ import DatasetAiGenDrawer from '../components/datasets/DatasetAiGenDrawer.vue'
 import DatasetRowView from '../components/datasets/DatasetRow.vue'
 import { highlightText, renderIcon } from '../utils/render'
 import { getErrorMessage } from '../utils/error'
+import { readStorage, writeStorage } from '../utils/storage'
 import { fromColumnSchema, type CustomColumn } from '../utils/datasetModel'
 
 interface EditableDatasetRow {
@@ -496,7 +498,7 @@ function handleMoreMenuSelect(key: string) {
 
 // ─── 侧边栏拖拽调宽 ───
 const TREE_W_KEY = 'ae_ft_w_datasets_nordic'
-const treeWidth = ref(Math.min(500, Math.max(200, +(localStorage.getItem(TREE_W_KEY) || 280))))
+const treeWidth = ref(Math.min(500, Math.max(200, +(readStorage('local', TREE_W_KEY) || 280))))
 function applyTreeWidth(w: number) {
   treeWidth.value = Math.min(500, Math.max(200, Math.round(w)))
 }
@@ -513,12 +515,12 @@ function handleTreeContextMenu(payload: { event: MouseEvent; kind: 'folder' | 'f
 }
 
 function persistTreeWidth() {
-  localStorage.setItem(TREE_W_KEY, String(treeWidth.value))
+  writeStorage('local', TREE_W_KEY, String(treeWidth.value))
 }
 
 function resetTreeWidth() {
   applyTreeWidth(280)
-  localStorage.setItem(TREE_W_KEY, '280')
+  writeStorage('local', TREE_W_KEY, '280')
   message.info('侧栏宽度已复位为 280px')
 }
 
@@ -665,6 +667,9 @@ function onWorkbenchKeydown(e: KeyboardEvent) {
     input?.select()
     return
   }
+
+  // 网格导航只接管表格容器自身的按键，不吞掉搜索框/按钮/行内编辑器的默认行为。
+  if (e.target !== tableContainerRef.value) return
 
   if (!focusedCell.value) {
     if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key) && displayedRows.value.length) {
@@ -1815,15 +1820,78 @@ function onGlobalKeydown(e: KeyboardEvent) {
   }
 }
 
+/** 浏览器刷新/关闭时提示未保存修改，避免整页刷新静默丢失样本行草稿。 */
+function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (!hasUnsavedChanges.value || isGoldQaActive.value) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+/** 路由离开前确认；保存失败时仍提供明确的放弃出口，避免导航永久挂起。 */
+onBeforeRouteLeave(async () => {
+  if (!hasUnsavedChanges.value || isGoldQaActive.value) return true
+  if (savingRows.value || (showUploadModal.value && datasetForUpload.value?.id === activeDatasetId.value)) {
+    message.warning('当前修改正在保存或上传，请完成后再离开')
+    return false
+  }
+  const canSave = !!currentDataset.value
+  return await new Promise<boolean>((resolve) => {
+    let settled = false
+    const settle = (value: boolean) => {
+      if (settled) return
+      settled = true
+      resolve(value)
+    }
+    const confirmAbandon = () => {
+      if (settled) return
+      dialog.warning({
+        title: '保存失败，是否放弃修改？',
+        content: '未保存的行编辑仍保留在当前页面；放弃修改将丢失本次修改并离开。',
+        positiveText: '放弃修改并离开',
+        negativeText: '留在本页',
+        onPositiveClick: () => { settle(true); return true },
+        onNegativeClick: () => { settle(false); return true },
+        onClose: () => { settle(false); return true },
+        onMaskClick: () => { settle(false); return true },
+      })
+    }
+    dialog.warning({
+      title: '存在未保存的数据集修改',
+      content: canSave
+        ? '离开本页会丢失尚未保存的行编辑；可先保存，或留在本页继续处理。'
+        : '当前数据集已不可保存，离开本页会丢失尚未保存的行编辑。',
+      positiveText: canSave ? '保存并离开' : '放弃修改并离开',
+      negativeText: '留在本页',
+      onPositiveClick: async () => {
+        if (settled) return true
+        if (canSave) {
+          const saved = await persistRows()
+          if (!saved || hasUnsavedChanges.value) {
+            confirmAbandon()
+            return true
+          }
+        }
+        settle(true)
+        return true
+      },
+      onNegativeClick: () => { settle(false); return true },
+      onClose: () => { settle(false); return true },
+      onMaskClick: () => { settle(false); return true },
+    })
+  })
+})
+
 onMounted(() => {
   void loadDatasets()
   void loadFolders()
   void loadGoldQas()
   window.addEventListener('keydown', onGlobalKeydown)
+  window.addEventListener('beforeunload', onBeforeUnload)
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
+  window.removeEventListener('beforeunload', onBeforeUnload)
 })
 
 </script>

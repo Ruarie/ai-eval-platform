@@ -308,10 +308,14 @@ def parse_cases_xlsx(content: bytes) -> tuple[list[dict[str, Any]], str, int]:
             item["strategy"] = _normalize_strategy(str(item.get("strategy") or ""))
             item["priority"] = _normalize_priority(str(item.get("priority") or ""))
             item["module"] = str(item.get("module") or "")[:100]
-            item["precondition"] = str(item.get("precondition") or "")
-            item["steps"] = str(item.get("steps") or "")
-            item["expected"] = str(item.get("expected") or "")
-            item["test_type"] = str(item.get("test_type") or "")[:100]
+            # 按 CaseIn 契约裁剪所有固定字段，避免 65–200 字单元格让整张表保存失败。
+            for field, limit in (("submodule", 100), ("feature_point", 100)):
+                if field in item:
+                    item[field] = str(item.get(field) or "")[:limit]
+            item["precondition"] = str(item.get("precondition") or "")[:100_000]
+            item["steps"] = str(item.get("steps") or "")[:100_000]
+            item["expected"] = str(item.get("expected") or "")[:100_000]
+            item["test_type"] = str(item.get("test_type") or "")[:64]
             case_id = str(item.get("id") or "").strip()
             if case_id:
                 item["id"] = case_id[:64]

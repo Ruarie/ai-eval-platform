@@ -18,9 +18,11 @@ from dataclasses import dataclass
 from typing import Any
 
 # 需求编号：兼容 FR-101 / FR_101 / FR 101 / NFR-12 / BR-3 / SR-01。
-_REQUIREMENT_NO = re.compile(r"\b(FR|NFR|BR|SR)[-_ ]?(\d{2,4})\b", re.IGNORECASE)
+# 不能使用 Unicode \b：Python 把汉字也视为 \w，"FR-101支持" 与 "优先级P0需求"
+# 会因数字/字母与汉字之间没有 \b 而整行漏抽；改用 ASCII 字母数字边界。
+_REQUIREMENT_NO = re.compile(r"(?<![A-Za-z0-9])(FR|NFR|BR|SR)[-_ ]?(\d{2,4})(?![A-Za-z0-9])", re.IGNORECASE)
 # 优先级：只认 P0–P3，避免把普通数字误判为优先级。
-_PRIORITY = re.compile(r"\bP([0-3])\b", re.IGNORECASE)
+_PRIORITY = re.compile(r"(?<![A-Za-z0-9])P([0-3])(?![A-Za-z0-9])", re.IGNORECASE)
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*$")
 _LIST_PREFIX = re.compile(r"^\s*(?:[-*+•]|\d+[.、．)])\s*")
 _GENERIC_MODULES = {
@@ -193,6 +195,14 @@ def _requirement_text(requirement: Mapping[str, Any]) -> str:
     return " ".join(part for part in parts if part)
 
 
+def _contains_requirement_no(text: str, req_no: str) -> bool:
+    """按编号边界查找引用，避免 FR-01 误命中 NFR-01 或 FR-010。"""
+    if not req_no:
+        return False
+    pattern = rf"(?<![A-Za-z0-9]){re.escape(req_no)}(?![A-Za-z0-9])"
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
 def auto_link_requirements(
     requirements: Sequence[Mapping[str, Any]],
     cases: Sequence[Mapping[str, Any]],
@@ -223,7 +233,7 @@ def auto_link_requirements(
         best: tuple[float, Mapping[str, Any], str] | None = None
         for requirement in requirements:
             req_no = str(requirement.get("req_no") or "")
-            if req_no and req_no.lower() in case_text.lower():
+            if _contains_requirement_no(case_text, req_no):
                 best = (1.0, requirement, "编号命中")
                 break
             req_title = str(requirement.get("title") or "").strip()

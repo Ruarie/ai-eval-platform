@@ -625,6 +625,8 @@ def get_session_messages(
     }
     # 附件元数据一次批量取回：逐条消息查文件表时，200 条带图消息就是 200 次查询。
     files_by_id = prefetch_history_files(db, [row.attachments for row in messages])
+    # 交互卡只对作者（或历史无作者卡）可见，避免向团队其他成员泄露审批命令、任务规格和 nonce。
+    interaction_visible = session.pending_confirm_author_id in (None, user.id)
     return {
         "messages": [
             {
@@ -657,9 +659,9 @@ def get_session_messages(
             }
             for row in events
         ],
-        "pending_confirm": session.pending_confirm,
-        "pending_confirm_author_id": session.pending_confirm_author_id,
-        "pending_confirm_author": author_map.get(session.pending_confirm_author_id),
+        "pending_confirm": session.pending_confirm if interaction_visible else None,
+        "pending_confirm_author_id": session.pending_confirm_author_id if interaction_visible else None,
+        "pending_confirm_author": author_map.get(session.pending_confirm_author_id) if interaction_visible else None,
         "compact_summary": session.compact_summary,
         "context_meter": build_session_context_meter(db, session, messages),
     }

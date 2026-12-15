@@ -138,3 +138,42 @@ for (const action of ['refresh', 'create-file', 'create-workspace']) {
     await expect.poll(() => ctx.saves).toEqual([{ workspace: 'w1', content: 'unsaved draft' }])
   })
 }
+
+test('未保存文件离开路由前确认，保存并离开写入原工作区', async ({ page }) => {
+  const ctx = await setup(page)
+  await page.locator('.tree-node-row').filter({ hasText: 'one.txt' }).click()
+  await page.locator('.editor-textarea').fill('unsaved route draft')
+  await expect(page.locator('.dirty-badge')).toBeVisible()
+
+  await page.evaluate(() => { void (window as any).__workspaceRouter.push('/elsewhere') })
+  await expect(page.getByText('存在未保存的文件修改')).toBeVisible()
+  await page.getByRole('button', { name: '留在本页', exact: true }).click()
+  await expect(page.getByText('存在未保存的文件修改')).toHaveCount(0)
+  await expect(page.locator('.editor-textarea')).toHaveValue('unsaved route draft')
+
+  await page.evaluate(() => { void (window as any).__workspaceRouter.push('/elsewhere') })
+  await expect(page.getByText('存在未保存的文件修改')).toBeVisible()
+  await page.getByRole('button', { name: '保存并离开', exact: true }).click()
+  await expect.poll(() => ctx.saves).toEqual([{ workspace: 'w1', content: 'unsaved route draft' }])
+  await expect(page.locator('.elsewhere-page')).toBeVisible()
+})
+
+test('未保存文件阻止 beforeunload，保存后不再阻止', async ({ page }) => {
+  const ctx = await setup(page)
+  const prevented = () => page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  })
+  expect(await prevented()).toBe(false)
+
+  await page.locator('.tree-node-row').filter({ hasText: 'one.txt' }).click()
+  await page.locator('.editor-textarea').fill('unsaved reload draft')
+  await expect(page.locator('.dirty-badge')).toBeVisible()
+  expect(await prevented()).toBe(true)
+
+  await page.locator('.editor-textarea').press('Control+s')
+  await expect.poll(() => ctx.saves).toEqual([{ workspace: 'w1', content: 'unsaved reload draft' }])
+  await expect(page.locator('.dirty-badge')).toHaveCount(0)
+  expect(await prevented()).toBe(false)
+})

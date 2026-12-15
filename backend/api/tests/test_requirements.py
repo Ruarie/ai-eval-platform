@@ -55,6 +55,33 @@ def test_extract_ignores_plain_text_without_numbered_requirements():
     assert requirements.extract_requirements("用户应该可以顺利登录，页面要好看。") == []
 
 
+def test_extract_handles_numbers_and_priority_adjacent_to_chinese():
+    """编号/优先级与中文紧邻时也要识别，不能依赖 Unicode 词边界。"""
+    text = (
+        "FR-101支持手机号登录 P0级\n"
+        "需求FR-102支持导出 优先级P1需求\n"
+        "NFR-12接口响应时间不超过300ms\n"
+    )
+    items = requirements.extract_requirements(text)
+    assert [item.req_no for item in items] == ["FR-101", "FR-102", "NFR-12"]
+    assert [item.priority for item in items] == ["P0", "P1", ""]
+    assert items[0].title == "支持手机号登录 级"
+    assert items[1].title == "需求 支持导出 优先级 需求"
+
+
+def test_extract_rejects_ascii_suffix_on_requirement_and_priority():
+    """FR-101A、P0A 等扩展编码不能被截断成 FR-101/P0，也不能误抽成需求。"""
+    text = (
+        "FR-101A 扩展编码 P0A 非正式编号\n"
+        "FR-101 正常需求 P0级\n"
+    )
+    items = requirements.extract_requirements(text)
+    assert [item.req_no for item in items] == ["FR-101"]
+    assert [item.priority for item in items] == ["P0"]
+    assert requirements._contains_requirement_no("适配 FR-101A", "FR-101") is False
+    assert requirements._contains_requirement_no("适配 FR-101", "FR-101") is True
+
+
 def test_extract_supports_numbered_headings_and_generic_section_reset():
     """通用标题不继承上文模块；具体小节标题作为模块。"""
     text = """
@@ -96,6 +123,24 @@ def test_auto_link_prefers_explicit_requirement_number():
     assert links[0]["requirement_id"] == "r1"
     assert links[0]["confidence"] == 1.0
     assert links[0]["reason"] == "编号命中"
+
+
+def test_auto_link_requirement_number_uses_token_boundaries():
+    """FR-01 不能误命中 NFR-01 或 FR-010；真正命中的编号优先。"""
+    reqs = [
+        {"id": "r-fr01", "req_no": "FR-01", "title": "登录", "module": "账号"},
+        {"id": "r-nfr01", "req_no": "NFR-01", "title": "接口性能", "module": "性能"},
+        {"id": "r-fr010", "req_no": "FR-010", "title": "导出", "module": "导出"},
+    ]
+    cases = [
+        {"id": "c1", "name": "NFR-01 接口 P95 小于 300ms", "module": "性能"},
+        {"id": "c2", "name": "FR-010 导出 Excel", "module": "导出"},
+    ]
+    links = {item["case_item_id"]: item for item in requirements.auto_link_requirements(reqs, cases)}
+    assert links["c1"]["requirement_id"] == "r-nfr01"
+    assert links["c1"]["confidence"] == 1.0
+    assert links["c2"]["requirement_id"] == "r-fr010"
+    assert links["c2"]["confidence"] == 1.0
 
 
 def test_auto_link_returns_title_match_candidate():

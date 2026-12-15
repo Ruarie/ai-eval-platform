@@ -1,4 +1,4 @@
-import type { TestCase } from '../api/types'
+import type { CaseCoverageResult, TestCase } from '../api/types'
 import type { CaseClassification } from './caseClassification'
 
 /**
@@ -81,5 +81,31 @@ export function editableCase(c: TestCase, setId: string, index: number): Extende
     target_dataset_id: typeof c.target_dataset_id === 'string' ? c.target_dataset_id : undefined,
     extras: Object.fromEntries(Object.entries(c).filter(([key]) => !FIXED_CASE_KEYS.has(key))),
     source: { ...c },
+  }
+}
+
+/**
+ * 严格解析覆盖检查响应；字段缺失或类型错误返回 null，由调用方按上游异常处理。
+ *
+ * 不能把畸形 200 补成空 uncovered 列表，否则页面会展示「没有未覆盖需求」的假结论。
+ */
+export function parseCoverageResult(payload: unknown): CaseCoverageResult | null {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null
+  const data = payload as Record<string, unknown>
+  if (!Array.isArray(data.uncovered)) return null
+  const uncovered: CaseCoverageResult['uncovered'] = []
+  for (const item of data.uncovered) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return null
+    const row = item as Record<string, unknown>
+    if (typeof row.requirement !== 'string' || typeof row.reason !== 'string') return null
+    uncovered.push({ requirement: row.requirement, reason: row.reason })
+  }
+  if (typeof data.notes !== 'string' || typeof data.source_truncated !== 'boolean') return null
+  if (typeof data.case_count !== 'number' || !Number.isInteger(data.case_count) || data.case_count < 0) return null
+  return {
+    uncovered,
+    notes: data.notes,
+    sourceTruncated: data.source_truncated,
+    caseCount: data.case_count,
   }
 }

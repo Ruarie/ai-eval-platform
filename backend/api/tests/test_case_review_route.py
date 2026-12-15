@@ -381,6 +381,30 @@ def test_incrementing_revision_without_changed_content_does_not_resolve_objectio
         assert db.get(CaseReviewRequest, first_id).resolved_at is None
 
 
+def test_reordering_cases_does_not_resolve_objection(review_case):
+    """只调整用例顺序不是正文修改，不能解除要求修改阻断。"""
+    client = review_case.client
+    first = client.post("/api/case-sets/set-1/review-requests", json={"expected_revision": 0})
+    first_id = first.json()["active_request"]["id"]
+    assert client.post(f"/api/case-sets/set-1/review-requests/{first_id}/decision", json={
+        "decision": "changes_requested", "note": "补充异常路径", "expected_revision": 0,
+    }).status_code == 200
+    with review_case.factory.begin() as db:
+        # 交换两条用例顺序并递增 revision，业务字段保持不变。
+        db.get(CaseItem, "case-1").sort_order = 1
+        db.get(CaseItem, "case-2").sort_order = 0
+        db.get(CaseSet, "set-1").revision = 1
+    second = client.post("/api/case-sets/set-1/review-requests", json={"expected_revision": 1})
+    second_id = second.json()["active_request"]["id"]
+    result = client.post(f"/api/case-sets/set-1/review-requests/{second_id}/decision", json={
+        "decision": "approved", "expected_revision": 1,
+    })
+    assert result.status_code == 400
+    with review_case.factory() as db:
+        assert db.get(CaseReviewRequest, first_id).resolved_at is None
+        assert db.query(CaseSetVersion).count() == 0
+
+
 def test_legacy_approval_without_revision_is_only_historical(review_case):
     """旧记录无法证明当前正文通过评审，也不能生成虚构差异。"""
     with review_case.factory.begin() as db:

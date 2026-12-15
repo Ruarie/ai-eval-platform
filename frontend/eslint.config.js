@@ -32,6 +32,7 @@ export default tseslint.config(
         // vite.config.js define 注入的构建常量（类型声明见 src/env.d.ts）
         __BUILD_VERSION__: 'readonly',
         __BUILD_TIME__: 'readonly',
+        __MOCK_ENABLED__: 'readonly',
       },
     },
     rules: {

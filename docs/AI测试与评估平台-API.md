@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — API 契约
 
+> V2.102（2026-12-15）：全项目深度审查修复（无新增 REST/WS 路径、字段或迁移）。`GET /api/sessions/{id}/messages` 的 `pending_confirm`/作者字段只对交互卡作者或历史无作者卡返回，团队其他成员读取为 `null`。`GET /api/usage/summary.recent` 只返回当前成员可见且未删除的会话（本人、团队或管理员）；总量与按模型/成员聚合不变。`POST /api/case-sets/{id}/requirements/link` 拒绝同一 `case_item_id` 重复出现；评审结论仅调整用例顺序不再视为新正文，不能解除「要求修改」。目录 release 的 `manifest.artifacts` 最多 50 个。模型目录探测不跟随重定向（同源重定向也会重新校验端点），并限制响应 5MiB/总时长 30 秒；外部 Chat 与 Worker 协议调用同样不跟随重定向并拒绝链路本地目标。
+>
 > V2.101（2026-12-15）：历史版本恢复不继承 AI 评分，原评审仍可在原集合与快照查看。恢复稿沿服务端记录的来源链读取生成任务；已知派生来源不可核验时不得按手工草稿放行。恢复稿不联动原任务状态。
 >
 > `POST /api/case-sets/{id}/ai-review` 可显式传 `source_baseline_id` 选择已确认的共享需求基线，与原文、文件来源互斥；省略时仍优先读取生成来源，无来源时只评审结构。已指定基线为空或未确认时拒绝，重试重新校验并读取同一基线。该选择不修改用例集绑定，`source_job_id` 仍仅作导航。
@@ -5666,3 +5668,17 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - `backend/api/app/{case_review_service.py,routers/case_reviews.py,routers/cases.py}`：解析恢复回执、保护来源门禁并区分确认方式；AI 评审可显式选择基线。
 - `backend/api/app/routers/requirements.py`、`requirement_change_service.py`、`backend/shared/models.py` 与迁移 `e596cd73d8ce`：覆盖证据标记、修订校验、只复核指定关系和影响分析过滤。
 - `backend/worker/app/case_ai.py`：新评分带集合身份和实际来源类型。状态、评分及评审记录仍原子提交。
+
+## V2.102 全项目深度审查修复（2026-12-15）
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/harness/execution/loop_bridge.py`、`harness/memory/agent_events.py`：交互工具不再叠加短超时；工具超时落合法 `failed`；接受带原请求指纹的未启动 Runner 收据。
+- `backend/api/app/{adapters_models,external_chat}.py`、`backend/worker/app/protocol.py`、`backend/shared/safe_http.py`：模型目录/外部问答/Worker 协议不跟随重定向，重定向目标重新校验，限制响应大小与总时限。
+- `backend/api/app/routers/{auth,sessions,usage,requirements,dataset_catalog,kb,case_reviews}.py`：登录限流缓存防诱饵占满；交互卡仅作者可见；用量 recent 按会话可见性过滤；需求关联拒绝重复用例；目录 release/导入/QA 行锁与 advisory lock；评审重排不解除修改意见。
+- `backend/worker/app/{task_budget,case_ai,dataset_import,dispatch_presence}.py`：预算回读最新设置；页面 AI 租约过期拒绝成功并兼容 SQLite naive 时间；导入逐制品续租、写入前复核租约与制品上限；心跳与治理行锁串行。
+- `frontend/src/{api/http.ts,utils/storage.ts,utils/caseModel.ts,router/index.ts,views/Login.vue,views/Dispatch.vue,views/UserWorkspaces.vue,views/Datasets.vue,components/...}`：统一安全存储；登出不受存储异常阻断、mock 模式阻断未实现接口；覆盖检查严格解析；报告 ID 编码；工作区/数据集未保存离开确认；合成抽屉代数保护；权限档位跨会话保护；上传重试复用与清理；生产产物剔除演示凭据与 mock 标识。
+- `backend/media_mcp/app/{server,upstream}.py`：视频任务标识校验与路径编码。
+- `deploy/{deploy.sh,drain-agents.sh,auto-deploy-watch.sh,classify_changes.py}`、预览/部署测试：回滚兼容旧提交的 `DEPLOY_COMMIT` + `DEPLOY_SCRIPT_RELOADED` 与 `DEPLOY_CURRENT_HEAD` 重载保护；compose 查询失败 fail-closed、暂停服务保留不误判；nginx 绑定配置变更重建；GHCR 清理带 tag 前缀；真实 Dockerfile 触发部署门禁。
+- `frontend/package.json`、`package-lock.json`、`eslint.config.js`、`scripts/check-bundle.mjs`、`.github/workflows/ci.yml`：Vue/DOMPurify 安全补丁；生产产物泄露检查。
+- API、Worker、LightRAG、media MCP、Deploy 与前端单测/浏览器回归覆盖上述分支；无新增 REST/WS 路径、字段或数据库迁移。

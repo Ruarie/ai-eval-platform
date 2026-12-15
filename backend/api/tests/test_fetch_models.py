@@ -1,10 +1,35 @@
-"""/api/profiles/fetch-models 端点及 fetch_remote_models 统一适配单测。"""
+"""模型目录探测端点与统一适配单测。"""
 
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 from urllib.error import HTTPError
 
 from app.adapters import fetch_remote_models
+
+
+class _Response:
+    """分块响应替身：模拟 HTTPResponse.read1 且支持 with 上下文。"""
+
+    def __init__(self, payload: bytes) -> None:
+        """保存待返回的一次完整响应体。"""
+        self._chunks = [payload] if payload else []
+
+    def __enter__(self) -> "_Response":
+        """进入 with 上下文。"""
+        return self
+
+    def __exit__(self, *_args) -> bool:
+        """退出时不吞异常。"""
+        return False
+
+    def read1(self, _size: int = -1) -> bytes:
+        """单次返回下一块数据，读完返回空字节。"""
+        return self._chunks.pop(0) if self._chunks else b""
+
+
+def _response(payload: dict) -> _Response:
+    """把 JSON 字典包装为响应替身。"""
+    return _Response(json.dumps(payload).encode("utf-8"))
 
 
 def test_fetch_remote_models_openai_format():
@@ -15,9 +40,7 @@ def test_fetch_remote_models_openai_format():
             {"id": "mimo-v2.5-pro", "owned_by": "xiaomi"},
         ]
     }
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = json.dumps(mock_data).encode("utf-8")
-    mock_resp.__enter__.return_value = mock_resp
+    mock_resp = _response(mock_data)
 
     with patch("app.adapters_models.urlopen", return_value=mock_resp):
         models = fetch_remote_models(
@@ -45,9 +68,7 @@ def test_fetch_remote_models_preserves_cursorapi_parameters():
             }
         ]
     }
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = json.dumps(mock_data).encode("utf-8")
-    mock_resp.__enter__.return_value = mock_resp
+    mock_resp = _response(mock_data)
 
     with patch("app.adapters_models.urlopen", return_value=mock_resp):
         models = fetch_remote_models(
@@ -77,9 +98,7 @@ def test_fetch_remote_models_ollama_format():
             {"name": "qwen2.5:7b"},
         ]
     }
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = json.dumps(mock_data).encode("utf-8")
-    mock_resp.__enter__.return_value = mock_resp
+    mock_resp = _response(mock_data)
 
     with patch("app.adapters_models.urlopen", return_value=mock_resp):
         models = fetch_remote_models(
@@ -110,9 +129,7 @@ def test_fetch_remote_models_anthropic_format():
         ],
         "has_more": False,
     }
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = json.dumps(mock_data).encode("utf-8")
-    mock_resp.__enter__.return_value = mock_resp
+    mock_resp = _response(mock_data)
 
     with patch("app.adapters_models.urlopen", return_value=mock_resp):
         models = fetch_remote_models(
@@ -191,10 +208,7 @@ def test_fetch_remote_models_deepseek_anthropic_subpath_fallback():
         seen.append(req.full_url)
         if "/anthropic" in req.full_url:
             raise HTTPError(url=req.full_url, code=404, msg="Not Found", hdrs={}, fp=None)
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = json.dumps(mock_data).encode("utf-8")
-        mock_resp.__enter__.return_value = mock_resp
-        return mock_resp
+        return _response(mock_data)
 
     with patch("app.adapters_models.urlopen", side_effect=fake_urlopen):
         models = fetch_remote_models(
@@ -227,6 +241,80 @@ def test_fetch_remote_models_404_not_found():
             )
         assert exc_info.value.code == ErrorCode.NOT_FOUND
         assert "404" in exc_info.value.message
+
+
+def test_redirect_handler_revalidates_redirect_target():
+    """重定向不能绕过端点校验跳往元数据/内网地址。"""
+    from urllib.request import Request
+
+    import pytest
+
+    from app.adapters_models import _ValidatedRedirectHandler
+    from app.errors import AppError, ErrorCode
+
+    checked = []
+
+    def validate(target: str) -> None:
+        """记录重定向目标，模拟链路本地拦截。"""
+        checked.append(target)
+        if "169.254.169.254" in target:
+            raise AppError(ErrorCode.VALIDATION, "禁止访问链路本地/元数据地址")
+
+    handler = _ValidatedRedirectHandler(validate)
+    request = Request("https://public.example/v1/models")
+    # 跨源重定向（即使目标是元数据地址）直接在转发凭据前拒绝。
+    with pytest.raises(AppError, match="跨源"):
+        handler.redirect_request(
+            request, None, 302, "Found", {}, "http://169.254.169.254/latest/meta-data/"
+        )
+    # 同源重定向仍需重新执行链路本地/元数据校验。
+    same_origin_request = Request("http://169.254.169.254/v1/models")
+    with pytest.raises(AppError, match="链路本地"):
+        handler.redirect_request(
+            same_origin_request, None, 302, "Found", {}, "http://169.254.169.254/latest/meta-data/"
+        )
+    assert checked == ["http://169.254.169.254/latest/meta-data/"]
+
+
+def test_fetch_remote_models_rejects_oversized_response(monkeypatch):
+    """模型目录响应超过上限即拒绝，不能无界读入内存。"""
+    import pytest
+
+    from app import adapters_models
+    from app.errors import AppError, ErrorCode
+
+    monkeypatch.setattr(adapters_models, "MAX_MODEL_LIST_BYTES", 32)
+    payload = _Response(b'{"data":[{"id":"' + b"x" * 200 + b'"}]}')
+    with patch("app.adapters_models.urlopen", return_value=payload):
+        with pytest.raises(AppError) as exc_info:
+            fetch_remote_models(protocol="openai_chat", base_url="https://api.example.com/v1")
+    assert exc_info.value.code == ErrorCode.UPSTREAM
+
+
+def test_fetch_remote_models_enforces_total_timeout():
+    """慢速滴流也要受墙钟总时限约束并归为 TIMEOUT。"""
+    import time
+
+    import pytest
+
+    from app.errors import AppError, ErrorCode
+
+    class _SlowResponse(_Response):
+        """读取时阻塞超过总时限，模拟慢速上游。"""
+
+        def read1(self, _size: int = -1) -> bytes:
+            """延迟返回数据，让下一轮截止检查触发超时。"""
+            time.sleep(0.15)
+            return super().read1(_size)
+
+    with patch("app.adapters_models.urlopen", return_value=_SlowResponse(b'{"data":[]}')):
+        with pytest.raises(AppError) as exc_info:
+            fetch_remote_models(
+                protocol="openai_chat",
+                base_url="https://api.example.com/v1",
+                total_timeout_s=0.01,
+            )
+    assert exc_info.value.code == ErrorCode.TIMEOUT
 
 
 def test_resolve_env_api_key_for_url(tmp_path, monkeypatch):
