@@ -410,6 +410,7 @@ import DatasetAiGenDrawer from '../components/datasets/DatasetAiGenDrawer.vue'
 import DatasetRowView from '../components/datasets/DatasetRow.vue'
 import { highlightText, renderIcon } from '../utils/render'
 import { getErrorMessage } from '../utils/error'
+import { fromColumnSchema, type CustomColumn } from '../utils/datasetModel'
 
 interface EditableDatasetRow {
   row_no: number
@@ -420,12 +421,6 @@ interface EditableDatasetRow {
   difficulty: string
   checked: boolean
   extras: Record<string, string>
-}
-
-interface CustomColumn {
-  key: string
-  name: string
-  type: 'text' | 'json' | 'number'
 }
 
 type CtxMenuType = 'file' | 'folder' | 'row'
@@ -779,11 +774,8 @@ const customCols = computed<CustomColumn[]>(() => {
   return ds ? customColsMap.value[ds.id] || [] : []
 })
 
-function fromColumnSchema(schema: Dataset['column_schema']): CustomColumn[] {
-  return (schema || [])
-    .filter(item => item && item.key)
-    .map(item => ({ key: item.key, name: item.name || item.key, type: (item.type as CustomColumn['type']) || 'text' }))
-}
+// fromColumnSchema 已迁至 utils/datasetModel.ts：纯映射不依赖页面响应式状态，
+// 抽出后可单独测试，页面只保留状态与副作用。
 
 async function persistCustomCols(datasetId: string, nextCols: CustomColumn[], prevCols: CustomColumn[]) {
   try {

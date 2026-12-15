@@ -30,6 +30,11 @@ async function setup(page: Page, query = '', authorized = true) {
   await page.route('https://fonts.gstatic.com/**', route => route.fulfill({ body: '' }))
   await page.route(/^http:\/\/127\.0\.0\.1:5273\/api\//, route => { network.push(route.request().url()); return route.abort() })
   await page.goto(`/tests/mcp-center-fixture.html?auto=0&${query}`)
+  // 夹具在 app.mount() 之后才暴露全局对象。全量回归时 Vite 要冷编译 MainLayout、
+  // McpCenter、AdminProfiles 与 naive-ui 的模块图，负载下可能超过单次断言的默认
+  // 5 秒；先等夹具就绪再断言页面内容，避免把模块编译耗时误判为页面缺陷。
+  // 与 modelCaseCompare.spec.ts 的就绪等待保持同一做法。
+  await expect.poll(() => page.evaluate(() => Boolean(window.__mcpCenterFixture)), { timeout: 15000 }).toBe(true)
   if (authorized) {
     await expect(page.getByRole('heading', { name: 'MCP 中心', exact: true })).toBeVisible()
     await expect.poll(() => page.evaluate(() => window.__mcpCenterFixture.calls.map(call => call.kind))).toEqual(['catalog', 'metrics'])
