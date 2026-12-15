@@ -229,3 +229,31 @@ test('updateAgentPrompt 写入补充层', async () => {
   assert.equal(updated.profile_id, 'p-1')
   assert.match(updated.base_prompt, /安全边界/)
 })
+
+// ─── 目录标记回读（必须放在最后）───
+
+test('listAgentExpertPrompts 的 overridden 跟随已保存的提示词', async () => {
+  // 目录里的 overridden 必须回读 mockExpertPrompts 中保存的状态，而不是恒为 false。
+  // 这处状态原先在 http.ts 模块级，现随实现移入 mock/admin.ts 的工厂闭包。
+  //
+  // 本用例会写入专家提示词；mock 状态是模块级共享且无法经接口清空，因此必须排在
+  // 依赖「未覆盖初始态」的用例之后。
+  const api = await loadMockApi()
+  const doc = await api.admin.getAgentExpertPrompt('testcase-agent')
+  await api.admin.updateAgentExpertPrompt('testcase-agent', {
+    content: '目录应据此标记为已覆盖',
+    expected_revision: doc.revision,
+  })
+
+  const covered = await api.admin.listAgentExpertPrompts()
+  assert.equal(covered.find(item => item.id === 'testcase-agent').overridden, true)
+
+  // 还原成内置内容后，目录标记应随之回落。
+  const saved = await api.admin.getAgentExpertPrompt('testcase-agent')
+  await api.admin.updateAgentExpertPrompt('testcase-agent', {
+    content: saved.builtin_content,
+    expected_revision: saved.revision,
+  })
+  const restored = await api.admin.listAgentExpertPrompts()
+  assert.equal(restored.find(item => item.id === 'testcase-agent').overridden, false)
+})

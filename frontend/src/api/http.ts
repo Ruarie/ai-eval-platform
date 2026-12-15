@@ -132,8 +132,9 @@ import {
 // Mock 数据只允许在开发构建或显式开启的演示构建中使用：
 // 生产构建若保留运行时开关，任意成员加一个 ?data=mock 就会看到伪造的用例与报告。
 // __MOCK_ENABLED__ 由 vite.config.js 在构建期注入为字面量：生产构建为 false 时，
-// 下面 155 处 `if (getDataMode() === 'mock')` 分支与 mockData 都会被 Rollup 静态剔除，
+// 下面全部 `if (getDataMode() === 'mock')` 分支与 mockData 都会被 Rollup 静态剔除，
 // 不再把演示数据打进首屏入口。
+// 部分命名空间的 mock 实现已抽到 src/api/mock/，抽离后同样随分支一并剔除。
 const MOCK_ALLOWED = __MOCK_ENABLED__
 
 // 数据模式判定：默认 live，可通过 URL ?data=mock 或 localStorage ae_data_mode 切换。
@@ -198,7 +199,6 @@ http.interceptors.request.use(config => {
 })
 
 // Mock 专家提示词状态已随实现移入 mock/admin.ts；生产模块不再携带演示状态。
-
 // 会话过期（Cookie 失效/账号停用/改密）后统一回登录页，避免页面卡死、WS 无限重连。
 const SESSION_EXEMPT_URLS = new Set(['/api/auth/login', '/api/auth/logout', '/api/auth/me', '/api/auth/change-password'])
 let sessionExpiredRedirecting = false
@@ -273,19 +273,21 @@ const mockStore = {
  */
 const casesMock = createCasesMock({ store: mockStore, ApiError })
 
+/**
+ * 读取本地登录用户名，供 mock 实现作为 owner。
+ *
+ * 沙箱 iframe 或禁用存储的 WebView 访问 localStorage 会抛 SecurityError，
+ * 这里收敛为 null，让 mock 回落默认 owner 而不是抛错。
+ */
+function readMockUser(): string | null {
+  try { return localStorage.getItem('ae_user') } catch { return null }
+}
+
 /** datasets 的 mock 实现实例；依赖与 cases 同理通过参数传入。 */
-const datasetsMock = createDatasetsMock({
-  store: mockStore,
-  ApiError,
-  readUser: () => { try { return localStorage.getItem('ae_user') } catch { return null } },
-})
+const datasetsMock = createDatasetsMock({ store: mockStore, ApiError, readUser: readMockUser })
 
 /** kb 的 mock 实现实例；依赖与 cases 同理通过参数传入。 */
-const kbMock = createKbMock({
-  store: mockStore,
-  ApiError,
-  readUser: () => { try { return localStorage.getItem('ae_user') } catch { return null } },
-})
+const kbMock = createKbMock({ store: mockStore, ApiError, readUser: readMockUser })
 
 /** admin 的 mock 实现实例；专家提示词状态随实现一起移入 mock/admin.ts。 */
 const adminMock = createAdminMock({ store: mockStore, ApiError })

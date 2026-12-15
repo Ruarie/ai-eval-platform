@@ -204,7 +204,7 @@ export function createCasesMock({ store, ApiError }: CasesMockDeps) {
           only_a: ['登录成功'],
           only_b: ['登录失败提示'],
         },
-      } as CaseCompareResult
+      }
     },
 
     reviewSet(): {

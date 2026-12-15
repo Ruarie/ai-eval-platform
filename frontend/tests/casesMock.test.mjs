@@ -419,12 +419,52 @@ test('getAdoptionIntent 在 mock 下抛 NOT_FOUND 404', async () => {
   await expectApiError(() => api.cases.getAdoptionIntent('intent-1'), 'NOT_FOUND', 404)
 })
 
-test('generationRecords 按 kind 与状态过滤并分页', async () => {
+test('generationRecords 把用例任务映射为 generate 记录', async () => {
   const api = await loadMockApi()
   const records = await api.cases.generationRecords({})
-  assert.ok(records.total >= 0)
-  assert.ok(Array.isArray(records.items))
-  // 默认分页 50 条。
-  const paged = await api.cases.generationRecords({ offset: 0, limit: 1 })
-  assert.ok(paged.items.length <= 1)
+  // mockStore.tasks 中 kind='testcase' 的任务会被映射成 kind='generate' 的记录；
+  // 若夹具里一条都没有，这个断言会失败而不是静默通过。
+  assert.ok(records.total > 0, '夹具应至少包含一条用例任务')
+  assert.equal(records.items.length, records.total)
+  assert.equal(records.items.every(row => row.kind === 'generate'), true)
+  assert.equal(records.items.every(row => row.source === 'task'), true)
+})
+
+test('generationRecords 按 kind 与状态过滤', async () => {
+  const api = await loadMockApi()
+  const all = await api.cases.generationRecords({})
+  // 映射后的 kind 恒为 generate，因此按 generate 过滤应与不过滤一致。
+  const byKind = await api.cases.generationRecords({ kind: 'generate' })
+  assert.equal(byKind.total, all.total)
+  // 不存在的 kind 与状态必须筛成空，而不是回落到全量。
+  const otherKind = await api.cases.generationRecords({ kind: 'compare' })
+  assert.equal(otherKind.total, 0)
+  const otherStatus = await api.cases.generationRecords({ status: 'not-a-real-status' })
+  assert.equal(otherStatus.total, 0)
+})
+
+test('generationRecords 按关键字过滤任务 ID 与创建者', async () => {
+  const api = await loadMockApi()
+  const all = await api.cases.generationRecords({})
+  const first = all.items[0]
+  const byId = await api.cases.generationRecords({ q: first.id })
+  assert.equal(byId.total, 1)
+  assert.equal(byId.items[0].id, first.id)
+  const none = await api.cases.generationRecords({ q: 'zzz-不存在的关键字' })
+  assert.equal(none.total, 0)
+})
+
+test('generationRecords 按 offset 与 limit 分页', async () => {
+  const api = await loadMockApi()
+  const all = await api.cases.generationRecords({})
+  assert.ok(all.total >= 1, '分页断言需要至少一条记录')
+  const firstPage = await api.cases.generationRecords({ offset: 0, limit: 1 })
+  // total 始终是过滤后的总数，不随分页变化。
+  assert.equal(firstPage.total, all.total)
+  assert.equal(firstPage.items.length, Math.min(1, all.total))
+  assert.equal(firstPage.items[0].id, all.items[0].id)
+  // offset 落在总数之后时返回空页，且 total 不变。
+  const beyond = await api.cases.generationRecords({ offset: all.total + 5, limit: 10 })
+  assert.equal(beyond.items.length, 0)
+  assert.equal(beyond.total, all.total)
 })
