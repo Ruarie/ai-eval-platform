@@ -161,6 +161,9 @@ jobs:
           if [ -z "$SSH_HOST" ] || [ -z "$SSH_KEY" ]; then
             echo "部署所需的 Secrets（SSH_HOST / SSH_PRIVATE_KEY）未配置，终止部署以保留成功基准。"
             exit 1
+          elif [ -z "$SSH_KNOWN_HOSTS" ]; then
+            echo "::error::缺少 SSH_KNOWN_HOSTS。部署尚未连接目标服务器。"
+            exit 1
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
@@ -181,6 +184,7 @@ jobs:
           SSH_PORT: ${{ secrets.SSH_PORT || 22 }}
           SSH_USER: ${{ secrets.SSH_USER || 'deploy' }}
           SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
           install -m 700 -d "$HOME/.ssh"
