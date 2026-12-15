@@ -744,37 +744,24 @@ import { createRequestId } from '../utils/requestId'
 import { forgetAdoption, rememberAdoption } from '../utils/adoptionIntent'
 import { caseClassificationLabel, caseClassificationOptions, type CaseClassification } from '../utils/caseClassification'
 import { supplementSource, SUPPLEMENT_MAX_CASES, SUPPLEMENT_SOURCE_LIMIT } from '../utils/caseSupplement'
-
-/** 六策略仅用于测试设计与质量检查，业务分类沿用 priority 存储键。 */
-type CaseStrategy = '正向' | '反向' | '边界' | '状态迁移' | '场景' | '等价类'
-type CasePriority = CaseClassification
-
-/** 页面编辑字段与服务端原始行并存，保存时保留未直接展示的固定字段。 */
-interface ExtendedTestCase {
-  id: string
-  set_id?: string
-  code: string
-  name: string
-  module: string
-  submodule: string
-  feature_point: string
-  strategy: CaseStrategy
-  priority: CasePriority
-  preconditions: string
-  expected_result: string
-  steps?: string[]
-  target_dataset_id?: string
-  checked?: boolean
-  extras?: Record<string, unknown>
-  source?: TestCase
-}
+import {
+  CASE_STRATEGIES,
+  editableCase,
+  hasClarificationMarker,
+  normalizeCaseStrategy,
+  type CaseStrategy,
+  type ExtendedTestCase,
+} from '../utils/caseModel'
 
 /** 扩展列沿用服务端完整定义，包含排序和必填属性。 */
 type CustomColumn = ColumnSchemaItem
 
+/** 业务分类沿用 priority 契约键，与六策略分开。 */
+type CasePriority = CaseClassification
+
 type CtxMenuType = 'file' | 'folder' | 'row'
 
-const STRATEGIES: CaseStrategy[] = ['正向', '反向', '边界', '等价类', '状态迁移', '场景']
+const STRATEGIES: CaseStrategy[] = CASE_STRATEGIES
 const STRATEGY_OPTIONS = [
   { label: '正向', key: 'positive', weight: 40 },
   { label: '反向', key: 'negative', weight: 25 },
@@ -969,12 +956,7 @@ const strategyDistribution = computed(() => {
 })
 const isSixStrategyCovered = computed(() => STRATEGIES.every(s => (strategyDistribution.value[s] || 0) > 0))
 // 完整性提示覆盖步骤与显式待澄清；最终入库门禁始终由后端重新读取实际行决定。
-/** 草稿与候选共用显式待澄清识别，避免把业务状态词误判为占位。 */
-function hasClarificationMarker(value: string) {
-  // 仅识别完整占位词或显式「待澄清：」标记，不误判「验证待确认状态」等业务描述。
-  return /^(待澄清|待确认|待补全|待定|tbd|todo)$/i.test(value.trim())
-    || /^\s*(?:\d+[.)、]\s*)?(?:待澄清|待确认|待补全|待定|tbd|todo)\s*[:：]/im.test(value)
-}
+// hasClarificationMarker 已迁至 utils/caseModel.ts，与候选审核共用同一份识别规则。
 const pendingCompleteCount = computed(() => cases.value.filter(c => !c.name.trim() || !c.expected_result.trim()
   || !c.steps?.some(step => step.trim())
   || [c.name, c.expected_result, c.source?.test_type || '', ...(c.steps || [])].some(hasClarificationMarker)).length)
@@ -1654,35 +1636,8 @@ function exportXMind() {
   void exportCaseSet('xmind')
 }
 
-/** 旧别名只在读取边界兼容，页面筛选和保存统一使用服务端规范名称。 */
-function normalizeCaseStrategy(strategy: TestCase['strategy']): CaseStrategy {
-  if (strategy === '等价') return '等价类'
-  if (strategy === '状态') return '状态迁移'
-  return strategy || '正向'
-}
-
-/** 服务端将扩展字段平铺；固定字段之外的值进入页面扩展列，不丢弃未知数据。 */
-function editableCase(c: TestCase, setId: string, index: number): ExtendedTestCase {
-  const fixed = new Set(['id', 'code', 'name', 'module', 'strategy', 'priority', 'precondition',
-    'steps', 'expected', 'submodule', 'feature_point', 'test_type', 'mapped', 'pending_complete'])
-  return {
-    id: c.id || `temp-${Date.now()}-${index}`,
-    set_id: setId,
-    code: c.code || `TC-${String(index + 1).padStart(3, '0')}`,
-    name: c.name || '',
-    module: c.module || '通用',
-    submodule: c.submodule || '',
-    feature_point: c.feature_point || '',
-    strategy: normalizeCaseStrategy(c.strategy),
-    priority: c.priority || 'HX',
-    preconditions: c.precondition || '',
-    expected_result: c.expected || '',
-    steps: Array.isArray(c.steps) ? c.steps.filter((step): step is string => typeof step === 'string') : typeof c.steps === 'string' ? c.steps.split('\n') : [],
-    target_dataset_id: typeof c.target_dataset_id === 'string' ? c.target_dataset_id : undefined,
-    extras: Object.fromEntries(Object.entries(c).filter(([key]) => !fixed.has(key))),
-    source: { ...c },
-  }
-}
+// normalizeCaseStrategy 与 editableCase 已迁至 utils/caseModel.ts：
+// 纯数据转换不依赖页面响应式状态，抽出后可单独测试，页面只保留状态与副作用。
 
 /** 只有最后一次选择可提交读取结果，失败或旧响应不得覆盖当前草稿。 */
 async function loadCases(setId: string) {
