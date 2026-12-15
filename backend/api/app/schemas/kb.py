@@ -258,6 +258,7 @@ class CaseReviewWorkspaceOut(ApiModel):
     case_set_id: str
     revision: int
     review_state: str = "draft"
+    confirmation_method: str | None = None
     review_assignee_id: str | None = None
     review_assignee_name: str = ""
     active_request: CaseReviewRequestOut | None = None

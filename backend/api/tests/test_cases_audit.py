@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app import case_review_service
 from app.db import get_db
 from app.deps import get_current_user
 from app.errors import AppError, ErrorCode
@@ -27,18 +28,24 @@ from app.models import (
     CaseAiJob,
     CaseFolder,
     CaseItem,
+    CaseRequirementLink,
+    CaseReviewComment,
     CaseReviewRequest,
     CaseReviewRun,
     CaseSet,
+    CaseSetVersion,
     Dataset,
     DatasetRow,
     Notification,
+    RequirementBaseline,
+    RequirementItem,
     StoredFile,
     Task,
     TaskEvent,
     User,
     utcnow,
 )
+from app.routers import case_reviews, requirements
 from app.routers import cases as routes
 from app.routers import tasks as task_routes
 from app.schemas import (
@@ -50,6 +57,7 @@ from app.schemas import (
     CaseConfirmIn,
     CaseCoverageIn,
     CaseMapIn,
+    CaseRequirementLinkIn,
     CaseSetFromCandidatesIn,
     CaseSetUpdate,
     CasesPayload,
@@ -62,7 +70,8 @@ def cases_db():
     metadata = MetaData()
     pending = [model.__table__ for model in (
         User, CaseFolder, CaseSet, CaseItem, CaseAiJob, CaseAdoptionReceipt, CaseReviewRun, CaseReviewRequest,
-        Task, TaskEvent, Dataset, DatasetRow, StoredFile, AuditLog, Notification,
+        Task, TaskEvent, Dataset, DatasetRow, StoredFile, AuditLog, Notification, CaseSetVersion,
+        CaseRequirementLink, CaseReviewComment,
     )]
     while pending:
         table = pending.pop()
@@ -123,6 +132,129 @@ def quality_draft(cases_db, monkeypatch):
     monkeypatch.setattr(routes, "create_version", lambda *args, **kwargs: None)
     monkeypatch.setattr(routes, "materialize_case_set", lambda *args, **kwargs: None)
     return cases_db
+
+
+def test_restore_keeps_requirement_gate_but_never_reuses_score_or_changes_original_task(cases_db, monkeypatch):
+    """恢复草稿须核对同一生成需求；原集合已有的评审仅留在原历史。"""
+    db = cases_db
+    task = _waiting_task(db)
+    task.config = {"case_source": {"text": "| FR-101 | 提交 | P0 |\n| FR-204 | 撤回 | P0 |"},
+                   "strategy_weights": {"positive": 100}, "max_cases": 1}
+    original = db.get(CaseSet, "set")
+    original.checks = [{"kind": "ai_review", "revision": 0, "score": 90, "verdict": "pass", "case_count": 1}]
+    task.status = "cancelled"
+    _add_case(db, name="提交成功", feature_point="FR-101 提交", expected="已提交")
+    version = case_review_service.create_version(db, original, user_id="owner")
+    db.commit()
+    restored_id = case_reviews.restore_case_version("set", 1, _request(), db, _actor()).case_set_id
+    restored = db.get(CaseSet, restored_id)
+    assert restored.task_id is None and not restored.checks
+    assert version.snapshot["checks"][0]["score"] == 90
+    preview = routes._prepare_review_payload(restored_id, CaseAiReviewIn(), db, _actor())
+    assert preview["source_kind"] == "generation" and "FR-204" in preview["source_text"]
+
+    # 旧代码创建的恢复稿也不得展示本集合没有实际记录的评分。
+    restored.checks = version.snapshot["checks"]
+    db.commit()
+    assert routes.get_case_set(restored_id, db, _actor()).checks == []
+    with pytest.raises(AppError, match="FR-204"):
+        routes.confirm_case_set(restored_id, CaseConfirmIn(ok=True, expected_revision=0), _request(), db, _actor())
+    monkeypatch.setattr(routes, "materialize_case_set", lambda *args, **kwargs: None)
+    confirmed = routes.confirm_case_set(
+        restored_id, CaseConfirmIn(ok=True, expected_revision=0, p0_waiver_reason="人工确认暂缓撤回"),
+        _request(), db, _actor(),
+    )
+    assert confirmed.status == "confirmed" and task.status == "cancelled"
+    assert case_reviews._workspace(db, confirmed).confirmation_method == "direct"
+
+
+def test_restored_unreadable_source_cannot_be_treated_as_manual_draft(cases_db):
+    """恢复回执仍在但任务原文缺失时，明确阻断入库与默认 AI 评审。"""
+    db = cases_db
+    task = _waiting_task(db)
+    _add_case(db)
+    case_review_service.create_version(db, db.get(CaseSet, "set"), user_id="owner")
+    db.commit()
+    restored_id = case_reviews.restore_case_version("set", 1, _request(), db, _actor()).case_set_id
+    task.config = {"case_source": {"file_id": "removed"}}
+    db.commit()
+    with pytest.raises(AppError):
+        routes._prepare_review_payload(restored_id, CaseAiReviewIn(), db, _actor())
+    with pytest.raises(AppError):
+        routes.confirm_case_set(restored_id, CaseConfirmIn(ok=True, expected_revision=0), _request(), db, _actor())
+
+
+def test_coverage_edits_require_reverification_and_keep_reordering_valid(cases_db):
+    """使用真实保存和覆盖计算核对排序、内容修改、旧修订、历史关联与人工复核。"""
+    db = cases_db
+    _add_case(db, feature_point="FR-101 登录")
+    _add_case(db, case_id="second")
+    baseline = RequirementBaseline(id="baseline", name="登录", status="confirmed")
+    db.add(baseline)
+    db.add(RequirementItem(id="req", baseline_id="baseline", req_no="FR-101", title="登录", priority="P0"))
+    case_set = db.get(CaseSet, "set")
+    case_set.requirement_baseline_id = baseline.id
+    db.add(CaseRequirementLink(case_set_id="set", case_item_id="case", requirement_id="req"))
+    db.commit()
+    initial = requirements._coverage_for(db, case_set, baseline)
+    assert initial.p0_covered == 0 and initial.requirements[0].stale_case_ids == ["case"]
+    payload = {"baseline_id": "baseline", "links": [{"case_item_id": "case", "requirement_ids": ["req"]}]}
+    requirements.link_case_requirements(
+        "set", CaseRequirementLinkIn(expected_revision=0, **payload), _request(), db, _actor(),
+    )
+    saved = [routes._case_to_item(db.get(CaseItem, uid)) for uid in ("second", "case")]
+    routes.save_cases("set", CasesPayload(expected_revision=0, cases=saved), db, _actor())
+    assert requirements._coverage_for(db, case_set, baseline).p0_covered == 1
+    saved[-1].update(name="退款", feature_point="退款", steps="选择订单后退款", expected="完成退款")
+    routes.save_cases("set", CasesPayload(expected_revision=1, cases=saved), db, _actor())
+    coverage = requirements._coverage_for(db, case_set, baseline)
+    assert coverage.case_revision == 2 and coverage.p0_covered == 0
+    assert coverage.requirements[0].stale_case_ids == ["case"]
+    assert coverage.requirements[0].case_names == []
+    assert coverage.requirements[0].stale_case_names == ["退款"]
+    with pytest.raises(AppError, match="用例正文已变更"):
+        requirements.link_case_requirements(
+            "set", CaseRequirementLinkIn(expected_revision=1, **payload), _request(), db, _actor(),
+        )
+    untouched = CaseRequirementLink(case_set_id="set", case_item_id="second", requirement_id="req")
+    db.add(untouched)
+    db.commit()
+    requirements.link_case_requirements(
+        "set", CaseRequirementLinkIn(
+            expected_revision=2, reverify_only=True, baseline_id="baseline",
+            links=[{"case_item_id": "second", "requirement_ids": ["req"]}],
+        ), _request(), db, _actor(),
+    )
+    checked = requirements._coverage_for(db, case_set, baseline)
+    assert checked.requirements[0].case_ids == ["second"]
+    assert checked.requirements[0].stale_case_ids == ["case"]
+
+
+def test_page_draft_can_select_confirmed_baseline_without_inheriting_navigation_source(cases_db):
+    """候选导航作业不提供需求证据，只有显式选择的已确认基线进入评审。"""
+    db = cases_db
+    db.add(CaseAiJob(id="generate", user_id="owner", kind="generate", status="succeeded",
+                     payload={"source_text": "未经选择的原文"}, result={}))
+    db.add(RequirementBaseline(id="baseline", name="校对基线", status="draft"))
+    db.add(RequirementItem(id="req", baseline_id="baseline", req_no="FR-100", title="可使用的需求"))
+    db.commit()
+    created = routes.create_case_set_from_candidates(
+        CaseSetFromCandidatesIn(name="采纳草稿", source_job_id="generate", cases=[{
+            "name": "校对", "strategy": "正向", "priority": "HX", "steps": "执行", "expected": "成功",
+        }]),
+        _request(), db, _actor(),
+    )
+    default = routes._prepare_review_payload(created.id, CaseAiReviewIn(), db, _actor())
+    assert default["source_kind"] == "structure" and not default["source_text"]
+    request = CaseAiReviewIn(source_baseline_id="baseline")
+    with pytest.raises(AppError, match="只能选择已确认"):
+        routes._prepare_review_payload(created.id, request, db, _actor())
+    db.get(RequirementBaseline, "baseline").status = "confirmed"
+    db.commit()
+    prepared = routes._prepare_review_payload(created.id, request, db, _actor())
+    assert prepared["source_kind"] == "baseline" and "FR-100" in prepared["source_text"]
+    assert "未经选择" not in prepared["source_text"] and prepared["source_baseline_id"] == "baseline"
+    assert db.get(CaseSet, created.id).requirement_baseline_id is None
 
 
 def test_confirm_blocks_changes_requested_review(quality_draft):

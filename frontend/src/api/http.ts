@@ -1258,7 +1258,7 @@ export const api = {
     /** 对已落库的用例集做 AI 评审：四维打分 + 问题清单，结果同时写入 checks。 */
     async reviewSet(
       id: string,
-      payload?: { source_doc_id?: string; source_text?: string },
+      payload?: { source_doc_id?: string; source_text?: string; source_baseline_id?: string },
     ): Promise<{
       verdict: 'pass' | 'needs_fix' | 'reject'
       score: number
@@ -1268,6 +1268,7 @@ export const api = {
       case_count: number
       reviewed_at: string
       source_truncated: boolean
+      source_kind?: string
       revision: number
     }> {
       if (getDataMode() === 'mock') {
@@ -1709,11 +1710,13 @@ export const api = {
       const { data } = await http.post(`/api/case-sets/${caseSetId}/requirements/auto-link`, { baseline_id: baselineId, threshold })
       return data
     },
-    async link(caseSetId: string, baselineId: string, links: Array<{ case_item_id: string; requirement_ids: string[] }>): Promise<void> {
+    async link(caseSetId: string, baselineId: string, links: Array<{ case_item_id: string; requirement_ids: string[] }>, expectedRevision: number, reverifyOnly = false): Promise<void> {
       if (getDataMode() === 'mock') {
         throw new ApiError('Mock 模式不支持需求关联', ErrorCode.VALIDATION, 400)
       }
-      await http.post(`/api/case-sets/${caseSetId}/requirements/link`, { baseline_id: baselineId, links })
+      await http.post(`/api/case-sets/${caseSetId}/requirements/link`, {
+        baseline_id: baselineId, links, expected_revision: expectedRevision, reverify_only: reverifyOnly,
+      })
     },
   },
 

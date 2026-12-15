@@ -1003,6 +1003,7 @@ export interface CaseReviewWorkspace {
   case_set_id: string
   revision: number
   review_state: 'draft' | 'reviewing' | 'approved' | 'changes_requested'
+  confirmation_method?: 'human_review' | 'direct' | 'unknown' | null
   review_assignee_id?: string | null
   review_assignee_name: string
   active_request: CaseReviewRequestItem | null
@@ -1144,6 +1145,8 @@ export interface CoverageRequirement {
   case_count: number
   case_ids: string[]
   case_names: string[]
+  stale_case_ids?: string[]
+  stale_case_names?: string[]
 }
 
 export interface CoverageModule {
@@ -1157,6 +1160,7 @@ export interface CaseCoverage {
   baseline_id: string
   baseline_name: string
   baseline_version: number
+  case_revision?: number
   total: number
   covered: number
   coverage_percent: number

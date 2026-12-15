@@ -160,6 +160,8 @@ class CaseRequirementLinkIn(ApiModel):
     """人工确认的批量关联；空数组表示解除该用例关联。"""
 
     baseline_id: str = Field(min_length=1, max_length=64)
+    expected_revision: int = Field(ge=0, strict=True)
+    reverify_only: bool = False
     links: list[CaseRequirementLinkItem] = Field(default_factory=list)
 
 class CaseAutoLinkIn(ApiModel):
@@ -186,6 +188,8 @@ class CoverageRequirementOut(ApiModel):
     case_count: int = 0
     case_ids: list[str] = Field(default_factory=list)
     case_names: list[str] = Field(default_factory=list)
+    stale_case_ids: list[str] = Field(default_factory=list)
+    stale_case_names: list[str] = Field(default_factory=list)
 
 class CoverageModuleOut(ApiModel):
     """按模块聚合的覆盖率。"""
@@ -481,6 +485,7 @@ class CaseCoverageOut(ApiModel):
     baseline_id: str
     baseline_name: str = ""
     baseline_version: int = 1
+    case_revision: int
     total: int
     covered: int
     coverage_percent: float
