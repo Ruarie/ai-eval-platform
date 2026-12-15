@@ -317,6 +317,7 @@
 | F5 剪贴板 | 已修复 | 11 处直接调用 `navigator.clipboard` 统一走 `utils/clipboard.copyText`：HTTP 入口不再报错或「假成功」，复制结果如实提示 |
 | F6 存储异常 | 已修复 | `getDataMode()` 访问 `localStorage` 抛 `SecurityError` 时收敛为 live，不再让所有 API 调用在发出前失败 |
 | F7 生产包含 mock | 已修复 | mock 开关改由 `vite.config.js` 注入编译期字面量 `__MOCK_ENABLED__`，生产构建静态剔除 155 处 mock 分支与 `mockData`；入口 chunk 480,845 B → 442,650 B（gzip 152,363 → 141,195），产物中不再含演示数据与示例内网地址。dev server 与 `VITE_ENABLE_MOCK=1` 演示构建行为不变 |
+| F7b 登录页与调度 mock 残留 | 已修复（2026-12-15） | 移除登录页模板中的演示账号口令；`Dispatch.vue` 的 mock 模式与演示工单改为编译期 `__MOCK_ENABLED__ ? ... : ...`，生产产物经 `npm run check:bundle` 确认不含演示凭据与 mock 标识，并接入 CI |
 | F8 错误文案 | 部分改善 | 新增 `utils/error.getErrorMessage(unknown)`；本批涉及的文件改为 `catch (err: unknown)`，前端 `any` 告警 194 → 187。其余存量 `catch (err: any)` 留待按目录治理 |
 | B1 v2 标题行锁 | 已修复 | `loop_service._maybe_schedule_title` 的行锁与提交改走 `asyncio.to_thread`（与 V1.2 修过的 v1 实现同构，此前 v2 照抄了旧写法） |
 | B2 审批 TTL 扫描 | 已修复 | 每 30s 自动执行的审批过期扫描，行锁与逐卡提交移入线程池 |

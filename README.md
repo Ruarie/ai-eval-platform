@@ -198,6 +198,7 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
+npm run check:bundle
 ```
 
 ## 部署说明
