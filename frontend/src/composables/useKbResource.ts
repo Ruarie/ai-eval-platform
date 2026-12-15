@@ -1,5 +1,5 @@
 import { ref, shallowRef } from 'vue'
-import { getErrorMessage } from '../utils/error'
+import { getErrorMessage } from '../utils/error.ts'
 
 /** 独立读资源：单飞、取消与代数同时使用，后者覆盖传输忽略取消/ABA 切换。 */
 export function useKbResource<T>(available: () => boolean, onFailure: (error: unknown) => void) {
