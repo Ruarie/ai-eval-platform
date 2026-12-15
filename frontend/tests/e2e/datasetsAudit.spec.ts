@@ -580,6 +580,8 @@ test('离开时保存失败可留在本页或明确放弃草稿离开', async ({
   await page.getByRole('button', { name: '保存并离开', exact: true }).click()
   await expect(page.getByText('保存失败，是否放弃修改？')).toBeVisible()
   await page.getByRole('button', { name: '留在本页', exact: true }).last().click()
+  await expect(page.getByText('保存失败，是否放弃修改？')).toHaveCount(0)
+  await expect(page.getByText('存在未保存的数据集修改')).toHaveCount(0)
   await expect(page.locator('.data-row')).toContainText('保存失败仍可离开草稿')
   await page.evaluate(() => { void (window as any).__datasetsRouter.push('/elsewhere') })
   await expect(page.getByText('存在未保存的数据集修改')).toBeVisible()
