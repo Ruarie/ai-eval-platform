@@ -25,17 +25,39 @@ function fakeStorage(entries = {}) {
 }
 
 /**
- * 每个用例独立加载模块：mockStore 是模块级可变状态，共享实例会互相污染
- * （例如一个用例删除用例集会影响下一个用例的初始数据）。
+ * 模块只加载一次并全局共享。
+ *
+ * 早期版本为每个用例带查询串重新加载模块以隔离 mockStore，但带查询串的 `.ts` 动态
+ * 导入在 Node 24 可用、CI 的 Node 20 会报 ERR_UNKNOWN_FILE_EXTENSION（已在 #425
+ * 的 CI 上实测）。因此改为共享实例 + 用例自建隔离数据：mockStore.caseSets 是
+ * MOCK_CASE_SETS 的浅拷贝、元素对象跨实例共享，本来就无法靠重新加载隔离，凡写
+ * 状态的用例一律通过 freshSet() 自建用例集。
  */
-async function loadMockApi() {
+const sharedApi = await (async () => {
   globalThis.__MOCK_ENABLED__ = true
   globalThis.sessionStorage = fakeStorage()
   globalThis.localStorage = fakeStorage({ ae_data_mode: 'mock' })
   globalThis.window = { location: { search: '' } }
   globalThis.document = { documentElement: { setAttribute() {} } }
-  const { api } = await import(`../src/api/http.ts?case=${Math.random()}`)
+  const { api } = await import('../src/api/http.ts')
   return api
+})()
+
+/**
+ * 每个用例开始前把模式锁回 mock。
+ *
+ * 本文件与 httpDataMode.test.mjs 在同一进程内运行，后者会改写 globalThis.localStorage
+ * 与 window 来验证模式判定；若不锁回，本文件的用例会落到实时模式而发起真实请求。
+ */
+function lockMockMode() {
+  globalThis.localStorage = fakeStorage({ ae_data_mode: 'mock' })
+  globalThis.window = { location: { search: '' } }
+}
+
+/** 返回共享的 mock API 实例，并锁定 mock 模式。 */
+async function loadMockApi() {
+  lockMockMode()
+  return sharedApi
 }
 
 /** 断言抛出带指定错误码与状态码的 ApiError。 */
@@ -55,9 +77,15 @@ async function expectApiError(run, code, status) {
  * mockStore.caseSets 是 MOCK_CASE_SETS 的浅拷贝，元素对象仍共享——前一个用例
  * 修改 cs-pay 的 revision 或 status 会污染后续用例（已实测确认）。因此凡是会
  * 写状态的用例都自建用例集，不依赖初始数据。
+ *
+ * 注意：mock 的 createSet 用 `'cs-' + Date.now()` 生成 ID，同一毫秒内多次创建会
+ * 撞 ID，导致 removeSet 删掉的是另一个同名集合。因此这里串行化并在每次创建后
+ * 让出一毫秒，保证 ID 唯一（撞 ID 是 mock 实现的固有局限，不在本次改动范围）。
  */
+let freshSeq = 0
 async function freshSet(api, name = '隔离用例集') {
-  const created = await api.cases.createSet({ name })
+  const created = await api.cases.createSet({ name: `${name}-${++freshSeq}` })
+  await new Promise(resolve => setTimeout(resolve, 2))
   return { id: created.id, revision: created.revision }
 }
 
@@ -222,11 +250,9 @@ test('cancelSet 对不存在的用例集抛 NOT_FOUND 404', async () => {
 test('removeSet 删除后不再出现在列表', async () => {
   const api = await loadMockApi()
   const set = await freshSet(api)
-  const before = (await api.cases.listSets({ page: 1, page_size: 50 })).total
   await api.cases.removeSet(set.id)
-  const list = await api.cases.listSets({ page: 1, page_size: 50 })
-  assert.equal(list.total, before - 1)
-  assert.equal(list.items.some(item => item.id === set.id), false)
+  // 直接按 ID 读取确认已删除；列表分页会截断，不适合用来验证单个条目消失。
+  await expectApiError(() => api.cases.getSet(set.id), 'NOT_FOUND', 404)
 })
 
 test('removeSet 对不存在的用例集抛 NOT_FOUND 404', async () => {
@@ -236,10 +262,15 @@ test('removeSet 对不存在的用例集抛 NOT_FOUND 404', async () => {
 
 test('mapCases 把指定用例标记为已映射', async () => {
   const api = await loadMockApi()
-  // mapCases 改写共享的 mockStore.cases，读取时需用当前实例的用例列表。
-  await api.cases.mapCases('cs-pay', { target: 'dataset', target_id: 'ds-1', case_ids: ['c-003'] })
-  const set = await api.cases.getSet('cs-pay')
-  const mapped = set.cases.find(item => item.id === 'c-003')
+  // mapCases 改写共享的 mockStore.cases，先用 saveCases 写入本用例自有的用例行，
+  // 避免依赖可能被前序用例改写过的初始数据。
+  const set = await freshSet(api)
+  await api.cases.saveCases(set.id, [
+    { id: 'c-map-1', strategy: '正向', priority: 'HX', module: '登录', name: '登录成功', expected: '进入首页', mapped: false, pending: true },
+  ], set.revision, [])
+  await api.cases.mapCases(set.id, { target: 'dataset', target_id: 'ds-1', case_ids: ['c-map-1'] })
+  const after = await api.cases.getSet(set.id)
+  const mapped = after.cases.find(item => item.id === 'c-map-1')
   assert.equal(mapped.mapped, true)
   assert.equal(mapped.pending, false)
 })
