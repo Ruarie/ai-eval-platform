@@ -143,3 +143,38 @@ echo deployed >> "$TEST_ROOT/actions"
         )
         drain = (ROOT / "deploy/drain-agents.sh").read_text(encoding="utf-8")
         self.assertIn("verify_deployed_api_health()", drain)
+
+    def test_worker_only_release_checks_database_and_live_worker(self):
+        """即使未重建 API，数据库未就绪、Worker 未轮询或镜像错误都拒绝写基准。"""
+        script = r'''
+set -euo pipefail
+source SCRIPT_PATH
+DEPLOY_SERVICES=(worker)
+target_image_id() { echo sha:worker; }
+seq() { echo 1; }
+sleep() { :; }
+timeout() { shift; "$@"; }
+docker() {
+    case "$*" in
+        'compose ps -q api') echo api1 ;;
+        'compose ps --all -q worker') echo worker1 ;;
+        *'.State.Health'*) echo healthy ;;
+        'inspect --format {{.Image}} api1') echo sha:api ;;
+        'inspect --format {{.Image}} worker1')
+            if [ "$SCENARIO" = old_image ]; then echo sha:old; else echo sha:worker; fi ;;
+        'exec api1 python -c'*) [ "$SCENARIO" != db_down ] ;;
+        'exec worker1 python -m app.health') [ "$SCENARIO" != worker_dead ] ;;
+        *) return 1 ;;
+    esac
+}
+verify_deployed_api_health
+verify_deployed_worker_health
+echo publish-marker
+'''.replace("SCRIPT_PATH", shlex.quote((ROOT / "deploy/drain-agents.sh").as_posix()))
+        for scenario in ("ready", "db_down", "worker_dead", "old_image"):
+            with self.subTest(scenario=scenario):
+                result = subprocess.run([BASH, "-c", script], capture_output=True, text=True,
+                                        encoding="utf-8", env={**os.environ, "SCENARIO": scenario},
+                                        timeout=15)
+                self.assertEqual(result.returncode == 0, scenario == "ready", result.stderr)
+                self.assertEqual("publish-marker" in result.stdout, scenario == "ready")

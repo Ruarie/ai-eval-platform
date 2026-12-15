@@ -215,6 +215,7 @@ class CaseAiReviewIn(ApiModel):
 
     source_doc_id: str | None = Field(default=None, max_length=64)
     source_text: str | None = Field(default=None, max_length=1_000_000)
+    source_baseline_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 class CaseCoverageIn(ApiModel):
     """需求覆盖自检请求：来源文档 + 已生成用例摘要，返回未被覆盖的需求点。"""

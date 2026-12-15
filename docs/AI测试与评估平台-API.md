@@ -1,5 +1,13 @@
 # AI 测试与评估平台 — API 契约
 
+> V2.101（2026-12-15）：历史版本恢复不继承 AI 评分，原评审仍可在原集合与快照查看。恢复稿沿服务端记录的来源链读取生成任务；已知派生来源不可核验时不得按手工草稿放行。恢复稿不联动原任务状态。
+>
+> `POST /api/case-sets/{id}/ai-review` 可显式传 `source_baseline_id` 选择已确认的共享需求基线，与原文、文件来源互斥；省略时仍优先读取生成来源，无来源时只评审结构。已指定基线为空或未确认时拒绝，重试重新校验并读取同一基线。该选择不修改用例集绑定，`source_job_id` 仍仅作导航。
+>
+> 覆盖明细增加 `stale_case_ids` 与同序的 `stale_case_names`（当前用例名称，仅供核对）；覆盖率与需求变更影响只计入仍对应已人工核对正文的关联。正文修改后保留旧关联供重新核对，顺序变化不使其失效，历史关系没有核对证据的也按待复核处理。人工保存关联必传 `expected_revision`，与返回的覆盖快照 `case_revision` 一致时才接受；可传 `reverify_only=true` 仅复核指定的现存关联，不替换或删除其他关联。
+>
+> 评审工作台增加 `confirmation_method`（`human_review` / `direct` / `unknown`，未入库时为 null）。新确认记录实际方式，历史无可核验的修订或确认方式时返回未知。保留 `review_state` 与原看板口径。无新增 REST/WS 路径。
+
 > V2.100（2026-12-14）：导入作业幂等口径与 `reused` 字段说明，不新增路径、字段或迁移。`POST /api/dataset-imports` 的完全相同的请求返回 202 并带回原作业（无论原作业是否已完成）；条件不同的新请求在目标数据集有未完成导入时返回 `CONCURRENCY`。只按 `target_name` 导入时，在全员的数据集里按名称精确匹配已有数据集，`folder_id` 不参与匹配。202 响应的 `reused` 是既有字段，本次补写说明。同时补充 release `metadata` 中 `scenarios`、`language` 的类型口径（提供时必须是字符串列表），登记或修订 release 的请求体含 NaN 或 Infinity 时返回 400 `VALIDATION`。
 
 > V2.99（2026-12-14）：`GET /api/users` 仍按 offset/limit 分页（默认 0/50，limit 最大 200），按创建时间和 ID 倒序稳定排序；响应和鉴权不变。
@@ -4629,7 +4637,7 @@ Excel 导入在本批缓存已写入但尚未 flush 的用例，重复编号按�
 - 自动关联只返回候选，绝不直接写库；
 - 匹配优先“用例文本出现需求编号”（1.0），其次标题完整命中（0.8），最后文本相似度 + 模块加成；
 - 单次最多返回 500 条候选；单次人工关联最多 5000 条用例，每条用例最多 20 条需求；
-- 人工确认按用例替换关联；空数组表示解除；
+- 人工确认按用例替换关联；空数组表示解除；必须带覆盖快照返回的当前用例修订 `expected_revision`；
 - 关联元数据不修改用例内容，也不推进 `case_sets.revision`。
 
 ### V2.52.4 全局搜索
@@ -5650,3 +5658,11 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 
 - `backend/api/app/routers/dataset_catalog.py`：`POST /api/dataset-imports` 先按幂等指纹带回原作业，再对条件不同的新请求检查未完成导入；只按名称导入时先按名称匹配已有数据集。release 的 `metadata.scenarios` 与 `language` 提供时必须是字符串列表，读取端对历史数据容错；请求体含 NaN 或 Infinity 时在任何写入之前返回 400 `VALIDATION`。指纹算法与响应字段不变。
 - `backend/api/tests/test_dataset_catalog.py`：重发带回原作业、按名称复用（不限提报成员、`folder_id` 不参与匹配、原作业结束后仍复用）、不新建同名数据集，以及 `scenarios`/`language` 非列表、NaN/Infinity 入参的回归。
+
+## V2.101 生产审查整改（2026-12-15）
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/{case_review_service.py,routers/case_reviews.py,routers/cases.py}`：解析恢复回执、保护来源门禁并区分确认方式；AI 评审可显式选择基线。
+- `backend/api/app/routers/requirements.py`、`requirement_change_service.py`、`backend/shared/models.py` 与迁移 `e596cd73d8ce`：覆盖证据标记、修订校验、只复核指定关系和影响分析过滤。
+- `backend/worker/app/case_ai.py`：新评分带集合身份和实际来源类型。状态、评分及评审记录仍原子提交。

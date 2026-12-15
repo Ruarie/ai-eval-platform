@@ -211,6 +211,7 @@ def impact_baselines(
             CaseSet.requirement_baseline_id == base.id,
             CaseSet.deleted_at.is_(None),
             CaseRequirementLink.requirement_id.in_(affected_req_ids),
+            CaseRequirementLink.verified_current.is_(True),
         )
         .cte("impact_links")
     )

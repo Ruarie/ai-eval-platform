@@ -107,7 +107,8 @@ def test_impact_snapshot_remains_consistent_when_set_is_deleted():
             db.flush()
             db.add(CaseItem(id=case_id, case_set_id=set_id, strategy="正向", priority="P1", name="用例"))
             db.flush()
-            db.add(CaseRequirementLink(case_set_id=set_id, case_item_id=case_id, requirement_id=req_id))
+            db.add(CaseRequirementLink(case_set_id=set_id, case_item_id=case_id, requirement_id=req_id,
+                                       verified_current=True))
 
         def delete_after_statistics(conn, cursor, statement, parameters, context, executemany):
             """让另一个连接在影响统计查询返回后完成软删。"""

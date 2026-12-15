@@ -423,33 +423,50 @@ except KeyError:
 TARGET_POSTGRES_IMAGE=$(sed -n '1p' <<<"$INFRA_IMAGES")
 TARGET_REDIS_IMAGE=$(sed -n '2p' <<<"$INFRA_IMAGES")
 
-# PostgreSQL 镜像变更属于有状态升级：先完整备份，再拉取目标镜像。
-POSTGRES_CONTAINER=$(docker compose ps -q postgres 2>/dev/null || true)
+# PostgreSQL 镜像变更、常规迁移或基准未知，均先在现有数据库上备份。
+source "$APP_DIR/deploy/postgres-backup-guard.sh"
+load_postgres_backup_state
 CURRENT_POSTGRES_IMAGE=""
 POSTGRES_IMAGE_CHANGED=0
-if [ -n "$POSTGRES_CONTAINER" ]; then
-    CURRENT_POSTGRES_IMAGE=$(docker inspect --format '{{.Config.Image}}' "$POSTGRES_CONTAINER")
+POSTGRES_IMAGE_CONTAINER="$POSTGRES_CONTAINER"
+if [ -z "$POSTGRES_IMAGE_CONTAINER" ] && [ -n "$POSTGRES_EXISTING_CONTAINERS" ]; then
+    POSTGRES_IMAGE_CONTAINER=${POSTGRES_EXISTING_CONTAINERS%%$'\n'*}
+fi
+if [ -n "$POSTGRES_IMAGE_CONTAINER" ]; then
+    CURRENT_POSTGRES_IMAGE=$(docker inspect --format '{{.Config.Image}}' "$POSTGRES_IMAGE_CONTAINER")
+fi
+
+POSTGRES_MIGRATIONS_CHANGED=0
+if [ -z "$DEPLOY_BASE_COMMIT" ] \
+    || ! git diff --quiet "$DEPLOY_BASE_COMMIT" "$DEPLOY_COMMIT" -- backend/api/migrations; then
+    POSTGRES_MIGRATIONS_CHANGED=1
+fi
+POSTGRES_BACKUP_REQUIRED=0
+if [ "$CURRENT_POSTGRES_IMAGE" != "$TARGET_POSTGRES_IMAGE" ] \
+    || [ "$POSTGRES_MIGRATIONS_CHANGED" = "1" ] \
+    || [ -z "$DEPLOY_BASE_COMMIT" ]; then
+    POSTGRES_BACKUP_REQUIRED=1
+fi
+require_postgres_backup_source "$POSTGRES_BACKUP_REQUIRED"
+
+if [ "$POSTGRES_BACKUP_REQUIRED" = "1" ] && [ -n "$POSTGRES_CONTAINER" ]; then
+    BACKUP_DIR="$APP_DIR/data/backups"
+    mkdir -p -m 700 "$BACKUP_DIR"
+    BACKUP_TMP=$(mktemp "$BACKUP_DIR/.postgres-pre-upgrade-XXXXXX")
+    BACKUP_FILE="$BACKUP_DIR/postgres-pre-upgrade-$(date -u +'%Y%m%dT%H%M%SZ')-${BACKUP_TMP##*-}.sql.gz"
+    echo "==> 迁移前执行 pg_dumpall"
+    if ! timeout 600 docker compose exec -T postgres sh -c 'pg_dumpall -U "$POSTGRES_USER"' | gzip -c > "$BACKUP_TMP" \
+        || ! gzip -t "$BACKUP_TMP"; then
+        rm -f "$BACKUP_TMP"
+        echo "错误：PostgreSQL 备份失败，已中止升级" >&2
+        exit 1
+    fi
+    mv -f "$BACKUP_TMP" "$BACKUP_FILE"
 fi
 
 if [ "$CURRENT_POSTGRES_IMAGE" != "$TARGET_POSTGRES_IMAGE" ]; then
     POSTGRES_IMAGE_CHANGED=1
     echo "==> PostgreSQL 镜像更新：${CURRENT_POSTGRES_IMAGE:-首次部署} -> ${TARGET_POSTGRES_IMAGE}"
-    if [ -n "$POSTGRES_CONTAINER" ]; then
-        BACKUP_DIR="$APP_DIR/data/backups"
-        BACKUP_FILE="$BACKUP_DIR/postgres-pre-upgrade-$(date -u +'%Y%m%dT%H%M%SZ').sql.gz"
-        mkdir -p "$BACKUP_DIR"
-        echo "==> 升级前执行 pg_dumpall：$BACKUP_FILE"
-        if ! docker compose exec -T postgres sh -c 'pg_dumpall -U "$POSTGRES_USER"' | gzip -c > "$BACKUP_FILE"; then
-            rm -f "$BACKUP_FILE"
-            echo "错误：PostgreSQL 升级前备份失败，已中止镜像切换" >&2
-            exit 1
-        fi
-        chmod 600 "$BACKUP_FILE"
-        if [ ! -s "$BACKUP_FILE" ]; then
-            echo "错误：PostgreSQL 备份文件为空，已中止镜像切换" >&2
-            exit 1
-        fi
-    fi
     echo "==> 拉取 PostgreSQL 目标镜像"
     timeout 300 docker pull "$TARGET_POSTGRES_IMAGE"
 fi
@@ -615,6 +632,7 @@ fi
 
 verify_bootstrap_api
 verify_deployed_api_health
+verify_deployed_worker_health
 
 # 先原子持久化镜像引用，再更新成功基准，避免中断留下新基准与旧镜像映射。
 # 使用 %q 防止再次 source 时发生 shell 注入；临时文件位于同目录以保证原子替换。
