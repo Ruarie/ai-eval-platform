@@ -156,6 +156,7 @@ jobs:
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
         run: |
           if [ -z "$SSH_HOST" ] || [ -z "$SSH_KEY" ]; then
             echo "部署所需的 Secrets（SSH_HOST / SSH_PRIVATE_KEY）未配置，终止部署以保留成功基准。"
@@ -185,10 +186,22 @@ jobs:
           install -m 700 -d "$HOME/.ssh"
           printf '%s\n' "$SSH_KEY" > "$HOME/.ssh/deploy_key"
           chmod 600 "$HOME/.ssh/deploy_key"
-          # 内网 IP 可能扫不到指纹：扫到就固定下来，扫不到则 accept-new 放行。
-          ssh-keyscan -p "$SSH_PORT" "$SSH_HOST" >> "$HOME/.ssh/known_hosts" 2>/dev/null || true
+          # 通过独立渠道核验的公钥在发布前登记；本次连接不采信网络即时返回的密钥。
+          if [ -z "$SSH_KNOWN_HOSTS" ]; then
+            echo "::error::缺少 SSH_KNOWN_HOSTS。部署尚未连接目标服务器。"
+            exit 1
+          fi
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$HOME/.ssh/deploy_known_hosts"
+          chmod 600 "$HOME/.ssh/deploy_known_hosts"
+          host_entry="$SSH_HOST"
+          if [ "$SSH_PORT" != 22 ]; then host_entry="[$SSH_HOST]:$SSH_PORT"; fi
+          ssh-keygen -F "$host_entry" -f "$HOME/.ssh/deploy_known_hosts" >/dev/null || {
+            echo "::error::SSH_KNOWN_HOSTS 没有与部署地址和端口相符的条目。"
+            exit 1
+          }
           ssh -i "$HOME/.ssh/deploy_key" -p "$SSH_PORT" \
-            -o StrictHostKeyChecking=accept-new \
+            -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
+            -o UserKnownHostsFile="$HOME/.ssh/deploy_known_hosts" -o GlobalKnownHostsFile=/dev/null \
             -o ConnectTimeout=20 \
             -o ServerAliveInterval=30 -o ServerAliveCountMax=120 \
             "$SSH_USER@$SSH_HOST" \

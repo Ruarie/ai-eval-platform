@@ -3,6 +3,19 @@
     <n-drawer-content :title="`AI 评审 · ${setName || '当前用例集'}`" closable>
       <div v-if="blockedReason" class="review-warning" role="status">{{ blockedReason }}</div>
       <div v-if="staleReason" class="review-warning" role="status">{{ staleReason }}</div>
+      <div class="review-source">
+        <label for="case-review-source">评审来源</label>
+        <select id="case-review-source" v-model="sourceBaselineId" :disabled="loading">
+          <option value="">沿用生成来源；无来源时仅做结构评审</option>
+          <option v-for="baseline in baselines" :key="baseline.id" :value="baseline.id">
+            {{ baseline.name }} · v{{ baseline.revision }}
+          </option>
+        </select>
+        <button v-if="!baselines.length" class="btn btn-secondary btn-sm" :disabled="loading || sourceLoading" @click="loadBaselines">
+          {{ sourceLoading ? '加载中…' : '查找已确认基线' }}
+        </button>
+        <p v-if="sourceHint" role="status">{{ sourceHint }}</p>
+      </div>
       <div v-if="loading" class="review-state">
         正在评审 {{ caseCount ?? '全部' }} 条已保存用例（覆盖 / 可执行性 / 重复 / 分布），通常需要 20–60 秒…
       </div>
@@ -22,6 +35,9 @@
             <div class="review-meta small tertiary">
               <span>评审 {{ reviewedCaseCount }} 条用例 · {{ reviewedAt }}</span>
               <span>评审修订 {{ revisionLabel(review.revision) }} · 当前 {{ revisionLabel(setRevision) }}</span>
+              <span v-if="review.source_kind === 'structure'">本次仅做结构评审，无需求可对照</span>
+              <span v-else-if="review.source_kind === 'baseline'">本次使用已确认需求基线</span>
+              <span v-else-if="review.source_kind === 'generation'">本次沿用生成来源</span>
               <span v-if="review.source_truncated">需求超过 2 万字，仅评审前 2 万字</span>
             </div>
             <button class="btn btn-secondary btn-sm" :disabled="!!blockedReason" @click="run">重新评审</button>
@@ -69,6 +85,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import { api } from '../../api/http'
+import type { RequirementBaseline } from '../../api/types'
 import { getErrorMessage } from '../../utils/error'
 
 const props = defineProps<{
@@ -111,6 +128,29 @@ const review = ref<Review | null>(null)
 const loading = ref(false)
 const error = ref('')
 let requestGeneration = 0
+let sourceGeneration = 0
+const sourceBaselineId = ref('')
+const baselines = ref<RequirementBaseline[]>([])
+const sourceLoading = ref(false)
+const sourceHint = ref('')
+
+/** 只读加载基线目录；切换目标后忽略迟到返回。 */
+async function loadBaselines(): Promise<void> {
+  if (sourceLoading.value) return
+  const generation = ++sourceGeneration
+  sourceLoading.value = true
+  sourceHint.value = ''
+  try {
+    const rows = await api.requirements.listBaselines()
+    if (generation !== sourceGeneration || !props.show) return
+    baselines.value = rows.filter(row => row.status === 'confirmed' && row.requirement_count > 0)
+    if (!baselines.value.length) sourceHint.value = '目录中没有可用的已确认需求基线。'
+  } catch (err) {
+    if (generation === sourceGeneration && props.show) sourceHint.value = getErrorMessage(err, '读取需求基线失败')
+  } finally {
+    if (generation === sourceGeneration) sourceLoading.value = false
+  }
+}
 
 /** 修订号和条数必须是真正的非负整数，旧/损坏记录不能借类型转换冒充。 */
 function validInteger(value: unknown): value is number {
@@ -143,6 +183,11 @@ const staleReason = computed(() => {
 /** 失效只阻止旧响应更新页面，不取消已经入队的后台评审作业。 */
 function invalidateRequest(): void {
   requestGeneration++
+  sourceGeneration++
+  sourceBaselineId.value = ''
+  baselines.value = []
+  sourceHint.value = ''
+  sourceLoading.value = false
   loading.value = false
   review.value = null
   error.value = ''
@@ -163,7 +208,9 @@ async function run(): Promise<void> {
   review.value = null
   error.value = ''
   try {
-    const result = await api.cases.reviewSet(targetId)
+    const result = await api.cases.reviewSet(targetId, sourceBaselineId.value
+      ? { source_baseline_id: sourceBaselineId.value }
+      : undefined)
     if (isCurrent()) {
       review.value = result
       emit('reviewed', targetId, result)
@@ -177,10 +224,7 @@ async function run(): Promise<void> {
 
 watch(
   [() => props.show, () => props.setId],
-  ([visible]) => {
-    invalidateRequest()
-    if (visible) void run()
-  },
+  invalidateRequest,
   { immediate: true },
 )
 
@@ -223,6 +267,21 @@ function revisionLabel(revision: unknown): string {
 </script>
 
 <style scoped>
+.review-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary);
+  font-size: var(--font-size-base);
+}
+.review-source select {
+  max-width: 100%;
+  min-height: 38px;
+  color: var(--text-primary);
+  background: var(--bg-panel, var(--bg-page));
+  font: inherit;
+}
 .review-state {
   padding: 48px 20px;
   text-align: center;

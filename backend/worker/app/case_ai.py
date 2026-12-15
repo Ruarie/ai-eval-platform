@@ -57,7 +57,7 @@ def claim_next_case_ai_job(db: Session) -> str | None:
     job = (
         db.query(CaseAiJob)
         .filter(CaseAiJob.status == "queued")
-        .order_by(CaseAiJob.created_at.asc())
+        .order_by(CaseAiJob.created_at.asc(), CaseAiJob.id.asc())
         .with_for_update(skip_locked=True)
         .first()
     )
@@ -412,6 +412,9 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str, job_id: str,
         "source_truncated": source_truncated,
         "revision": revision,
     })
+    source_kind = payload.get("source_kind")
+    if source_kind in ("structure", "generation", "baseline", "document", "text"):
+        review["source_kind"] = source_kind
     case_set = (db.query(CaseSet).filter(CaseSet.id == case_set_id, CaseSet.deleted_at.is_(None))
                 .populate_existing().with_for_update().first())
     if case_set is None:
@@ -425,7 +428,7 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str, job_id: str,
         check for check in (case_set.checks or [])
         if not (isinstance(check, dict) and check.get("kind") == "ai_review")
     ]
-    checks.append({"kind": "ai_review", **review})
+    checks.append({"kind": "ai_review", "case_set_id": case_set.id, **review})
     case_set.checks = checks
     db.add(CaseReviewRun(
         case_set_id=case_set.id,

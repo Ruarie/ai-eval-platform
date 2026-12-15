@@ -1140,6 +1140,8 @@ class CaseRequirementLink(Base):
     # auto=自动匹配候选 / manual=人工确认
     source = Column(String, nullable=False, default="manual")
     confidence = Column(Float, nullable=False, default=1.0)
+    # 人工确认时置真；编辑后变为假，历史 NULL 不代表已核对当前正文。
+    verified_current = Column(Boolean, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
