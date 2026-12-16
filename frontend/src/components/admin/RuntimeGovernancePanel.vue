@@ -1,42 +1,6 @@
 <template>
   <div class="panel runtime-governance-panel">
-    <!-- 1. 会话与连接参数 -->
-    <div class="runtime-section">
-      <div class="panel-section-title">WebSocket 会话与连接参数</div>
-      <div class="runtime-form-row mt10">
-        <div class="runtime-field">
-          <label class="field-label">心跳 Ping 间隔 (秒)</label>
-          <n-input-number v-model:value="runtimeForm.ws_ping_s" :min="5" :max="300" style="width: 100%" />
-        </div>
-        <div class="runtime-field">
-          <label class="field-label">连接超时断开 (秒)</label>
-          <n-input-number v-model:value="runtimeForm.ws_timeout_s" :min="5" :max="300" style="width: 100%" />
-        </div>
-        <div class="runtime-field">
-          <label class="field-label">WS Ticket 授权 TTL (秒)</label>
-          <n-input-number :value="300" disabled style="width: 100%" />
-          <span class="field-hint">一次性授权票据，固定 5 分钟 (PRD §5.1)</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="runtime-divider"></div>
-
-    <!-- 2. 会话互斥与长任务槽位 -->
-    <div class="runtime-section">
-      <div class="panel-section-title">会话占槽与并发互斥规则</div>
-      <div class="small tertiary mt2 mb10">
-        当前会话有进行中任务（含压测子任务）时，主按钮自动禁用，完成后方可开启新长任务 (PRD §3.4)。
-      </div>
-      <label class="row" style="gap: 10px; align-items: center; cursor: pointer">
-        <n-switch v-model:value="runtimeForm.strict_session_slot" />
-        <span style="font-weight: 600; font-size: var(--font-size-md)">严格会话占槽互斥：压测等长任务执行期间保持槽位独占</span>
-      </label>
-    </div>
-
-    <div class="runtime-divider"></div>
-
-    <!-- 3. 安全权限等级 -->
+    <!-- 仅保留实际有消费方的全局默认权限等级；WS v2 心跳/超时由客户端固定，会话占槽由服务端强制。 -->
     <div class="runtime-section">
       <div class="panel-section-title">全局默认权限等级</div>
       <div class="small tertiary mt2 mb10">
@@ -48,6 +12,9 @@
           :options="permissionTierOptions"
           style="width: 380px; max-width: 100%;"
         />
+      </div>
+      <div class="small tertiary mt10">
+        此页仅配置全局默认权限等级。WebSocket 心跳与超时由客户端固定，会话占槽由服务端强制，不在此页调整。
       </div>
     </div>
 
@@ -68,14 +35,17 @@ import { onMounted, ref } from 'vue'
 import { useMessage } from 'naive-ui'
 
 import { api } from '../../api/http'
+import type { AdminSettings } from '../../api/types'
 import { getErrorMessage } from '../../utils/error'
 
 const message = useMessage()
 
-const runtimeForm = ref({
-  ws_ping_s: 15,
-  ws_timeout_s: 45,
-  strict_session_slot: true,
+/** 全局默认权限等级取值，与后端设置校验保持一致。 */
+type PermissionTierDefault = NonNullable<AdminSettings['permission_tier_default']>
+
+// 表单只保存权限等级：runtime.ws_ping_s 仅旧 /ws/agent 心跳读取，ws_timeout_s 与
+// strict_session_slot 无消费方，界面不再展示也不提交，后端保留兼容字段。
+const runtimeForm = ref<{ permission_tier_default: PermissionTierDefault }>({
   permission_tier_default: 'tier1',
 })
 const runtimeSaving = ref(false)
@@ -86,31 +56,27 @@ const permissionTierOptions = [
   { label: '档3 完全访问（全部自动，灾难性命令一律拦截）', value: 'tier3' },
 ]
 
+/** 把服务端返回的权限档收敛到已知取值，未知或缺省时回退 tier1。 */
+function permissionTierFromSettings(value: unknown): PermissionTierDefault {
+  return value === 'tier1' || value === 'tier2' || value === 'tier3' ? value : 'tier1'
+}
+
+/** 读取管理员设置中的全局默认权限等级；旧 runtime 兼容字段不进入表单。 */
 async function loadRuntimeSettings() {
   try {
     const settings = await api.admin.getSettings()
-    const runtime = (settings as any)?.runtime
-    if (runtime) runtimeForm.value = { ...runtimeForm.value, ...runtime }
-    if ((settings as any)?.permission_tier_default) {
-      runtimeForm.value.permission_tier_default = (settings as any).permission_tier_default
-    }
+    runtimeForm.value.permission_tier_default = permissionTierFromSettings(settings?.permission_tier_default)
   } catch (err: unknown) {
     message.error(getErrorMessage(err, '运行时参数加载失败'))
   }
 }
 
+/** 只提交全局默认权限等级，不再发送界面已隐藏的旧 runtime 字段。 */
 async function saveRuntime() {
   runtimeSaving.value = true
   try {
-    await api.admin.updateSettings({
-      runtime: {
-        ws_ping_s: runtimeForm.value.ws_ping_s,
-        ws_timeout_s: runtimeForm.value.ws_timeout_s,
-        strict_session_slot: runtimeForm.value.strict_session_slot,
-      },
-      permission_tier_default: runtimeForm.value.permission_tier_default,
-    } as any)
-    message.success('运行时治理参数已更新')
+    await api.admin.updateSettings({ permission_tier_default: runtimeForm.value.permission_tier_default })
+    message.success('全局默认权限等级已更新')
   } catch (err: unknown) {
     message.error(getErrorMessage(err, '运行时参数保存失败'))
   } finally {
@@ -135,63 +101,12 @@ onMounted(loadRuntimeSettings)
   display: flex;
   flex-direction: column;
 }
-.runtime-divider {
-  height: 1px;
-  background: var(--border-subtle, rgba(0, 0, 0, 0.06));
-  margin: 20px 0;
-}
-.runtime-form-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 24px;
-  flex-wrap: wrap;
-}
-.runtime-field {
-  width: 240px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.runtime-field .field-label {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--text-primary, #111827);
-}
-.runtime-field .field-hint {
-  font-size: var(--font-size-sm);
-  color: var(--text-tertiary, #9ca3af);
-  margin-top: 2px;
-}
 .runtime-tier-select-wrap {
   max-width: 380px;
 }
 .runtime-footer {
   padding-top: 16px;
   border-top: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
-}
-
-/* ═══════════════════════════════════════════════════════════════
-   通用辅助类
-   ═══════════════════════════════════════════════════════════════ */
-.status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent-success, #10b981);
-  display: inline-block;
-  flex-shrink: 0;
-}
-.status-dot.is-disabled {
-  background: var(--text-tertiary, #9ca3af);
-}
-
-.btn-xs {
-  font-size: var(--font-size-xs);
-  padding: 3px 8px;
-  border-radius: 5px;
-}
-.link-btn.small {
-  font-size: var(--font-size-sm);
 }
 
 /* 间距工具类：父视图 scoped 样式不作用到子组件，随组件携带。 */

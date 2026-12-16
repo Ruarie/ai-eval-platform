@@ -18,7 +18,7 @@
          ═══════════════════════════════════════════════════════════════ -->
     <template v-if="activeTab === 'profiles'">
       <AgentProfilesPanel
-        @agent-profile-change="defaultAgentProfile = $event"
+        @agent-profile-change="applyAgentProfile"
         @open-agent-prompt="handleOpenAgentPrompt"
       />
     </template>
@@ -61,10 +61,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 
+import { api } from '../api/http'
 import type { Profile } from '../api/types'
 import { safeBlur } from '../utils/dom'
 import AgentProfilesPanel from '../components/admin/AgentProfilesPanel.vue'
@@ -82,6 +83,43 @@ type TabKey = 'profiles' | 'rag_models' | 'mcp' | 'skills' | 'runtime'
 const showAgentPromptModal = ref(false)
 const promptProfile = ref<Profile | null>(null)
 const defaultAgentProfile = ref<Profile | null>(null)
+// 请求代数：协议档面板的任何回传（含挂载时的 immediate null）都会作废父级在途读取，
+// 防止深链下迟到的默认档响应覆盖管理员刚选定的新档。
+let defaultAgentProfileRequest = 0
+
+/** 协议档是否可作为默认 Agent 档：公共且支持 agent 用途（与协议档面板一致）。 */
+function isUsableAgentProfile(profile: Profile | null): profile is Profile {
+  return !!profile && profile.visibility !== 'personal' && Boolean(profile.usages?.includes('agent'))
+}
+
+/** 接收协议档面板回传的默认档；每次回传都递增代数，不可用档按未指定处理。 */
+function applyAgentProfile(profile: Profile | null) {
+  defaultAgentProfileRequest++
+  defaultAgentProfile.value = isUsableAgentProfile(profile) ? profile : null
+}
+
+/**
+ * 解析默认 Agent 协议档。
+ *
+ * 直达或刷新 `/admin/profiles?tab=skills` 时协议档面板未挂载，不会回传默认档；
+ * 这里读取管理员设置与可访问协议档，按与协议档面板一致的规则（公共且支持 agent）
+ * 解析。已有默认档时直接返回；读取失败或找不到时保持 null，按钮禁用且不弹提示。
+ */
+async function resolveDefaultAgentProfile() {
+  if (defaultAgentProfile.value) return
+  const request = ++defaultAgentProfileRequest
+  try {
+    const [profiles, settings] = await Promise.all([api.profiles.list(), api.admin.getSettings()])
+    if (request !== defaultAgentProfileRequest) return
+    const targetId = settings?.agent_profile_id
+    if (!targetId) return
+    const found = (profiles || []).find(profile =>
+      profile.id === targetId && isUsableAgentProfile(profile)) || null
+    defaultAgentProfile.value = found
+  } catch {
+    // 读取失败保持未指定；无需打扰管理员，技能目录仍可正常浏览。
+  }
+}
 
 function handleOpenAgentPrompt(profile: Profile | null) {
   if (!profile) {
@@ -109,6 +147,9 @@ function tabFromQuery(value: unknown): TabKey {
 }
 const activeTab = ref<TabKey>(tabFromQuery(route.query.tab))
 watch(() => route.query.tab, value => { activeTab.value = tabFromQuery(value) })
+// 深链进入或切到技能页时解析默认 Agent 档，覆盖刷新与从其它 Tab 切入的场景。
+onMounted(() => { if (activeTab.value === 'skills') void resolveDefaultAgentProfile() })
+watch(activeTab, tab => { if (tab === 'skills') void resolveDefaultAgentProfile() })
 
 /** 切换 Tab：各面板自行加载数据，这里只切换视图。 */
 function switchTab(key: TabKey) {

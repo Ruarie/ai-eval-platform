@@ -5,6 +5,34 @@ from sqlalchemy.orm import Session
 from .models import CaseReviewRequest, CaseSet, Notification, utcnow
 
 
+def mark_review_notice_closed(
+    db: Session, case_set: CaseSet, review: CaseReviewRequest, reason: str
+) -> None:
+    """把指派给评审人的待评审通知改为已关闭，清空跳转但保留已读状态。
+
+    未指派评审人或原通知缺失时直接返回，重复调用不会产生额外副作用。
+    调用方负责事务与用例集/请求锁；这里只在命中时加通知行锁。
+    """
+    if not review.assignee_id:
+        return
+    notice = (
+        db.query(Notification)
+        .filter(
+            Notification.user_id == review.assignee_id,
+            Notification.type == "review_requested",
+            Notification.dedupe_key == f"review:{review.id}:requested",
+        )
+        .with_for_update()
+        .first()
+    )
+    if not notice:
+        return
+    notice.type = "review_closed"
+    notice.title = "评审请求已关闭"
+    notice.body = f"{case_set.name}：{reason}"[:1000]
+    notice.link = ""
+
+
 def close_pending_reviews(db: Session, case_set: CaseSet, *, actor_id: str | None, reason: str) -> int:
     """关闭待审请求并更新原通知；历史结论不改写，重复调用没有额外副作用。"""
     pending = (
@@ -19,19 +47,7 @@ def close_pending_reviews(db: Session, case_set: CaseSet, *, actor_id: str | Non
         review.decision_note = reason
         review.decided_by = actor_id
         review.decided_at = now
-        if review.assignee_id:
-            notice = (
-                db.query(Notification)
-                .filter(Notification.user_id == review.assignee_id, Notification.type == "review_requested",
-                        Notification.dedupe_key == f"review:{review.id}:requested")
-                .with_for_update()
-                .first()
-            )
-            if notice:
-                notice.type = "review_closed"
-                notice.title = "评审请求已关闭"
-                notice.body = f"{case_set.name}：{reason}"[:1000]
-                notice.link = ""
+        mark_review_notice_closed(db, case_set, review, reason)
     if case_set.review_state == "reviewing":
         case_set.review_state = "draft"
     case_set.review_assignee_id = None

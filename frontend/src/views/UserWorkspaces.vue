@@ -769,6 +769,7 @@ import { formatBytes, formatDateTime } from '../utils/format'
 import { clearSshPassword, hasSshPassword, setSshPassword } from '../utils/sshPasswordVault'
 import { getErrorMessage } from '../utils/error'
 import { WORKSPACE_NAME_MAX } from '../utils/workspaceName'
+import { isLoggingOut } from '../utils/logoutState'
 
 interface FlattenedNode extends UserWorkspaceTreeNode {
   _depth: number
@@ -1740,6 +1741,7 @@ async function refreshAll(): Promise<void> {
 
 /** 浏览器刷新/关闭时提示未保存修改，避免整页刷新静默丢失文件编辑。 */
 function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (isLoggingOut()) return
   if (!isDirty.value) return
   event.preventDefault()
   event.returnValue = ''
@@ -1747,6 +1749,8 @@ function onBeforeUnload(event: BeforeUnloadEvent) {
 
 /** 路由离开前确认；可保存时提供保存并离开，只读/已删除文件提供明确放弃。 */
 onBeforeRouteLeave(async () => {
+  // 退出登录流程直接放行，避免已注销用户被未保存确认留在工作区页面。
+  if (isLoggingOut()) return true
   if (!isDirty.value) return true
   if (saving.value) {
     message.warning('正在保存，请稍候再离开')

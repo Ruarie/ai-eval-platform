@@ -1,6 +1,7 @@
 """环境内置模型与三字段个人模型回归；仅使用临时文件、SQLite 和虚构凭据。"""
 
 import json
+from contextlib import contextmanager, nullcontext
 from types import SimpleNamespace
 
 import pytest
@@ -242,6 +243,8 @@ def test_discovery_does_not_borrow_another_profiles_key(model_env, model_db, mon
     model_env.write_text(f"AI_PROFILE_OTHER_BASE_URL={_URL}\nAI_PROFILE_OTHER_API_KEY=unit-other-secret\n", encoding="utf-8")
     seen = []
     monkeypatch.setattr(profiles, "fetch_remote_models", lambda **kw: seen.append(kw) or [])
+    # 目录请求已接入同步模型并发闸门；单元测试隔离查库读取名额的部分。
+    monkeypatch.setattr(profiles, "_model_call_slot", nullcontext)
     profiles.get_profile_models(profile.id, model_db, _USER)
     assert seen[0]["api_key"] is None
     assert profiles._profile_connection(profile)[2] is None
@@ -266,3 +269,203 @@ def test_retaining_builtin_default_does_not_write_aliases(model_client, model_db
     monkeypatch.setattr(admin, "write_profile_env", lambda *a, **kw: pytest.fail("内置默认不能写全局别名"))
     response = model_client.put("/api/admin/settings", json={"agent_profile_id": PLATFORM_MODEL_PROFILE_ID})
     assert response.status_code == 200
+
+
+@pytest.mark.parametrize("method,path,body", [
+    ("post", f"/api/profiles/{PLATFORM_MODEL_PROFILE_ID}/check", None),
+    ("get", f"/api/profiles/{PLATFORM_MODEL_PROFILE_ID}/models", None),
+    ("post", "/api/profiles/models", {"profile_id": PLATFORM_MODEL_PROFILE_ID}),
+    ("post", "/api/profiles/fetch-models", {"profile_id": PLATFORM_MODEL_PROFILE_ID}),
+])
+def test_member_cannot_run_diagnostics_on_platform_profile(
+    model_client, model_db, model_env, monkeypatch, method, path, body
+):
+    """普通成员对平台模型发起探活/拉目录返回 403，且不读连接、不占名额、不出站。"""
+    bootstrap_platform_model(model_db)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id="unit-member", username="unit-member", role="member", disabled=False
+    )
+    monkeypatch.setattr(profiles, "_profile_connection", lambda *a, **k: pytest.fail("越权请求不能读取协议档连接"))
+    monkeypatch.setattr(profiles, "_model_call_slot", lambda: pytest.fail("越权请求不能占用模型名额"))
+    monkeypatch.setattr(profiles, "check_model_connection", lambda *a, **k: pytest.fail("越权请求不能探活"))
+    monkeypatch.setattr(profiles, "fetch_remote_models", lambda **k: pytest.fail("越权请求不能拉取模型目录"))
+
+    response = model_client.request(method, path, json=body)
+    assert response.status_code == 403, response.text
+    assert response.json()["code"] == "DENIED"
+
+
+def test_owner_and_admin_can_use_diagnostics_while_other_member_sees_not_found(
+    model_client, model_db, model_env, monkeypatch
+):
+    """属主/管理员可探活和拉目录，其他成员对个人模型按不存在处理；自带 Key 仍放行。"""
+    bootstrap_platform_model(model_db)
+    seen: list[tuple[str, str]] = []
+    member = SimpleNamespace(id="unit-user", username="unit-user", role="member", disabled=False)
+    other = SimpleNamespace(id="unit-other", username="unit-other", role="member", disabled=False)
+    monkeypatch.setattr(profiles, "_validate_profile_url", lambda *a, **k: None)
+    monkeypatch.setattr(profiles, "_model_call_slot", nullcontext)
+    monkeypatch.setattr(
+        profiles, "check_model_connection",
+        lambda config: seen.append(("check", config.model)) or {"ok": True, "latency_ms": 1, "model": config.model},
+    )
+    monkeypatch.setattr(
+        profiles, "fetch_remote_models",
+        lambda **kw: seen.append(("models", kw["base_url"])) or ["m1"],
+    )
+
+    # 成员创建个人模型后，属主本人可以探活与拉取模型目录。
+    app.dependency_overrides[get_current_user] = lambda: member
+    created = model_client.post("/api/profiles", json={
+        "base_url": _URL, "api_key": "unit-personal-key", "model": "my-model",
+    })
+    assert created.status_code == 201, created.text
+    personal_id = created.json()["id"]
+    checked = model_client.post(f"/api/profiles/{personal_id}/check")
+    assert checked.status_code == 200, checked.text
+    listed = model_client.get(f"/api/profiles/{personal_id}/models")
+    assert listed.status_code == 200 and listed.json()["models"] == ["m1"]
+
+    # 未指定 profile_id 时成员自带 Key/地址的目录请求仍允许。
+    direct = model_client.post("/api/profiles/models", json={
+        "base_url": _URL, "api_key": "unit-own-key", "protocol": "openai_chat",
+    })
+    assert direct.status_code == 200, direct.text
+
+    # 其他成员对个人模型四类诊断入口均按不存在处理，且不产生出站调用。
+    app.dependency_overrides[get_current_user] = lambda: other
+    before_other = len(seen)
+    assert model_client.post(f"/api/profiles/{personal_id}/check").status_code == 404
+    assert model_client.get(f"/api/profiles/{personal_id}/models").status_code == 404
+    assert model_client.post("/api/profiles/models", json={"profile_id": personal_id}).status_code == 404
+    assert model_client.post("/api/profiles/fetch-models", json={"profile_id": personal_id}).status_code == 404
+    assert len(seen) == before_other
+
+    # 管理员可探活内置平台模型并拉取目录；内置档仍不可改删。
+    app.dependency_overrides[get_current_user] = lambda: _USER
+    assert model_client.post(f"/api/profiles/{PLATFORM_MODEL_PROFILE_ID}/check").status_code == 200
+    assert model_client.get(f"/api/profiles/{PLATFORM_MODEL_PROFILE_ID}/models").status_code == 200
+    assert any(kind == "check" and model == _MODEL for kind, model in seen)
+
+
+def test_profile_diagnostics_acquire_and_release_model_slot(model_client, model_db, model_env, monkeypatch):
+    """探活在真实出站阶段占用并发名额，上游异常时同样释放名额。"""
+    bootstrap_platform_model(model_db)
+    events: list[str] = []
+
+    @contextmanager
+    def fake_slot():
+        """记录名额占用与释放顺序。"""
+        events.append("enter")
+        try:
+            yield
+        finally:
+            events.append("exit")
+
+    monkeypatch.setattr(profiles, "_model_call_slot", fake_slot)
+    monkeypatch.setattr(profiles, "_validate_profile_url", lambda *a, **k: None)
+    monkeypatch.setattr(
+        profiles, "check_model_connection",
+        lambda config: {"ok": True, "latency_ms": 1, "model": config.model},
+    )
+
+    response = model_client.post(f"/api/profiles/{PLATFORM_MODEL_PROFILE_ID}/check")
+    assert response.status_code == 200, response.text
+    assert events == ["enter", "exit"]
+
+    events.clear()
+
+    def boom(_config):
+        """模拟上游调用抛出非业务异常。"""
+        raise RuntimeError("upstream crash")
+
+    monkeypatch.setattr(profiles, "check_model_connection", boom)
+    builtin = model_db.get(ProtocolProfile, PLATFORM_MODEL_PROFILE_ID)
+    with pytest.raises(RuntimeError):
+        profiles.check_profile(builtin.id, model_db, _USER)
+    assert events == ["enter", "exit"]
+
+
+def test_profile_diagnostics_return_429_when_slots_exhausted_before_outbound(
+    model_client, model_db, model_env, monkeypatch
+):
+    """并发名额耗尽时探活返回 429 且不出站；越权请求仍先返回 403 而非 429。"""
+    from app import llm_client
+
+    bootstrap_platform_model(model_db)
+    monkeypatch.setattr(profiles, "_validate_profile_url", lambda *a, **k: None)
+    monkeypatch.setattr(profiles, "check_model_connection", lambda *a, **k: pytest.fail("无名额不应发起探活"))
+    monkeypatch.setattr(profiles, "fetch_remote_models", lambda **k: pytest.fail("无名额不应拉取模型目录"))
+    monkeypatch.setattr(llm_client, "inflight_model_call_limit", lambda: 0)
+    monkeypatch.setattr(llm_client, "_SYNC_MODEL_WAIT_S", 0.01)
+
+    response = model_client.post(f"/api/profiles/{PLATFORM_MODEL_PROFILE_ID}/check")
+    assert response.status_code == 429, response.text
+    assert response.json()["code"] == "RATE_LIMITED"
+
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id="unit-member", role="member", disabled=False
+    )
+    member_response = model_client.post(f"/api/profiles/{PLATFORM_MODEL_PROFILE_ID}/check")
+    assert member_response.status_code == 403, member_response.text
+    assert member_response.json()["code"] == "DENIED"
+
+
+@pytest.mark.parametrize("field", [
+    "name", "protocol", "base_url", "model", "usages",
+    "context_window", "max_output_tokens", "tool_call_mode",
+])
+def test_profile_update_rejects_null_required_fields(
+    model_client, model_db, model_env, monkeypatch, field
+):
+    """必填字段显式传 null 返回 400 VALIDATION，不写环境文件也不改数据库。"""
+    monkeypatch.setattr(profiles, "_validate_profile_url", lambda *a, **k: None)
+    created = model_client.post("/api/profiles", json={
+        "base_url": _URL, "api_key": "unit-personal-key", "model": "my-model",
+    })
+    assert created.status_code == 201, created.text
+    profile_id = created.json()["id"]
+    columns = ("name", "protocol", "base_url", "model", "usages", "context_window",
+               "max_output_tokens", "tool_call_mode", "updated_at")
+    before = {column: getattr(model_db.get(ProtocolProfile, profile_id), column) for column in columns}
+    env_before = model_env.read_text(encoding="utf-8")
+    audit_before = model_db.query(AuditLog).count()
+    monkeypatch.setattr(profiles, "write_profile_env", lambda *a, **kw: pytest.fail("非法更新不应写环境文件"))
+
+    response = model_client.put(f"/api/profiles/{profile_id}", json={field: None})
+    assert response.status_code == 400, response.text
+    assert response.json()["code"] == "VALIDATION"
+
+    model_db.expire_all()
+    after = {column: getattr(model_db.get(ProtocolProfile, profile_id), column) for column in columns}
+    assert after == before
+    assert model_env.read_text(encoding="utf-8") == env_before
+    assert model_db.query(AuditLog).count() == audit_before
+
+
+def test_profile_update_keeps_optional_null_fields_compatible(
+    model_client, model_db, model_env, monkeypatch
+):
+    """清空思考模板、Anthropic 版本、空 Key 与辅助端点仍保持原有 200 语义。"""
+    monkeypatch.setattr(profiles, "_validate_profile_url", lambda *a, **k: None)
+    created = model_client.post("/api/profiles", json={
+        "base_url": _URL, "api_key": "unit-personal-key", "model": "my-model",
+    })
+    assert created.status_code == 201, created.text
+    profile_id = created.json()["id"]
+
+    response = model_client.put(f"/api/profiles/{profile_id}", json={
+        "reasoning_template_id": None,
+        "anthropic_version": None,
+        "api_key": "",
+        "full_url": None,
+        "embedding_base_url": None,
+        "embedding_model": None,
+        "reranker_base_url": None,
+        "reranker_model": None,
+    })
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["has_api_key"]
+    assert body["reasoning_template_id"] is None and body["anthropic_version"] is None
+    assert read_profile_env(profile_id).api_key == "unit-personal-key"

@@ -52,6 +52,22 @@ def can_manage_profile(profile: ProtocolProfile, user: User | None) -> bool:
     )
 
 
+def can_check_profile(profile: ProtocolProfile, user: User | None) -> bool:
+    """诊断权限：仅管理端或本人个人模型可探活/拉取模型目录。
+
+    平台模型虽对全员可见可用，但探活与目录请求会消耗平台凭据并发起真实上游
+    请求，普通成员只能检测自己的个人模型；内置平台档管理员也可探活，因此不能
+    复用会拒绝内置档的 ``can_manage_profile``。
+    """
+    if is_admin(user):
+        return True
+    return bool(
+        user is not None
+        and profile_visibility(profile) == PERSONAL
+        and profile.owner_id == user.id
+    )
+
+
 def visible_profiles_query(db: Session, user: User) -> Query:
     """列表查询裁剪：平台模型 + 本人模型；管理端不过滤，便于统一治理。"""
     query = db.query(ProtocolProfile)
@@ -86,6 +102,18 @@ def require_manageable_profile(db: Session, profile_id: str, user: User) -> Prot
     profile = require_visible_profile(db, profile_id, user)
     if not can_manage_profile(profile, user):
         raise AppError(ErrorCode.DENIED, "无权修改该协议档")
+    return profile
+
+
+def require_checkable_profile(db: Session, profile_id: str, user: User) -> ProtocolProfile:
+    """按 ID 读取可执行探活/目录查询的协议档。
+
+    先走可见性校验，使他人个人模型仍按不存在（404）处理避免侧信道；对可见但
+    无诊断权限的平台模型返回 DENIED（403）。
+    """
+    profile = require_visible_profile(db, profile_id, user)
+    if not can_check_profile(profile, user):
+        raise AppError(ErrorCode.DENIED, "仅管理端或模型属主可执行模型检测")
     return profile
 
 

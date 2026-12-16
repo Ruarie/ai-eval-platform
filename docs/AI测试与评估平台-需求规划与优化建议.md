@@ -28,6 +28,8 @@
 2. **平台能力有骨架、缺最后一公里**：轨迹、成本、语义记忆、专家协作、媒体资产、工作区配额都已有表或代码接缝，但用户感知不到。
 3. **界面与文档存在“演示态 / 历史态 / 未接入态”混杂**：登录页模拟 SSO、压测页演示数据、三个孤立路由、报告分享死代码，都会消耗用户对平台的信任。（2026-12-13 复核：SSO 入口与 `AdminStress.vue` 已删除，`/datasets`、`/model-compare` 已入侧栏，`ShareModal` 等死代码已删；报告分享仍在后端保留 `?share=` 免登通道与前端 API 客户端，见 §2.1 P0-4。）
 
+**更正（2026-12-16）**：2026-12-13 时仅 `ShareModal`、`WorkflowDesigner` 已删，`RagLaunchDrawer.vue`、`BenchmarkLaunchDrawer.vue` 当时仍在仓库中（无引用）；两组件已于 2026-12-16 补删，四个死代码组件至此确已删除。报告分享后端通道与前端客户端仍保留。
+
 ### 0.2 五个最高优先级建议
 
 | 顺序 | 建议 | 对应需求 | 理由 | 建议周期 |
@@ -179,6 +181,8 @@ PostgreSQL 16 + pgvector、Redis、LightRAG（知识库）、stress（历史）
 - 建议：本期二选一——恢复入口并修订 PRD，或删除前端死代码并评估是否下线 share API。不得继续保持“半开放”。
 
   **复核（2026-12-13）**：`ShareModal.vue`、`RagLaunchDrawer.vue`、`BenchmarkLaunchDrawer.vue`、`WorkflowDesigner.vue` 均已删除，前端无分享入口；但 `frontend/src/api/http.ts:1879` 仍保留 share 客户端，`backend/api/app/routers/reports.py:289-306`（`?share=` 免登）与 `:409`（`POST /{report_id}/share`）仍在——准确表述是“前端入口已清理，后端通道与客户端函数未下线”，不能写成已下线。
+
+  **更正（2026-12-16）**：2026-12-13 时实际仅 `ShareModal.vue`、`WorkflowDesigner.vue` 已删除，`RagLaunchDrawer.vue`、`BenchmarkLaunchDrawer.vue` 当时仍在仓库中；两组件已于 2026-12-16 补删，四个死代码组件至此确已删除。报告分享后端通道与 `api.reports.share` 客户端仍未下线。
 
 ### 2.2 P1：能力缺口
 
@@ -1093,7 +1097,7 @@ PRD F-CM-05 曾规划终态、退化、会签通知，但从未交付。当前�
 ```text
 第 1 步（与 Phase 1 并行）
   ├── 拆 ws.py 的事件持久化与审批模块
-  ├── 删除死代码（ShareModal/RagLaunch/BenchmarkLaunch/WorkflowDesigner）——2026-12-13 复核：四个组件均已删除
+  ├── 删除死代码（ShareModal/RagLaunch/BenchmarkLaunch/WorkflowDesigner）——2026-12-13 复核：四个组件均已删除（更正（2026-12-16）：2026-12-13 实际仅删 ShareModal/WorkflowDesigner，RagLaunch/BenchmarkLaunch 当时仍在、2026-12-16 补删；四组件至此确已删除）
   └── T-07 决策：激活还是删除未使用表
 
 第 2 步（Phase 2）
@@ -1364,7 +1368,7 @@ PRD F-CM-05 曾规划终态、退化、会签通知，但从未交付。当前�
 | 10 | 侧边栏无三个孤立路由（原文为 2026-11 口径） | 已变更（2026-12-13）：`/datasets`、`/model-compare` 已入侧栏，`/admin/stress` 随页面删除 |
 | 11 | 三个路由存在但无入口（原文为 2026-11 口径） | 已变更（2026-12-13）：两条路由已有导航入口，压测路由已删除 |
 | 12 | 报告分享 API 仍开放（原文行号已漂移） | 仍成立但范围收窄（2026-12-13）：后端 `reports.py:289-306`（`?share=` 免登）与 `:409`（`POST /{id}/share`）仍在；前端只剩 `http.ts:1879` 的客户端函数，页面入口已清理 |
-| 13 | 分享/评测启动/工作流组件无引用（原文为 2026-11 口径） | 已变更（2026-12-13）：四个组件均已删除，工作流目录已移除 |
+| 13 | 分享/评测启动/工作流组件无引用（原文为 2026-11 口径） | 已变更（2026-12-13）：四个组件均已删除，工作流目录已移除（更正（2026-12-16）：2026-12-13 实际仅删 `ShareModal`/`WorkflowDesigner`，`RagLaunchDrawer`/`BenchmarkLaunchDrawer` 当时仍在仓库且无引用、已于 2026-12-16 补删；四组件至此确已删除） |
 | 14 | AI 评审覆盖旧结果 | `backend/api/app/routers/cases.py:988-993` |
 | 15 | `CaseItem` 无需求字段 | `backend/shared/models.py:956-982` |
 | 16 | 需求规则只进提示词 | `backend/shared/casegen.py:161-166`、`:379-389` |

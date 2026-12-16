@@ -1,7 +1,8 @@
-"""预览种子数据：全新部署时为各工作台页面提供可浏览的演示内容。
+"""预览种子数据：仅开发/测试环境的全新部署提供可浏览的演示内容。
 
 幂等原则：每个业务域仅在其主表为空时播种，绝不覆盖用户真实数据；
 播种数据均标记 created_by 为引导成员，可随时在页面上删除或改造。
+生产/预发等环境不播种，仅清理仍保持原名的历史预览 Worker 节点。
 """
 
 import logging
@@ -219,11 +220,24 @@ def _seed_kb(db: Session, admin: User) -> KnowledgeBase | None:
     return kb
 
 
-def bootstrap_preview_data(db: Session, admin: User) -> None:
-    """按域幂等播种预览数据，不伪造评测任务及报告。"""
-    _seed_profiles(db, admin)
-    _seed_datasets(db, admin)
-    _seed_cases(db, admin)
-    _seed_kb(db, admin)
+# 允许播种预览数据的环境名白名单；生产、预发、空值与未知环境一律不播种。
+_PREVIEW_SEED_ENVS = frozenset({"development", "dev", "local", "test", "testing"})
+
+
+def preview_seed_allowed(app_env: str | None) -> bool:
+    """仅开发/测试类环境允许播种预览演示数据。"""
+    return (app_env or "").strip().lower() in _PREVIEW_SEED_ENVS
+
+
+def bootstrap_preview_data(db: Session, admin: User | None, *, seed_preview: bool) -> None:
+    """按调用方判定决定是否幂等播种预览数据；任何环境都清理旧演示节点。"""
+    if seed_preview and admin is not None:
+        _seed_profiles(db, admin)
+        _seed_datasets(db, admin)
+        _seed_cases(db, admin)
+        _seed_kb(db, admin)
+    elif seed_preview:
+        # 没有引导管理员时不伪造归属，只清理旧演示节点。
+        logger.warning("未找到引导管理员，跳过预览数据播种")
     _retire_demo_workers(db)
     db.commit()

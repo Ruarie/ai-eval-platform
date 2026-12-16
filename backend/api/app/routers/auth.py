@@ -22,6 +22,7 @@ from ..security import (
     hash_password,
     verify_password,
 )
+from ..session_connections import SESSION_CONNECTION_HUB
 from ._common import client_ip
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -265,6 +266,8 @@ def change_password(
     )
     db.commit()
     db.refresh(user)
+    # 改密使旧连接令牌失效，立即关闭该成员现有旧协议连接；新登录再建立新连接。
+    SESSION_CONNECTION_HUB.revoke_user(user.id)
     # 改密后沿用持久 Cookie：请求里没有「记住我」，避免把已勾选记住的会话改成关浏览器即退出。
     _set_access_cookie(response, user, remember=True)
     return {"ok": True}

@@ -1,6 +1,8 @@
 import { safeLoginReturn } from '../utils/loginReturn.ts'
 import { parseCoverageResult } from '../utils/caseModel.ts'
 import { readStorage, removeStorage, writeStorage } from '../utils/storage.ts'
+import { isRequestTimeoutError } from '../utils/error.ts'
+import { markLoggingOut } from '../utils/logoutState.ts'
 /**
  * AI 测试与评估平台 — 统一 HTTP 客户端
  * 依据：docs/AI测试与评估平台-API.md (V1.5)
@@ -187,6 +189,11 @@ const REMOTE_SSH_TIMEOUT_MS = 60000
 const REMOTE_SSH_UPLOAD_TIMEOUT_MS = 300000
 // 浏览器上传大文件（数据集 50MB / 附件与知识库 20MB）需要超过默认 30s 的预算。
 const UPLOAD_TIMEOUT_MS = 300000
+// 同步模型调用：后端默认单次 120s，输出截断时最多再重试一轮，最坏约 240s；
+// 再加 2s 槽等待与网络余量取 260s，低于 web nginx 的 320s /api/ 上限。
+const SYNC_MODEL_TIMEOUT_MS = 260000
+// 协议档探活后端预算 30s（加清理最多约 2s），模型目录请求总限 30s；取 45s 留余量。
+const PROFILE_TIMEOUT_MS = 45000
 
 // 远程工作区的 SSH 密码只保存在页面内存（utils/sshPasswordVault，刷新/关闭即失效，
 // 不落 Web Storage），由拦截器按工作区 ID 附加到请求头；服务端不落库、不写日志。
@@ -223,6 +230,9 @@ function handleSessionExpired(url: string) {
   // 免登分享报告页的 401 只代表令牌无效，不应被踢去登录。
   if (pathname.startsWith('/reports/') && new URLSearchParams(search).has('share')) return
   sessionExpiredRedirecting = true
+  // 会话已过期：标记非正常登出状态，放行未保存页面的离开守卫与 beforeunload，
+  // 避免原生确认被取消后仍停留在失效页面且不再触发跳转。
+  markLoggingOut()
   const target = safeLoginReturn(pathname + search)
   window.location.assign(target ? `/login?${new URLSearchParams({ returnTo: target })}` : '/login')
 }
@@ -246,6 +256,11 @@ http.interceptors.response.use(
         : raw
 
       return Promise.reject(new ApiError(message, code, status, data.fields, data))
+    }
+    // 无响应分支：axios 请求超时转成中文超时提示，不伪造 HTTP status，
+    // 让调用方继续走「结果未知/待核对」分支；主动取消与普通网络错误保持原样。
+    if (isRequestTimeoutError(err)) {
+      return Promise.reject(new ApiError('请求超时，请稍后重试', ErrorCode.TIMEOUT))
     }
     return Promise.reject(new ApiError(err.message || '网络连接异常', ErrorCode.INTERNAL))
   },
@@ -635,7 +650,7 @@ export const api = {
     },
     async check(id: string): Promise<ProfileCheckOut> {
       if (getDataMode() === 'mock') return { ok: true, latency_ms: 120, model: 'gpt-4o' }
-      const { data } = await http.post(`/api/profiles/${id}/check`)
+      const { data } = await http.post(`/api/profiles/${id}/check`, null, { timeout: PROFILE_TIMEOUT_MS })
       return data
     },
     async fetchModels(params: {
@@ -657,7 +672,7 @@ export const api = {
           total: 3,
         }
       }
-      const { data } = await http.post('/api/profiles/fetch-models', params)
+      const { data } = await http.post('/api/profiles/fetch-models', params, { timeout: PROFILE_TIMEOUT_MS })
       return data
     },
   },
@@ -997,7 +1012,7 @@ export const api = {
     // 请求 AI 候选行；候选必须由页面确认后再经 saveRows 落库。
     async generateRows(payload: Record<string, unknown>): Promise<Array<DatasetRow & Record<string, unknown>>> {
       if (getDataMode() === 'mock') return datasetsMock.generateRows(payload)
-      const { data } = await http.post('/api/datasets/ai-generate', payload)
+      const { data } = await http.post('/api/datasets/ai-generate', payload, { timeout: SYNC_MODEL_TIMEOUT_MS })
       return Array.isArray(data) ? data : data.items || []
     },
     // 数据集目录树：与用例目录一致，直接读写后端 /api/dataset-folders。
@@ -1150,7 +1165,7 @@ export const api = {
       cases: Array<{ name: string; strategy?: string; module?: string; feature_point?: string }>
     }): Promise<CaseCoverageResult> {
       if (getDataMode() === 'mock') return casesMock.checkCoverage(payload)
-      const { data } = await http.post('/api/case-sets/ai-coverage', payload, { timeout: 150000 })
+      const { data } = await http.post('/api/case-sets/ai-coverage', payload, { timeout: SYNC_MODEL_TIMEOUT_MS })
       const parsed = parseCoverageResult(data)
       if (!parsed) {
         throw new ApiError('覆盖检查返回内容无法识别，请重试', ErrorCode.UPSTREAM, 502)
@@ -1160,7 +1175,7 @@ export const api = {
     // 契约 POST /api/case-sets/{id}/ai-fill：行级 AI 补全，仅返回未落库候选，需随“保存修改”写入。
     async aiFillCases(id: string, payload: { case_ids: string[]; instruction?: string; fields?: string[] }): Promise<Array<Partial<TestCase> & { id: string }>> {
       if (getDataMode() === 'mock') return casesMock.aiFillCases(id, payload)
-      const { data } = await http.post(`/api/case-sets/${id}/ai-fill`, payload, { timeout: 130000 })
+      const { data } = await http.post(`/api/case-sets/${id}/ai-fill`, payload, { timeout: SYNC_MODEL_TIMEOUT_MS })
       return Array.isArray(data) ? data : data.items || []
     },
     async confirmSet(id: string, payload: { ok: boolean; expected_revision: number; p0_waiver_reason?: string }): Promise<void> {
@@ -1589,7 +1604,7 @@ export const api = {
       return kbGraph(data, id)
     },
     async generateGoldQA(id: string, maxCount = 8): Promise<{ items: GoldQaDraft[]; source_truncated: boolean }> {
-      const { data } = await http.post(`/api/kb/${id}/gold-qa/ai-generate`, { max_count: maxCount })
+      const { data } = await http.post(`/api/kb/${id}/gold-qa/ai-generate`, { max_count: maxCount }, { timeout: SYNC_MODEL_TIMEOUT_MS })
       return data
     },
     async getGoldQA(id: string, signal?: AbortSignal): Promise<GoldQA[]> {

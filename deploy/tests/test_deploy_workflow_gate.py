@@ -11,6 +11,55 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
+# 依赖探针使用的固定版本：CI 中各后端作业必须与 api/lightrag/media-mcp 保持一致。
+EXPECTED_PYTEST_VERSION = "pytest==8.4.2"
+EXPECTED_RUFF_VERSION = "ruff==0.8.6"
+
+# 共用已迁移隔离测试库的六个 PostgreSQL 夹具变量（三个 Loop + 评审 + 采纳 + 需求影响）。
+CI_POSTGRES_TEST_URL_VARS = (
+    "LOOP_TEST_DATABASE_URL",
+    "LOOP_STORE_TEST_DATABASE_URL",
+    "LOOP_TOOLS_TEST_DATABASE_URL",
+    "CASE_REVIEW_TEST_DATABASE_URL",
+    "CASE_ADOPTION_TEST_DATABASE_URL",
+    "REQUIREMENTS_IMPACT_TEST_DATABASE_URL",
+)
+
+
+def _job_blocks(workflow_text: str) -> dict[str, str]:
+    """按两空格缩进切出 workflow 的 jobs 段各作业原始文本（纯标准库）。"""
+    jobs: dict[str, str] = {}
+    in_jobs = False
+    current: str | None = None
+    buf: list[str] = []
+    for line in workflow_text.splitlines():
+        if not in_jobs:
+            if line.rstrip() == "jobs:":
+                in_jobs = True
+            continue
+        if line and not line.startswith(" "):
+            if current is not None:
+                jobs[current] = "\n".join(buf)
+            break
+        match = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+        if match:
+            if current is not None:
+                jobs[current] = "\n".join(buf)
+            current = match.group(1)
+            buf = [line]
+        elif current is not None:
+            buf.append(line)
+    else:
+        if current is not None:
+            jobs[current] = "\n".join(buf)
+    return jobs
+
+
+def _url_database(url: str) -> str:
+    """从 postgresql URL 中取出库名（路径部分去掉前导斜杠）。"""
+    path = url.split("?", 1)[0].rsplit("/", 1)[-1]
+    return path.strip()
+
 
 class DeployWorkflowGateTest(unittest.TestCase):
     def test_missing_known_hosts_fails_preflight_before_deploy_step(self) -> None:
@@ -67,7 +116,12 @@ class DeployWorkflowGateTest(unittest.TestCase):
     def test_deploy_workflow_changes_trigger_pr_checks(self) -> None:
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         pr_paths = workflow.split("  pull_request:\n", 1)[1].split("\njobs:", 1)[0]
-        self.assertIn("'.github/workflows/deploy.yml'", pr_paths)
+        for expected in (
+            "'.github/workflows/deploy.yml'",
+            "'.github/workflows/agent-eval.yml'",
+            "'.env.example'",
+        ):
+            self.assertIn(expected, pr_paths)
 
     def test_manual_gate_checks_recent_successful_main_pushes_against_git(self) -> None:
         workflow = (ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
@@ -151,3 +205,105 @@ class DeployWorkflowGateTest(unittest.TestCase):
         self.assertIn('api_repo="${api_image%%@*}"', deploy)
         self.assertIn('api_repo="${api_repo%:*}"', deploy)
         self.assertIn('case "$api_repo" in', deploy)
+
+    def test_ci_isolation_database_and_six_pg_test_variables_align(self) -> None:
+        """CI 后端作业的隔离库名须为 test_ 前缀，且六个 PG 夹具变量齐全并指向同一库。"""
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        backend = _job_blocks(workflow)["backend"]
+
+        pg_db = re.search(r"POSTGRES_DB:\s*(\S+)", backend)
+        self.assertIsNotNone(pg_db, "backend 作业缺少 POSTGRES_DB")
+        database = pg_db.group(1)
+        self.assertTrue(database.startswith("test_"), f"隔离库名须以 test_ 开头：{database}")
+        self.assertIn(f'--health-cmd "pg_isready -U postgres -d {database}"', backend)
+
+        migrate = backend.split("- name: Migrate isolated AgentLoop test database\n", 1)
+        self.assertEqual(len(migrate), 2, "缺少迁移步骤")
+        migrate_env = migrate[1].split("- name: Test (pytest)\n", 1)[0]
+        migrate_url = re.search(r"DATABASE_URL:\s*(\S+)", migrate_env)
+        self.assertIsNotNone(migrate_url, "迁移步骤缺少 DATABASE_URL")
+        self.assertEqual(_url_database(migrate_url.group(1)), database)
+
+        test_section = backend.split("- name: Test (pytest)\n", 1)[1]
+        found = dict(
+            re.findall(r"^\s+([A-Z0-9_]+_TEST_DATABASE_URL):\s*(\S+)\s*$", test_section, re.M)
+        )
+        for name in CI_POSTGRES_TEST_URL_VARS:
+            self.assertIn(name, found, f"Test (pytest) 缺少 {name}，对应套件会被静默跳过")
+            self.assertEqual(_url_database(found[name]), database, name)
+
+    def test_every_ci_and_deploy_job_declares_bounded_timeout_minutes(self) -> None:
+        """全部 CI/Deploy 作业都必须声明 1–360 分钟的 timeout-minutes，避免挂起到 6 小时。"""
+        expectations = {
+            ".github/workflows/ci.yml": {
+                "changes",
+                "migration-heads",
+                "deploy-scripts",
+                "backend",
+                "runner",
+                "worker",
+                "frontend",
+                "lightrag",
+                "media-mcp",
+            },
+            ".github/workflows/deploy.yml": {"plan", "build", "deploy"},
+        }
+        for relative, expected_jobs in expectations.items():
+            workflow = (ROOT / relative).read_text(encoding="utf-8")
+            jobs = _job_blocks(workflow)
+            self.assertEqual(set(jobs), expected_jobs, relative)
+            for name, block in jobs.items():
+                match = re.search(r"^    timeout-minutes:\s*(\d+)\s*(?:#.*)?$", block, re.M)
+                self.assertIsNotNone(match, f"{relative} 的 {name} 缺少 timeout-minutes")
+                minutes = int(match.group(1))
+                self.assertTrue(1 <= minutes <= 360, f"{relative} 的 {name} 超时数值异常：{minutes}")
+
+    def test_ci_pins_pytest_and_runs_ruff_for_runner_and_worker(self) -> None:
+        """runner/worker/lightrag/media-mcp 作业必须锁定 pytest 版本并在测试前跑 ruff。"""
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        jobs = _job_blocks(workflow)
+        for name in ("runner", "worker", "lightrag"):
+            block = jobs[name]
+            self.assertIn(EXPECTED_PYTEST_VERSION, block, f"{name} 未锁定 pytest")
+            self.assertIn(EXPECTED_RUFF_VERSION, block, f"{name} 未锁定 ruff")
+            self.assertIn("ruff check .", block, f"{name} 缺少 ruff check 步骤")
+        media = jobs["media-mcp"]
+        self.assertIn("-r requirements-dev.txt", media)
+        self.assertIn(EXPECTED_RUFF_VERSION, media)
+        self.assertIn("ruff check .", media)
+        media_dev = (ROOT / "backend/media_mcp/requirements-dev.txt").read_text(encoding="utf-8")
+        self.assertIn(EXPECTED_PYTEST_VERSION, media_dev)
+        # runner 不得再使用未锁版本的裸安装命令。
+        runner_install = re.search(r"^\s*run:\s*pip install pytest\s*$", jobs["runner"], re.M)
+        self.assertIsNone(runner_install, "runner 仍在使用未锁版本的 pip install pytest")
+
+    def test_agent_eval_pins_requests_exact_version(self) -> None:
+        """离线评测作业必须精确锁定 requests，不能使用范围约束导致上游漂移。"""
+        workflow = (ROOT / ".github/workflows/agent-eval.yml").read_text(encoding="utf-8")
+        self.assertRegex(workflow, r"requests==[0-9][^\s'\"]*")
+        self.assertNotIn("requests>=2.32,<3", workflow)
+
+    def test_ci_deploy_scripts_bash_syntax_covers_all_deploy_shell_scripts(self) -> None:
+        """deploy-scripts 必须对 deploy/*.sh 全量做 bash -n，而不是遗漏手工列举。"""
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        deploy_job = _job_blocks(workflow)["deploy-scripts"]
+        self.assertIn("for script in deploy/*.sh; do", deploy_job)
+        self.assertIn('bash -n "$script"', deploy_job)
+        self.assertIn("python3 -m unittest discover -s deploy/tests -v", deploy_job)
+        scripts = sorted(p.name for p in (ROOT / "deploy").glob("*.sh"))
+        self.assertGreaterEqual(len(scripts), 9, f"deploy/*.sh 数量异常：{scripts}")
+
+    def test_nginx_websocket_and_forwarded_proto_contract_in_deploy_job(self) -> None:
+        """Nginx WS 粘性路由与 X-Forwarded-Proto 契约须在 deploy-scripts 中可独立验证。"""
+        nginx = (ROOT / "frontend/nginx.conf").read_text(encoding="utf-8")
+        self.assertIn("map $arg_session_id $session_route_key", nginx)
+        self.assertIn("hash $session_route_key consistent;", nginx)
+        self.assertIn("server api:8000 resolve;", nginx)
+        self.assertIn("proxy_pass http://api_ws;", nginx)
+        self.assertIn("proxy_pass http://api_http;", nginx)
+        self.assertIn("resolver 127.0.0.11 valid=10s ipv6=off;", nginx)
+        self.assertIn("map $http_x_forwarded_proto $forwarded_proto", nginx)
+        self.assertIn("proxy_set_header X-Forwarded-Proto $forwarded_proto;", nginx)
+        self.assertNotIn("proxy_set_header X-Forwarded-Proto $scheme;", nginx)
+        dockerfile = (ROOT / "frontend/Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("FROM nginx:1.27.3-alpine", dockerfile)

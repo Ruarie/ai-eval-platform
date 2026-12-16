@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
+> 版本：V2.94 ｜ 审查日期：2026-12-16（创始人审计修复：沙箱子 userns、WS 会话失效与旧 WS 即时关闭、模型探活权限/并发闸门、上传闸门与严格 CSV、SQL 日志脱敏、生产不播种演示、Worker 停用账号复查、评审通知关闭、用例生成批次不超 max_count、grep/外部响应时限、容器日志轮转与 CI 契约。无新 REST/WS 路径、字段或数据库迁移；仅本地 Windows 验证，Linux 沙箱真测待 CI。）
+
 > 版本：V2.93 ｜ 审查日期：2026-12-16（确认入库或废弃后，智能体任务卡仍打开对应用例集；确认期限已过的草稿与接口一致，不再允许编辑、确认或废弃；已废弃集合的只读说明不再写成已入库。质量 warning 仍不阻断入库；AI 评审是否过期按当前修订、显式整数 `case_count` 与在途评审门禁判定。契约见 API V2.102、PRD V1.100、设计 V1.37、Agent 文档 V1.7.25。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。）
 
 > 版本：V2.92 ｜ 审查日期：2026-12-16（线上版本测试与修复：通过只读 HTTP/静态产物/全量审计确认生产运行旧提交 ed0f4bd5；修复模型 SDK 重定向、数据集导入 DNS 固定、Nginx 50MB 上传/静态回退限制、登录深链白名单、上传超时、构建产物门禁、生产 API 文档关闭、CORS/初始化默认值与部署密钥文档；无新增 REST/WS 路径、字段或迁移，仍唯一 head `e596cd73d8ce`。线上浏览器直连被环境限制，登录后流程未执行；生产仍未部署，Deploy 因缺 `SSH_KNOWN_HOSTS` 失败。详见文末 V2.92。）
@@ -477,6 +479,8 @@ async def create_task(payload: TaskCreateIn, db: Session = Depends(get_db)) -> T
 
 业务失败一律 `raise AppError`。外层只把 `AppError` 转成 REST JSON 或 WS `error` 事件。**禁止** `except Exception` 后把 `str(exc)`、traceback、SQL、上游原文发给浏览器。
 
+API 捕获并记录疑似数据库异常日志时统一用 `app.errors.log_exception_safely`（未捕获 HTTP 异常由 `SafeErrorLogMiddleware` 兜底）：命中 SQLAlchemy 异常链只记异常类型与 SQLSTATE，不输出 SQL、绑定参数、正文或堆栈；非数据库异常保留原堆栈；均不得回显浏览器。
+
 内部函数（短工具、LLM、校验）冻结写法：
 
 ```python
@@ -513,7 +517,7 @@ except AppError as exc:
 ### 5.3 前端规范 (Vue 3 / TypeScript / Naive UI)
 1. **统一架构**：采用 `<script setup lang="ts">` + `naive-ui`，严格遵循薄荷绿/深空蓝设计令牌 (`naive-theme.ts`)。
 2. **通信与重连**：API 使用相对路径 `/api/*`；WS 使用相对路径 `/ws/agent?ticket=${ticket}`，支持断线按 `last_event_id` 自动补发事件流。关闭码 `4401` 重新领票，`4404` 视为会话不存在。
-3. **确认卡默认值** 与 API.md §5 / PRD 5.2.2 同一份，禁止前端另备 sample_size=20 等第二套默认；后端侧默认值唯一来源在 `backend/api/app/agent/defaults.py`，前后端各存一份，改默认值必须双端同步（H2 批次 2 起混合引擎开启时 Workflow W5 恢复确认卡产出，默认关闭时不产出；双端同步约定持续有效）。
+3. **确认卡默认值** 与 API.md §5 / PRD 5.2.2 同一份：`backend/api/app/agent/defaults.py` 是唯一默认值来源，前端从服务端下发的确认卡 / TaskSpec 渲染，禁止前端另备 sample_size=20 等第二套默认（H2 批次 2 起混合引擎开启时 Workflow W5 恢复确认卡产出，默认关闭时不产出）。
 4. ContextMeter 只读 `GET /api/sessions/{id}/messages` 的 `context_meter`；骨架化后斜杠命令已整体移除，前端不再请求 `/api/slash-commands`。
 5. **改页面前先查公共件**：`components/common/` 已有 `StatusBadge`（任务状态徽章）、`EmptyState`（图标+标题+描述+操作槽的空态）、`KindTag`（任务类型标签）、`ProviderLogo`（供应商图标）。需要同类表现时优先复用，不要在页面里另写一套。注意各页面自建的状态徽章语义不同（用例集用 `confirmed/cancelled/generated`，任务用 `queued/running/succeeded`），不属同一套，不得为「统一」而强行合并。
 6. **纯数据转换放 `utils/`**：不依赖 Vue 响应式的字段映射、归一化与判定（如 `utils/caseModel.ts`）抽成独立模块并配 `node:test` 单测，页面只保留状态与副作用。跨组件共享的类放 `styles/components/`，不要写在组件文件的非 scoped `<style>` 块里。
@@ -1002,3 +1006,13 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 - `frontend/src/agent/loop/taskPresentation.ts`：用例任务在待确认、已确认和已废弃时都打开用例页。有集合 ID 时用集合深链，否则用任务深链。失败仍打开生成记录。
 - `frontend/src/views/Cases.vue`：`expires_at` 已过的草稿不再显示可编辑，确认和废弃入口关闭，文案为确认已超时。已废弃只读不再写成已入库。同文件保留 V2.83 的未保存离开保护，以及需求覆盖检查的候选指纹和请求序号。
 - 前端单测和浏览器回归覆盖这三条。质量 warning 继续只提示、不阻断入库；AI 评审是否过期按当前修订、显式整数 `case_count` 与在途评审门禁判定。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。合并时版本顺延为 V2.93 / PRD V1.100 / 设计 V1.37 / Agent 文档 V1.7.25，避免覆盖主干已占用的 V2.84–V2.92。
+
+## V2.94 创始人审计修复批次（2026-12-16）
+
+- **安全与权限**：`backend/shared/sandbox_kernel.py` 内层命令降权到子 userns 并扩展 probe；`agent/ws_connection.py`、`session_connections.py`、`routers/{users,auth,ws_v2}.py` 复核 WS v2 认证版本，旧 `/ws/agent` 停用/改密即时关闭；`profile_access.py`、`routers/profiles.py` 将探活/模型目录限管理员或本人，并与同步模型接口共用并发闸门。
+- **数据与日志**：新增 `upload_guard.py`（上传闸门容量 1，满额 429）；严格 CSV、必填显式 null 400、工作区文本配额；`errors.py` 新增 SQL 异常日志脱敏工具；`seed.py` 仅 development/dev/local/test/testing 播种预览数据；待审评审关闭同步更新原通知；`shared/casegen.py` 计划条数不超 `max_count`；grep 子进程 15s 时限/10MB/64K 截断，`safe_http.py::read_bounded` 提供外部响应墙钟总时限。
+- **Worker 与审批**：`backend/worker/app/{testcase,case_ai}.py` 消费前复查发起账号，停用/删除返回 `NOT_FOUND` 且不调用模型；审批帧投影权限档/风险/预览，受限事件发送前授权。
+- **前端**：`Cases.vue` 确认期限响应式到期即只读；`utils/logoutState.ts`、`stores/auth.ts` 退出登录放行未保存守卫；同步模型调用 260s、探活/目录 45s；删除无引用 `RagLaunchDrawer`/`BenchmarkLaunchDrawer` 等。
+- **部署/CI**：Compose 日志轮转 10m×3、lightrag 停机宽限 45s；工作流增加 `timeout-minutes`、CI 库 `test_agentloop_ci` 与 6 个 PG 测试变量、runner/worker 锁定 pytest/ruff、agent-eval 锁定 `requests==2.34.2`；`classify_changes.py` 补触发路径。
+
+隔离验证：API 3400 passed/17 既有 Windows 失败/131 skipped；Worker 147/8 skipped；Runner 48/4 skipped；LightRAG 47；media 12；部署单测 118 项通过；迁移唯一 head `e596cd73d8ce`；前端 typecheck/build、437 单测通过、lint 0 error/59 warning；全站 E2E 542/542 通过（12.1 分钟）。未在本机验证：Linux userns 真测、Docker、PostgreSQL 并发用例、真实模型与生产。残留：`worker-jobs-budget-4`、`perf-cost-4` 未完成；userns 降权对非 root 属主挂载/低端口/raw socket 的影响、单进程上传闸门多副本计数待 CI 确认。

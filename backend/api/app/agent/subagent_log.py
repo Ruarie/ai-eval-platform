@@ -30,6 +30,15 @@ class SubagentLog:
         self.actor_id: str | None = actor_id
         self.command_context: dict[str, Any] = {}
 
+    @property
+    def next_seq(self) -> int:
+        """读取子运行下一事实序号，使调用方无需全量回读即可得到历史高水位。"""
+        with self.session_factory() as db:
+            value = db.execute(
+                select(AgentRun.next_seq).where(AgentRun.id == self.run_id)
+            ).scalar_one_or_none()
+            return int(value or 0)
+
     def append(self, kind: str, data: dict[str, Any], **metadata: Any) -> dict[str, Any]:
         """在同一事务内分配 seq 并提交事实，logical_key 重放必须内容一致。"""
         value = json.loads(json.dumps(data, ensure_ascii=False, allow_nan=False))

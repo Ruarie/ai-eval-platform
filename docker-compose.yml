@@ -1,5 +1,13 @@
 name: ai-eval-platform
 
+# 所有容器统一使用有上限的 json-file 日志驱动：10MB × 3 个文件（单服务最多约 30MB，
+# 9 个服务合计约 270MB），避免 1.6G 低配生产机长期运行后被容器日志写满根盘。
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     # 使用带 pgvector 扩展的官方镜像（同一 PG 16 大版本，pgdata 卷兼容）；
@@ -8,6 +16,7 @@ services:
     # 1.6G 内存低配机护栏：防止单容器吃满内存拖垮整机（上限为天花板非预留）。
     mem_limit: 640m
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-aieval}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aieval_pass}
@@ -27,6 +36,7 @@ services:
     image: ${REDIS_IMAGE:-redis:7.4-alpine}
     mem_limit: 256m
     restart: unless-stopped
+    logging: *default-logging
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - redisdata:/data
@@ -47,6 +57,7 @@ services:
         BUILD_VERSION: ${BUILD_VERSION:-unknown}
         BUILD_TIME: ${BUILD_TIME:-}
     restart: unless-stopped
+    logging: *default-logging
     environment:
       # 生产环境：启动安全守卫对默认 SECRET_KEY、弱引导口令 fail-fast；本地体验可设 development。
       APP_ENV: ${APP_ENV:-production}
@@ -188,6 +199,7 @@ services:
       context: ./backend
       dockerfile: media_mcp/Dockerfile
     restart: unless-stopped
+    logging: *default-logging
     environment:
       # 兼容模式基础 URL 用于 Qwen 生图；视频接口从同一业务空间域名派生。
       MEDIA_MCP_COMPATIBLE_BASE_URL: ${MEDIA_MCP_COMPATIBLE_BASE_URL:-}
@@ -223,6 +235,7 @@ services:
       args:
         APT_MIRROR: ${APT_MIRROR:-}
     restart: unless-stopped
+    logging: *default-logging
     security_opt:
       - seccomp:unconfined
       - no-new-privileges:true
@@ -265,6 +278,7 @@ services:
       context: ./backend
       dockerfile: worker/Dockerfile
     restart: unless-stopped
+    logging: *default-logging
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-aieval}:${POSTGRES_PASSWORD:-aieval_pass}@postgres:5432/${POSTGRES_DB:-aieval}
       DATA_DIR: /data
@@ -317,6 +331,7 @@ services:
         # Vite 构建堆：CI 默认 4096；服务器本地构建由 deploy.sh 收紧为 768。
         NODE_BUILD_MEMORY: ${NODE_BUILD_MEMORY:-4096}
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       - api
     ports:
@@ -327,6 +342,7 @@ services:
   https:
     image: nginx:1.27-alpine
     restart: unless-stopped
+    logging: *default-logging
     ports:
       - "${HTTPS_BIND_HOST:+${HTTPS_BIND_HOST}:}${HTTPS_PORT:-8443}:443"
     volumes:
@@ -342,6 +358,7 @@ services:
     mem_limit: ${LIGHTRAG_MEM_LIMIT:-1g}
     build: ./backend/lightrag
     restart: unless-stopped
+    logging: *default-logging
     environment:
       # 图谱抽取（LLM）与向量化（Embedding）都走 OpenAI 兼容网关；
       # Key 只注入本容器，平台 API/Worker 不持有。
@@ -367,6 +384,10 @@ services:
       LIGHTRAG_MAX_PARALLEL_INSERT: ${LIGHTRAG_MAX_PARALLEL_INSERT:-1}
       # 停机宽限期：给在建索引任务收尾时间，避免 doc_status 停在 processing。
       LIGHTRAG_SHUTDOWN_GRACE_SECONDS: ${LIGHTRAG_SHUTDOWN_GRACE_SECONDS:-30}
+    # 容器停机宽限：必须大于 LIGHTRAG_SHUTDOWN_GRACE_SECONDS（默认 30s），并留出
+    # 取消任务与 finalize_storages 的余量，否则 Docker 默认 10s 即 SIGKILL 会中断收尾。
+    # 调大 LIGHTRAG_SHUTDOWN_GRACE_SECONDS 时须同步调大本值；Compose 不接受裸整数，须带单位。
+    stop_grace_period: ${LIGHTRAG_STOP_GRACE_PERIOD:-45s}
     # 不把 9621 映射到宿主机。平台经容器网络访问；空口令时业务接口也会拒绝。
     expose:
       - "9621"

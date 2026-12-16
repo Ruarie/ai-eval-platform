@@ -393,6 +393,7 @@ import RetryIcon from 'naive-ui/es/_internal/icons/Retry'
 import TimeIcon from 'naive-ui/es/_internal/icons/Time'
 import http, { ApiError, api } from '../../../api/http'
 import { createAgentUiRefresh } from '../../../agent/loop/uiRefresh'
+import { createAttachmentHydration, type AttachmentRowRefs } from '../../../agent/loop/attachmentHydration'
 import { createRequestId } from '../../../utils/requestId'
 import type { AttachmentReference, AgentSession } from '../../../api/types'
 import type { ConversationMetrics, Data, Effort, InteractionRecord, LoopAgent, LoopProfile, LoopRecord, LoopUi, TaskPlanDisplay, ToolRun } from '../../../api/agentLoopTypes'
@@ -608,6 +609,20 @@ async function handleCreateWorkspace() {
 
 const runtimeOpen = ref(false), error = ref(''), effort = ref<Effort | null>(null)
 const ui = ref<LoopUi | null>(null), selectedProfileId = ref(''), selectedAgentId = ref(''), shown = ref(80), attachments = ref<Record<string, AttachmentReference[]>>({})
+/** 历史附件元数据控制器：按 file_id 缓存并复用请求，瞬时失败退避重试，404 不再重试。 */
+const attachmentHydration = createAttachmentHydration({
+  load: async (fileId, signal) => {
+    const { data } = await http.get(`/api/files/${encodeURIComponent(fileId)}`, { signal })
+    return {
+      file_id: fileId,
+      filename: data.filename,
+      size: data.size,
+      content_type: data.content_type,
+      content_url: `/api/files/${encodeURIComponent(fileId)}/content`,
+    } as AttachmentReference
+  },
+  onRow: (rowKey, refs) => { attachments.value[rowKey] = refs },
+})
 const composer = ref<InstanceType<typeof AgentComposer>>(), scroller = ref<HTMLElement>(), chatShell = ref<HTMLElement>(), atBottom = ref(true)
 type ResizeEdge = 'left' | 'right'
 const chatWidth = ref<number | null>(null), isResizing = ref(false), resizeEdge = ref<ResizeEdge | null>(null), hoverResizeEdge = ref<ResizeEdge | null>(null)
@@ -741,7 +756,7 @@ function selectAgent(id: string) {
   selectedAgentId.value = agent.id
   try { localStorage.setItem(`agent-expert:${auth.user?.id}`, agent.id) } catch { /* 本地存储不可用不影响发送。 */ }
 }
-watch([() => props.sessionId, () => auth.user?.id], ([newSid]) => { ui.value = null; error.value = ''; attachments.value = {}; shown.value = 80; tab.value='chat'; props.store.focus(props.sessionId, props.session?.active_task?.id)
+watch([() => props.sessionId, () => auth.user?.id], ([newSid]) => { ui.value = null; error.value = ''; attachmentHydration.reset(); attachments.value = {}; shown.value = 80; tab.value='chat'; props.store.focus(props.sessionId, props.session?.active_task?.id)
   // 退出登录时身份已清空：不再发起会话能力与工作区请求，避免登出瞬间的 401 噪声。
   if (!auth.user) return
   void refreshUi(); if (!newSid) void loadWorkspaces(true) }, { immediate: true })
@@ -752,14 +767,20 @@ watch([tab, () => props.sessionId, () => ui.value?.permissions.trace], ([view, s
   client?.trace(true, props.store.traces[sid]?.seq ?? -1)
   cleanup(() => client?.trace(false))
 })
-watch(() => state.value?.cursor, () => { if (atBottom.value) void nextTick(scrollBottom); void hydrateAttachments() })
+// 同时监听会话、身份、状态对象与游标：同游标切会话或重挂会重新水合，immediate 覆盖首次挂载。
+watch([() => props.sessionId, () => auth.user?.id, state, () => state.value?.cursor], () => {
+  if (atBottom.value) void nextTick(scrollBottom)
+  // 退出登录时前一个 watch 已 reset 并清空附件缓存；不得用当前 rows 重新请求历史附件。
+  if (!auth.user) return
+  void hydrateAttachments()
+}, { immediate: true })
 const refreshTimer = setInterval(() => { if (document.visibilityState === 'visible') void refreshUi() }, 30000)
 window.addEventListener('focus', refreshUiOnFocus)
 try {
   const savedWidth = Number(localStorage.getItem(chatWidthStorageKey))
   if (Number.isFinite(savedWidth) && savedWidth >= minimumChatWidth) chatWidth.value = savedWidth
 } catch { /* 本地存储不可用时使用默认宽度。 */ }
-onBeforeUnmount(() => { uiRefresh.cancel(); props.store.focus(''); clearInterval(refreshTimer); window.removeEventListener('focus', refreshUiOnFocus); finishContentResize() })
+onBeforeUnmount(() => { uiRefresh.cancel(); attachmentHydration.reset(); props.store.focus(''); clearInterval(refreshTimer); window.removeEventListener('focus', refreshUiOnFocus); finishContentResize() })
 function interactions(row: LoopRecord) { return Object.values(state.value?.interactions || {}).filter(i => identity({session_id:props.sessionId,correlation:i.correlation},true) === row.key) }
 function fill(text: string) { draft.value.content = text; composer.value?.focus() }
 function trackScroll() { const el=scroller.value; if(el) atBottom.value=el.scrollHeight-el.scrollTop-el.clientHeight<100 }
@@ -998,17 +1019,18 @@ function respond(interaction: InteractionRecord, values: Data) {
   const client=props.store.clients.get(props.sessionId)!, command=client.command(`${interaction.kind}.respond`,data)
   if(client.send(command)){interaction.submitting=true;draft.value.pending=command;draft.value.pendingInteraction=interaction.key}
 }
-/** 文件元数据只取授权接口，不信任历史里的任意 URL。 */
-async function hydrateAttachments() {
-  const sid=props.sessionId
-  for(const row of rows.value.filter(r=>r.role==='user' && r.attachment_refs?.length)){
-    if(attachments.value[row.key])continue
-    const values=await Promise.all((row.attachment_refs as any[]).map(async item=>{const id=typeof item==='string'?item:item.file_id;try{const {data}=await http.get(`/api/files/${encodeURIComponent(id)}`);return {file_id:id,filename:data.filename,size:data.size,content_type:data.content_type,content_url:`/api/files/${encodeURIComponent(id)}/content`} as AttachmentReference}catch{return null}}))
-    if(sid!==props.sessionId)return
-    // 任一附件失败都不标记为“已加载”，下次游标变化时仍会重试；避免永久空列表。
-    if(values.some(value=>value===null))continue
-    attachments.value[row.key]=values as AttachmentReference[]
+/** 历史附件元数据交给控制器按 file_id 缓存、复用与退避重试；成功项先显示，404 不再重试。 */
+function hydrateAttachments() {
+  const historyRows: AttachmentRowRefs[] = []
+  for (const row of rows.value) {
+    if (row.role !== 'user' || !row.attachment_refs?.length) continue
+    const rawRefs: unknown[] = Array.isArray(row.attachment_refs) ? row.attachment_refs : []
+    const fileIds = rawRefs
+      .map(item => (typeof item === 'string' ? item : (item as { file_id?: unknown } | null)?.file_id))
+      .filter((id): id is string => typeof id === 'string' && id.length > 0)
+    if (fileIds.length) historyRows.push({ key: row.key, fileIds })
   }
+  return attachmentHydration.hydrate(historyRows)
 }
 </script>
 // 跨组件共享的 .loop-control / .loop-primary / 焦点环已迁至

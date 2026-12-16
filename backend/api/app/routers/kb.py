@@ -64,6 +64,7 @@ from ..schemas import (
     KbQueryOut,
     KbUpdate,
 )
+from ..upload_guard import read_upload_limited, upload_slot
 from ._common import client_ip
 from .profiles import _profile_connection
 
@@ -358,26 +359,29 @@ async def upload_doc(
     filename = Path(file.filename or "").name
     if not filename:
         raise AppError(ErrorCode.VALIDATION, "文件名不能为空")
-    content = await file.read(MAX_DOC_BYTES + 1)
-    if not content:
-        raise AppError(ErrorCode.VALIDATION, "文件不能为空")
-    if len(content) > MAX_DOC_BYTES:
-        raise AppError(ErrorCode.VALIDATION, "单文件不能超过 20MiB")
-
     doc_id = uuid_str()
     storage_dir = Path(settings.data_dir) / "kb" / kb_id
     storage_path = storage_dir / doc_id
-    # 20MB 上限的落盘与解码都在线程池执行：同步 IO/CPU 留在事件循环里会阻塞
-    # 同进程的所有 WS 与 REST 请求（上传高峰表现为整站卡顿）。
-    await asyncio.to_thread(storage_dir.mkdir, parents=True, exist_ok=True)
-    await asyncio.to_thread(storage_path.write_bytes, content)
-    failure_reason = None
-    try:
-        text = await asyncio.to_thread(_extract_kb_text, content, filename)
-    except DocumentTextError as exc:
-        text = ""
-        # 共享解析器的公开错误只含固定安全说明，不回显解析器原始异常。
-        failure_reason = str(exc)
+    # 读取、落盘与正文提取全程持有上传闸门，避免多个 20MB 文档同时展开占用内存；
+    # 送入 LightRAG 异步索引前释放闸门，不阻塞其它上传。
+    with upload_slot():
+        content = await read_upload_limited(file, MAX_DOC_BYTES, "单文件不能超过 20MiB")
+        if not content:
+            raise AppError(ErrorCode.VALIDATION, "文件不能为空")
+        size_bytes = len(content)
+        # 20MB 上限的落盘与解码都在线程池执行：同步 IO/CPU 留在事件循环里会阻塞
+        # 同进程的所有 WS 与 REST 请求（上传高峰表现为整站卡顿）。
+        await asyncio.to_thread(storage_dir.mkdir, parents=True, exist_ok=True)
+        await asyncio.to_thread(storage_path.write_bytes, content)
+        failure_reason = None
+        try:
+            text = await asyncio.to_thread(_extract_kb_text, content, filename)
+        except DocumentTextError as exc:
+            text = ""
+            # 共享解析器的公开错误只含固定安全说明，不回显解析器原始异常。
+            failure_reason = str(exc)
+    # 原件已落盘、正文已提取，释放原始字节引用，避免写库期间继续占用 20MB 内存。
+    del content
     # 先记 indexing：真实索引由 LightRAG 适配服务异步完成，状态回读后再收敛。
     # 没有可用正文（二进制或解码失败）时直接 failed，不做乐观标记。
     doc_status = "indexing" if text else "failed"
@@ -385,7 +389,7 @@ async def upload_doc(
         id=doc_id,
         kb_id=kb_id,
         filename=filename,
-        size=len(content),
+        size=size_bytes,
         mime=file.content_type or "",
         text=text,
         status=doc_status,
@@ -416,8 +420,10 @@ async def upload_doc(
 
     if text:
         # 建索引是长耗时操作（LightRAG 需多次 LLM 抽取），必须离开事件循环执行；
-        # 适配服务只受理入队，故此处等待时间与文档体积无关。
+        # 适配服务只受理入队，故此处等待时间与文档体积无关。索引期间正文仍驻留内存，
+        # 返回后立即释放本地引用，写库与响应阶段不再持有整段正文。
         result = await asyncio.to_thread(index_document, kb_id, doc_id, filename, text)
+        del text
         doc_status = result["status"]
         if doc_status == "failed":
             failure_reason = "LightRAG 未配置、不可用或拒绝受理，请检查服务后重新上传"
@@ -435,7 +441,7 @@ async def upload_doc(
         doc_id=doc_id,
         filename=filename,
         status=doc_status,
-        size=_format_size(len(content)),
+        size=_format_size(size_bytes),
         created_at=created_at,
         failure_reason=failure_reason,
     )
@@ -642,7 +648,9 @@ def _query_external_chat(db: Session, kb: KnowledgeBase, user: User, query: str,
     base_url, model, api_key = _profile_connection(profile, allow_global_alias=False)
     if not base_url or not model or not api_key:
         raise AppError(ErrorCode.VALIDATION, "绑定的协议档缺少地址、模型或密钥")
-    return ask_external_chat(base_url, model, api_key, query, limit=k)
+    # 外部试问与其它同步模型接口共用进程内并发名额，避免慢响应占满请求线程池。
+    with sync_model_slot():
+        return ask_external_chat(base_url, model, api_key, query, limit=k)
 
 
 @router.post("/{kb_id}/query", response_model=KbQueryOut)
@@ -878,6 +886,10 @@ def _parse_qa_items(text: str, doc_ids: set[str], limit: int) -> list[dict]:
         raw_ids = row.get("expected_doc_ids") or []
         if isinstance(raw_ids, str):
             raw_ids = [part.strip() for part in raw_ids.split(";") if part.strip()]
+        elif not isinstance(raw_ids, list):
+            # 模型可能把可选字段输出成数字/布尔/对象；按未提供处理，
+            # 避免迭代抛 TypeError 变成 500（与上传解析的宽容口径一致）。
+            raw_ids = []
         expected = [str(item) for item in raw_ids if str(item) in doc_ids][:8]
         items.append({
             "question": question[:500],
@@ -939,13 +951,14 @@ async def upload_gold_qa(
         raise AppError(ErrorCode.VALIDATION, "黄金 QA 名称不能为空")
     if Path(file.filename or "").suffix.lower() not in {".json", ".jsonl", ".csv"}:
         raise AppError(ErrorCode.VALIDATION, "黄金 QA 仅支持 JSON、JSONL 或 CSV 文件")
-    content = await file.read(MAX_DOC_BYTES + 1)
-    if not content:
-        raise AppError(ErrorCode.VALIDATION, "文件不能为空")
-    if len(content) > MAX_DOC_BYTES:
-        raise AppError(ErrorCode.VALIDATION, "黄金 QA 文件不能超过 20MiB")
-    # 解码和解析大文件离开事件循环，仍只在返回后使用当前请求的数据库会话。
-    rows = await asyncio.to_thread(_parse_gold_qa, content, filename=file.filename or "")
+    # 读取与解析期间持有上传闸门，解析完成后立即释放原始字节再进入写库。
+    with upload_slot():
+        content = await read_upload_limited(file, MAX_DOC_BYTES, "黄金 QA 文件不能超过 20MiB")
+        if not content:
+            raise AppError(ErrorCode.VALIDATION, "文件不能为空")
+        # 解码和解析大文件离开事件循环，仍只在返回后使用当前请求的数据库会话。
+        rows = await asyncio.to_thread(_parse_gold_qa, content, filename=file.filename or "")
+    del content
     if not rows:
         raise AppError(ErrorCode.VALIDATION, "未解析到任何有效行")
     if len(rows) > MAX_GOLD_QA_ROWS:

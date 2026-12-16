@@ -798,7 +798,14 @@ async def build_agent(
                 )
             ),
         )
-        last_seq = context.log.read()[-1]["seq"]
+        # 与 call_model 的历史高水位一致：优先读 next_seq，避免每个工具步骤都为
+        # 最后一条 seq 全量反序列化整份历史；旧日志实现才回退为全量读取。
+        next_seq = getattr(context.log, "next_seq", None)
+        if isinstance(next_seq, int):
+            last_seq = next_seq - 1
+        else:
+            history = context.log.read()
+            last_seq = history[-1]["seq"] if history else -1
         return {
             # 下一 Step 会将 assistant 的工具调用和这些 role=tool 观察一起交给模型。
             "messages": [*state["messages"], *results],

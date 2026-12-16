@@ -12,10 +12,16 @@
   （强度等价于原 cgroup v2 执行域）；
 - **资源限制**：``bash`` 启动器设置 ``ulimit``（dash 不支持 ``ulimit -u``，
   必须用 ``bash -c``）；命令始终只作 ``$1`` 参数传入，绝不拼进脚本；
+- **权限降级**：挂载全部完成后，启动器最后一步用
+  ``unshare --user --map-root-user`` 进入子用户命名空间再执行命令。命令在
+  子 userns 中拥有 root 映射（工作区属主为 root，读写不变），但不持有父用户
+  命名空间的 ``CAP_SYS_ADMIN`` 等能力，无法卸载/改写父命名空间挂载的私有
+  挂载树，嵌套 ``unshare --mount`` 后继承的挂载仍被锁定，不能揭开被遮蔽的
+  兄弟工作区；``--user`` 只在挂载之后的内层使用，绝不放在外层挂载之前。
 - **环境最小化**：只透传 PATH/HOME/LANG 等，**不含 RUNNER_INTERNAL_TOKEN**。
 
-``probe_sandbox`` 冒烟探测 ``unshare`` 可用性；失败或引擎不可用时调用方必须
-fail-closed（禁止降级为无命名空间裸执行）。
+``probe_sandbox`` 冒烟探测 ``unshare`` 命名空间（含子用户命名空间）可用性；
+失败或引擎不可用时调用方必须 fail-closed（禁止降级为无命名空间裸执行）。
 
 错误以 ``SandboxError(code, message)`` 表达（code ∈ TIMEOUT/VALIDATION/
 INTERNAL/CANCELLED/OUTCOME_UNKNOWN），由调用方映射到各自错误模型。
@@ -114,8 +120,11 @@ def build_exec_argv(
     - ``isolated``：``unshare --net --pid --fork --mount-proc`` 直接断网 + 私有 pidns；
     - ``network``（档3）：受信启动器建 netns + veth，经 runner 出公网，
       并用 iptables 阻断内网（RFC1918）与容器本地服务（详见 ``_NETWORK_LAUNCHER``）；
-    - 受信启动器：``bash -c '<ulimit>; exec bash -c "$1"' bash <cmd>``——
+    - 受信启动器：``bash -c '<ulimit>; exec unshare --user --map-root-user bash -c "$1"' bash <cmd>``——
       命令只作 ``$1``，绝不拼进脚本；``ulimit`` 用 bash（dash 无 ``-u``）。
+    - 权限降级：进入子用户命名空间这一步只在挂载全部完成后的内层执行；命令
+      不再持有父用户命名空间的 ``CAP_SYS_ADMIN`` 等能力，无法卸载或改写
+      启动器建立的私有挂载树，也不会获得失败时跳过降权的回退路径。
     - 传入 ``workspace_root`` 时额外建立私有挂载树：用 tmpfs 隐藏工作区根的其它
       目录，再把当前 scope 绑回原绝对路径，阻断 ``cd ..`` / ``find`` 跨用户访问。
     """
@@ -124,7 +133,7 @@ def build_exec_argv(
         "bash", "-c",
         (
             f"ulimit -v {limits.memory_kb}; ulimit -u {limits.nproc}; "
-            f"ulimit -t {limits.cpu_s}; exec bash -c \"$1\""
+            f"ulimit -t {limits.cpu_s}; exec unshare --user --map-root-user bash -c \"$1\""
         ),
         "bash", cmd,
     ]
@@ -153,6 +162,8 @@ def build_exec_argv(
 # 私有挂载树：先把 scope 绑到 /tmp，再用 tmpfs 覆盖工作区根（隐藏其它用户目录），
 # 最后把 scope 绑回原绝对路径。这样既有绝对路径保持可用，又无法通过 cd ..
 # 或 find /data/workspaces 枚举其它会话；写入被隐藏的兄弟路径只会落在临时 tmpfs。
+# 挂载全部完成后最后一步用 `unshare --user --map-root-user` 进入子用户命名空间
+# 再执行命令：命令不持有父 userns 能力，无法 umount/改写父 mntns 的挂载树。
 _SCOPE_LAUNCHER = r"""
 set -eu
 scope="$1"; root="$2"; mem_kb="$3"; nproc="$4"; cpu_s="$5"; cmd="$6"
@@ -165,7 +176,7 @@ mount --bind /tmp/.aieval-scope-bind "$scope"
 umount /tmp/.aieval-scope-bind 2>/dev/null || true
 cd "$scope"
 ulimit -v "$mem_kb"; ulimit -u "$nproc"; ulimit -t "$cpu_s"
-exec bash -c "$cmd"
+exec unshare --user --map-root-user bash -c "$cmd"
 """
 
 
@@ -175,6 +186,10 @@ exec bash -c "$cmd"
 # 依赖：iproute2(ip) + iptables；runner 需 `--sysctl net.ipv4.ip_forward=1`。
 # DNS：docker 内嵌解析器 127.0.0.11 只在容器自身 netns，独立 netns 不可达，
 # 故在 mount ns 内把 /etc/resolv.conf 绑定为公网解析器（不影响容器本体）。
+# 与 _SCOPE_LAUNCHER 相同：所有挂载（含 resolv.conf）完成后，内层最后一步才
+# 用 `unshare --user --map-root-user` 进入子用户命名空间执行命令，命令不持有
+# 父 userns 的 CAP_SYS_ADMIN/NET_ADMIN；外层 netns/veth/iptables 与 EXIT trap
+# 仍由容器 root 在父 userns 完成。
 _NETWORK_LAUNCHER = r"""
 set -eu
 cmd="$1"; mem_kb="$2"; nproc="$3"; cpu_s="$4"; scope="$5"; root="$6"
@@ -233,7 +248,7 @@ if [ -n "$scope" ] && [ -n "$root" ]; then
 fi
 mount --bind '"$resolv"' /etc/resolv.conf 2>/dev/null || true
 ulimit -v '"$mem_kb"'; ulimit -u '"$nproc"'; ulimit -t '"$cpu_s"'
-exec bash -c "$cmd"
+exec unshare --user --map-root-user bash -c "$cmd"
 ' bash "$cmd" "$scope" "$root"
 """
 
@@ -314,6 +329,9 @@ def run_sandboxed(
 
     - ``mode`` ∈ NETWORK_MODES：isolated → ``unshare --net`` 断网；
       network → 保留网络；旧文件效果档位自动映射 isolated；未知档位 fail-closed；
+    - 权限：挂载全部完成后命令在内层子用户命名空间（``unshare --user
+      --map-root-user``）执行，不持有父命名空间能力；进入 userns 失败即非零
+      退出并映射为 ``VALIDATION``，命令不会在无降权状态下执行；
     - 超时/取消：``killpg(SIGKILL)`` 整树清理（PID 1 退出由内核清空 pidns）；
     - 非零退出码：抛 ``SandboxError(VALIDATION)``，附截断的 stderr 摘要；
     - fail-closed：``unshare`` 缺失/被 seccomp 拦截导致启动失败即抛
@@ -451,25 +469,42 @@ def _sandbox_output(returncode: int | None, stdout: str) -> str:
     return stdout.strip() or "（无输出）"
 
 
-def probe_sandbox(timeout_s: float = 5.0) -> bool:
-    """冒烟探测 ``unshare`` 命名空间能力；结果进程内缓存。
+# 冒烟探测命令：网络/PID 命名空间与子用户命名空间都必须可用（任一失败即
+# fail-closed）。子 userns 探测对应启动器内层 `unshare --user --map-root-user`
+# 降权；内核禁用 userns 或被 AppArmor 拒绝时 /probe 返回 false。
+_PROBE_COMMANDS: tuple[tuple[str, ...], ...] = (
+    ("unshare", "--net", "--pid", "--fork", "--mount-proc", "true"),
+    ("unshare", "--user", "--map-root-user", "true"),
+)
 
-    用 ``unshare --net --pid --fork --mount-proc true`` 验证可建命名空间；
-    被 seccomp 拦截/二进制缺失返回 False，调用方据此 fail-closed。
+
+def probe_sandbox(timeout_s: float = 5.0) -> bool:
+    """冒烟探测 ``unshare`` 命名空间与子用户命名空间能力；结果进程内缓存。
+
+    必须依次通过 ``unshare --net --pid --fork --mount-proc true`` 与
+    ``unshare --user --map-root-user true``：前者验证可建网络/PID 命名空间，
+    后者验证内层降权所需用户命名空间；任一项失败、被 seccomp 拦截或二进制
+    缺失均返回 False，调用方据此 fail-closed。
     """
     global _PROBE_RESULT
     if _PROBE_RESULT is not None:
         return _PROBE_RESULT
-    try:
-        result = subprocess.run(
-            ["unshare", "--net", "--pid", "--fork", "--mount-proc", "true"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=timeout_s,
-        )
-        _PROBE_RESULT = result.returncode == 0
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        _PROBE_RESULT = False
+    ok = True
+    for argv in _PROBE_COMMANDS:
+        try:
+            result = subprocess.run(
+                list(argv),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout_s,
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+            ok = False
+            break
+        if result.returncode != 0:
+            ok = False
+            break
+    _PROBE_RESULT = ok
     logger.info("unshare 冒烟探测 result=%s", _PROBE_RESULT)
     return _PROBE_RESULT
 

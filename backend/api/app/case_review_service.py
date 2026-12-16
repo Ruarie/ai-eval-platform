@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from shared.case_review import snapshot_cases
+from shared.case_review_terminal import mark_review_notice_closed
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -135,7 +136,7 @@ def outstanding_requests(db: Session, case_set_id: str) -> list[CaseReviewReques
 
 
 def invalidate_review_for_edit(db: Session, case_set: CaseSet, user_id: str) -> None:
-    """正文修订变化时关闭旧请求，保留尚未解决的修改意见。"""
+    """正文修订变化时关闭旧请求并更新原通知，保留尚未解决的修改意见。"""
     pending = (
         db.query(CaseReviewRequest)
         .filter(CaseReviewRequest.case_set_id == case_set.id, CaseReviewRequest.status == "pending")
@@ -143,11 +144,14 @@ def invalidate_review_for_edit(db: Session, case_set: CaseSet, user_id: str) -> 
         .all()
     )
     previous_state = case_set.review_state
+    reason = "用例正文或列定义已变更，原评审请求失效"
     for review in pending:
         review.status = "cancelled"
-        review.decision_note = "用例正文或列定义已变更，原评审请求失效"
+        review.decision_note = reason
         review.decided_by = user_id
         review.decided_at = utcnow()
+        # 通知查询只在确有 pending 请求时发生，避免无通知表的最小库/无待审集合受影响。
+        mark_review_notice_closed(db, case_set, review, reason)
     case_set.review_assignee_id = None
     if outstanding_requests(db, case_set.id) or case_set.review_state == "changes_requested":
         case_set.review_state = "changes_requested"

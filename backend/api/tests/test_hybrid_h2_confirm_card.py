@@ -207,7 +207,7 @@ def test_w5_emits_confirm_card_and_completes_turn(hybrid_on: None) -> None:
 
 
 def test_confirm_card_defaults_match_backend_source(hybrid_on: None) -> None:
-    """卡载荷与 agent/defaults.py 唯一默认值精确一致（前端同源约束）。"""
+    """卡载荷与 agent/defaults.py 唯一默认值精确一致（前端渲染服务端载荷）。"""
     from app.agent.defaults import default_task_spec
 
     events = _run(

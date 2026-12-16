@@ -1,5 +1,6 @@
 """凭据只在同源服务中隐式复用，所有密钥和网络端点均为测试替身。"""
 
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
@@ -54,6 +55,7 @@ def test_explicit_replacement_key_is_used_for_new_origin(monkeypatch):
     monkeypatch.setattr(profiles, "_profile_connection", lambda *a, **k: ("https://old.invalid", "unit", "fake-old"))
     monkeypatch.setattr(profiles, "read_profile_env", lambda *a: SimpleNamespace(full_url=False))
     monkeypatch.setattr(profiles, "fetch_remote_models", lambda **kw: seen.append(kw) or [])
+    monkeypatch.setattr(profiles, "_model_call_slot", nullcontext)
     profiles.fetch_models(FetchModelsIn(profile_id="unit", base_url="https://new.invalid", api_key="fake-new"),
                           _ProfileDb(profile), _ADMIN)
     assert seen[0]["api_key"] == "fake-new"
@@ -88,6 +90,8 @@ def test_unsaved_model_list_does_not_borrow_environment_credentials(monkeypatch,
     monkeypatch.setattr(profile_env.os, "environ", {})
     seen = []
     monkeypatch.setattr(profiles, "fetch_remote_models", lambda **kw: seen.append(kw) or [])
+    # 未指定 profile_id 的成员自带配置不查库鉴权，这里仅隔离并发名额读取。
+    monkeypatch.setattr(profiles, "_model_call_slot", nullcontext)
     profiles.fetch_models(FetchModelsIn(protocol="openai_responses", base_url=target), SimpleNamespace(), SimpleNamespace())
     assert seen[0]["api_key"] is None
 

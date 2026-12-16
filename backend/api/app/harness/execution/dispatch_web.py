@@ -9,6 +9,7 @@ from __future__ import annotations
 import codecs
 import json
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
@@ -16,6 +17,8 @@ from types import ModuleType
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener, urlopen
+
+from shared.safe_http import read_bounded
 
 from app.config import settings
 from app.errors import AppError, ErrorCode
@@ -235,22 +238,30 @@ class _SafeRedirectHandler(HTTPRedirectHandler):
 def _read_limited_response(
     response,
     *,
+    deadline: float,
     on_chunk: Callable[[bytes], None] | None = None,
 ) -> tuple[bytes, bool]:
     """读取受控字节窗口，并可将已确认的文本字节分块交给调用方。
 
     多读一个字节只用于判断截断，绝不通过 ``on_chunk`` 发给浏览器。未传回调时
-    保持一次性读取，避免改变 Firecrawl 等 JSON 响应的既有行为。
+    复用共享的墙钟分块读取器（``read_bounded``）；流式读取每轮先检查 ``deadline``，
+    超时抛出 ``TimeoutError`` 由调用方归一为 TIMEOUT，避免慢速滴流长期占住线程。
     """
+    limit_with_probe = WEB_RESPONSE_MAX_BYTES + 1
     if on_chunk is None:
-        body = response.read(WEB_RESPONSE_MAX_BYTES + 1)
+        body = read_bounded(response, deadline=deadline, limit=limit_with_probe)
         return body[:WEB_RESPONSE_MAX_BYTES], len(body) > WEB_RESPONSE_MAX_BYTES
 
     buffered = bytearray()
-    limit_with_probe = WEB_RESPONSE_MAX_BYTES + 1
+    # read1 在有任意字节可读时即返回，避免 read(n) 等凑满 n 字节而延迟超时检查。
+    read_chunk = getattr(response, "read1", None)
+    if not callable(read_chunk):
+        read_chunk = response.read
     while len(buffered) < limit_with_probe:
+        if time.monotonic() >= deadline:
+            raise TimeoutError("网页响应读取超过总时限")
         size = min(WEB_RESPONSE_STREAM_CHUNK_BYTES, limit_with_probe - len(buffered))
-        chunk = response.read(size)
+        chunk = read_chunk(size)
         if not chunk:
             break
         allowed = max(0, WEB_RESPONSE_MAX_BYTES - len(buffered))
@@ -277,9 +288,11 @@ def _request_firecrawl(path: str, payload: dict[str, object], *, timeout_s: floa
         },
         method="POST",
     )
+    # 墙钟截止时间在发起请求前固定，限制慢速滴流的总耗时。
+    deadline = time.monotonic() + timeout_s
     try:
         with urlopen(request, timeout=timeout_s) as response:  # noqa: S310 - 固定服务端配置地址
-            raw, _ = _read_limited_response(response)
+            raw, _ = _read_limited_response(response, deadline=deadline)
     except HTTPError as exc:
         if exc.code == 401:
             raise AppError(ErrorCode.UPSTREAM, "网络搜索服务鉴权失败") from exc
@@ -399,6 +412,8 @@ def _fetch_direct(
             "User-Agent": "ai-eval-platform/1.0",
         },
     )
+    # 墙钟截止时间覆盖连接后的响应体读取，慢速滴流按总时限中断。
+    deadline = time.monotonic() + timeout_s
     try:
         with opener.open(request, timeout=timeout_s) as response:  # noqa: S310 - 已在入口/重定向校验
             content_type = response.headers.get_content_type()
@@ -439,6 +454,7 @@ def _fetch_direct(
                     text_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
             raw, truncated_by_bytes = _read_limited_response(
                 response,
+                deadline=deadline,
                 on_chunk=emit_text_chunk if text_decoder is not None else None,
             )
             if text_decoder is not None:

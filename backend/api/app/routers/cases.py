@@ -129,6 +129,7 @@ from ..services.generation_records import (
     record_adoption,
 )
 from ..task_policy import require_owned_source_file
+from ..upload_guard import read_upload_limited, upload_slot
 from ._common import assert_folder_exists, client_ip, get_folder_or_404
 
 router = APIRouter(prefix="/api/case-sets", tags=["case-sets"])
@@ -1116,6 +1117,9 @@ def update_case_set(
     case_set, _task = _lock_editable_case_set(db, set_id)
     values = body.model_dump(exclude_unset=True)
     expected_revision = values.pop("expected_revision", None)
+    # 名称列为 NOT NULL：显式 null 在写库前返回 VALIDATION，不能留给 commit 抛 500。
+    if "name" in values and values["name"] is None:
+        raise AppError(ErrorCode.VALIDATION, "用例集名称不能为空")
     if "column_schema" in values and values["column_schema"] is None:
         raise AppError(ErrorCode.VALIDATION, "column_schema 不能为 null，请传空数组清空扩展列")
     if "column_schema" in values and expected_revision != case_set.revision:
@@ -1491,18 +1495,17 @@ def ai_fill_cases(
 async def _read_import_file(file: UploadFile) -> tuple[list[dict[str, Any]], str, int]:
     """读取并解析 Excel，写库前完成格式与规模校验。
 
-    openpyxl 解析 10MB 工作簿是秒级 CPU 工作：放线程池执行，不卡住事件循环。
+    openpyxl 解析 10MB 工作簿是秒级 CPU 工作：放线程池执行，不卡住事件循环；
+    读取与解析期间持有上传并发闸门，避免多个大上传同时驻留内存。
     """
     filename = (file.filename or "").lower()
     if not filename.endswith((".xlsx", ".xlsm")):
         raise AppError(ErrorCode.VALIDATION, "仅支持 .xlsx，请将 .xls 另存为 .xlsx 后再导入")
-    content = await file.read()
-    if not content:
-        raise AppError(ErrorCode.VALIDATION, "上传文件为空")
-    if len(content) > IMPORT_MAX_BYTES:
-        raise AppError(ErrorCode.VALIDATION, "文件大小超过 10MB 上限")
-
-    return await asyncio.to_thread(parse_cases_xlsx, content)
+    with upload_slot():
+        content = await read_upload_limited(file, IMPORT_MAX_BYTES, "文件大小超过 10MB 上限")
+        if not content:
+            raise AppError(ErrorCode.VALIDATION, "上传文件为空")
+        return await asyncio.to_thread(parse_cases_xlsx, content)
 
 
 def _write_imported_cases(

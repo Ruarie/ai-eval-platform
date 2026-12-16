@@ -65,6 +65,7 @@ from .models import (
     StoredFile,
     Task,
     TaskEvent,
+    User,
     utcnow,
 )
 from .profile_env import profile_connection, read_profile_env
@@ -81,8 +82,12 @@ TOTAL_GENERATION_BUDGET_S = 300.0
 CONFIRM_WINDOW_H = 72  # 确认窗口：72h 未确认由扫描器取消
 
 
-def _fail(db: Session, task: Task, code: str, message: str) -> None:
-    """任务失败收尾：落终态、写错误时间线并推送 WS error 事件。"""
+def _fail(db: Session, task: Task, code: str, message: str, *, notify: bool = True) -> None:
+    """任务失败收尾：落终态、写错误时间线并推送 WS error 事件。
+
+    ``notify=False`` 用于发起账号行已不存在等场景，避免写入通知时触发用户外键失败，
+    从而回滚任务终态。
+    """
     task_id = task.id
     task = claim_running_task_for_terminal_write(db, task_id)
     if not task:
@@ -93,16 +98,17 @@ def _fail(db: Session, task: Task, code: str, message: str) -> None:
     task.result = {**(task.result or {}), "error_code": code, "error_message": message}
     db.add(TaskEvent(task_id=task.id, event="error", level="error", message=message, payload={"code": code}))
     # N-08：失败通知只带任务 ID、错误码与安全文案，不复制上游原文。
-    db.add(
-        Notification(
-            user_id=task.created_by,
-            type="task_failed",
-            title="用例生成失败",
-            body=str(message or "任务执行失败")[:1000],
-            link=f"/tasks?task_id={task.id}",
-            dedupe_key=f"task:{task.id}:failed",
+    if notify:
+        db.add(
+            Notification(
+                user_id=task.created_by,
+                type="task_failed",
+                title="用例生成失败",
+                body=str(message or "任务执行失败")[:1000],
+                link=f"/tasks?task_id={task.id}",
+                dedupe_key=f"task:{task.id}:failed",
+            )
         )
-    )
     db.commit()
     push_ws(task.session_id, "error", {"code": code, "message": message}, task_id=task.id)
     logger.warning("testcase task %s failed (%s): %s", task.id, code, message)
@@ -195,6 +201,15 @@ def run_testcase(task_id: str) -> None:
         if not task:
             logger.error("testcase task %s not found, skip execution", task_id)
             return
+        user = db.get(User, task.created_by)
+        if user is None or user.disabled:
+            # 消费前复查发起账号：管理员停用成员后，已排队任务不得继续调用模型。
+            # 用户行缺失时不能写失败通知，避免用户外键失败回滚任务终态。
+            _fail(
+                db, task, "NOT_FOUND", "任务发起账号不可用，任务未执行",
+                notify=user is not None,
+            )
+            return
         config = task.config or {}
         case_source = config.get("case_source") or {}
         if not case_source:
@@ -261,6 +276,16 @@ def run_testcase(task_id: str) -> None:
         if not api_key:
             _fail(db, task, "VALIDATION", "未配置 Agent 协议档或未填写 API Key，无法生成用例")
             return
+        # 任务快照 profile_ids 不受协议档删除引用保护：后续 commit 与终止写入的
+        # expire_all 会使 ORM 实例过期，归因与调用参数必须在首次提交前固化为普通值，
+        # 避免生成期间协议档被删除后回读抛 ObjectDeletedError 丢弃已生成用例。
+        generation_profile_id = str(getattr(profile, "id", "") or "")
+        generation_profile_name = str(getattr(profile, "name", "") or "")
+        protocol_name = getattr(profile, "protocol", None)
+        anthropic_version = getattr(profile, "anthropic_version", None)
+        full_url = read_profile_env(generation_profile_id).full_url
+        reasoning_template_id = getattr(profile, "reasoning_template_id", None)
+        reasoning_probe = deepcopy(getattr(profile, "reasoning_probe", None))
 
         db.add(TaskEvent(task_id=task.id, event="progress", message="正在按六策略生成用例"))
         db.commit()
@@ -280,12 +305,7 @@ def run_testcase(task_id: str) -> None:
             "testcase task %s plan: batches=%d chars=%d targets=%s",
             task_id, len(plan), len(source_text), [item["target"] for item in plan][:12],
         )
-        # 批次在线程池里调用模型：先把 ORM 属性读成普通值，线程内不得触碰会话。
-        protocol_name = profile.protocol
-        anthropic_version = profile.anthropic_version
-        full_url = read_profile_env(profile.id).full_url
-        reasoning_template_id = getattr(profile, "reasoning_template_id", None)
-        reasoning_probe = deepcopy(getattr(profile, "reasoning_probe", None))
+        # 批次在线程池里调用模型：ORM 属性已在上方固化为普通值，线程内不得触碰会话。
         session_id = task.session_id
 
         def invoke(system_prompt: str, user_prompt: str, **kwargs):
@@ -308,7 +328,7 @@ def run_testcase(task_id: str) -> None:
         lease_lost = False
         budget_hit = False
         budget_limit = 0.0
-        ledger_profile_id = str(getattr(profile, "id", "") or "unknown")
+        ledger_profile_id = generation_profile_id or "unknown"
 
         def should_stop() -> bool:
             """批次间检查取消、租约和美元预算；只在主线程调用，可以安全使用会话。"""
@@ -463,9 +483,10 @@ def run_testcase(task_id: str) -> None:
                 "source_truncated": source_truncated,
                 "batches": generation_batch_summary(outcome),
             },
-            # 质量看板需要按模型聚合；只记录 ID/名称/模型，不记录密钥或端点。
-            "profile_id": getattr(profile, "id", "") or "",
-            "profile_name": getattr(profile, "name", "") or "",
+            # 质量看板需要按模型聚合；只记录 ID/名称/模型，使用开始生成时固化的值，
+            # 不记录密钥或端点，也不在 expire_all 后回读可能已删除的协议档。
+            "profile_id": generation_profile_id,
+            "profile_name": generation_profile_name,
             "model_name": model or "",
         }
         db.add(

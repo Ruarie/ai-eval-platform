@@ -1,6 +1,7 @@
 """外部 Chat 知识库的响应解析与错误归一。"""
 
 import json
+import time
 from io import BytesIO
 from urllib.error import HTTPError, URLError
 
@@ -136,3 +137,86 @@ def test_ask_rejects_link_local_and_redirects_are_not_followed(monkeypatch):
         Request("https://rag.example/v1/chat/completions"), None, 302, "Found", {},
         "http://169.254.169.254/latest/meta-data/",
     ) is None
+
+
+def test_read_bounded_chunks_by_read1_and_never_reads_past_limit():
+    """共享读取器按块读取并在达到 limit 时停止，不会多读上游字节。"""
+    from shared.safe_http import read_bounded
+
+    class _Chunked:
+        """记录每次请求大小并持续产出字节的 read1 响应桩。"""
+
+        def __init__(self):
+            """初始化读取尺寸记录。"""
+            self.sizes: list[int] = []
+
+        def read1(self, size):
+            """返回指定大小字节，模拟永不结束的上游响应。"""
+            self.sizes.append(size)
+            return b"x" * size
+
+    response = _Chunked()
+    raw = read_bounded(response, deadline=time.monotonic() + 5.0, limit=25, chunk_size=10)
+    assert raw == b"x" * 25
+    assert response.sizes == [10, 10, 5]
+
+
+def test_read_bounded_falls_back_to_read_without_read1_and_checks_deadline():
+    """无 read1 的简单响应兼容一次性读取；截止时间已过时不发起读取。"""
+    from shared.safe_http import read_bounded
+
+    class _Plain:
+        """只实现 read 的最小响应桩，记录传入的上限参数。"""
+
+        def __init__(self):
+            """初始化读取参数记录。"""
+            self.args: list[int] = []
+
+        def read(self, limit):
+            """记录 limit 并返回固定正文。"""
+            self.args.append(limit)
+            return b"ok"
+
+    response = _Plain()
+    assert read_bounded(response, deadline=time.monotonic() + 5.0, limit=7) == b"ok"
+    assert response.args == [7]
+    with pytest.raises(TimeoutError):
+        read_bounded(response, deadline=time.monotonic() - 1.0, limit=7)
+    assert response.args == [7]
+
+
+def test_ask_enforces_wall_clock_deadline_on_slow_drip(monkeypatch):
+    """慢速滴流即使每次 socket 读未超时，也须在总时限内返回 TIMEOUT 并关闭连接。"""
+    class _SlowDrip:
+        """每 0.03s 返回 1 字节且永不结束的慢速响应桩。"""
+
+        def __init__(self):
+            """初始化调用计数与关闭标记。"""
+            self.calls = 0
+            self.closed = False
+
+        def read1(self, _size):
+            """睡眠后滴出一个字节，模拟慢速上游。"""
+            self.calls += 1
+            time.sleep(0.03)
+            return b"x"
+
+        def __enter__(self):
+            """支持 with 上下文管理。"""
+            return self
+
+        def __exit__(self, *_args):
+            """记录连接已退出关闭。"""
+            self.closed = True
+            return False
+
+    response = _SlowDrip()
+    monkeypatch.setattr("app.external_chat.open_no_redirect", lambda *_args, **_kwargs: response)
+    started = time.monotonic()
+    with pytest.raises(AppError) as caught:
+        ask_external_chat("https://rag.example/v1", "m", "secret", "问题", timeout_s=0.3)
+    elapsed = time.monotonic() - started
+    assert caught.value.code == ErrorCode.TIMEOUT
+    assert elapsed < 1.0
+    assert response.calls > 1
+    assert response.closed is True

@@ -24,6 +24,7 @@ import tempfile
 from datetime import UTC, datetime
 from typing import Any, BinaryIO
 
+from app.config import settings
 from app.errors import AppError, ErrorCode
 
 # 目录名形态校验：uuid（工作区/会话）或任意安全目录段（用户新建文件夹名）
@@ -133,6 +134,37 @@ def folder_summary(directory: str) -> dict[str, Any] | None:
             datetime.fromtimestamp(last_mtime, UTC).isoformat() if last_mtime else None
         ),
     }
+
+
+def format_workspace_quota(quota: int) -> str:
+    """以人类可读单位展示工作区配额上限，避免小于 1MiB 的配额显示成 0MB。"""
+    mib = 1024 * 1024
+    if quota >= mib:
+        value = quota / mib
+        return f"{value:.0f}MB" if value.is_integer() else f"{value:.1f}MB"
+    if quota >= 1024:
+        value = quota / 1024
+        return f"{value:.0f}KB" if value.is_integer() else f"{value:.1f}KB"
+    return f"{max(0, quota)}B"
+
+
+def ensure_workspace_write_quota(
+    directory: str, new_bytes: int, replace_bytes: int = 0
+) -> None:
+    """文本写入/新建前核验工作区配额，口径与上传接口一致。
+
+    ``replace_bytes`` 为被覆盖文件的现有大小：覆盖写入只计替换后的容量增量。
+    配额配置 ``workspace_quota_bytes`` 为 0 或负数时表示不限制。
+    """
+    quota = int(settings.workspace_quota_bytes)
+    if quota <= 0:
+        return
+    total = (folder_summary(directory) or {"total_bytes": 0})["total_bytes"]
+    if total - replace_bytes + new_bytes > quota:
+        raise AppError(
+            ErrorCode.VALIDATION,
+            f"工作区容量超出配额上限（上限 {format_workspace_quota(quota)}）",
+        )
 
 
 def list_dir_level(directory: str, rel_scope: str = "") -> list[dict[str, Any]]:
@@ -346,10 +378,17 @@ def read_workspace_file(directory: str, rel_path: str, max_bytes: int = 5 * 1024
 
 
 def write_workspace_file(directory: str, rel_path: str, content: str) -> dict[str, Any]:
-    """安全写回工作区文本文件内容。"""
+    """安全写回工作区文本文件内容；覆盖写入前按 UTF-8 实际字节核验配额。"""
     abs_path = resolve_scope_file(directory, rel_path, must_exist=True)
     if os.path.islink(abs_path):
         raise AppError(ErrorCode.VALIDATION, "目标为符号链接，拒绝写入")
+    try:
+        existing_size = os.path.getsize(abs_path)
+    except OSError as exc:
+        raise AppError(ErrorCode.INTERNAL, "读取文件信息失败") from exc
+    ensure_workspace_write_quota(
+        directory, len(content.encode("utf-8")), replace_bytes=existing_size
+    )
     try:
         with open(abs_path, "w", encoding="utf-8", newline="") as f:
             f.write(content)
@@ -367,12 +406,13 @@ def write_workspace_file(directory: str, rel_path: str, content: str) -> dict[st
 
 
 def create_workspace_file(directory: str, parent_path: str, name: str, content: str = "") -> dict[str, Any]:
-    """在指定相对父目录下创建新文件。"""
+    """在指定相对父目录下创建新文件；落盘前按 UTF-8 实际字节核验配额。"""
     validate_segment(name)
     parent_dir = resolve_scope_dir(directory, parent_path)
     target = os.path.join(parent_dir, name)
     if os.path.exists(target) or os.path.islink(target):
         raise AppError(ErrorCode.VALIDATION, "同名文件或目录已存在")
+    ensure_workspace_write_quota(directory, len(content.encode("utf-8")))
     try:
         with open(target, "w", encoding="utf-8", newline="") as f:
             f.write(content)

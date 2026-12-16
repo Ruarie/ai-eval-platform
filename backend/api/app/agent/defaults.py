@@ -1,9 +1,8 @@
 """确认卡 / TaskSpec 默认值单一事实源。
 
-前后端各存一份：本模块供 ``confirm_spec.py`` 拼装确认卡；前端
-``frontend/src/schemas/confirmCard.ts`` 必须与本文件字段对齐。
-改默认值必须双端同步。取值对齐 PRD §5.2.2（``sample_size`` 为
-min(1000, 全集) 的上限预填）与 API.md §5。
+本模块供确认卡与 TaskSpec 拼装默认值；前端从服务端下发的确认卡/TaskSpec
+渲染，不再另存前端默认副本。改默认值只需更新本文件。取值对齐 PRD §5.2.2
+（``sample_size`` 为 min(1000, 全集) 的上限预填）与 API.md §5。
 
 REST ``RunConfig`` 字段缺省仍为 ``None``（表示请求可省略该键），
 与本模块「确认卡预填」不是同一层语义，禁止把 REST 可选与预填默认混为一谈。

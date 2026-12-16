@@ -84,3 +84,52 @@ def test_parse_upload_rows_rejects_bad_structure():
         _parse_upload_rows("ds.jsonl", b"\n\n")
     with pytest.raises(AppError):
         _parse_upload_rows("ds.txt", b"hello")
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b'question,reference\n"unclosed,answer\n',
+        b'question,reference\n"q"x,answer\n',
+        b'"question,reference\nq,r\n',
+        b"question,reference\nq," + b"a" * 131073 + b"\n",
+    ],
+    ids=["unclosed_quote", "trailing_char", "bad_header", "huge_cell"],
+)
+def test_parse_upload_rows_rejects_malformed_csv(content: bytes):
+    """未闭合引号、引号后非法字符、坏表头与超大单元格必须整文件拒绝为 VALIDATION。"""
+    with pytest.raises(AppError) as error:
+        _parse_upload_rows("ds.csv", content)
+    assert error.value.code == ErrorCode.VALIDATION
+
+
+def test_parse_upload_rows_rejects_overflow_csv_columns():
+    """数据行列数多于表头时不能把溢出列塞进 None 键，应整文件拒绝。"""
+    with pytest.raises(AppError) as error:
+        _parse_upload_rows("ds.csv", b"question,reference\nq,answer,extra\n")
+    assert error.value.code == ErrorCode.VALIDATION
+    assert error.value.message == "CSV 数据行列数超过表头列数"
+
+
+def test_parse_upload_rows_csv_keeps_valid_quotes_commas_and_newlines():
+    """合法引号内逗号、转义引号、换行与 CRLF 仍完整保留，不因严格解析回归。"""
+    content = (
+        'question,reference,context\r\n'
+        '"问,带逗号","答 ""引号""","第一行\n第二行"\r\n'
+        "普通问,普通答,\r\n"
+    ).encode()
+    rows = _parse_upload_rows("ds.csv", content)
+    assert len(rows) == 2
+    assert rows[0]["question"] == "问,带逗号"
+    assert rows[0]["reference"] == '答 "引号"'
+    assert rows[0]["context"] == "第一行\n第二行"
+    assert rows[1] == {"question": "普通问", "reference": "普通答", "context": ""}
+
+
+def test_parse_upload_rows_jsonl_accepts_cr_line_endings():
+    """经典 CR 换行的 JSONL 仍应按多行解析，保持与旧 splitlines() 的行为兼容。"""
+    rows = _parse_upload_rows(
+        "ds.jsonl",
+        b'{"question":"q1","reference":"r1"}\r{"question":"q2","reference":"r2"}\r',
+    )
+    assert [row["question"] for row in rows] == ["q1", "q2"]

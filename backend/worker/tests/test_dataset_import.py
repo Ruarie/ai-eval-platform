@@ -290,3 +290,95 @@ def test_pinned_https_connection_uses_resolved_ip_and_original_sni(monkeypatch):
     connection.connect()
     assert events[0] == ("connect", ("93.184.216.34", 443), 5, None)
     assert events[1] == ("tls", "data.example")
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b'question,reference\n"unclosed,answer\n',
+        b'question,reference\n"q"x,answer\n',
+        b'"question,reference\nq,r\n',
+        b"question,reference\nq," + b"a" * 131073 + b"\n",
+    ],
+    ids=["unclosed_quote", "trailing_char", "bad_header", "huge_cell"],
+)
+def test_malformed_csv_artifact_is_validation_failure(content: bytes):
+    """来源 CSV 损坏引号、坏表头或超大单元格必须整份拒绝为 VALIDATION。"""
+    with pytest.raises(ImportFailure) as exc_info:
+        _parse_artifact(content, "csv")
+    assert exc_info.value.code == "VALIDATION"
+
+
+def test_overflow_csv_columns_are_rejected():
+    """数据行列数多于表头时显式拒绝，不把溢出值放进 None 键。"""
+    with pytest.raises(ImportFailure, match="列数超过表头") as exc_info:
+        _parse_artifact(b"question,reference\nq,answer,extra\n", "csv")
+    assert exc_info.value.code == "VALIDATION"
+
+
+def test_valid_csv_artifact_keeps_multiline_quoted_fields():
+    """合法引号内逗号、转义引号与换行仍完整保留。"""
+    content = (
+        "question,reference\n"
+        '"问,带逗号","答 ""引号""\n第二行"\n'
+        "普通问,普通答\n"
+    ).encode()
+    rows = _parse_artifact(content, "csv")
+    assert rows == [
+        {"question": "问,带逗号", "reference": '答 "引号"\n第二行'},
+        {"question": "普通问", "reference": "普通答"},
+    ]
+
+
+def test_run_dataset_import_rejects_malformed_csv_without_staging(tmp_path, monkeypatch):
+    """来源 CSV 损坏时作业收束为 failed/VALIDATION，不写入任何 staging 行或制品记录。"""
+    from app.models import (
+        DatasetImport,
+        DatasetImportAttempt,
+        DatasetImportRow,
+        DatasetSourceArtifact,
+        utcnow,
+    )
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'bad-csv.db'}")
+    for model in (DatasetImport, DatasetImportAttempt, DatasetImportRow, DatasetSourceArtifact):
+        model.__table__.create(engine)
+    factory = sessionmaker(engine, autoflush=False, expire_on_commit=False)
+    content = b'question,reference\n"unclosed,answer\n'
+    digest = hashlib.sha256(content).hexdigest()
+    url = "https://data.example/bad.csv"
+    manifest = {
+        "parser_id": "csv-qa-v1",
+        "release_manifest_hash": "hash",
+        "splits": ["test"],
+        "filters": {},
+        "release_manifest": {
+            "artifacts": [{"url": url, "sha256": digest, "name": "bad", "split": "test"}]
+        },
+        "catalog_entry": {"allowed_domains": ["data.example"]},
+    }
+    with factory.begin() as db:
+        db.add(DatasetImport(
+            id="import-bad", dataset_id="ds", catalog_release_id="rel",
+            request_fingerprint="fp", manifest=manifest, manifest_hash="hash",
+            status="downloading", stage="downloading", attempt=1,
+            lease_token="token", lease_owner="worker",
+            lease_expires_at=utcnow() + timedelta(minutes=15),
+            created_by="owner",
+        ))
+        db.add(DatasetImportAttempt(
+            import_id="import-bad", attempt_no=1, lease_token="token",
+            worker_id="worker", stage="downloading",
+        ))
+    monkeypatch.setattr(dataset_import, "SessionLocal", factory)
+    monkeypatch.setattr(dataset_import, "_download_artifact", lambda _url, _allowed: content)
+
+    dataset_import.run_dataset_import("import-bad", "token")
+
+    with factory() as db:
+        job = db.get(DatasetImport, "import-bad")
+        assert job.status == "failed" and job.stage == "failed"
+        assert job.error == {"code": "VALIDATION", "message": "来源 CSV 格式无效或单元格超过解析上限"}
+        assert db.query(DatasetImportRow).filter(DatasetImportRow.import_id == "import-bad").count() == 0
+        assert db.query(DatasetSourceArtifact).count() == 0
+    engine.dispose()

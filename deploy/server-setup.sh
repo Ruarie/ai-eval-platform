@@ -99,6 +99,12 @@ if [ ! -f "$APP_DIR/.env" ]; then
     KEY_ENCRYPTION_KEY=""
     if command -v python3 >/dev/null 2>&1; then
         KEY_ENCRYPTION_KEY=$(python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
+    elif command -v openssl >/dev/null 2>&1; then
+        # 无 python3 的最小系统用 openssl 生成 Fernet 兼容密钥（urlsafe base64，保留 = 填充）。
+        KEY_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '\n')
+    else
+        echo "错误：缺少 python3 与 openssl，无法生成 KEY_ENCRYPTION_KEY；请先安装其一" >&2
+        exit 1
     fi
     cat > "$APP_DIR/.env" <<EOF
 # 生产环境：启动安全守卫对默认签名密钥、弱引导口令 fail-fast。

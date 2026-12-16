@@ -2,6 +2,7 @@
 
 import io
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -92,6 +93,133 @@ def test_build_exec_argv_binds_scope_when_workspace_root_given(tmp_path):
         )
 
 
+def test_exec_argv_drops_caps_in_child_userns_after_mounts(tmp_path):
+    """挂载全部完成后才在子用户命名空间降权；外层命令不得提前进入子 userns。"""
+    root = tmp_path / "workspaces"
+    scope = root / "session-a"
+    scope.mkdir(parents=True)
+    limits = kernel.SandboxLimits(memory_kb=1024, nproc=8, cpu_s=3)
+    # 1) 无 workspace_root 的基础 launcher：内层 bash 最后一步 exec 子 userns，无失败回退
+    base = kernel.build_exec_argv(cmd="echo hi", mode="isolated", limits=limits)
+    assert "--user" not in base and "--map-root-user" not in base
+    base_script = base[base.index("-c") + 1]
+    assert base_script.rstrip().endswith(
+        'exec unshare --user --map-root-user bash -c "$1"'
+    )
+    assert "exec bash -c" not in base_script
+    assert "||" not in base_script
+    # 2) isolated + workspace_root：外层 unshare 仍由父 userns 建挂载树，不带 --user
+    iso = kernel.build_exec_argv(
+        cmd="echo hi", mode="isolated", limits=limits,
+        sandbox_dir=str(scope), workspace_root=str(root),
+    )
+    assert iso[0] == "unshare"
+    assert iso[1:6] == ["--mount", "--net", "--pid", "--fork", "--mount-proc"]
+    assert "--user" not in iso and "--map-root-user" not in iso
+    scope_script = iso[iso.index("-c") + 1]
+    ordered = [
+        'mount -t tmpfs tmpfs "$root"',
+        'mount --bind /tmp/.aieval-scope-bind "$scope"',
+        'umount /tmp/.aieval-scope-bind',
+        'cd "$scope"',
+        'exec unshare --user --map-root-user bash -c "$cmd"',
+    ]
+    positions = [scope_script.index(marker) for marker in ordered]
+    assert positions == sorted(positions) and len(set(positions)) == len(ordered)
+    assert scope_script.rstrip().endswith(
+        'exec unshare --user --map-root-user bash -c "$cmd"'
+    )
+    assert "exec bash -c" not in scope_script
+    exec_line = next(
+        line for line in scope_script.splitlines() if "exec unshare --user" in line
+    )
+    assert "||" not in exec_line
+    # 3) network：外层 ip netns exec 的 unshare 不带 --user；内层挂载（含 resolv.conf）
+    # 完成后才进入子 userns，外层 root 仍保留 netns/veth/iptables 与 EXIT 清理。
+    net = kernel.build_exec_argv(
+        cmd="echo hi", mode="network", limits=limits,
+        sandbox_dir=str(scope), workspace_root=str(root),
+    )
+    net_script = net[2]
+    outer_unshare = next(
+        line for line in net_script.splitlines()
+        if 'ip netns exec "$ns" unshare' in line
+    )
+    assert "--user" not in outer_unshare and "--map-root-user" not in outer_unshare
+    inner = net_script[net_script.index(outer_unshare):]
+    net_ordered = [
+        'mount -t tmpfs tmpfs "$root"',
+        'mount --bind /tmp/.aieval-scope-bind "$scope"',
+        'umount /tmp/.aieval-scope-bind',
+        'cd "$scope"',
+        "mount --bind '\"$resolv\"' /etc/resolv.conf",
+        'exec unshare --user --map-root-user bash -c "$cmd"',
+    ]
+    net_positions = [inner.index(marker) for marker in net_ordered]
+    assert net_positions == sorted(net_positions) and len(set(net_positions)) == len(net_ordered)
+    assert "exec bash -c" not in net_script
+    net_exec_line = next(
+        line for line in net_script.splitlines() if "exec unshare --user" in line
+    )
+    assert "||" not in net_exec_line
+
+
+@pytest.mark.parametrize("failing_index", [0, 1])
+def test_probe_sandbox_requires_net_and_userns(monkeypatch, failing_index):
+    """--net 与子 userns 探测任一失败都必须返回 False（不跳过降权探测）。"""
+    kernel.reset_probe_cache()
+    calls = []
+
+    class _Result:
+        """subprocess.run 返回码替身。"""
+
+        def __init__(self, returncode):
+            self.returncode = returncode
+
+    def fake_run(argv, **kwargs):
+        """记录探测命令；仅指定序号返回非零。"""
+        calls.append(list(argv))
+        return _Result(0 if len(calls) - 1 != failing_index else 1)
+
+    try:
+        monkeypatch.setattr(kernel.subprocess, "run", fake_run)
+        assert kernel.probe_sandbox() is False
+    finally:
+        kernel.reset_probe_cache()
+    expected = [("--net",), ("--user", "--map-root-user")]
+    assert len(calls) == failing_index + 1
+    for call, flag in zip(calls, expected, strict=False):
+        assert "unshare" == call[0]
+        for item in flag:
+            assert item in call
+
+
+def test_probe_sandbox_succeeds_only_when_both_namespaces_work(monkeypatch):
+    """两项探测均成功才返回 True，并缓存结果避免重复探测。"""
+    kernel.reset_probe_cache()
+    calls = []
+
+    class _Result:
+        """subprocess.run 成功返回码替身。"""
+
+        returncode = 0
+
+    def fake_run(argv, **kwargs):
+        """记录调用并返回成功。"""
+        calls.append(list(argv))
+        return _Result()
+
+    try:
+        monkeypatch.setattr(kernel.subprocess, "run", fake_run)
+        assert kernel.probe_sandbox() is True
+        assert kernel.probe_sandbox() is True
+    finally:
+        kernel.reset_probe_cache()
+    assert len(calls) == 2
+    assert calls[0][:2] == ["unshare", "--net"]
+    assert calls[1][:3] == ["unshare", "--user", "--map-root-user"]
+
+
 @pytest.mark.parametrize("reason", ["success", "cancel", "timeout", "nonzero"])
 def test_kernel_control_paths(monkeypatch, reason):
     """所有退出路径都给出 process_exited 证据，且命令环境不含内部令牌。"""
@@ -167,3 +295,129 @@ def test_linux_cancel_kills_setsid_descendants(tmp_path):
     size = (tmp_path / "heartbeat").stat().st_size
     time.sleep(0.2)
     assert (tmp_path / "heartbeat").stat().st_size == size
+
+
+# Linux 真测脚本：在子 userns 内尝试卸载/绑定父挂载树或读取兄弟目录，均须失败。
+_SCOPE_PROBE_SCRIPT = r"""set -u
+root="$1"; secret="$2"; scope="$3"
+# 初始：兄弟工作区被 tmpfs 遮蔽，读取应失败
+if cat "$secret" >/dev/null 2>&1; then
+  echo "initial=leak"; exit 1
+fi
+echo "initial=blocked"
+# 自身目录读写正常（验证 root 映射不破坏属主与权限）
+[ "$(pwd -P)" = "$scope" ] || { echo "cwd=mismatch"; exit 1; }
+echo own-ok > own-new.txt
+[ "$(cat own-new.txt)" = "own-ok" ] || { echo "self=write-broken"; exit 1; }
+[ "$(cat own.txt)" = "own-ok" ] || { echo "self=read-broken"; exit 1; }
+echo "self=ok"
+# 1) umount -l 顶层 tmpfs：父 userns 挂载，子 userns 无 CAP_SYS_ADMIN
+if umount -l "$root" >/dev/null 2>&1; then
+  echo "umount=unexpected-success"; exit 1
+fi
+if cat "$secret" >/dev/null 2>&1; then echo "umount=leak"; exit 1; fi
+echo "umount=blocked"
+# 2) python ctypes umount2(root, MNT_DETACH=2)
+if python3 -c 'import ctypes, os, sys; libc = ctypes.CDLL(None, use_errno=True); rc = libc.umount2(os.fsencode(sys.argv[1]), 2); sys.exit(0 if rc == 0 else 1)' "$root" >/dev/null 2>&1; then
+  echo "ctypes=unexpected-success"; exit 1
+fi
+if cat "$secret" >/dev/null 2>&1; then echo "ctypes=leak"; exit 1; fi
+echo "ctypes=blocked"
+# 3) 在当前 mntns 内 bind 顶层挂载：当前 mntns 归父 userns，应失败
+rm -rf /tmp/aieval-bind-probe; mkdir -p /tmp/aieval-bind-probe
+if mount --bind "$root" /tmp/aieval-bind-probe >/dev/null 2>&1; then
+  echo "bind=unexpected-success"; exit 1
+fi
+if cat "$secret" >/dev/null 2>&1; then echo "bind=leak"; exit 1; fi
+echo "bind=blocked"
+# 4) 嵌套 unshare --mount 后再尝试卸载/读取兄弟目录
+if ! unshare --mount bash nested.sh "$root" "$secret" mount; then
+  echo "nested-mount=failed"; exit 1
+fi
+echo "nested-mount=blocked"
+# 5) 嵌套 unshare --user --map-root-user --mount 后再试
+if ! unshare --user --map-root-user --mount bash nested.sh "$root" "$secret" userns; then
+  echo "nested-userns-mount=failed"; exit 1
+fi
+echo "nested-userns-mount=blocked"
+echo "all=done"
+"""
+
+# 嵌套命名空间内的探测：继承挂载被锁定（MNT_LOCKED），卸载必须失败；
+# 即使内核允许在嵌套 mntns 内 bind，也只能看到被遮蔽后的 tmpfs，读不到兄弟内容。
+_NESTED_PROBE_SCRIPT = r"""set -u
+root="$1"; secret="$2"; mode="$3"
+rel="${secret#"$root"/}"
+if umount -l "$root" >/dev/null 2>&1; then
+  echo "$mode-umount=unexpected-success"; exit 1
+fi
+if cat "$secret" >/dev/null 2>&1; then echo "$mode-umount=leak"; exit 1; fi
+if python3 -c 'import ctypes, os, sys; libc = ctypes.CDLL(None, use_errno=True); rc = libc.umount2(os.fsencode(sys.argv[1]), 2); sys.exit(0 if rc == 0 else 1)' "$root" >/dev/null 2>&1; then
+  echo "$mode-ctypes=unexpected-success"; exit 1
+fi
+if cat "$secret" >/dev/null 2>&1; then echo "$mode-ctypes=leak"; exit 1; fi
+rm -rf /tmp/aieval-bind-probe; mkdir -p /tmp/aieval-bind-probe
+if mount --bind "$root" /tmp/aieval-bind-probe >/dev/null 2>&1; then
+  # 若 bind 成功，挂载源仍是已遮蔽的 tmpfs，不能读出兄弟目录
+  if cat "/tmp/aieval-bind-probe/$rel" >/dev/null 2>&1; then
+    echo "$mode-bind=leak"; exit 1
+  fi
+elif cat "$secret" >/dev/null 2>&1; then
+  echo "$mode-bind=leak"; exit 1
+fi
+echo nested-ok > nested-new.txt
+[ "$(cat nested-new.txt)" = "nested-ok" ] || { echo "$mode-self=broken"; exit 1; }
+echo "$mode=ok"
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not os.environ.get("RUNNER_TEST_UNSHARE"),
+                    reason="需要 Linux unshare 命名空间与子 userns（设 RUNNER_TEST_UNSHARE=1）")
+def test_linux_child_userns_blocks_umount_and_sibling_access(tmp_path):
+    """私有挂载树在子 userns 中不可卸载、不可揭开；自身读写正常且不泄露兄弟内容。"""
+    root = tmp_path / "workspaces"
+    scope_a = root / "scope-a"
+    scope_b = root / "scope-b"
+    scope_a.mkdir(parents=True)
+    scope_b.mkdir(parents=True)
+    (scope_a / "own.txt").write_text("own-ok\n", encoding="utf-8")
+    secret_marker = "SECRET_B_MARKER_9f3c1d"
+    (scope_b / "secret.txt").write_text(secret_marker, encoding="utf-8")
+    (scope_a / "probe.sh").write_text(_SCOPE_PROBE_SCRIPT, encoding="utf-8")
+    (scope_a / "nested.sh").write_text(_NESTED_PROBE_SCRIPT, encoding="utf-8")
+    command = " ".join([
+        "bash", "probe.sh",
+        shlex.quote(str(root)),
+        shlex.quote(str(scope_b / "secret.txt")),
+        shlex.quote(os.path.realpath(str(scope_a))),
+    ])
+    output = kernel.run_sandboxed(
+        command,
+        sandbox_dir=str(scope_a),
+        mode="isolated",
+        timeout_s=30,
+        workspace_root=str(root),
+    )
+    assert secret_marker not in output
+    for marker in (
+        "initial=blocked", "self=ok", "umount=blocked", "ctypes=blocked",
+        "bind=blocked", "mount=ok", "userns=ok", "nested-mount=blocked",
+        "nested-userns-mount=blocked", "all=done",
+    ):
+        assert marker in output
+    assert "unexpected" not in output and "leak" not in output
+    # 自身与嵌套命名空间内的写入都落在本 scope，不影响兄弟目录
+    assert (scope_a / "own-new.txt").read_text(encoding="utf-8") == "own-ok\n"
+    assert (scope_a / "nested-new.txt").read_text(encoding="utf-8") == "nested-ok\n"
+    assert not (scope_b / "own-new.txt").exists() and not (scope_b / "nested-new.txt").exists()
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not os.environ.get("RUNNER_TEST_UNSHARE"),
+                    reason="需要 Linux unshare 命名空间与子 userns（设 RUNNER_TEST_UNSHARE=1）")
+def test_linux_probe_sandbox_reports_ready():
+    """真实 runner 容器内 --net 与子 userns 探测均须成功（/probe 才不会 fail-closed）。"""
+    kernel.reset_probe_cache()
+    try:
+        assert kernel.probe_sandbox(timeout_s=10) is True
+    finally:
+        kernel.reset_probe_cache()

@@ -1,5 +1,20 @@
 # AI 测试与评估平台 — API 契约
 
+> V2.103（2026-12-16）：创始人审计修复批次（无新增 REST/WS 路径、事件 kind、关闭码或数据库迁移；stream schema 保持 `agent-loop-stream.v2.3`）。本批对外可观察契约变化如下：
+>
+> - **上传并发闸门与有界读取**：`POST /api/datasets/{id}/upload`、`POST /api/case-sets/import`、`POST /api/case-sets/{id}/import`、`POST /api/kb/{id}/documents`、`POST /api/kb/{id}/gold-qa` 共用每 API 进程容量 1 的上传并发闸门，满额返回 429 `RATE_LIMITED`「当前上传较多，请稍后再试」（不排队；已有目标资源的归属/发布状态与成员鉴权先于获取名额）；文件读取最多到大小上限 + 1 字节即拒绝，已声明大小超过上限时不读取请求流。数据集 CSV 改为严格语法（未闭合引号、引号后非法字符、坏表头、数据列多于表头、单元格超过 131072 字符均整文件 400 `VALIDATION`），行数超过 20000 在解析中提前拒绝；JSONL 保持 CR/CRLF/LF 换行兼容。
+> - **必填字段显式 `null`**：`PUT /api/datasets/{id}` 的 `name`/`metric`/`column_schema`、`PUT /api/case-sets/{id}` 的 `name`、`PUT /api/profiles/{id}` 的 8 个必填字段（`name`/`protocol`/`base_url`/`model`/`usages`/`context_window`/`max_output_tokens`/`tool_call_mode`）显式传 `null` 返回 400 `VALIDATION`；可空字段的既有清空或保留语义不变（`folder_id: null` 仍表示移出目录，`column_schema: []` 仍表示清空扩展列）。
+> - **成员目录脱敏**：`GET /api/users` 仍登录可读；非管理员查看他人记录时 `email`、`last_login_at`、`last_login_ip` 返回 `null`（键保留），管理员与本人返回实际值，分页、排序与 `total` 不变。
+> - **协议档诊断权限与同步模型名额**：`POST /api/profiles/{id}/check`、`GET /api/profiles/{id}/models`、`POST /api/profiles/models` 与 `/fetch-models` 带 `profile_id` 时仅 admin 或本人个人模型属主可调用；他人个人模型仍按不存在返回 404 `NOT_FOUND`，普通成员对平台模型返回 403 `DENIED`。探活、思考模板探测（`probe-create`/`probe-update`）、模型目录请求与既有同步模型接口、外部 Chat 检索（`POST /api/kb/{id}/query` 的 `kind=external_chat` 分支）共用进程内同步模型名额（`max_inflight_model_calls`），名额耗尽返回 429 `RATE_LIMITED`「当前 AI 请求较多，请稍后再试」。
+> - **工作区文本写入配额**：`PUT /api/workspaces/{id}/files/content` 与 `POST /api/workspaces/{id}/files/file` 在 workspace 行锁内按 UTF-8 实际字节核验 `workspace_quota_bytes`（覆盖写入先扣除被替换文件的旧大小），超限 400 `VALIDATION`；错误文案改为可读单位（B/KB/MB），与上传接口共用同一文案格式。SSH 写回不受本地配额约束。
+> - **预览种子环境门禁**：仅 `development`/`dev`/`local`/`test`/`testing` 环境启动时自动播种预览数据；`production`/`prod`/`staging`/空值/未知环境不播种；任何环境仍清理保持原名的旧演示 Worker 节点。
+> - **评审通知关闭**：评审正文或列定义变更使待审请求失效，以及 `POST /api/case-sets/{id}/review-requests/{request_id}/withdraw` 关闭待审请求时，原 `review_requested` 通知同步改为 `review_closed`（标题「评审请求已关闭」、清空 `link`，保留原 `read_at`）。
+> - **WS v2 审批展示与认证版本**：`approval.requested` 新增可选 `permission_tier`、`risk_level` 与按工具字段白名单重新生成的安全 `display`（ToolDisplay v1；仅 `interactions` 授权者可见，未授权仍为 `{restricted:true}`；无 `args` 的旧/手工事实不生成 `display`，历史已持久化审批事实不回填）。`RESTRICTED_TYPES`（`approval`/`question`/`task_confirmation` 的 `requested`/`resolved`）与 `resync.required` 帧发送前实时 `authorize`、不复用 1 秒缓存；`trace.*` 保持逐帧实时授权，普通语义/流式增量仍用短时缓存。握手记录 `auth_version`，`authorize`/`attach`/`snapshot`/`execute_command` 及发送/轮询路径携带并比较；停用、删除或 `auth_version` 变化后命令返回 `command.rejected`（`code=UNAUTHORIZED`，沿用既有权限拒绝文案），读流/发送/运行失败按既有路径关闭 1011。旧版 `/ws/agent` 每条消息解析前用独立短会话复核成员 id、`disabled` 与 `auth_version`，失效关闭 4401「成员不可用」，复核查询异常关闭 1011「成员状态复核失败」；改密、重置密码、停用成员会立即关闭该成员当前进程内的旧协议长连接（4401）。
+> - **Worker 消费前账号复查**：Worker 消费页面 AI `generate`/`review` 作业与 `testcase` 任务前复查发起账号仍存在且未停用；缺失或停用以 `NOT_FOUND` 失败且不调用模型（页面 AI 文案「发起账号不可用，作业未执行」，用例任务文案「任务发起账号不可用，任务未执行」；用例任务发起账号行已不存在时不写失败通知，避免用户外键回滚终态）。`compare` 原有校验顺序与文案不变。
+> - **用例分批计划**：计划目标总数严格等于 `max_count`（内部封顶 80）；小节数多于目标条数时按原顺序合并相邻小节为恰好 `max_count` 组，合并组不约束 `module`；仅当 `max_count ≥ 6 × 小节数` 时每节目标不少于 6 条。
+> - **工具与外部调用时限**：`grep` 改为独立只读子进程执行，总时限 15 秒（超时 `TIMEOUT`「grep 搜索超时，请缩小范围或简化正则」）；跳过含 NUL 的二进制文件，超过 10MB 的文件跳过并置 `truncated=true`，超长行仅匹配前 65536 字符并置 `truncated=true`；外部 Chat 检索与 `web_fetch`/Firecrawl 响应体读取增加墙钟总时限（超时 `TIMEOUT`），响应头与重定向阶段仍只受单次 socket 超时约束。
+> - **前端侧（非 API 契约）**：同步模型调用等待统一为 260 秒，协议档探活与模型目录为 45 秒；无响应超时转为中文 `TIMEOUT` 提示，主动取消与普通网络错误保持原样。
+
 > V2.102（2026-12-15）：全项目深度审查修复（无新增 REST/WS 路径、字段或迁移）。`GET /api/sessions/{id}/messages` 的 `pending_confirm`/作者字段只对交互卡作者或历史无作者卡返回，团队其他成员读取为 `null`。`GET /api/usage/summary.recent` 只返回当前成员可见且未删除的会话（本人、团队或管理员）；总量与按模型/成员聚合不变。`POST /api/case-sets/{id}/requirements/link` 拒绝同一 `case_item_id` 重复出现；评审结论仅调整用例顺序不再视为新正文，不能解除「要求修改」。目录 release 的 `manifest.artifacts` 最多 50 个。模型目录探测不跟随重定向（同源重定向也会重新校验端点），并限制响应 5MiB/总时长 30 秒；外部 Chat 与 Worker 协议调用同样不跟随重定向并拒绝链路本地目标。
 >
 > V2.101（2026-12-15）：历史版本恢复不继承 AI 评分，原评审仍可在原集合与快照查看。恢复稿沿服务端记录的来源链读取生成任务；已知派生来源不可核验时不得按手工草稿放行。恢复稿不联动原任务状态。
@@ -30,11 +45,11 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V2.100 |
-| 本轮审查日期 | 2026-12-14（导入作业幂等口径、reused 字段说明与 release metadata 类型口径） |
+| 文档版本 | V2.103 |
+| 本轮审查日期 | 2026-12-16（创始人审计修复批次：上传闸门与严格 CSV、必填字段 null 校验、成员目录脱敏、协议档权限与同步名额、工作区文本配额、预览种子环境门禁、评审通知关闭、WS v2 审批/认证版本、旧 WS 消息复核、Worker 账号复查、分批计划与工具/外呼总时限） |
 | 上一轮审查 | 2026-12-01（V2.75 同步调用模型接口与远程命令并发上限） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
-| 对应 PRD | V1.100（功能唯一权威） |
+| 对应 PRD | V1.101（功能唯一权威） |
 | 对应设计规范 | V1.37（用例工作台；确认后仍打开用例集，过期与废弃文案分开） |
 | 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.25（AgentLoop 单入口；JSON 仍以本文为准） |
 | 对应前端计划 | AgentLoop 前端计划 V0.5 |
@@ -294,7 +309,7 @@
 | 504 | `TIMEOUT` | 超时 |
 | 500 | `INTERNAL` | 内部错误，请重试或联系平台维护者 |
 | 403 | `DENIED` | bash 只读档拒写（V1.77/F5，V1.78 口径收敛；升档审批触发源，一般不直达 REST） |
-| 429 | `RATE_LIMITED` | 登录失败次数过多，请 5 分钟后再试（账号 + 来源 IP 维度；成功登录后计数清零） |
+| 429 | `RATE_LIMITED` | 登录失败次数过多，请 5 分钟后再试（账号 + 来源 IP 维度；成功登录后计数清零）；同步模型/上传接口并发名额已满（稍后重试；上传接口为「当前上传较多，请稍后再试」） |
 
 确认卡 / 表单校验失败：`VALIDATION`，`fields` 给前端卡内红字，**不要**只靠 Toast。  
 错误 body **不得** 含 Key、Cookie、stack。  
@@ -335,7 +350,7 @@ WS `error` 事件 payload 与上表同一套 `code` + `message`（可带 `fields
 | **模型管理 (admin-profiles.html)** | 5 Tab 架构（平台/个人协议档、RAG 全局模型、MCP 工具只读、技能、运行时治理）/ 归属徽标 / 连通性探活 Ping | `/api/profiles`, `/api/profiles/{id}/check`, `/api/mcp/tools`, `/api/admin/*` | GET/POST/PUT/DELETE | 管理端（admin） |
 | **我的模型 (my-models.html)** | 成员自助添加/编辑/删除个人模型；平台模型只读展示 | `/api/profiles`, `/api/profiles/probe-create`, `/api/profiles/{id}/probe-update` | GET/POST/PUT/DELETE | 成员（仅本人模型） |
 | **压测治理** | 前端页面已移除。新建压测已停用，并发上限在调度中心维护。白名单接口仍保留给历史执行器 | `/api/admin/stress/whitelist` | GET/POST/DELETE | 管理端（admin） |
-| **成员与账号 (admin-users.html)** | 4 维 KPI 卡片 / 成员搜索表格 / 24h 登录活动柱状图 / 改密与停用 | `/api/users`, `/api/users/activity-summary`, `/api/users/{id}/status`, `/api/users/{id}/reset-password`, `/api/users/{id}/audit-logs` | GET/POST/PUT | 管理端（admin）；`GET /api/users` 登录可读 |
+| **成员与账号 (admin-users.html)** | 4 维 KPI 卡片 / 成员搜索表格 / 24h 登录活动柱状图 / 改密与停用 | `/api/users`, `/api/users/activity-summary`, `/api/users/{id}/status`, `/api/users/{id}/reset-password`, `/api/users/{id}/audit-logs` | GET/POST/PUT | 管理端（admin）；`GET /api/users` 登录可读，非管理员查看他人时 `email`/`last_login_at`/`last_login_ip` 返回 `null` |
 
 ---
 
@@ -388,7 +403,7 @@ V1.84 起不再强制首次改密：登录成功直接进入系统，改密走�
 { "old_password": "********", "new_password": "********" }
 ```
 
-规则：≥8 位，含字母和数字；校验旧密码后更新哈希并使旧登录 Cookie 立即失效。
+规则：≥8 位，含字母和数字；校验旧密码后更新哈希并递增 `auth_version`，旧登录 Cookie 立即失效；同时立即关闭该成员当前进程内的旧协议长连接（旧 `/ws/agent` 以 4401 关闭；WS v2 在下次授权时发现版本变化并拒绝命令/关闭连接）。
 
 #### `GET /api/auth/me`
 
@@ -420,6 +435,8 @@ V1.84 起不再强制首次改密：登录成功直接进入系统，改密走�
 #### `GET /api/users`
 
 获取成员账号列表。支持 `offset`、`limit` 分页（默认 0/50，limit 最大 200），按创建时间、ID 倒序排列；`total` 为全部成员数量，包含停用账号。
+
+响应字段与分页不变。非管理员查看他人记录时，`email`、`last_login_at`、`last_login_ip` 返回 `null`（键保留）；管理员与本人返回实际值。该裁剪只影响成员目录中的隐私字段，不改变 `GET /api/users` 的登录可读范围。
 
 ```json
 {
@@ -456,7 +473,7 @@ V1.84 起不再强制首次改密：登录成功直接进入系统，改密走�
 
 #### `PUT /api/users/{id}` / `PUT /api/users/{id}/status`
 
-更新成员资料或切换账号启用/停用状态（禁止停用系统中最后一名正常账号，写审计）。
+更新成员资料或切换账号启用/停用状态（禁止停用系统中最后一名正常账号，写审计）。停用账号会递增 `auth_version` 并立即关闭该成员当前进程内的旧协议长连接。
 
 ```json
 { "disabled": true }
@@ -464,7 +481,7 @@ V1.84 起不再强制首次改密：登录成功直接进入系统，改密走�
 
 #### `POST /api/users/{id}/reset-password`
 
-重置指定成员的登录密码（写入安全审计日志）。
+重置指定成员的登录密码（写入安全审计日志）。重置会递增该成员 `auth_version`，使旧登录态失效，并立即关闭其当前进程内的旧协议长连接。
 
 - 重置**本人**密码：仅需 `password`；
 - 重置**他人**密码：必须额外提供请求者本人的 `current_password`，缺失或校验失败返回 `VALIDATION`。全员同权模型下没有角色可作授权依据，以此作为接管他人账号前的二次确认；审计 `detail.self` 标记是否为本人操作。
@@ -895,7 +912,7 @@ has_reranker_api_key, visibility, owner_id, owner_username, can_manage, is_built
 `anthropic_messages` 可另存 `anthropic_version`（默认 `2023-06-01`）。变更写审计；API Key 不进入数据库，
 `has_api_key`、`has_embedding_api_key`、`has_reranker_api_key` 仅表示环境文件中是否存在对应 Key。
 Embedding 与 Reranker 的 URL、模型和 Key 与主模型使用相同的“按协议档隔离、受控环境文件写入、空 Key 保留旧值”规则；
-更新时只提交需要修改的字段。三类 Key 仅在各自地址同源（协议、主机、有效端口一致）时允许留空保留；跨源变更且存在旧 Key 时，保存、测试并更新、获取模型列表均返回 `VALIDATION`，要求显式填写新 Key。Embedding/Reranker 未设置独立地址时，以主模型地址作为凭据复用边界。获取模型列表只能读取显式 `profile_id` 对应的可见模型凭据，不带 ID 时使用用户填写的 Key；禁止按 URL 扫描其它协议档或全局凭据，即使同一个网关也不能跨账号借用。
+更新时只提交需要修改的字段。三类 Key 仅在各自地址同源（协议、主机、有效端口一致）时允许留空保留；跨源变更且存在旧 Key 时，保存、测试并更新、获取模型列表均返回 `VALIDATION`，要求显式填写新 Key。Embedding/Reranker 未设置独立地址时，以主模型地址作为凭据复用边界。获取模型列表只能读取显式 `profile_id` 对应的可见模型凭据，且仅 admin 或本人个人模型属主可发起；不带 ID 时使用用户填写的 Key；禁止按 URL 扫描其它协议档或全局凭据，即使同一个网关也不能跨账号借用。
 
 `max_output_tokens` 为 Agent 单回合模型输出上限（映射到上游 `max_tokens` / `max_output_tokens`），取值 256–131072，默认 `8192`；仅影响 `usages` 含 `agent` 的对话调用，不影响 benchmark、judge、用例生成等离线调用。
 
@@ -909,9 +926,11 @@ Embedding 与 Reranker 的 URL、模型和 Key 与主模型使用相同的“按
 
 修改或删除协议档（正在被 Agent 后端引用的协议档禁止删除，写审计）。平台内置模型始终只读，更新 / 探测更新 / 删除返回 `DENIED`，不能通过页面修改服务器配置。
 
+更新时以下 8 个必填字段显式传 `null` 返回 400 `VALIDATION`（字段中文名写入安全提示）：`name`、`protocol`、`base_url`、`model`、`usages`、`context_window`、`max_output_tokens`、`tool_call_mode`。其余可选字段保持既有清空/保留语义（如 `reasoning_template_id: null`、`anthropic_version: null`、空 `api_key` 不修改、Embedding/Reranker 辅助字段）。
+
 #### `POST /api/profiles/{id}/check`
 
-使用实际对话同一流式适配器发送 ping；复用已保存输出上限、模板及已验证默认思考档。30 秒内收到首个非空正文/思考片段或合法 stop/length 终态即确认连通并关闭流；不再发送 max_tokens=1。该检查不代替完整思考和工具能力验证，超时仅表示本次探测未通过。响应：
+使用实际对话同一流式适配器发送 ping；复用已保存输出上限、模板及已验证默认思考档。30 秒内收到首个非空正文/思考片段或合法 stop/length 终态即确认连通并关闭流；不再发送 max_tokens=1。该检查不代替完整思考和工具能力验证，超时仅表示本次探测未通过。仅 admin 或本人个人模型属主可调用：他人个人模型仍按不存在返回 404 `NOT_FOUND`，普通成员对平台模型返回 403 `DENIED`；权限校验先于读取凭据、地址校验与占用同步模型名额。探活、思考模板探测（`probe-create`/`probe-update`）与模型目录请求共用进程内同步模型名额，名额耗尽返回 429 `RATE_LIMITED`「当前 AI 请求较多，请稍后再试」。响应：
 
 ```json
 { "ok": true, "latency_ms": 120 }
@@ -921,10 +940,9 @@ Embedding 与 Reranker 的 URL、模型和 Key 与主模型使用相同的“按
 环境文件不存在、不可写、格式错误或调用时缺少对应 Key，统一返回 `VALIDATION` / `INTERNAL`，不得把文件内容
 或凭据原文返回浏览器。
 
-#### `POST /api/profiles/fetch-models` / `POST /api/profiles/models`
+#### `GET /api/profiles/{id}/models`、`POST /api/profiles/fetch-models` / `POST /api/profiles/models`
 
-按输入的 `protocol`、`base_url`、可选 `api_key` / `profile_id` 获取远程模型目录。响应
-`{ "ok":true, "models":[...], "total":N }`；每项至少含 `id`、`name`、`owned_by`，若上游声明
+`GET /api/profiles/{profile_id}/models` 按已保存协议档直接获取模型目录；`POST` 接口按输入的 `protocol`、`base_url`、可选 `api_key` / `profile_id` 获取远程模型目录。带 `profile_id` 或走 `GET /{profile_id}/models` 时仅 admin 或本人个人模型属主可调用（他人个人模型 404，普通成员对平台模型 403 `DENIED`），并共用进程内同步模型名额（耗尽 429 `RATE_LIMITED`）；不带 `profile_id` 时使用用户填写的配置与 Key。响应 `{ "ok":true, "models":[...], "total":N }`；每项至少含 `id`、`name`、`owned_by`，若上游声明
 可选请求字段则额外返回：
 
 ```json
@@ -1145,7 +1163,7 @@ H1 阶段该目录仅用于诊断与联调观测；`discover` 收窄工具视野
 
 #### `PUT /api/datasets/{id}`
 
-可改 `name`、`metric`、`folder_id`、`column_schema`。`column_schema` 为自定义列定义数组（每项 `key,name,type,required?,sort_order`），数据行扩展值保存到对应 key；已有报告不受影响，对比仍看任务快照。
+可改 `name`、`metric`、`folder_id`、`column_schema`。`column_schema` 为自定义列定义数组（每项 `key,name,type,required?,sort_order`），数据行扩展值保存到对应 key；已有报告不受影响，对比仍看任务快照。`name`、`metric`、`column_schema` 显式传 `null` 返回 400 `VALIDATION`；`folder_id: null` 仍表示移出目录，`column_schema: []` 仍表示清空扩展列。
 
 #### `DELETE /api/datasets/{id}`
 
@@ -1186,6 +1204,9 @@ H1 阶段该目录仅用于诊断与联调观测；`discover` 收窄工具视野
 #### `POST /api/datasets/{id}/upload`  multipart `file`
 
 JSONL 或 CSV UTF-8；列 `question,reference,context?`；≤50MB、≤2 万行。覆盖后 `version += 1`。上传与手工行保存共用数据集行锁；非法行可拒整文件 `VALIDATION`。已有 `active_version_id` 的数据集返回 `VALIDATION`，必须创建新的受控导入版本。
+
+- 文件读取最多到 50MB + 1 字节即拒绝（声明大小已超限时不读取请求流）；与用例 Excel 导入、KB 文档/黄金 QA 上传共用每 API 进程容量 1 的上传并发闸门，满额返回 429 `RATE_LIMITED`「当前上传较多，请稍后再试」（资源存在性与发布状态校验先于获取闸门）。
+- CSV 使用严格语法：未闭合引号、引号后非法字符、坏表头、数据列多于表头、单元格超过 131072 字符均整文件拒绝为 400 `VALIDATION`，错误文案不回显解析器原文或单元格内容；超过 20000 行在解析过程中提前拒绝。JSONL 保持 CR、CRLF、LF 换行兼容，单个非空行必须是 JSON 对象。
 
 #### 公开基准目录、独立导入与发布（V1.55）
 
@@ -1350,7 +1371,7 @@ case item 包含：`id, strategy, priority, module, submodule, feature_point, na
 
 #### `PUT /api/case-sets/{id}`
 
-更新 `name`、`folder_id`、`column_schema`。整体替换 `column_schema` 时必须在 JSON body 中同时传读取时的整数 `expected_revision`；服务端在用例集行锁内比较，成功后递增并返回新 `revision`，冲突返回 `CONCURRENCY` (409)。仅重命名或移动目录无需修订号。已确认或已废弃的用例集不可修改。
+更新 `name`、`folder_id`、`column_schema`。整体替换 `column_schema` 时必须在 JSON body 中同时传读取时的整数 `expected_revision`；服务端在用例集行锁内比较，成功后递增并返回新 `revision`，冲突返回 `CONCURRENCY` (409)。仅重命名或移动目录无需修订号。已确认或已废弃的用例集不可修改。`name` 或 `column_schema` 显式传 `null` 返回 400 `VALIDATION`（清空扩展列请传空数组）；`folder_id: null` 仍表示移出目录。
 
 #### `PUT /api/case-sets/{id}/cases`
 
@@ -1435,7 +1456,8 @@ JSON body 必须传读取时的整数 `expected_revision`，可附 `reason`。�
 - 模型不能指定用例 `id / case_set_id / mapped / pending_complete` 等服务端身份或状态；这些字段不会作为模型扩展列透传。
 - 来源正文超过 20000 字符时**只使用前 20000 字符**，并返回 `source_truncated=true`；调用方必须提示用户拆分需求，不得当作完整覆盖。
 - 新生成提示中的 `priority` 为用例分类，仅列 HX/FHX/BJ/BL/YC，不把分类当成测试策略。模型输出的 `strategy` / `priority` 别名（如 `positive`、`P0`）沿用既有归一规则，历史 ZD 解析兼容保留；仍无法识别的策略按「不符合所选配比」裁剪，并计入 `dropped.dropped_unknown_strategy`。
-- 分批生成（V2.73）：按需求小节与条数拆成每批不超过 15 条，最多 3 批并发（对比时每侧 1 路），单批超时 180 秒，整单墙钟时限 270 秒（前端等待 290 秒）。Worker `testcase` 任务使用同一份分批计划，整单时限 300 秒。无标题需求的子批次各负责一部分需求条目，按长度切出的「第 N 段」不再被当作 `module` 强加给模型。
+- 分批生成（V2.73；V2.103 调整分配）：按需求小节与条数拆成每批不超过 15 条，最多 3 批并发（对比时每侧 1 路），单批超时 180 秒，整单墙钟时限 270 秒（前端等待 290 秒）。Worker `testcase` 任务使用同一份分批计划，整单时限 300 秒。计划目标总数严格等于 `max_count`（内部封顶 80），按小节均分（余数分给靠前的小节），每节至少 1 条；小节数多于目标条数时按原顺序合并相邻小节为恰好 `max_count` 组，合并组不约束 `module`。只有 `max_count ≥ 6 × 小节数` 时每节目标才不少于 6 条。无标题需求的子批次各负责一部分需求条目，按长度切出的「第 N 段」不再被当作 `module` 强加给模型。
+- Worker 在执行页面 AI `generate`/`review` 作业或 `testcase` 任务前复查发起账号仍存在且未停用；缺失或停用以 `NOT_FOUND` 失败且不调用模型（页面作业文案「发起账号不可用，作业未执行」，用例任务文案「任务发起账号不可用，任务未执行」；用例任务发起账号行已不存在时不写失败通知）。`compare` 作业仍按其既有校验顺序与文案处理。
 - 输出预算按**每批**条数计算：`min(16384, max(8192, 2048 + 420 × 本批条数))`，15 条一批约 8.3K，不再出现 45/80 条单批顶到 16384、只够约 34 条的情况。
 - 上游终止原因 `length`（OpenAI）/ `max_tokens`（Anthropic）被识别为**截断**：该批先抬预算重试一次（剩余时间不足 30 秒时不重试）；仍截断时保留截断输出里已完整的用例对象，没有完整对象才记为该批 `BUDGET_EXCEEDED`。
 - 部分批次失败（超时、截断、上游错误）时，成功批次照常返回，`checks` 追加 `{level:"warning", code:"partial_generation"}` 说明成功批次数与失败原因。全部批次失败才整单失败，错误码按真实原因：全部超时为 `TIMEOUT`，全部截断为 `BUDGET_EXCEEDED`，配置问题为 `VALIDATION`，其余为 `UPSTREAM`（文案带各批错误码）。
@@ -1564,11 +1586,11 @@ V2.83 增量（旧请求/结果继续兼容）：
 
 #### `POST /api/case-sets/import`
 
-新建用例集并导入 Excel 的原子入口。`multipart/form-data` 字段为 `file`、`name`、可选 `folder_id`；文件格式、大小和用例数量限制与现有集导入相同。服务端先解析，再在同一事务中创建用例集、写入用例与审计；任一步失败均不留下空草稿。成功返回 HTTP 201，响应包含 `case_set_id` 以及现有导入结果字段 `ok,format,mode,imported_count,skipped_count,generated_count,checks,revision`。
+新建用例集并导入 Excel 的原子入口。`multipart/form-data` 字段为 `file`、`name`、可选 `folder_id`；文件格式、大小和用例数量限制与现有集导入相同。服务端先解析，再在同一事务中创建用例集、写入用例与审计；任一步失败均不留下空草稿。成功返回 HTTP 201，响应包含 `case_set_id` 以及现有导入结果字段 `ok,format,mode,imported_count,skipped_count,generated_count,checks,revision`。读取上限为 10MB + 1 字节（声明超限不读取请求流）；与其它上传接口共用每 API 进程容量 1 的上传并发闸门，满额返回 429 `RATE_LIMITED`「当前上传较多，请稍后再试」。
 
 #### `POST /api/case-sets/{id}/import?mode=append|replace&expected_revision=<整数>`
 
-`multipart/form-data`，字段名 `file`；query 参数 `expected_revision` 必填。服务端解析后持锁比较，冲突返回 `CONCURRENCY` (409) 且不修改用例。仅 `.xlsx` / `.xlsm`；`.xls` 返回 `VALIDATION` 提示另存。单文件 ≤10MB，有效用例 ≤2000 条。已确认或已废弃的用例集拒绝导入。
+`multipart/form-data`，字段名 `file`；query 参数 `expected_revision` 必填。服务端解析后持锁比较，冲突返回 `CONCURRENCY` (409) 且不修改用例。仅 `.xlsx` / `.xlsm`；`.xls` 返回 `VALIDATION` 提示另存。单文件 ≤10MB，有效用例 ≤2000 条。读取上限为 10MB + 1 字节（声明超限不读取请求流）；与其它上传接口共用每 API 进程容量 1 的上传并发闸门，满额返回 429 `RATE_LIMITED`「当前上传较多，请稍后再试」。已确认或已废弃的用例集拒绝导入。
 
 `mode` 缺省 `append`：追加写入，Excel「用例编号」若属于本集则更新该行，否则插入；`replace` 先清空本集全部用例再写入。
 
@@ -1628,7 +1650,7 @@ V2.82 所有字符串单元格显式保存为文字，包括以 `=` 开头的正
 
 #### `POST /api/kb/{id}/documents`  multipart `file`
 
-上传文档建索引，仅用于 `lightrag` 库；外部 Chat 库返回 `VALIDATION`。单文件 ≤20MiB；按原文件名复用共享安全解析，支持 UTF-8/GBK 文本（TXT/MD/HTML/JSON/YAML/CSV/JSONL）、DOCX、文字层 PDF、XLSX/XLSM。保留 DOCX 表格与 Excel 全部工作表；不执行宏、外部命令或 OCR，遵守共享解析器的 ZIP/XML、页数、行列及 100 万字符限制。损坏/超限/无文字层等解析失败保留原文件和 `failed` 记录，不把二进制解码结果送入模型。
+上传文档建索引，仅用于 `lightrag` 库；外部 Chat 库返回 `VALIDATION`。单文件 ≤20MiB（读取最多 20MiB + 1 字节，声明超限不读取请求流）；与数据集/用例导入、黄金 QA 上传共用每 API 进程容量 1 的上传并发闸门，满额返回 429 `RATE_LIMITED`「当前上传较多，请稍后再试」（读取、落盘与正文提取期间持有名额，送入 LightRAG 异步索引前释放）；按原文件名复用共享安全解析，支持 UTF-8/GBK 文本（TXT/MD/HTML/JSON/YAML/CSV/JSONL）、DOCX、文字层 PDF、XLSX/XLSM。保留 DOCX 表格与 Excel 全部工作表；不执行宏、外部命令或 OCR，遵守共享解析器的 ZIP/XML、页数、行列及 100 万字符限制。损坏/超限/无文字层等解析失败保留原文件和 `failed` 记录，不把二进制解码结果送入模型。
 
 后端生成 `doc_id` UUID，并以 `{kb_id}__{doc_id}__{filename}` 作为 LightRAG 文档来源标识（LightRAG 只保留 basename，故用前缀承载 ID），由引擎异步执行分块、向量化与图谱抽取。响应 `{ "doc_id", "filename", "status": "indexing" | "failed", "failure_reason": null | "安全失败说明" }`：
 
@@ -1689,7 +1711,7 @@ V2.82 所有字符串单元格显式保存为文字，包括以 `=` 开头的正
 
 `doc_id` 为实际来源文档标识；外部上下文没有标识时为 null，不根据 `chunk_id` 在浏览器猜造本地文档。`evaluation.match` 为 `none | exact | contains | ambiguous`：先精确、后包含匹配当前库问答；同一优先级存在不同参考答案/期望文档时为 ambiguous，不任意挑一条评分。匹配结果包含具体集合、版本、问题、参考与期望文档，便于人工核验，包含匹配不等于语义一致。没有有效期望文档时 hit_rate/mrr/recall 为 null，没有有效参考时 contain 为 null；未匹配或歧义时全部为 null，真实零分仍为 0。这是单次检索的参考比较，不是模型、知识库或用例的质量评级。
 
-`kind=external_chat` 不使用 `mode`，也不回退本地文档。服务端向该库绑定的 OpenAI Chat 协议档发送用户问题，60 秒超时。响应的 `answer` 为模型正文（最长 8000 字）。`items` 为上游 `message.contexts` 中的上下文，缺少数组时用 `message.context` 字符串合成一条；每条 `text` 最长 4000 字，条数不超过 `k`。`similarity` 为 null。命中仅使用上游明确提供的 `doc_id` 对照黄金 QA 的 `expected_doc_ids`；没有来源时 `doc_id=null`、`doc_name=""`，仍正常返回正文，不能把排序标识、切块 hash 或合成的 `context/c01` 当作文档。明确提供的 `source` 名称保留展示，但名称不是文档命中证据。`contain` 在参考答案出现于答案或任一上下文时为 1。未绑定协议档、协议不是 `openai_chat`、地址不是 http/https 返回 `VALIDATION`。调用失败不回显上游正文，不借用其他档凭据。
+`kind=external_chat` 不使用 `mode`，也不回退本地文档。服务端向该库绑定的 OpenAI Chat 协议档发送用户问题，默认 60 秒超时；与其它同步模型接口共用进程内并发名额（`max_inflight_model_calls`），名额耗尽返回 429 `RATE_LIMITED`「当前 AI 请求较多，请稍后再试」。响应体读取受墙钟总时限约束（慢速滴流到点返回 `TIMEOUT`），响应头/重定向阶段仍只受单次 socket 超时约束。响应的 `answer` 为模型正文（最长 8000 字）。`items` 为上游 `message.contexts` 中的上下文，缺少数组时用 `message.context` 字符串合成一条；每条 `text` 最长 4000 字，条数不超过 `k`。`similarity` 为 null。命中仅使用上游明确提供的 `doc_id` 对照黄金 QA 的 `expected_doc_ids`；没有来源时 `doc_id=null`、`doc_name=""`，仍正常返回正文，不能把排序标识、切块 hash 或合成的 `context/c01` 当作文档。明确提供的 `source` 名称保留展示，但名称不是文档命中证据。`contain` 在参考答案出现于答案或任一上下文时为 1。未绑定协议档、协议不是 `openai_chat`、地址不是 http/https 返回 `VALIDATION`。调用失败不回显上游正文，不借用其他档凭据。
 
 #### `GET /api/kb/{id}/graph?limit=200`
 
@@ -1718,11 +1740,11 @@ V2.82 所有字符串单元格显式保存为文字，包括以 `=` 开头的正
 
 #### `POST /api/kb/{id}/gold-qa/ai-generate`
 
-按当前知识库已入库文档摘录生成黄金 QA 候选，**不入库、不创建评测任务**。请求 `{ "max_count": 8 }`（1–20）。响应 `{ "items": [{ "question", "reference", "expected_doc_ids" }], "source_truncated": false }`。没有可抽取正文返回 `VALIDATION`；外部 Chat 库返回 `VALIDATION`；模型输出无法解析返回 `UPSTREAM`。确认后仍用 `POST /api/kb/{id}/gold-qa` 上传入库。单篇摘录最多 2000 字，合计最多 12000 字。
+按当前知识库已入库文档摘录生成黄金 QA 候选，**不入库、不创建评测任务**。请求 `{ "max_count": 8 }`（1–20）。响应 `{ "items": [{ "question", "reference", "expected_doc_ids" }], "source_truncated": false }`。没有可抽取正文返回 `VALIDATION`；外部 Chat 库返回 `VALIDATION`；模型输出无法解析返回 `UPSTREAM`。确认后仍用 `POST /api/kb/{id}/gold-qa` 上传入库。单篇摘录最多 2000 字，合计最多 12000 字。模型输出的 `expected_doc_ids` 若不是数组或分号分隔字符串（如数字、布尔或对象），按空列表处理，不丢弃整条候选。
 
 #### `GET /api/kb/{id}/gold-qa` / `POST /api/kb/{id}/gold-qa`
 
-黄金 QA 上传与维护。文件 ≤20MiB、有效行 ≤10,000，超过限制直接 `VALIDATION`，不静默截断；UTF-8 编码和 JSONL 语法错误明确拒绝。列 `question, reference, expected_doc_ids[]?`；覆盖上传后 `version += 1`。无 expected_doc_ids 的样本不进 Hit Rate 评估分母。AI 候选确认后才保存，同名覆盖必须明确确认；不恢复停用的 RAG 评测任务。
+黄金 QA 上传与维护。文件 ≤20MiB（读取最多 20MiB + 1 字节，声明超限不读取请求流）、有效行 ≤10,000，超过限制直接 `VALIDATION`，不静默截断；UTF-8 编码和 JSONL 语法错误明确拒绝。与数据集/用例导入、KB 文档上传共用每 API 进程容量 1 的上传并发闸门，满额返回 429 `RATE_LIMITED`「当前上传较多，请稍后再试」（读取与解析期间持有名额，解析完成后释放）。列 `question, reference, expected_doc_ids[]?`；覆盖上传后 `version += 1`。无 expected_doc_ids 的样本不进 Hit Rate 评估分母。AI 候选确认后才保存，同名覆盖必须明确确认；不恢复停用的 RAG 评测任务。
 
 ---
 
@@ -1756,7 +1778,7 @@ V2.82 所有字符串单元格显式保存为文字，包括以 `=` 开头的正
 - 会话已有非终态任务 → 400 `VALIDATION`（占槽），前端应已禁用按钮。
 - 平台 `max_running_tasks` 满 → **仍** `queued`（3.4），可附 `warning: "CONCURRENCY"` 字段（可选）。  
 - `kind=testcase` 必须提供 `case_source.file_id` 或 `case_source.text`，二者恰有其一；来源文件须属于当前成员。
-- 可选 `max_count` 为 1–80 的整数；可选 `strategy_weights` 使用 `positive/negative/boundary/equivalence/state/scenario` 六个键，各为 0–100 的整数且合计 100。确认卡和任务快照须保留所选参数，Worker 按快照生成；未传时使用 45 条及默认配比。
+- 可选 `max_count` 为 1–80 的整数；可选 `strategy_weights` 使用 `positive/negative/boundary/equivalence/state/scenario` 六个键，各为 0–100 的整数且合计 100。确认卡和任务快照须保留所选参数，Worker 按快照生成；未传时使用 45 条及默认配比。Worker 消费 `testcase` 任务前复查发起账号仍存在且未停用；缺失或停用以 `NOT_FOUND` 失败（文案「任务发起账号不可用，任务未执行」）且不调用模型，发起账号行不存在时不写失败通知。
 - 历史 benchmark、rag、stress 配置仍可在旧任务详情中只读查看，不再用于新建或重跑。
 
 #### `GET /api/tasks?status=&kind=&offset=&limit=`
@@ -1929,6 +1951,8 @@ RAG：同 kb + gold 版本。
 
 `notify` 的 URL/Token 仅 PUT 写入、GET 只给布尔或掩码。M1 可只返回 `agent_profile_id` 与并发默认；其余 M4 补齐。
 
+`GET /api/admin/settings` 还返回 `permission_tier_default`（`tier1`/`tier2`/`tier3`，全局默认权限等级）与兼容字段 `runtime`（`{ws_ping_s, ws_timeout_s, strict_session_slot}`）。其中仅旧版 `/ws/agent` 心跳读取 `runtime.ws_ping_s`；`ws_timeout_s` 与 `strict_session_slot` 无消费方，保留键与校验（`ws_ping_s`/`ws_timeout_s` 为 5–300 整数秒；设置顶层未知字段拒绝）以避免缓存旧前端 PUT 被拒。运行时治理 Tab 仅维护 `permission_tier_default`，不再读写界面已隐藏的 `runtime` 字段。
+
 #### `PUT /api/admin/settings`
 
 全员同权（部分配置字段）。白名单 / 单价 / 密钥相关变更写入审计日志。
@@ -2043,6 +2067,10 @@ X-Workspace-SSH-Password: base64(密码)
 
 在已存在父目录下新建单段文件夹（幂等）；`name` 校验同目录段规则。
 
+#### `GET /api/workspaces/{id}/files/content` / `PUT /api/workspaces/{id}/files/content` / `POST /api/workspaces/{id}/files/file`
+
+`GET /files/content?path=` 读取单文件文本与元信息；`PUT /files/content` body `{path, content}` 写回已有文件；`POST /files/file` body `{path?, name, content?}` 在指定父目录（默认根目录）新建单文件。本地工作区写回/新建在落盘前按 `content` 的 UTF-8 实际字节核验 `workspace_quota_bytes`（默认 1GiB；≤0 不限制）：覆盖写入先扣除被替换文件的旧大小，按修改后的总容量判断是否超限；超限返回 400 `VALIDATION`，文案使用可读单位（如 `工作区容量超出配额上限（上限 1024MB）`，小于 1MiB 时显示 KB 或 B）。本地写入在 workspace 行锁内复核并落盘，并发注销后不再写入；远程 SSH 工作区的写回走 SFTP，不受本地配额约束，远程新建文件返回 `VALIDATION`。本地写回/新建成功响应含 `{ok:true, workspace_id, path, name, size, updated_at}`；远程 SSH 写回响应为 `{ok:true, workspace_id, path, size}`。
+
 #### `GET /api/workspaces/{id}/files/raw?path=&download=`
 
 获取工作区内指定文件的原始二进制/流式内容。
@@ -2084,7 +2112,7 @@ X-Workspace-SSH-Password: base64(密码)
   - `path`: 目标父目录相对路径（可选，默认为空字符串即工作区根目录）。
 - 校验与行为：
   - 路径与文件名安全校验：拒相对越界（`..`、`/`、反斜杠、空文件名），只允许在合法父目录下写入；
-  - 配额核验：工作区行锁内统计现存大小，扣除被覆盖文件后加上传字节；超过配置配额（默认 1GiB）以 400 `VALIDATION` 拒绝。序列化同工作区 HTTP 上传与注销，不承诺覆盖 Agent 等其他写入通道的全局磁盘事务；
+  - 配额核验：工作区行锁内统计现存大小，扣除被覆盖文件后加上传字节；超过配置配额（默认 1GiB）以 400 `VALIDATION` 拒绝，错误文案按可读单位显示（B/KB/MB）。序列化同工作区 HTTP 上传与注销，不承诺覆盖 Agent 等其他写入通道的全局磁盘事务；本地文本写入（见上）与上传共用同一配额、行锁与文案格式；
   - 在线程池中每块最多 1MiB 复制到同目录临时文件，按实际累计字节再次检查配额，成功后原子替换；超限或复制失败清理临时文件，保留原文件。此限制针对应用复制阶段，不代表 multipart 接收阶段临时磁盘占用也受工作区配额限制；
   - 记录合规审计日志 `workspace_file_upload`。
 - 成功响应：
@@ -2224,7 +2252,7 @@ Agent Loop v2 在执行会改动工作区的工具（`write`/`edit`/`bash` 等�
 
 修改节点状态或权重（如维护下线、排空 `draining`、更新能力标签）：`{ "state", "weight", "caps" }`。
 
-运行中的 Worker 进程用环境变量 `WORKER_NODE_ID` / `WORKER_NODE_NAME` 登记或刷新自己的一行，约每 10 秒更新 `last_heartbeat_at`。执行中为 `busy` 且 `load_percent=100`，空闲为 `idle` 且 `load_percent=0`。心跳不改管理员设置的权重、能力、`draining`、`offline` 和 `restarting`。这三种状态不再领取新任务；任务选择仍是 `testcase` 队列的 `SKIP LOCKED`，不按权重或策略挑节点。超过 30 秒没有心跳的 `idle` / `busy` 仍按离线展示。预览种子不再插入演示节点。
+运行中的 Worker 进程用环境变量 `WORKER_NODE_ID` / `WORKER_NODE_NAME` 登记或刷新自己的一行，约每 10 秒更新 `last_heartbeat_at`。执行中为 `busy` 且 `load_percent=100`，空闲为 `idle` 且 `load_percent=0`。心跳不改管理员设置的权重、能力、`draining`、`offline` 和 `restarting`。这三种状态不再领取新任务；任务选择仍是 `testcase` 队列的 `SKIP LOCKED`，不按权重或策略挑节点。超过 30 秒没有心跳的 `idle` / `busy` 仍按离线展示。预览种子不再插入演示节点；V2.103 起仅 `development`/`dev`/`local`/`test`/`testing` 环境启动时播种预览数据，`production`/`prod`/`staging`/空值/未知环境不播种，任何环境只清理仍保持原名的旧演示 Worker 节点。
 
 `heartbeat_alive` 基于最近一次上报独立计算（约 10 秒上报、超过 30 秒为超时）。`governance_state` 为实际登记的维护、排空或待重启状态，普通领取模式为 null；维护中的进程仍可能有心跳。仅在心跳有效且关联当前 running 的 testcase 任务时，才返回 `current_task_id` 与短摘要。页面 AI 作业和导入不得借此公开私有 ID；`load_percent` 为兼容字段，只表示忙闲信号，不是 CPU 指标。
 
@@ -2268,6 +2296,8 @@ Agent Loop v2 在执行会改动工作区的工具（`write`/`edit`/`bash` 等�
    - 重连：必须带 `session_id` + `last_event_id`，服务端从 `ws_events` **补发** `event_id > last_event_id` 的事件。  
 3. 关闭码：短票非法/过期 **4401**；会话不存在、已软删除或当前成员无权访问 **4404**；正常断开 **1000**。前端 4401 重新领票，4404 停止重连旧会话并回到会话列表。
 4. **禁止** `?token=` 长期 JWT。
+5. 握手时记录成员 `auth_version`；之后每条消息解析前都用独立短会话复核成员 id、`disabled` 与 `auth_version`。成员不存在/已停用/版本变化时关闭 **4401**（reason「成员不可用」）；复核查询异常时关闭 **1011**（reason「成员状态复核失败」，日志只记异常类型），不向浏览器返回异常原文。不新增错误码。
+6. 改密、重置密码或停用成员会递增 `auth_version`，并立即关闭该成员当前 API 进程内的旧版 `/ws/agent` 长连接（4401「成员不可用」）；位于其他 API 进程的旧连接待其所在进程下次消息复核时关闭。
 
 心跳：30s；传输层 ping/pong。应用层服务端可发 JSON `pong`。前端不发 JSON `ping`。
 
@@ -2343,12 +2373,12 @@ V1.67（H3）起，`engine="agent"` 分支经 `discover` 按 Worker 白名单（
 | `read` | `path`；`offset?`/`next_offset?`、`limit?≤2000` | `read.path/total_lines/start_line/end_line/next_offset/preview` | 仅会话工作区相对路径；≤20MB；模型正文≤600,000 字符；浏览器预览≤`TOOL_PREVIEW_MAX_CHARS`（默认与窗口对齐） | 仅 `TIMEOUT` 可修复重试；路径/分页错误提示相对路径或 `next_offset` |
 | `read_image` | `file_path` | `read_image.path/media_type/size_bytes/width/height` | 仅会话工作区相对路径；仅 PNG/JPEG/GIF/WebP，≤4MB；图片二进制仅作为**当前回合**模型 tool-result 图文块，持久事件、恢复快照与 ToolCard 均只保存元数据摘要 | 不自动重试；格式、大小或路径无效时改用受支持图片或正确相对路径 |
 | `glob` | `pattern`；`path?` | `glob.query/count/truncated/preview` | 仅工作区普通文件；不含 `/` 的 pattern 匹配任意层级文件名；排除 `.git/.hg/.svn`、`node_modules`、`__pycache__` 与符号链接；最多 500 条 | 不自动重试；缩小 `path` 或使用更具体 `pattern` |
-| `grep` | `pattern`；`path?`、`include?` | `grep.query/count/truncated/preview` | 仅工作区普通文本文件；Python 正则，返回 `path:line:text`；跳过二进制、版本库、依赖缓存与符号链接；最多 500 条或 60,000 字符 | 不自动重试；缩小 `path`/`include`/正则范围 |
+| `grep` | `pattern`；`path?`、`include?` | `grep.query/count/truncated/preview` | 在独立只读子进程执行（`-I -B`、最小环境、参数经 stdin JSON），总时限 15 秒，超时返回 `TIMEOUT`「grep 搜索超时，请缩小范围或简化正则」；仅工作区普通文本文件；Python 正则，返回 `path:line:text`；跳过含 NUL 的二进制文件、版本库、依赖缓存与符号链接；超过 10MB 的文件跳过并置 `truncated=true`；超长行仅匹配前 65536 字符并置 `truncated=true`；最多 500 条或 60,000 字符；非法正则为 `VALIDATION` | 不自动重试；缩小 `path`/`include`/正则范围；超时后缩小范围或简化正则 |
 | `write` | `path`、`content` | `write.path/bytes_written/lines_written/preview` | 仅会话工作区；≤2MB；排他新建 + fsync，绝不覆盖已有文件 | 不自动重试；文件存在时改用新路径或先 `read` 后 `edit` |
 | `edit` | `path`、`old`、`new` | `edit.path/replacements=1/old_length/new_length` | 仅会话工作区；原子替换；`old` 必须匹配 | 不自动重跑；不匹配时返回邻近行脱敏建议，先 `read` 再调整 |
 | `bash` | `command` | `bash.exit_code/preview/preview_truncated` | 独立 Runner 的一次性 bwrap（档位只声明文件效果）：read-only 档 scope 只读 bind，写入被内核拒（EROFS）→ `tool_result` 错误码 `DENIED` 且自动产生 `reason="escalation"` 升档卡（V1.77/F5，approve 后同一命令以 workspace-write 重放恰好一次；`agent_escalation_approval_enabled` 默认关）；workspace-write 档 scope 可写。无网络、唯一可写工作区、CPU/内存/进程/墙钟限制恒开启 | 仅 `TIMEOUT` 表示可缩小范围后再试；`DENIED` 且升档被拒 → 失败观察；沙箱不可用与档位拒绝绝不降级或自动重跑 |
-| `web_search` | `query`；`limit?≤10` | `search.query/results` | 仅服务端配置搜索服务；Key 不入事件/日志 | `TIMEOUT`/`UPSTREAM` 可调整关键词后重试一次 |
-| `web_fetch` | `url`；`format?=markdown\|text` | `web.url/title/format/preview/preview_truncated/preview_limit_chars` | 仅公开 HTTP(S)；每次 DNS 与重定向都做 SSRF 校验；禁止凭据、内网、回环和保留地址；模型正文≤60,000 字符；浏览器预览≤`TOOL_PREVIEW_MAX_CHARS`（默认 600,000，与 `read` 对齐——卡片所见即模型真实读取内容）；正文提取：Firecrawl（已配置时）→ trafilatura → 内置 `_TextExtractor` 降级链 | 仅 `TIMEOUT`/`UPSTREAM` 可重试；SSRF/非法 URL 不重试 |
+| `web_search` | `query`；`limit?≤10` | `search.query/results` | 仅服务端配置搜索服务；Key 不入事件/日志；Firecrawl 响应体读取受墙钟总时限约束（工具默认 20 秒，超时 `TIMEOUT`），响应头/重定向阶段仍只受单次 socket 超时约束 | `TIMEOUT`/`UPSTREAM` 可调整关键词后重试一次 |
+| `web_fetch` | `url`；`format?=markdown\|text` | `web.url/title/format/preview/preview_truncated/preview_limit_chars` | 仅公开 HTTP(S)；每次 DNS 与重定向都做 SSRF 校验；禁止凭据、内网、回环和保留地址；模型正文≤60,000 字符；浏览器预览≤`TOOL_PREVIEW_MAX_CHARS`（默认 600,000，与 `read` 对齐——卡片所见即模型真实读取内容）；正文提取：Firecrawl（已配置时）→ trafilatura → 内置 `_TextExtractor` 降级链；直接抓取与 Firecrawl 的响应体读取共用墙钟总时限（工具默认 20 秒，慢速滴流超时 `TIMEOUT`），响应头/重定向阶段仍只受单次 socket 超时约束 | 仅 `TIMEOUT`/`UPSTREAM` 可重试；SSRF/非法 URL 不重试 |
 | `task` | `goal`、`steps[]` | `task.goal/steps[]` | 仅内存清单，不写库、不入队、不绕过确认卡 | 补齐目标/有限步骤后重试 |
 
 `task.create/status/cancel` 仍是 MCP 长任务桥：会话/用户/任务归属由平台注入，`task.create` 受活动任务占槽和“先评后压”门禁，且只入队/查询/取消，绝不在对话回合等待 Worker 终态。
@@ -2493,6 +2523,8 @@ legacy 会话 ID，缺失 ID 必须关闭 4400，不能隐式创建会话。
 沿用登录 Cookie 换取的单次短票，校验类型、jti、有效期、用户禁用状态与 auth_version；
 失败关闭 4401。会话不可见/删除关闭 4404。不接受客户端 actor、凭据、沙箱路径。
 
+V2.103 连接存续期认证：握手时记录成员 `auth_version`，之后的 `authorize`、`attach`、`snapshot`、`execute_command` 以及发送、轮询路径都携带并比较该版本。成员被停用、删除或 `auth_version` 变化后，命令实时授权失败并返回 `command.rejected`（`code=UNAUTHORIZED`，沿用既有权限拒绝文案，不回显内部异常）；读流、发送或运行任务因此失败时按既有路径关闭连接为 1011（会话不可见仍为 4404）。未携带 `auth_version` 的内部调用保持旧兼容。
+
 ### 4A.1 上行与协商
 
 连接返回 `hello`、`capabilities`；客户端首个会话操作为 `subscribe`，以
@@ -2534,10 +2566,12 @@ turn.cancel 只请求指定 Agent 回合停止，最终以 turn.end 确认为准
 `assistant/attempt_start` 增补可选 `history_selection`（algorithm、indices、
 message_count、input_fingerprint）及 `fingerprint_algorithm="dsh-json-v1"`。
 indices 为对 `history_upto_seq` 所界定的派生消息列表的零基有序选择，不是事实 seq。
-旧事实可省略新增字段；传输版本仍为 2，stream 目录保持 v2.1。
+旧事实可省略新增字段；传输版本仍为 2，当时 stream 目录保持 v2.1（当前为 `agent-loop-stream.v2.3`，见 §4A.5）。
 上述追踪字段仅供已授权 trace；普通 assistant.start 继续只公开 header/history 引用。
 runtime/command 的 trace 仅投影 fingerprint、接受结果身份和关联字段；原始 request、
 请求凭据、header、opaque 状态与未登记扩展不得透传。事实目录 schema 本身不含凭据。
+
+V2.103 `approval.requested` 字段登记：`data` 在既有 `interaction_id/nonce/name/expires_at` 基础上，可选增加 `permission_tier`（权限档位，如 `tier1`/`tier2`/`tier3`）、`risk_level`（工具定义级风险 `read/modify/network/code/long`，不表示具体命令一定破坏性）与 `display`。带 `args` 的审批事实按工具字段白名单重新生成安全 `display`（ToolDisplay v1：`version/title/registry_name/wire_name/format/truncated/target/arguments_preview/unavailable_reason` 等，预览最多 12000 字符，不含原始参数全文或密钥）；无 `args` 的旧/手工事实不生成 `display`，历史已持久化审批事实不回填。`approval.requested` 属受限交互类型，`interactions` 未授权时仍只发送 `data:{restricted:true}`。stream schema 保持 `agent-loop-stream.v2.3`，不升版本。
 
 统一信封为 `{protocol_version:2,type,durability,session_id?,ts,correlation,data}`。
 persistent 必须有 session_id 与正整数 cursor；transient/control 禁止 cursor。
@@ -2562,8 +2596,7 @@ assistant.message 的工具列表只投影调用身份和名称，不携带 args
 错误只发送平台标准错误码与固定安全摘要；未知异常不得外发原文、SQL 或 traceback。
 system、protocol_state、provider_options、密钥、请求头和原始上下文不进入普通语义或 trace 帧。
 
-每连接发送前重查 ACL；无权看交互的 persistent 帧以相同 cursor 的
-`data:{restricted:true}` 占位；reasoning 字段/增量需独立授权。
+每连接发送前重查 ACL；普通语义帧与流式增量可复用短时 ACL（1 秒），`RESTRICTED_TYPES`（`approval`/`question`/`task_confirmation` 的 `requested`/`resolved`）与 `resync.required` 帧发送前实时 `authorize`、不复用缓存；`trace.*` 保持逐帧实时授权，轮询读流时普通订阅复用短时 ACL、trace 订阅每轮实时授权。无权看交互的 persistent 帧以相同 cursor 的 `data:{restricted:true}` 占位；reasoning 字段/增量需独立授权。
 trace 需显式订阅和 trace ACL，即使控制者也不自动拥有；发送事实的独立诊断副本，
 保留脱敏后的参数形状与 schema/producer/correlation，通用递归凭据脱敏叠加事件敏感路径，
 继续剔除 system/protocol_state/raw/header/原始历史/异常原文/nonce；不等于开放内部请求正文。
@@ -2598,6 +2631,7 @@ send 超时同样关闭 4408。Runtime 的事实提交不等待网络。
   - 传输边界：模型配置管理走 REST，浏览器回合走 `/ws/agent/v2`；平台到模型根据协议档使用 HTTP(S) POST + SSE（Anthropic `/v1/messages`、OpenAI Chat `/chat/completions` 等），不将浏览器 WS 地址作为模型接口。思考强度随 `turn.submit` 冻结，经同一 resolver 转成 SDK 请求体。
 - `attachments{upload_suffixes,inline_suffixes,image_suffixes,max_bytes,max_image_bytes,content_required}`：上传、模型内联和图片能力分开；模型实际是否支持视觉仍以供应商为准。附件正文不能为空；音频和旧 Office 仅元信息。历史附件按 `file_id` 使用已有 `/api/files/{id}` 和 `/content` 授权接口，不公开磁盘路径。
 - `tool.call/result.data.display` 为 ToolDisplay v1：`version,title,registry_name,wire_name,arguments_preview,result_preview,target,format,truncated,unavailable_reason`，预览最多 12000 字符。参数按工具字段白名单生成，失败仅公开错误码；未知工具有明确缺失说明，不开放任意内部结果。V1.94 仅对原生 `task` 追加可选 `task:{goal:string,steps:[{title:string,status:"pending"|"in_progress"|"completed"}]}`；前端抽屉只消费该结构化投影，不能从预览文本猜测或关联 Worker `task_id`。
+- V2.103 `approval.requested.data` 可选携带 `permission_tier`、`risk_level` 与结构化 `display`（ToolDisplay v1，含 `target/arguments_preview/truncated/unavailable_reason` 等）。审批抽屉展示权限档位、风险等级、目标与安全参数预览，超长时提示截断，`unavailable_reason` 说明无展示字段；旧形状或非对象 `display` 回退原始 JSON，不因缺字段报错。`risk_level` 仅表示工具定义级风险，不据此推断具体命令是否破坏性；无 `args` 的旧/手工事实不生成 `display`。
 - `assistant.start.data.request_summary` 提供实际 `model,provider,protocol,profile_id,profile_version,reasoning_effort,max_tokens,input_fingerprint,tools[{name,description,parameters}],context_meter`。其中 `parameters` 是本次真实发送给模型的受限 JSON Schema 根对象，`description` 是注册工具描述；前端轨迹的 Schema 页直接消费此快照，旧事实中的 `parameters_schema` 仅作只读兼容。context_meter 为实际请求的同源序列化估算，字段 `basis,estimated,profile_version,input_fingerprint,history_upto_seq,capacity,input_tokens,reserved_output_tokens,breakdown`；`basis="serialized_request.v2"` 时 `breakdown` 为 `system_prompt,conversation_messages,tools,mcp,skill,memory_files` 的非负整数映射，六项严格合计 `input_tokens`。Skill/记忆文件未实际注入时必须为 `0`；旧事实缺统计时为 null，不显示为 0。
 - `assistant.message.data.reasoning_preview` 为持久思考正文，仅 reasoning ACL 允许时发送。禁止出现在普通 trace 或撤权后的快照里。可选 `usage` 仅保留上游归一化 token 字段；可选 `latency_ms` 是该模型流的真实毫秒耗时，不含工具执行。缺字段表示上游未返回，前端不得补造。`question.resolved` 增 `outcome,answers`（仍受 interactions ACL）。
 - 恢复快照增加有序 `timeline`（完整语义信封，受逐帧 ACL）；与 H 和当前用户权限在同一行锁事务读取。旧分组投影保留，记录增 `first_cursor`，新 reader 以 timeline 为权威，禁止重复追加 messages。
@@ -2608,19 +2642,20 @@ send 超时同样关闭 4408。Runtime 的事实提交不等待网络。
 
 路由从 `app.state.loop_service` 获取 `app.agent.loop_service.LoopService`。
 主服务 main.py 已接入 LoopService 生命周期。缺服务关闭 1013，不启用内存回退实现。
-WS 类型定义在 `routers/ws_v2.py`：`WsAccess(write,trace,reasoning,interactions)`、
+WS 类型定义在 `routers/ws_v2.py`：`WsPrincipal(actor_id,auth_version)`、
+`WsAccess(write,trace,reasoning,interactions)`、
 `StreamSnapshot(cursor,earliest_cursor=1,state={})`、`Command`、
 `CommandReceipt(data,correlation={})`。下列方法均 async：
 
 | 方法 | 返回/责任 |
 | :--- | :--- |
-| authenticate(ticket:str) | str，复用旧短票消费及用户校验，返回服务端 actor ID |
-| authorize(actor_id,session_id) | WsAccess；复用 session ACL，验证引擎版本；权限变化实时读取 |
-| attach(actor_id,session_id,connection_id,on_transient) | 注册 Callable[[dict],None]；仅在取得已释放 writer lock 时结算硬重启遗留回合，绝不转移存活控制权 |
-| snapshot(actor_id,session_id) | StreamSnapshot；state 经授权，与 cursor 同一数据库快照 |
+| authenticate(ticket:str) | WsPrincipal(actor_id, auth_version)；复用旧短票消费及用户校验，返回服务端 actor ID 与握手认证版本 |
+| authorize(actor_id,session_id,*,auth_version=None) | WsAccess；复用 session ACL，验证引擎版本；提供 auth_version 时同时比较成员当前认证版本，不一致或停用/删除抛 UNAUTHORIZED「成员不可用」；权限变化实时读取 |
+| attach(actor_id,session_id,connection_id,on_transient,*,auth_version=None) | 注册 Callable[[dict],None]；先按 authorize 复验；仅在取得已释放 writer lock 时结算硬重启遗留回合，绝不转移存活控制权 |
+| snapshot(actor_id,session_id,*,auth_version=None) | StreamSnapshot；先按 authorize 复验；state 经授权，与 cursor 同一数据库快照 |
 | read_stream(session_id,after_cursor,limit) | list[dict]，完整 persistent 信封、按已提交 cursor 升序 |
 | read_trace(session_id,after_seq,limit) | list[dict]，规范事实、按 seq 升序 |
-| execute_command(actor_id,connection_id,command) | CommandReceipt；行锁事务幂等接受、校验控制权/交互、调用 Runtime 快速 start_turn/cancel；不 wait 整轮 |
+| execute_command(actor_id,connection_id,command,*,auth_version=None) | CommandReceipt；先按 authorize 复验；行锁事务幂等接受、校验控制权/交互、调用 Runtime 快速 start_turn/cancel；不 wait 整轮 |
 | detach(actor_id,session_id,connection_id) | 幂等注销瞬态订阅；仅 owner connection 请求 Runtime.cancel |
 
 `app.agent.events.project_fact(fact)` 返回除 cursor 外完整 persistent 信封列表（含稳定 projection_kind）；稳定 projection_kind 与源事实 ID 联合去重。
@@ -2753,7 +2788,7 @@ JSON Schema 冻结点：短工具 M1 W4；音频工具输入以本节为准，�
 ## 10. 前端实现约束（对应设计规范）
 
 1. `frontend/src/api/http.ts` 只封装本文 §3 路径；`ws.ts` 只封装 §4。  
-2. `schemas/confirmCard.ts` 与 §5 同一份类型与默认值，供 ConfirmCard 与 `/datasets` `/kb` 抽屉。  
+2. 确认卡 / TaskSpec 默认值仅由 `backend/api/app/agent/defaults.py` 维护，语义对齐 §5；前端直接按服务端下发的 confirm / TaskSpec 渲染，不再另存 `schemas/confirmCard.ts` 副本，也不得在组件中另备第二套默认值。
 3. 错误码文案用 §1.3，不硬编码第二套。  
 4. 不发明本文没有的 query 参数来「先用着」。缺字段提 PR 改本文。  
 5. ContextMeter 只读 `GET .../messages` 的 `context_meter`；自定义斜杠只打 `/api/slash-commands`，禁止 localStorage / admin settings 冒充。
@@ -5185,7 +5220,8 @@ diff 响应：
 - 只能读取和标记自己的通知；他人通知返回 `NOT_FOUND`；
 - `unread=true` 只返回未读；默认按创建时间倒序；
 - 同一用户同一 `dedupe_key` 只保留一条，重复写入跳过；
-- 通知类型当前为 `task_ready` / `task_failed` / `review_requested` / `review_approved` / `review_changes`；
+- 通知类型当前为 `task_ready` / `task_failed` / `review_requested` / `review_closed` / `review_approved` / `review_changes`；
+- 待评审通知 `review_requested` 在评审请求因用例正文/列定义变更而失效、被撤回，或集合进入废弃/否决/软删/任务取消等终态时改为 `review_closed`（标题「评审请求已关闭」、`link` 清空，保留原 `read_at`）；重复处理不新增通知；
 - 通知正文不包含密钥、上游原文或完整提示词；通知不代表任务最终状态；
 - 当前无外发渠道（邮件/Webhook/企业微信），后续批次再开放。
 
@@ -5682,3 +5718,18 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - `deploy/{deploy.sh,drain-agents.sh,auto-deploy-watch.sh,classify_changes.py}`、预览/部署测试：回滚兼容旧提交的 `DEPLOY_COMMIT` + `DEPLOY_SCRIPT_RELOADED` 与 `DEPLOY_CURRENT_HEAD` 重载保护；compose 查询失败 fail-closed、暂停服务保留不误判；nginx 绑定配置变更重建；GHCR 清理带 tag 前缀；真实 Dockerfile 触发部署门禁。
 - `frontend/package.json`、`package-lock.json`、`eslint.config.js`、`scripts/check-bundle.mjs`、`.github/workflows/ci.yml`：Vue/DOMPurify 安全补丁；生产产物泄露检查。
 - API、Worker、LightRAG、media MCP、Deploy 与前端单测/浏览器回归覆盖上述分支；无新增 REST/WS 路径、字段或数据库迁移。
+
+## V2.103 创始人审计修复批次（2026-12-16）
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/upload_guard.py`、`backend/api/app/routers/{datasets,cases,kb}.py`：进程内上传并发闸门（容量 1，满额 429 `RATE_LIMITED`）、读取上限 + 1 字节的有界读取；数据集 CSV 严格语法、行数超限提前拒绝、JSONL 通用换行；必填字段显式 `null` 返回 400；KB 外部试问接入同步模型名额；黄金 QA AI 候选对非数组 `expected_doc_ids` 容错。
+- `backend/api/app/{profile_access.py,llm_client.py}`、`backend/api/app/routers/{profiles,users,auth}.py`、`backend/api/app/session_connections.py`：协议档探活/模型目录权限收紧与同步名额共享；协议档必填字段 `null` 校验；成员目录对非管理员裁剪邮箱与最近登录字段；停用、重置密码、改密递增 `auth_version` 并关闭当前进程内旧协议长连接。
+- `backend/api/app/{workspace_service.py,routers/user_workspaces.py}`：工作区文本写入与新建在 workspace 行锁内按 UTF-8 字节核验配额，覆盖写入扣除旧大小，配额文案改为可读单位并同步上传接口；加锁复读刷新 `deleted_at`。
+- `backend/api/app/{seed.py,main.py,errors.py}`：预览种子仅开发/测试环境播种、任意环境清理原名演示 Worker 节点；数据库异常日志脱敏与安全中间件（供审核日志与 500 响应不再外泄 SQL 参数）。
+- `backend/shared/case_review_terminal.py`、`backend/api/app/{case_review_service.py,routers/case_reviews.py}`：正文/列定义编辑失效待审与撤回待审时同步把原待评审通知改为 `review_closed`、清空 `link`、保留 `read_at`。
+- `backend/api/app/agent/{events.py,loop_service.py,ws_connection.py}`、`backend/api/app/routers/ws_v2.py`、`frontend/src/components/agent/loop/InteractionDrawer.vue`：`approval.requested` 增 `permission_tier`/`risk_level`/安全 `display`；受限交互帧与 `resync.required` 发送前实时授权；WS v2 握手 `auth_version` 存续期比较；旧 `/ws/agent` 每条消息复核成员状态与认证版本；审批抽屉消费结构化展示投影并兼容旧形状。
+- `backend/shared/casegen.py`、`backend/worker/app/{case_ai.py,testcase.py}`：分批计划目标严格等于 `max_count`、小节多于条数时按序合并为恰好 `max_count` 组且不约束 `module`；Worker 消费页面 AI `generate`/`review` 与 `testcase` 任务前复查发起账号，缺失或停用返回 `NOT_FOUND` 且不调用模型；`testcase` 生成期间固化协议档快照并避免缺失用户时写通知导致终态回滚。
+- `backend/shared/safe_http.py`、`backend/api/app/external_chat.py`、`backend/api/app/harness/execution/{dispatch.py,dispatch_web.py,grep_worker.py}`、`backend/api/app/harness/execution/tool_groups/file_tools.py`：外部 Chat 与 `web_fetch`/Firecrawl 响应体读取增加墙钟总时限；`grep` 独立只读子进程、15 秒总时限、10MB 文件上限与 65536 字符行前缀，并同步工具描述。
+- `frontend/src/api/http.ts`（非 API 契约）：同步模型调用等待 260 秒、协议档探活与模型目录 45 秒；无响应超时转为中文 `TIMEOUT` 提示。
+- 本批无新增 REST/WS 路径、事件 kind、关闭码或数据库迁移；stream schema 保持 `agent-loop-stream.v2.3`。

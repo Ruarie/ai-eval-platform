@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { getErrorFields, getErrorMessage, getErrorStatus } from '../src/utils/error.ts'
+import { getErrorFields, getErrorMessage, getErrorStatus, isRequestTimeoutError } from '../src/utils/error.ts'
 
 test('getErrorMessage：Error、字符串与带 message 的对象都能取到文案', () => {
   assert.equal(getErrorMessage(new Error('保存失败：名称重复')), '保存失败：名称重复')
@@ -26,4 +26,20 @@ test('getErrorStatus / getErrorFields：只认正确形状，其余返回 undefi
   assert.equal(getErrorStatus(null), undefined)
   assert.equal(getErrorFields({ fields: 'oops' }), undefined)
   assert.equal(getErrorFields(undefined), undefined)
+})
+
+test('isRequestTimeoutError：只把真正的请求超时判为超时，主动取消与普通异常不算', () => {
+  // 超时：ETIMEDOUT，或 axios 的 ECONNABORTED 且带超时文案（大小写不敏感）。
+  assert.equal(isRequestTimeoutError({ code: 'ETIMEDOUT', message: 'connect ETIMEDOUT' }), true)
+  assert.equal(isRequestTimeoutError({ code: 'ECONNABORTED', message: 'timeout of 50ms exceeded' }), true)
+  assert.equal(isRequestTimeoutError({ code: 'ECONNABORTED', message: 'Timeout of 30000ms exceeded' }), true)
+  // 非超时：主动取消、路由中止、空值与普通错误。
+  assert.equal(isRequestTimeoutError({ code: 'ECONNABORTED', message: 'Request aborted' }), false)
+  assert.equal(isRequestTimeoutError({ code: 'ERR_CANCELED', message: 'canceled' }), false)
+  assert.equal(isRequestTimeoutError({ code: 'ECONNABORTED' }), false)
+  assert.equal(isRequestTimeoutError({ code: 'ECONNABORTED', message: 'socket hang up' }), false)
+  assert.equal(isRequestTimeoutError(new Error('timeout of 50ms exceeded')), false)
+  assert.equal(isRequestTimeoutError(null), false)
+  assert.equal(isRequestTimeoutError(undefined), false)
+  assert.equal(isRequestTimeoutError('timeout'), false)
 })

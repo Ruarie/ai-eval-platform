@@ -8,8 +8,14 @@ const routeParams: Record<string, Record<string, RegExp>> = {
   '/cases': { set_id: /^[A-Za-z0-9_-]{1,128}$/, task_id: /^[A-Za-z0-9_-]{1,128}$/,
     record_task_id: /^[A-Za-z0-9_-]{1,128}$/, view: /^records$/, history: /^1$/, generate: /^1$/ },
   '/model-compare': { job_id: /^[A-Za-z0-9_-]{1,128}$/, view: /^history$/ },
-  '/agent': {}, '/case-quality': {}, '/notifications': {}, '/case-assets': {},
-  '/usage': {}, '/dispatch': {}, '/datasets': {}, '/kb': {}, '/workspaces': {},
+  // /agent?session_id= 来自用量中心与全局搜索；/kb?kb_id= 来自全局搜索；
+  // /tasks?id= 与 /tasks?task_id= 来自旧书签与历史失败通知，路由守卫会转成生成记录深链。
+  '/agent': { session_id: /^[A-Za-z0-9_-]{1,128}$/ },
+  '/tasks': { id: /^[A-Za-z0-9_-]{1,128}$/, task_id: /^[A-Za-z0-9_-]{1,128}$/ },
+  '/case-quality': {}, '/notifications': {}, '/case-assets': {},
+  '/usage': {}, '/dispatch': {}, '/datasets': {},
+  '/kb': { kb_id: /^[A-Za-z0-9_-]{1,128}$/ },
+  '/workspaces': {},
   '/memories': {}, '/my-models': {}, '/reports': reportParams,
   '/mcp': {}, '/admin': {}, '/admin/audit': {}, '/admin/users': {},
   '/admin/profiles': { tab: /^[a-z0-9_-]{1,32}$/ },

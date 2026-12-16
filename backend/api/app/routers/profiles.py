@@ -3,6 +3,7 @@
 import ipaddress
 import logging
 import socket
+from contextlib import AbstractContextManager
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Query
@@ -32,6 +33,7 @@ from ..profile_access import (
     PLATFORM,
     assert_create_scope,
     can_manage_profile,
+    require_checkable_profile,
     require_manageable_profile,
     require_visible_profile,
     visible_profiles_query,
@@ -64,6 +66,31 @@ logger = logging.getLogger("ai-eval.profiles")
 
 # 页面探活会触发一次真实模型推理，必须与协议调用共用 30 秒上限，避免冷启动被误判为不可用。
 PROFILE_CHECK_TIMEOUT_S = DEFAULT_TIMEOUT_S
+
+# 更新协议档时禁止显式传 null 的必填字段及其中文名称；可选字段（如清空
+# reasoning_template_id、anthropic_version 或空 api_key）保持原有语义。
+_REQUIRED_PROFILE_FIELD_LABELS: dict[str, str] = {
+    "name": "名称",
+    "protocol": "协议类型",
+    "base_url": "服务地址",
+    "model": "模型 ID",
+    "usages": "用途",
+    "context_window": "上下文窗口",
+    "max_output_tokens": "输出上限",
+    "tool_call_mode": "工具调用模式",
+}
+
+
+def _model_call_slot() -> AbstractContextManager[None]:
+    """返回同步模型调用并发名额上下文，函数内延迟导入避免循环依赖。
+
+    ``llm_client`` 顶层反向导入本模块的 ``_profile_connection``，若在模块顶层
+    导入会形成循环；探活、模板探测与模型目录请求都属于同步等待上游的调用，
+    统一接入既有闸门，名额耗尽时抛出 429 ``RATE_LIMITED``。
+    """
+    from ..llm_client import sync_model_slot
+
+    return sync_model_slot()
 
 
 def _reuse_api_key(current_url: str | None, next_url: str | None, current_key: str | None,
@@ -404,7 +431,9 @@ def _probe_model_config(
         reasoning_template_id=template.id,
     )
     try:
-        return probe_reasoning_template(config, check_tools="agent" in body.usages)
+        # 仅包裹真实出站探测，参数校验与占槽失败都不伪装成模板配置错误。
+        with _model_call_slot():
+            return probe_reasoning_template(config, check_tools="agent" in body.usages)
     except LlmRequestError as exc:
         raise AppError(ErrorCode.VALIDATION, "模型思考模板配置无效") from exc
 
@@ -607,6 +636,12 @@ def _update_profile(
     """更新协议档并安全刷新环境文件中的 URL、模型 ID、API Key。"""
     profile = require_manageable_profile(db, profile_id, user)
     values = body.model_dump(exclude_unset=True)
+    # 必填字段显式传 null 会在落库时触发 NOT NULL IntegrityError（500），必须在
+    # 读取连接、校验地址或写环境文件之前统一按 VALIDATION（400）拒绝；只拦截
+    # 明确列出的必填字段，保留清空可选/辅助字段的既有语义。
+    for field in _REQUIRED_PROFILE_FIELD_LABELS:
+        if field in values and values[field] is None:
+            raise AppError(ErrorCode.VALIDATION, f"协议档字段 {_REQUIRED_PROFILE_FIELD_LABELS[field]} 不能为 null")
     # 归属创建后不可变：改档不能把个人模型抬成平台模型（或反向降级）。
     values.pop("visibility", None)
     api_key = values.pop("api_key", None)
@@ -811,7 +846,8 @@ def get_profile_models(
     user: User = Depends(get_current_user),
 ):
     """根据已有协议档 ID 直接获取该目标端点可用模型列表。"""
-    profile = require_visible_profile(db, profile_id, user)
+    # 权限必须先于读取环境文件、读取凭据与任何出站请求。
+    profile = require_checkable_profile(db, profile_id, user)
     if read_profile_env(profile.id).full_url:
         raise AppError(ErrorCode.VALIDATION, "完整 URL 模式请手动填写模型标识")
     env_base_url, _model, env_api_key = _profile_connection(
@@ -827,13 +863,14 @@ def get_profile_models(
         """重定向目标沿用初始端点同一套 SSRF 与格式校验。"""
         _validate_profile_url(target, profile.protocol, False)
 
-    models = fetch_remote_models(
-        protocol=profile.protocol,
-        base_url=base_url,
-        api_key=api_key,
-        anthropic_version=profile.anthropic_version,
-        validate_url=validate_target,
-    )
+    with _model_call_slot():
+        models = fetch_remote_models(
+            protocol=profile.protocol,
+            base_url=base_url,
+            api_key=api_key,
+            anthropic_version=profile.anthropic_version,
+            validate_url=validate_target,
+        )
     return {"ok": True, "models": models, "total": len(models)}
 
 
@@ -853,7 +890,8 @@ def fetch_models(
     anthropic_version = body.anthropic_version
 
     if body.profile_id:
-        profile = require_visible_profile(db, body.profile_id, user)
+        # 使用已保存协议的凭据拉目录同样受限：仅管理端或本人个人模型可发起。
+        profile = require_checkable_profile(db, body.profile_id, user)
         if body.full_url is None and read_profile_env(profile.id).full_url:
             raise AppError(ErrorCode.VALIDATION, "完整 URL 模式请手动填写模型标识")
         protocol = profile.protocol
@@ -875,13 +913,14 @@ def fetch_models(
         """重定向目标沿用初始端点同一套 SSRF 与格式校验。"""
         _validate_profile_url(target, protocol, False)
 
-    models = fetch_remote_models(
-        protocol=protocol,
-        base_url=base_url,
-        api_key=api_key,
-        anthropic_version=anthropic_version,
-        validate_url=validate_target,
-    )
+    with _model_call_slot():
+        models = fetch_remote_models(
+            protocol=protocol,
+            base_url=base_url,
+            api_key=api_key,
+            anthropic_version=anthropic_version,
+            validate_url=validate_target,
+        )
     return {"ok": True, "models": models, "total": len(models)}
 
 
@@ -893,7 +932,8 @@ def check_profile(
     user: User = Depends(get_current_user),
 ):
     """以已保存模板及默认档位执行流式探活，参数与实际对话同源。"""
-    profile = require_visible_profile(db, profile_id, user)
+    # 权限校验先于读取环境文件、校验地址与占用模型调用名额，避免越权触发 429。
+    profile = require_checkable_profile(db, profile_id, user)
     # 旧单模型部署可直接用服务器 LLM_* 别名探活；已配置 profile 变量时优先 profile。
     base_url, model, api_key = _profile_connection(
         profile, allow_global_alias=_alias_allowed(profile)
@@ -910,10 +950,11 @@ def check_profile(
     if template_id and not reasoning["allowed_efforts"]:
         return {"ok": False, "code": "VALIDATION", "message": "思考模板尚未验证或已失效，请编辑协议档重新测试并保存"}
     effort = reasoning["reasoning_effort"]
-    return check_model_connection(ModelConfig(
-        protocol=profile.protocol, base_url=base_url, model=model, api_key=api_key,
-        full_url=full_url, max_tokens=max_tokens, anthropic_version=profile.anthropic_version,
-        timeout_s=PROFILE_CHECK_TIMEOUT_S, reasoning_template_id=template_id,
-        reasoning_enabled=effort != "off", reasoning_effort=effort if effort != "off" else "medium",
-        reasoning_allowed_efforts=tuple(reasoning["allowed_efforts"]) if template_id else None,
-    ))
+    with _model_call_slot():
+        return check_model_connection(ModelConfig(
+            protocol=profile.protocol, base_url=base_url, model=model, api_key=api_key,
+            full_url=full_url, max_tokens=max_tokens, anthropic_version=profile.anthropic_version,
+            timeout_s=PROFILE_CHECK_TIMEOUT_S, reasoning_template_id=template_id,
+            reasoning_enabled=effort != "off", reasoning_effort=effort if effort != "off" else "medium",
+            reasoning_allowed_efforts=tuple(reasoning["allowed_efforts"]) if template_id else None,
+        ))

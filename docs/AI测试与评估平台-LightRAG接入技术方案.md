@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V1.2 |
-| 审查日期 | 2026-12-04（知识库安全解析/查询依据；更正既有窗口、图谱上限与跨库副本说明） |
+| 文档版本 | V1.3 |
+| 审查日期 | 2026-12-16（补充 Compose 停机宽限 `LIGHTRAG_STOP_GRACE_PERIOD=45s` 与调参联动；引擎实现未改。上一版 2026-12-04：知识库安全解析/查询依据；更正既有窗口、图谱上限与跨库副本说明） |
 | 对应 PRD | V1.82（F-RAG-01 / F-RAG-05 / F-RAG-07；旧评测任务停用） |
 | 对应 API 契约 | V2.85 §3.9 |
 | 上游依赖 | [HKUDS/LightRAG](https://github.com/HKUDS/LightRAG) `lightrag-hku==1.5.7`（MIT，锁 tag） |
@@ -75,7 +75,7 @@ LightRAG 的 `file_path` 会被 `normalize_document_file_path` 收敛为 **basen
 4. 入队前就失败的文档记入进程内 `_failed`，状态直接 `failed`，避免永远停在 `indexing`；
 5. 队列有上限（`LIGHTRAG_MAX_QUEUE_DOCUMENTS`，默认 64 篇）：排队文档的正文驻留内存，超限返回 429，平台落 `failed` 由用户重试，避免把容器推到 OOM；
 6. 引擎重启后 `_queued` / `_failed` 丢失：若 `doc_status` 仍为 `pending/processing` 而本进程没有对应任务，说明上次抽取被中断，按 `failed` 返回，前端因此能停止轮询，而不是永久 `indexing`；
-7. 停机时先给 30 秒宽限期（`LIGHTRAG_SHUTDOWN_GRACE_SECONDS`）让在建任务收尾，超时才取消，降低 `processing` 残留概率。
+7. 停机时先给 30 秒宽限期（`LIGHTRAG_SHUTDOWN_GRACE_SECONDS`）让在建任务收尾，超时才取消，降低 `processing` 残留概率；Compose 为 lightrag 容器设置 `stop_grace_period: ${LIGHTRAG_STOP_GRACE_PERIOD:-45s}`（默认 45s），必须比引擎宽限期至少多 10 秒，给取消与 finalize 收尾留出时间。调大 `LIGHTRAG_SHUTDOWN_GRACE_SECONDS` 时必须同步调大该值且带单位（Compose 不接受裸整数，如写 `45` 会解析失败，Docker 会在宽限期前 SIGKILL 截断收尾）。
 
 ### 4.2 按知识库过滤与召回窗口
 
@@ -143,6 +143,7 @@ LightRAG 的 query 不支持按文档过滤，单实例多知识库共享同一�
 | `LIGHTRAG_DELETE_TIMEOUT_SECONDS` | `120` | 删除超时；删除会重建受影响实体的图谱摘要 |
 | `LIGHTRAG_MAX_QUEUE_DOCUMENTS` | `64` | 待索引队列上限，超限返回 429 |
 | `LIGHTRAG_SHUTDOWN_GRACE_SECONDS` | `30` | 停机时等待在建任务收尾的宽限期 |
+| `LIGHTRAG_STOP_GRACE_PERIOD` | `45s` | Compose lightrag 容器 `stop_grace_period`；必须大于 `LIGHTRAG_SHUTDOWN_GRACE_SECONDS` 且至少多 10 秒，**带单位**（Compose 不接受裸整数）。调大引擎宽限期时同步调大 |
 | `LIGHTRAG_MEM_LIMIT` | `1g` | 真实引擎内存高于旧 stub（768m 在长文档抽取时会 OOM） |
 
 其他要点：
@@ -226,3 +227,14 @@ docker compose exec lightrag python -c "import urllib.request; print(urllib.requ
 - PRD V1.82、API V2.85、设计 V1.24、`AGENTS.md` 和知识库优化验证报告：同步真实边界、文件清单与本轮隔离验收。
 
 实际结果见 [知识库优化验证报告](AI测试与评估平台-知识库优化验证报告.md)。本轮未提交、推送或部署，未调用真实 LightRAG/模型；既有引擎方案的历史联调记录不能当成本轮真实检索质量或上线证据。
+
+## V1.3 Compose 停机宽限配置同步（2026-12-16）
+
+Compose 原只在 lightrag 服务注入 `LIGHTRAG_SHUTDOWN_GRACE_SECONDS=30`，未设置容器 `stop_grace_period`，部署时默认 10 秒即被 Docker SIGKILL，可能截断停机取消与 finalize。现为 lightrag 设置 `stop_grace_period: ${LIGHTRAG_STOP_GRACE_PERIOD:-45s}` 并在 `.env.example` 暴露 `LIGHTRAG_STOP_GRACE_PERIOD=45s` 及中文说明；静态契约测试要求 Compose 默认值与 `.env.example` 两键都存在，且停机宽限至少比引擎宽限多 10 秒。适配层引擎实现本轮未改；Compose 同时为 9 个服务统一 `json-file` 日志轮转（`max-size=10m`、`max-file=3`）。
+
+### 修改代码文件与作用清单
+
+- `docker-compose.yml`：lightrag 服务增加 `stop_grace_period: ${LIGHTRAG_STOP_GRACE_PERIOD:-45s}`；9 个服务统一日志轮转配置。
+- `.env.example`：补充 `LIGHTRAG_STOP_GRACE_PERIOD=45s` 与单位/联动说明。
+- `deploy/tests/test_compose_consistency.py`：校验 Compose 与 `.env.example` 的停机宽限存在、带单位且大于引擎宽限至少 10 秒。
+- `docs/AI测试与评估平台-LightRAG接入技术方案.md`：登记本配置约束与文件清单；无引擎、接口或数据库变更。

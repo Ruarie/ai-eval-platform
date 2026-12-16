@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections.abc import Mapping
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request
 
-from shared.safe_http import assert_not_link_local, open_no_redirect
+from shared.safe_http import assert_not_link_local, open_no_redirect, read_bounded
 
 from .adapters_models import service_base_url
 from .errors import AppError, ErrorCode
@@ -161,10 +162,12 @@ def ask_external_chat(
         },
         method="POST",
     )
+    # 墙钟截止时间在发起请求前固定：socket 超时只约束单次读，慢速滴流必须按总时限中断。
+    deadline = time.monotonic() + timeout_s
     try:
         # 不跟随重定向，避免把 Bearer 凭据转发到未审核主机或内网地址。
         with open_no_redirect(request, timeout=timeout_s) as response:
-            raw = response.read(_MAX_BODY + 1)
+            raw = read_bounded(response, deadline=deadline, limit=_MAX_BODY + 1)
     except HTTPError as exc:
         logger.warning("外部 RAG 调用失败 status=%s", exc.code)
         raise AppError(ErrorCode.UPSTREAM, "外部 RAG 服务调用失败") from exc

@@ -1275,6 +1275,16 @@ test('用例生成入队请求保持短超时，客户端仍等待 280 秒预算
       result: { items: [{ name: '生成候选', strategy: '正向' }], checks: [], source_truncated: false, dropped: {} },
     },
   }))
+  // 同步模型与协议档接口使用合法空响应，仅验证真实发出的请求超时配置。
+  await page.route('**/api/datasets/ai-generate', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/api/kb/kb-1/gold-qa/ai-generate', route => route.fulfill({
+    json: { items: [], source_truncated: false },
+  }))
+  await page.route('**/api/case-sets/ai-coverage', route => route.fulfill({
+    json: { uncovered: [], notes: '', source_truncated: false, case_count: 0 },
+  }))
+  await page.route('**/api/profiles/p-1/check', route => route.fulfill({ json: { ok: true, latency_ms: 1 } }))
+  await page.route('**/api/profiles/fetch-models', route => route.fulfill({ json: { ok: true, models: [], total: 0 } }))
   const { timeouts, waitMs } = await page.evaluate(async () => {
     const modulePath = '/src/api/http.ts'
     const { default: http, api, CASE_AI_WAIT_MS } = await import(modulePath)
@@ -1286,12 +1296,52 @@ test('用例生成入队请求保持短超时，客户端仍等待 280 秒预算
     try {
       await api.cases.generateCases({ source_text: '测试需求', strategy_weights: { positive: 100 }, max_count: 1 })
       await api.cases.aiFillCases('a', { case_ids: ['row-a'] })
+      await api.datasets.generateRows({ instruction: '补充' })
+      await api.kb.generateGoldQA('kb-1', 2)
+      await api.cases.checkCoverage({ source_text: '测试需求', cases: [] })
+      await api.profiles.check('p-1')
+      await api.profiles.fetchModels({ protocol: 'openai_chat', base_url: 'https://unit.invalid/v1' })
       return { timeouts: requests, waitMs: CASE_AI_WAIT_MS }
     } finally { http.interceptors.request.eject(interceptor) }
   })
-  // 入队本身只要 20 秒；随后轮询单次 15 秒，总等待仍覆盖 Worker 的 280 秒预算。补全仍是单次短调用。
+  // 入队本身只要 20 秒；随后轮询单次 15 秒，总等待仍覆盖 Worker 的 280 秒预算。
+  // 同步模型调用按后端 120 秒单次、截断最多重试一轮取 260 秒；探活与模型目录取 45 秒。
   expect(waitMs).toBe(290000)
-  expect(timeouts).toEqual([20000, 15000, 130000])
+  expect(timeouts).toEqual([20000, 15000, 260000, 260000, 260000, 260000, 45000, 45000])
+})
+
+test('真实超时转为中文 TIMEOUT 错误，主动取消与路由中止不被误判为超时', async ({ page }) => {
+  await setup(page)
+  // 延迟远超 30ms 的探针，模拟同步接口在浏览器等待上限之前仍未返回。
+  await page.route('**/api/probe/slow', async route => {
+    await new Promise(resolve => setTimeout(resolve, 300))
+    await route.fulfill({ json: {} }).catch(() => undefined)
+  })
+  await page.route('**/api/probe/abort-route', route => route.abort('failed'))
+  const result = await page.evaluate(async () => {
+    const modulePath = '/src/api/http.ts'
+    const { default: http } = await import(modulePath)
+    const shape = (error: any) => ({
+      name: error?.name, code: error?.code, status: error?.status, message: error?.message,
+    })
+    const timedOut = await http.get('/api/probe/slow', { timeout: 30 }).then(() => null, error => error)
+    const controller = new AbortController()
+    const pending = http.get('/api/probe/aborted', { signal: controller.signal })
+    controller.abort()
+    const aborted = await pending.then(() => null, error => error)
+    const routeAborted = await http.get('/api/probe/abort-route', { timeout: 5000 }).then(() => null, error => error)
+    return { timedOut: shape(timedOut), aborted: shape(aborted), routeAborted: shape(routeAborted) }
+  })
+  // 超时：ApiError(code=TIMEOUT)、中文文案且不伪造 HTTP status。
+  expect(result.timedOut).toMatchObject({ name: 'ApiError', code: 'TIMEOUT', message: '请求超时，请稍后重试' })
+  expect(result.timedOut.status).toBeUndefined()
+  // 主动取消与网络中止必须仍走错误分支（ApiError），不落为成功或 TIMEOUT。
+  expect(result.aborted).toMatchObject({ name: 'ApiError' })
+  expect(result.routeAborted).toMatchObject({ name: 'ApiError' })
+  expect(result.aborted.code).not.toBe('TIMEOUT')
+  expect(result.routeAborted.code).not.toBe('TIMEOUT')
+  expect(result.aborted.status).toBeUndefined()
+  expect(result.routeAborted.status).toBeUndefined()
 })
 
 test('候选完整审核后原子保存为新草稿，步骤与功能点可在详细编辑中修改', async ({ page }) => {

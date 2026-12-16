@@ -578,16 +578,19 @@ async def _build_dependencies(service, entry, actor_id: str, data: dict, resourc
     # 首个请求在 user/message 提交前完整预检；附件展开后的正文也必须计入预算。
     from app.harness.memory.agent_messages import derive_messages
 
-    history = derive_messages(entry.log.read())
+    # derive_messages 不修改入参，且本同步段内没有新的日志写入：一次读取同时供
+    # 普通历史推导与协议迁移复用，避免迁移分支重复全量反序列化整份历史。
+    events = entry.log.read()
+    history = derive_messages(events)
     compatibility = _protocol_state_compatibility(profile)
     migrated_history = _history_requires_text_migration(history, compatibility)
     if migrated_history:
         # 仅清理与目标模型不兼容的 opaque 签名，正文与已完成工具配对仍可继续使用。
-        messages = derive_messages(
-            entry.log.read(), protocol_state_compatibility=compatibility
-        )
+        messages = derive_messages(events, protocol_state_compatibility=compatibility)
     else:
         messages = history
+    # 释放原始事件与旧推导列表引用；messages 自己持有最终需要的历史。
+    del events, history
     messages.append({"role": "user", "content": data.get("_model_content", data["content"])})
     effort = profile.config.reasoning_effort if profile.config.reasoning_enabled else "off"
     if budget is not None:

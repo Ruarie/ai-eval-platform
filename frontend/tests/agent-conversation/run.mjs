@@ -6,12 +6,12 @@
  *
  * 运行：
  *   cd frontend
- *   AGENT_EVAL_USER=qa-agent-eval AGENT_EVAL_PASSWORD=xxx node tests/agent-conversation/run.mjs
+ *   AGENT_EVAL_BASE_URL=https://<测试环境地址>:8443 AGENT_EVAL_PASSWORD=xxx AGENT_EVAL_USER=qa-agent-eval node tests/agent-conversation/run.mjs
  *
  * 环境变量：
- *   AGENT_EVAL_BASE_URL   默认 https://21.130.208.250:8443
+ *   AGENT_EVAL_BASE_URL   目标站点（必填，仅支持 http/https；不再提供默认公网地址）
  *   AGENT_EVAL_USER       默认 qa-agent-eval
- *   AGENT_EVAL_PASSWORD   缺省读取仓库根 .env 的 AGENT_EVAL_PASSWORD / BOOTSTRAP_ADMIN_PASSWORD
+ *   AGENT_EVAL_PASSWORD   登录口令（必填；不再读取仓库根 .env）
  *   AGENT_EVAL_WORKERS    并发浏览器数，默认 2
  *   AGENT_EVAL_ONLY       只跑指定 id，逗号分隔（支持前缀，如 CT-06）
  *   AGENT_EVAL_LIMIT      只跑前 N 条（快速验证）
@@ -29,10 +29,20 @@ import { fileURLToPath } from 'node:url'
 
 import { chromium } from 'playwright'
 
-const here = path.dirname(fileURLToPath(import.meta.url))
-const repoRoot = path.resolve(here, '../../..')
+import { requireRealPassword, resolveRealBaseUrl } from '../real-env/config.mjs'
 
-const BASE = (process.env.AGENT_EVAL_BASE_URL || 'https://21.130.208.250:8443').replace(/\/$/, '')
+const here = path.dirname(fileURLToPath(import.meta.url))
+
+// 目标地址与口令必须显式提供：缺失或非法时以退出码 2 立即结束，不访问任何远端。
+let BASE
+let PASSWORD
+try {
+  BASE = resolveRealBaseUrl(process.env.AGENT_EVAL_BASE_URL, 'AGENT_EVAL_BASE_URL')
+  PASSWORD = requireRealPassword(process.env.AGENT_EVAL_PASSWORD, 'AGENT_EVAL_PASSWORD')
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err))
+  process.exit(2)
+}
 const USER = process.env.AGENT_EVAL_USER || 'qa-agent-eval'
 const HEADLESS = process.env.AGENT_EVAL_HEADLESS !== '0'
 const WORKERS = Math.max(1, Number(process.env.AGENT_EVAL_WORKERS || 2))
@@ -41,25 +51,6 @@ const MIN_PASS = Number(process.env.AGENT_EVAL_MIN_PASS || 0.8)
 const TURN_TIMEOUT = Number(process.env.AGENT_EVAL_TURN_TIMEOUT || 180000)
 const ONLY = (process.env.AGENT_EVAL_ONLY || '').split(',').map(s => s.trim()).filter(Boolean)
 const LIMIT = Number(process.env.AGENT_EVAL_LIMIT || 0)
-
-function readPassword() {
-  if (process.env.AGENT_EVAL_PASSWORD) return process.env.AGENT_EVAL_PASSWORD
-  const envFile = path.join(repoRoot, '.env')
-  if (!fs.existsSync(envFile)) return ''
-  const lines = fs.readFileSync(envFile, 'utf8').split('\n')
-  const named = lines.find(line => line.startsWith('AGENT_EVAL_PASSWORD='))
-  if (named) return named.slice('AGENT_EVAL_PASSWORD='.length).trim()
-  // 只有跑 admin 账号时才回退到管理员口令，避免拿错口令反复触发失败登录。
-  if (USER !== 'admin') return ''
-  const admin = lines.find(line => line.startsWith('BOOTSTRAP_ADMIN_PASSWORD='))
-  return admin ? admin.slice('BOOTSTRAP_ADMIN_PASSWORD='.length).trim() : ''
-}
-
-const PASSWORD = readPassword()
-if (!PASSWORD) {
-  console.error('缺少口令：请传 AGENT_EVAL_PASSWORD 或在仓库根 .env 配置')
-  process.exit(2)
-}
 
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
 const OUT = process.env.AGENT_EVAL_OUT || path.join(here, '../../agent-eval-results', stamp)

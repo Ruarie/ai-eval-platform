@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import httpx
@@ -184,10 +185,45 @@ def test_profile_probe_route_selects_agent_usage(monkeypatch, usages, expected):
         return {"status": "passed"}
 
     monkeypatch.setattr(profiles, "probe_reasoning_template", probe)
+    # 探活已接入同步模型并发闸门；单元测试隔离查库读取名额的部分。
+    monkeypatch.setattr(profiles, "_model_call_slot", nullcontext)
     body = ProfileProbeCreate(name="unit", protocol="openai_responses", base_url="https://unit.invalid/v1",
                               model="unit", usages=usages, reasoning_template_id="no-reasoning-v1")
     _probe_model_config(body, api_key="unit")
     assert selected == [expected]
+
+
+def test_probe_model_config_uses_sync_model_slot_and_releases(monkeypatch):
+    """模板探测只在真实出站阶段占用并发名额，异常时名额仍被释放。"""
+    from contextlib import contextmanager
+
+    from app.errors import AppError, ErrorCode
+    from app.routers import profiles
+
+    events: list[str] = []
+
+    @contextmanager
+    def fake_slot():
+        """记录名额占用与释放。"""
+        events.append("enter")
+        try:
+            yield
+        finally:
+            events.append("exit")
+
+    def denied(_config, *, check_tools):
+        """模拟并发名额耗尽。"""
+        raise AppError(ErrorCode.RATE_LIMITED, "当前 AI 请求较多，请稍后再试")
+
+    monkeypatch.setattr(profiles, "_validate_profile_url", lambda *a, **k: None)
+    monkeypatch.setattr(profiles, "_model_call_slot", fake_slot)
+    monkeypatch.setattr(profiles, "probe_reasoning_template", denied)
+    body = ProfileProbeCreate(name="unit", protocol="openai_responses", base_url="https://unit.invalid/v1",
+                              model="unit", usages=["agent"], reasoning_template_id="no-reasoning-v1")
+    with pytest.raises(AppError) as caught:
+        _probe_model_config(body, api_key="unit")
+    assert caught.value.code == ErrorCode.RATE_LIMITED
+    assert events == ["enter", "exit"]
 
 
 def test_probe_message_does_not_claim_tool_success_from_text():

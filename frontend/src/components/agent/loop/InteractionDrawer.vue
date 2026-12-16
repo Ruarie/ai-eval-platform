@@ -75,8 +75,17 @@
           <dt>风险等级</dt>
           <dd>{{ interaction.risk_level }}</dd>
         </template>
+        <template v-if="approvalDisplay?.structured && approvalDisplay.target">
+          <dt>目标</dt>
+          <dd>{{ approvalDisplay.target }}</dd>
+        </template>
       </dl>
-      <pre v-if="interaction.display" class="approval-preview">{{ JSON.stringify(interaction.display, null, 2) }}</pre>
+      <template v-if="approvalDisplay?.structured">
+        <pre v-if="approvalDisplay.preview" class="approval-preview">{{ approvalDisplay.preview }}</pre>
+        <p v-if="approvalDisplay.unavailableReason" class="approval-hint">{{ approvalDisplay.unavailableReason }}</p>
+        <p v-if="approvalDisplay.truncated" class="approval-hint">参数预览过长，仅显示前一部分。</p>
+      </template>
+      <pre v-else-if="approvalDisplay" class="approval-preview">{{ approvalDisplay.fallback }}</pre>
       <div class="interaction-actions">
         <button class="interaction-primary" type="button" :disabled="disabled" @click="respond({ decision: 'allow' })">允许一次</button>
         <button type="button" :disabled="disabled" @click="respond({ decision: 'deny' })">拒绝</button>
@@ -285,6 +294,39 @@ const currentQuestion = computed<Data | null>(() => questions.value[activeQuesti
 const hasPreviousQuestion = computed(() => activeQuestionIndex.value > 0)
 const hasNextQuestion = computed(() => activeQuestionIndex.value < questions.value.length - 1)
 const tierLabels: Record<string, string> = { tier1: '档1 请求批准', tier2: '档2 帮我批准', tier3: '档3 完全访问' }
+/**
+ * 审批卡展示投影：结构化 display（含 arguments_preview）展示目标、安全参数预览与
+ * 截断/不可用说明；旧形状或非对象 display 回退原始 JSON，保证历史卡片不崩溃。
+ * risk_level 是工具定义级风险（如 bash 恒为 code），不据此推断命令是否破坏性。
+ */
+const approvalDisplay = computed(() => {
+  const raw = props.interaction.display
+  if (raw === null || raw === undefined) return null
+  const isObject = typeof raw === 'object' && !Array.isArray(raw)
+  if (!isObject) {
+    return {
+      structured: false, target: '', preview: '', truncated: false, unavailableReason: '',
+      fallback: JSON.stringify(raw, null, 2),
+    }
+  }
+  const display = raw as Data
+  if (typeof display.arguments_preview !== 'string') {
+    return {
+      structured: false, target: '', preview: '', truncated: false, unavailableReason: '',
+      fallback: JSON.stringify(raw, null, 2),
+    }
+  }
+  return {
+    structured: true,
+    target: typeof display.target === 'string' ? display.target.trim() : '',
+    preview: display.arguments_preview,
+    truncated: display.truncated === true,
+    unavailableReason: typeof display.unavailable_reason === 'string'
+      ? display.unavailable_reason.trim()
+      : '',
+    fallback: '',
+  }
+})
 const expired = computed(() => props.interaction.expires_at && props.interaction.expires_at * 1000 <= now.value)
 const disabled = computed(() => !props.canControl || !props.online || expired.value || props.interaction.submitting || !props.interaction.nonce)
 
@@ -1014,6 +1056,12 @@ function respond(data: Data) {
   font: var(--font-size-xs)/1.55 var(--font-mono, ui-monospace, Consolas, monospace);
   white-space: pre-wrap;
 }
+.approval-hint {
+  margin: 6px 0 0;
+  color: #536c60;
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
 
 /* 响应式调整 */
 @media (max-width: 560px) {
@@ -1193,5 +1241,8 @@ function respond(data: Data) {
   border-color: #2563eb;
   background: #2563eb;
   color: #ffffff;
+}
+[data-theme='dark'] .approval-hint {
+  color: #94a3b8;
 }
 </style>

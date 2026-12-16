@@ -18,6 +18,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from fastapi import Request as FastApiRequest
 from shared.case_review import CASE_DIFF_FIELDS, diff_snapshots
+from shared.case_review_terminal import mark_review_notice_closed
 from shared.casegen import incomplete_case_fields
 from sqlalchemy.orm import Session
 
@@ -475,6 +476,7 @@ def withdraw_review_request(
         review.decision_note = reason
         review.decided_by = user.id
         review.decided_at = utcnow()
+        mark_review_notice_closed(db, case_set, review, reason)
         case_set.review_assignee_id = None
         if case_set.review_state != "changes_requested":
             case_set.review_state = "draft"

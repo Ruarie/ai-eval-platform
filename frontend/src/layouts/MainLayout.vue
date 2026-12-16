@@ -43,7 +43,7 @@
         <div class="user-card">
           <div class="avatar">{{ userInitial }}</div>
           <div class="user-meta">
-            <div class="user-name">{{ auth.user?.username || 'admin' }}</div>
+            <div class="user-name">{{ auth.user?.username || '' }}</div>
             <div class="user-role">{{ roleLabel }}</div>
           </div>
           <button class="logout-btn" @click="handleLogout" title="退出登录">
@@ -160,7 +160,7 @@
 
 <script setup lang="ts">
 import { computed, ref, h } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { isNavigationFailure, useRoute, useRouter } from 'vue-router'
 import { useMessage, useDialog } from 'naive-ui'
 import { useAuthStore } from '../stores/auth'
 import { useThemeStore } from '../stores/theme'
@@ -168,6 +168,7 @@ import { api } from '../api/http'
 import GlobalSearch from '../components/search/GlobalSearch.vue'
 import NotificationBell from '../components/notifications/NotificationBell.vue'
 import { getErrorMessage } from '../utils/error'
+import { markLoggingOut } from '../utils/logoutState'
 
 const route = useRoute()
 const router = useRouter()
@@ -412,7 +413,16 @@ function handleLogout() {
       } catch {
         message.warning('退出请求失败，已清除本地登录状态')
       }
-      router.push('/login')
+      // 本地登录状态已清空：标记登出流程，让未保存表单守卫放行并卸载敏感页面，
+      // 避免已被注销的用户在“留在本页”后继续查看原页面内容。
+      markLoggingOut()
+      try {
+        const failure = await router.replace('/login')
+        // 导航被中止或取消时使用整页跳转兜底，确保敏感内容离开屏幕。
+        if (isNavigationFailure(failure)) window.location.replace('/login')
+      } catch {
+        window.location.replace('/login')
+      }
     },
   })
 }
