@@ -37,12 +37,16 @@ def _body(*, model, messages, system, temperature, max_tokens, reasoning_enabled
 
 def _client(base_url, api_key, timeout_s, full_url):
     """沿用统一 URL 规则及完整 URL hook。"""
-    from .llm.providers.common import full_url_client_options, normalize_base_url
+    from .llm.providers.common import (
+        full_url_client_options,
+        normalize_base_url,
+        safe_http_client_options,
+    )
 
     return openai.OpenAI(
         api_key=api_key, timeout=timeout_s, max_retries=0,
         base_url=normalize_base_url(base_url, "openai_responses", full_url=full_url),
-        **(full_url_client_options(base_url) if full_url else {}),
+        **(full_url_client_options(base_url) if full_url else safe_http_client_options()),
     )
 
 

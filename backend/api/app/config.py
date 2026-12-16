@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     # （见 startup_security.py）；源码直跑与测试默认 development，只告警。
     # Compose 默认注入 production。
     app_env: str = "development"
+    # None 表示生产环境默认关闭 /docs、/redoc、/openapi.json，非生产默认开启；
+    # 显式布尔值可覆盖该默认，便于仅经 SSH 隧道按需查看文档。
+    api_docs_enabled: bool | None = None
     database_url: str = "postgresql://aieval:aieval_pass@localhost:5432/aieval"
     # 请求连接池：REST/WS 短事务共用。合计 30 与旧硬编码一致。
     db_pool_size: int = 10
@@ -49,7 +52,8 @@ class Settings(BaseSettings):
     # 协议档连接参数写入的受控环境文件；生产通过 Compose 挂载宿主机 .env。
     profile_env_file: str = ".env"
     cookie_secure: bool = False
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # 开发直连 Vite 时按需配置；生产由 Nginx 同源反代，默认不信任任何跨域来源。
+    cors_origins: str = ""
     # 音色克隆（MIMO TTS，OpenAI chat/completions 兼容）。Key 只从环境注入，禁止回显。
     mimo_tts_base_url: str = "https://token-plan-cn.xiaomimimo.com/v1"
     mimo_tts_api_key: str = ""
