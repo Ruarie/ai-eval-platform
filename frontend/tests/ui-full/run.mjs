@@ -179,7 +179,7 @@ define('auth-04', '认证', '正确口令登录成功进入智能体并显示账
 define('layout-01', '框架', '侧栏四组导航与全部业务入口齐全', async page => {
   await open(page, '/agent')
   const text = await page.locator('.sidebar').innerText()
-  for (const group of ['工作台', '资产与历史', '协作', '管理']) {
+  for (const group of ['工作台', '资产与历史', '个人域', '管理']) {
     must(text.includes(group), `侧栏缺少分组「${group}」`)
   }
   for (const entry of ['智能体', '用例', '用例质量', '用量中心', '调度中心', '用例资产', '历史数据集', '知识库', '历史报告', '模型对比', '我的工作区', '我的记忆', '我的模型', '平台概览', '审计日志', 'MCP 中心', '模型管理', '账号']) {

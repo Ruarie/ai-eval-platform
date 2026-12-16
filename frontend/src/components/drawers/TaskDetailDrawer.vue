@@ -177,6 +177,22 @@ onUnmounted(() => { ++detailRequest })
   color: var(--c-tasks);
   margin-top: 4px;
 }
+/* 任务进度条：原全局 base.css 规则随视觉重构迁入组件 scoped 样式。 */
+.progress-bar {
+  flex: 1;
+  min-width: 80px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+.progress-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-ai);
+  transition: width .4s ease;
+}
 
 .timeline {
   position: relative;

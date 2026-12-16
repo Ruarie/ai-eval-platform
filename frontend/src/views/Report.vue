@@ -1058,6 +1058,15 @@ onBeforeUnmount(() => { reportAlive = false; reportRequestId++ })
   word-break: break-all;
 }
 
+/* RAG 检索模式对比柱状条：原全局 base.css 规则随视觉重构迁入组件 scoped 样式。 */
+.rc-bars { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 14px; }
+.rc-bar-row { display: flex; align-items: center; gap: 10px; }
+.rc-bar-label { width: 132px; flex: 0 0 132px; font-size: var(--font-size-sm); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-bar-track { flex: 1; height: 8px; border-radius: 999px; background: var(--bg-elevated); overflow: hidden; }
+.rc-bar-track > i { display: block; height: 100%; border-radius: 999px; background: var(--c-datasets, var(--accent-ai)); animation: bar-grow .5s cubic-bezier(.2, .9, .3, 1) both; }
+@keyframes bar-grow { from { width: 0; } }
+.rc-bar-val { width: 42px; flex: 0 0 42px; text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--font-size-sm); }
+
 /* 移动端：并排对比栅格折为单列 */
 @media (max-width: 700px) {
   .report-list-item { align-items: flex-start; flex-direction: column; }

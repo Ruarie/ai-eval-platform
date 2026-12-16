@@ -34,7 +34,7 @@ const agentUi = {
 }
 
 /** 页面与 WS 都使用契约夹具：只验证布局，不把夹具当供应商闭环。 */
-async function mockApis(page: Page) {
+async function mockApis(page: Page, datasetRows = 1) {
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }))
   await page.route('https://fonts.gstatic.com/**', route => route.fulfill({ body: '' }))
   await page.route(/^http:\/\/127\.0\.0\.1:5273\/api\//, route => {
@@ -47,7 +47,11 @@ async function mockApis(page: Page) {
     else if (path.endsWith('/agent-ui')) body = agentUi
     else if (path === '/api/notifications/unread-count') body = { unread: 0 }
     else if (path === '/api/datasets') body = { items: [dataset] }
-    else if (path === '/api/datasets/ds-1') body = { ...dataset, rows: [{ row_no: 1, question: '如何修改登录密码？', reference: '在右上角修改。', context: null }] }
+    else if (path === '/api/datasets/ds-1') body = {
+      ...dataset,
+      row_count: datasetRows,
+      rows: Array.from({ length: datasetRows }, (_, i) => ({ row_no: i + 1, question: `如何修改登录密码？${i + 1}`, reference: '在右上角修改。', context: null })),
+    }
     else if (path === '/api/profiles') body = []
     else if (path === '/api/workspaces') body = []
     else if (path === '/api/kb') body = { items: [] }
@@ -119,4 +123,25 @@ test.describe('窄屏与主题布局契约', () => {
     const modelBox = await model.boundingBox()
     expect(modelBox!.width).toBeGreaterThan(60)        // 被截成「de…」时只有 60px 出头
   })
+})
+
+test('390px 数据集页面在 flush 布局内可纵向滚动到底部', async ({ page }) => {
+  await mockApis(page, 24)
+  await page.setViewportSize({ width: 390, height: 700 })
+  await page.goto('/datasets')
+  await expect(page.locator('.main-dataset-title')).toBeVisible()
+  const workbench = page.locator('.datasets-workbench')
+  await expect(workbench).toBeVisible()
+  const metrics = await workbench.evaluate(el => ({
+    overflowY: getComputedStyle(el).overflowY,
+    scrollHeight: el.scrollHeight,
+    clientHeight: el.clientHeight,
+  }))
+  expect(['auto', 'scroll']).toContain(metrics.overflowY)
+  expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight)
+  await workbench.evaluate(el => { el.scrollTop = el.scrollHeight })
+  expect(await workbench.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  // 外层 flush 容器不应承担滚动或把可用高度撑出页面。
+  const overflow = await page.locator('.content').evaluate(el => el.scrollHeight - el.clientHeight)
+  expect(overflow).toBeLessThanOrEqual(1)
 })

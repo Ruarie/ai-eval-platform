@@ -345,4 +345,18 @@ async function copy() { const text = JSON.stringify(safePacket(range.value ? row
 .trace-chain-link:hover, .trace-chain-link.current { border-color: var(--primary-border); background: var(--primary-weak); color: var(--accent-ai); }
 .trace-purpose, .trace-inline-summary, .trace-field-table td, .trace-schema-table td { color: var(--text-secondary); border-top-color: var(--border-subtle); }
 .trace-selection-range { border-color: var(--accent-ai); background: var(--primary-weak); box-shadow: none; }
+/* 时间轴选区内非当前行不能沿用旧浅色底；深色下需与正文令牌保持 4.5:1 以上对比。 */
+.trace-row.timeline-inside:not(.selected) { background: var(--bg-elevated); }
+.trace-turn-marker { border-left-color: var(--accent-ai); color: var(--accent-ai); }
+.trace-json-tree :deep(.json-tree) { color: var(--text-primary); }
+.trace-json-tree :deep(.json-toggle) { color: var(--text-secondary); }
+.trace-json-tree :deep(.json-toggle:hover), .trace-json-tree :deep(.json-toggle:focus-visible) { background: var(--bg-hover); color: var(--accent-ai); }
+.trace-json-tree :deep(.json-key) { color: var(--accent-ai); }
+.trace-json-tree :deep(.json-punctuation) { color: var(--text-secondary); }
+.trace-json-tree :deep(.json-value.is-string) { color: var(--accent-warning); }
+.trace-json-tree :deep(.json-value.is-number) { color: var(--accent-success); }
+.trace-json-tree :deep(.json-value.is-boolean) { color: var(--accent-info); }
+.trace-json-tree :deep(.json-value.is-null) { color: var(--text-tertiary); }
+.trace-json-tree :deep(.json-collapsed) { color: var(--text-tertiary); }
+.trace-json-tree :deep(.json-copy) { background: var(--bg-tertiary); color: var(--text-secondary); }
 </style>

@@ -163,6 +163,12 @@ test('RAG 报告缺少 K 与部分指标时不补造默认值，手机详情不�
   await expect(page.getByText('报告标记存在退化，但未记录具体模式和幅度。', { exact: false })).toBeVisible()
   await expect(page.getByText('NaN', { exact: false })).toHaveCount(0)
   await expect(page.getByText('Naive (传统分块)')).toHaveCount(0)
+  // RAG 检索模式对比柱状条样式必须存在（base.css 重构曾误删 .rc-bar-* 规则）；
+  // 首项指标可能为 null（宽度 0），断言所有柱条中至少一条真实可见。
+  const ragBars = page.locator('.rc-bar-track > i')
+  await expect(ragBars.first()).toHaveCSS('display', 'block')
+  await expect(ragBars.first()).toHaveCSS('height', '8px')
+  await expect.poll(async () => Math.max(...await ragBars.evaluateAll(els => els.map(el => Math.round(el.getBoundingClientRect().width))))).toBeGreaterThan(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   expect(await page.locator('.panel:has(.ds-table)').evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
 })

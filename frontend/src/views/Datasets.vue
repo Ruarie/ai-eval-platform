@@ -2434,13 +2434,21 @@ onUnmounted(() => {
 
 /* ─── 响应式 ─── */
 @media (max-width: 900px) {
+  /* /datasets 已纳入 flush 布局（外层 .content overflow:hidden）：窄屏由工作台自身滚动，
+     与 cases.css 的移动端修复保持同构，避免底部表格与分页操作被裁切且无法滚动。 */
   .datasets-workbench {
-    height: auto;
-    min-height: calc(100dvh - var(--topbar-h) - 20px);
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
   }
   .nordic-layout {
     grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    flex: 0 0 auto;
     height: auto;
+    overflow: visible;
   }
   .nordic-sidebar {
     max-height: 240px;
@@ -2451,6 +2459,7 @@ onUnmounted(() => {
     display: none;
   }
   .nordic-main {
+    height: auto;
     min-height: 600px;
   }
 }

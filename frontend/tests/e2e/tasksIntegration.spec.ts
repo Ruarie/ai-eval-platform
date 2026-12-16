@@ -9,6 +9,7 @@ const tasks = Array.from({ length: 60 }, (_, index) => ({
   created_at: '2026-09-28T00:00:00Z',
   config: { kind: 'testcase' },
   events: [],
+  progress: index === 59 ? { done: 1, total: 4, message: '生成中' } : null,
 }))
 const records = tasks.map(task => ({
   ...task, source: 'task', kind: 'generate', creator_id: 'u', creator_name: 'tester',
@@ -58,6 +59,12 @@ test('不在当前分页的任务深链仍可直读详情', async ({ page }) => 
   await page.goto('/tasks?id=task-060')
   await expect(page.getByText('第 1 页 · 共 60 项')).toBeVisible()
   await expect(page.getByText('ID: task-060', { exact: false })).toBeVisible()
+  // 任务详情进度条样式必须存在（base.css 重构曾误删 .progress-bar 规则）。
+  const progressBar = page.locator('.task-detail .progress-bar')
+  await expect(progressBar).toBeVisible()
+  await expect(progressBar).toHaveCSS('height', '5px')
+  await expect(progressBar.locator('i')).toHaveCSS('display', 'block')
+  await expect.poll(async () => Math.round((await progressBar.locator('i').boundingBox())?.width ?? 0)).toBeGreaterThan(0)
   await expect(page).toHaveURL(/record_task_id=task-060/)
 })
 
