@@ -71,11 +71,19 @@ def _day(value: datetime | None) -> str:
     return value.date().isoformat() if value else ""
 
 
+def _recent_visible(meta: tuple[Any, ...], user: User) -> bool:
+    """最近记录只返回当前成员可查看且未删除的会话。"""
+    _title, owner_id, visibility, deleted_at = meta
+    if deleted_at is not None:
+        return False
+    return user.role == "admin" or owner_id == user.id or visibility == "team"
+
+
 @router.get("/summary", response_model=UsageSummaryOut, summary="Token 用量汇总")
 def usage_summary(
     days: int = Query(default=30, ge=1, le=365),
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
 ) -> UsageSummaryOut:
     """按指定时间窗聚合 assistant 消息的 token 用量。"""
     now = datetime.now(UTC)
@@ -147,13 +155,21 @@ def usage_summary(
     truncated = matched > MAX_MESSAGES or event_matched > MAX_MESSAGES
     session_ids = {row.session_id for row in facts}
     sessions = (
-        db.query(AgentSession.id, AgentSession.title, AgentSession.user_id)
+        db.query(
+            AgentSession.id,
+            AgentSession.title,
+            AgentSession.user_id,
+            AgentSession.visibility,
+            AgentSession.deleted_at,
+        )
         .filter(AgentSession.id.in_(session_ids))
         .all()
         if session_ids
         else []
     )
-    session_meta = {row[0]: (row[1], row[2]) for row in sessions}
+    session_meta = {
+        row[0]: (row[1], row[2], row[3], row[4]) for row in sessions
+    }
     user_ids = {row[2] for row in sessions if row[2]}
     users = (
         db.query(User.id, User.username).filter(User.id.in_(user_ids)).all() if user_ids else []
@@ -196,19 +212,20 @@ def usage_summary(
         model_bucket["completion"] += completion
         model_bucket["total"] += total
 
-        owner_id = session_meta.get(row.session_id, ("", ""))[1] or ""
+        owner_id = session_meta.get(row.session_id, ("", "", "", None))[1] or ""
         owner_name = user_names.get(owner_id, "未记录") if owner_id else "未记录"
         user_bucket = user_map[owner_id or "unknown"]
         user_bucket["calls"] += 1
         user_bucket["total"] += total
         user_bucket["username"] = owner_name
 
-        if len(recent) < 50:
+        meta = session_meta.get(row.session_id)
+        if len(recent) < 50 and meta is not None and _recent_visible(meta, user):
             recent.append(
                 UsageRecentOut(
                     created_at=row.created_at,
                     session_id=row.session_id,
-                    session_title=session_meta.get(row.session_id, ("", ""))[0] or "未命名会话",
+                    session_title=meta[0] or "未命名会话",
                     model_name=model_name,
                     prompt_tokens=prompt,
                     completion_tokens=completion,

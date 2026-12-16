@@ -67,7 +67,7 @@ def test_ask_rejects_non_http_before_network(monkeypatch):
     def fail_open(*_args, **_kwargs):
         raise AssertionError("非法地址不应发出请求")
 
-    monkeypatch.setattr("app.external_chat.urlopen", fail_open)
+    monkeypatch.setattr("app.external_chat.open_no_redirect", fail_open)
     with pytest.raises(AppError) as caught:
         ask_external_chat("file:///tmp/rag", "m", "secret", "问题")
     assert caught.value.code == ErrorCode.VALIDATION
@@ -83,7 +83,7 @@ def test_ask_hides_upstream_body(monkeypatch):
             fp=BytesIO(b"secret-body"),
         )
 
-    monkeypatch.setattr("app.external_chat.urlopen", fail_open)
+    monkeypatch.setattr("app.external_chat.open_no_redirect", fail_open)
     with pytest.raises(AppError) as caught:
         ask_external_chat("https://rag.example/v1", "m", "secret", "问题")
     assert caught.value.code == ErrorCode.UPSTREAM
@@ -104,7 +104,7 @@ def test_ask_reads_contexts_from_response(monkeypatch):
         def __exit__(self, *_args):
             return False
 
-    monkeypatch.setattr("app.external_chat.urlopen", lambda *_args, **_kwargs: _Response())
+    monkeypatch.setattr("app.external_chat.open_no_redirect", lambda *_args, **_kwargs: _Response())
     answer, items = ask_external_chat("https://rag.example/v1", "m", "secret", "退款多久")
     assert answer == "到账说明"
     assert items[0]["text"] == "三个工作日"
@@ -114,7 +114,25 @@ def test_ask_maps_timeout(monkeypatch):
     def fail_open(*_args, **_kwargs):
         raise URLError(TimeoutError())
 
-    monkeypatch.setattr("app.external_chat.urlopen", fail_open)
+    monkeypatch.setattr("app.external_chat.open_no_redirect", fail_open)
     with pytest.raises(AppError) as caught:
         ask_external_chat("https://rag.example", "m", "secret", "问题")
     assert caught.value.code == ErrorCode.TIMEOUT
+
+
+def test_ask_rejects_link_local_and_redirects_are_not_followed(monkeypatch):
+    """外部问答拒绝链路本地目标，且安全 opener 不跟随重定向泄露凭据。"""
+    from urllib.request import Request
+
+    from shared.safe_http import NoRedirectHandler, assert_not_link_local
+
+    with pytest.raises(ValueError):
+        assert_not_link_local("169.254.169.254")
+    with pytest.raises(AppError) as caught:
+        ask_external_chat("http://169.254.169.254", "m", "secret", "问题")
+    assert caught.value.code == ErrorCode.VALIDATION
+    handler = NoRedirectHandler()
+    assert handler.redirect_request(
+        Request("https://rag.example/v1/chat/completions"), None, 302, "Found", {},
+        "http://169.254.169.254/latest/meta-data/",
+    ) is None

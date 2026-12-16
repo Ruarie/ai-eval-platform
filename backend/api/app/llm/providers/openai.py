@@ -30,6 +30,7 @@ from .common import (
     normalize_base_url,
     plain,
     replay_items,
+    safe_http_client_options,
     usage_values,
     validate_messages,
 )
@@ -132,7 +133,8 @@ class OpenAiAdapter:
             base_url=normalize_base_url(base_url, "openai_chat", full_url=full_url) if base_url else None,
             timeout=timeout_s,
             max_retries=0,
-            **(full_url_client_options(base_url, asynchronous=True) if full_url and base_url else {}),
+            **(full_url_client_options(base_url, asynchronous=True) if full_url and base_url
+               else safe_http_client_options(asynchronous=True)),
         )
 
     async def close(self) -> None:

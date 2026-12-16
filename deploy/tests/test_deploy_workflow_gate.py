@@ -119,3 +119,35 @@ class DeployWorkflowGateTest(unittest.TestCase):
             env["IMAGE_PREFIX"] = ""
             subprocess.run(cmd, env=env, check=True)
             self.assertIn("--force-recreate", capture.read_text(encoding="utf-8"))
+
+    def test_nginx_body_limit_covers_dataset_upload_contract(self) -> None:
+        """Nginx 请求体上限必须大于数据集 50MB 上传契约，避免提前 413。"""
+        nginx = (ROOT / "frontend/nginx.conf").read_text(encoding="utf-8")
+        nginx_limit = re.search(r"client_max_body_size\s+(\d+)m;", nginx)
+        datasets = (ROOT / "backend/api/app/routers/datasets.py").read_text(encoding="utf-8")
+        upload_limit = re.search(r"_UPLOAD_MAX_BYTES\s*=\s*(\d+)\s*\*\s*1024\s*\*\s*1024", datasets)
+        self.assertIsNotNone(nginx_limit)
+        self.assertIsNotNone(upload_limit)
+        self.assertGreater(int(nginx_limit.group(1)), int(upload_limit.group(1)))
+
+    def test_nginx_root_static_misses_do_not_fallback_to_spa_html(self) -> None:
+        """robots/favicon/well-known 缺失必须 404，不能以 200 index.html 冒充静态文件。"""
+        nginx = (ROOT / "frontend/nginx.conf").read_text(encoding="utf-8")
+        self.assertIn("location = /robots.txt { try_files $uri =404; }", nginx)
+        self.assertIn("location = /favicon.ico { try_files $uri =404; }", nginx)
+        self.assertIn("location ^~ /.well-known/ { try_files $uri =404; }", nginx)
+        self.assertIn("Disallow: /", (ROOT / "frontend/public/robots.txt").read_text(encoding="utf-8"))
+
+    def test_nginx_bind_config_change_forces_recreate_and_checks_syntax(self) -> None:
+        """单文件 bind mount 被 git 替换 inode 后必须重建 https，并校验新配置。"""
+        deploy = (ROOT / "deploy/deploy.sh").read_text(encoding="utf-8")
+        self.assertIn("deploy/https/nginx.conf", deploy)
+        self.assertIn("--force-recreate --no-deps https", deploy)
+        self.assertIn("docker compose exec -T https nginx -t", deploy)
+
+    def test_ghcr_cleanup_strips_tag_before_prefix_match(self) -> None:
+        """GHCR 镜像引用包含 :tag 时必须先剥离 tag，否则历史镜像永不清理。"""
+        deploy = (ROOT / "deploy/deploy.sh").read_text(encoding="utf-8")
+        self.assertIn('api_repo="${api_image%%@*}"', deploy)
+        self.assertIn('api_repo="${api_repo%:*}"', deploy)
+        self.assertIn('case "$api_repo" in', deploy)

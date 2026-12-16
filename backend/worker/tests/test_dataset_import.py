@@ -1,7 +1,15 @@
 """受控数据集导入的纯函数回归测试。"""
 
-import pytest
+import hashlib
+import json
+import time
+from datetime import timedelta
 
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app import dataset_import
 from app.dataset_import import (
     ImportFailure,
     _assert_safe_download_url,
@@ -66,3 +74,219 @@ def test_reserved_source_columns_do_not_override_platform_fields():
         {"artifact_name": "unit"},
     )
     assert row.extras == {"difficulty": "hard"}
+
+
+def test_run_dataset_import_renews_lease_per_artifact(tmp_path, monkeypatch):
+    """多制品导入逐件续租，并在最终写入前复核租约后完成 review_ready。"""
+    from app.models import (
+        DatasetImport,
+        DatasetImportAttempt,
+        DatasetImportRow,
+        DatasetSourceArtifact,
+        utcnow,
+    )
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'import.db'}")
+    for model in (DatasetImport, DatasetImportAttempt, DatasetImportRow, DatasetSourceArtifact):
+        model.__table__.create(engine)
+    factory = sessionmaker(engine, autoflush=False, expire_on_commit=False)
+    artifacts = []
+    payloads = {}
+    for name, question in (("a", "第一问"), ("b", "第二问")):
+        content = (json.dumps({"split": "test", "question": question, "reference": "答案"}, ensure_ascii=False) + "\n").encode()
+        digest = hashlib.sha256(content).hexdigest()
+        url = f"https://data.example/{name}.jsonl"
+        payloads[url] = content
+        artifacts.append({"url": url, "sha256": digest, "name": name, "split": "test"})
+    manifest = {
+        "parser_id": "jsonl-qa-v1",
+        "release_manifest_hash": "hash",
+        "splits": ["test"],
+        "filters": {},
+        "release_manifest": {"artifacts": artifacts},
+        "catalog_entry": {"allowed_domains": ["data.example"]},
+    }
+    with factory.begin() as db:
+        db.add(DatasetImport(
+            id="import-1", dataset_id="ds", catalog_release_id="rel",
+            request_fingerprint="fp", manifest=manifest, manifest_hash="hash",
+            status="downloading", stage="downloading", attempt=1,
+            lease_token="token", lease_owner="worker", lease_expires_at=utcnow() + timedelta(minutes=15),
+            created_by="owner",
+        ))
+        db.add(DatasetImportAttempt(
+            import_id="import-1", attempt_no=1, lease_token="token", worker_id="worker", stage="downloading",
+        ))
+    calls = []
+    original_update = dataset_import._update_lease
+
+    def tracking_update(db, job, lease_token, *, stage):
+        """记录每次续租阶段，再执行真实租约更新。"""
+        calls.append(stage)
+        return original_update(db, job, lease_token, stage=stage)
+
+    monkeypatch.setattr(dataset_import, "SessionLocal", factory)
+    monkeypatch.setattr(dataset_import, "_download_artifact", lambda url, _allowed: payloads[url])
+    monkeypatch.setattr(dataset_import, "_update_lease", tracking_update)
+
+    dataset_import.run_dataset_import("import-1", "token")
+
+    with factory() as db:
+        job = db.get(DatasetImport, "import-1")
+        assert job.status == "review_ready" and job.stage == "review_ready"
+        assert job.staging_revision == 1 and job.lease_token is None
+        assert db.query(DatasetImportRow).filter(DatasetImportRow.import_id == "import-1").count() == 2
+        assert db.query(DatasetSourceArtifact).filter(DatasetSourceArtifact.import_id == "import-1").count() == 2
+        assert calls == ["downloading", "downloading", "validating", "parsing"]
+    engine.dispose()
+
+
+def test_run_dataset_import_heartbeat_keeps_lease_alive_during_download(tmp_path, monkeypatch):
+    """单制品长时间下载期间后台心跳持续续租，避免租约在下载中被回收。"""
+    from app.models import (
+        DatasetImport,
+        DatasetImportAttempt,
+        DatasetImportRow,
+        DatasetSourceArtifact,
+        utcnow,
+    )
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'heartbeat.db'}")
+    for model in (DatasetImport, DatasetImportAttempt, DatasetImportRow, DatasetSourceArtifact):
+        model.__table__.create(engine)
+    factory = sessionmaker(engine, autoflush=False, expire_on_commit=False)
+    content = (json.dumps({"split": "test", "question": "慢下载", "reference": "答案"}, ensure_ascii=False) + "\n").encode()
+    digest = hashlib.sha256(content).hexdigest()
+    url = "https://data.example/slow.jsonl"
+    manifest = {
+        "parser_id": "jsonl-qa-v1",
+        "release_manifest_hash": "hash",
+        "splits": ["test"],
+        "filters": {},
+        "release_manifest": {"artifacts": [{"url": url, "sha256": digest, "name": "slow", "split": "test"}]},
+        "catalog_entry": {"allowed_domains": ["data.example"]},
+    }
+    with factory.begin() as db:
+        db.add(DatasetImport(
+            id="import-hb", dataset_id="ds", catalog_release_id="rel",
+            request_fingerprint="fp", manifest=manifest, manifest_hash="hash",
+            status="downloading", stage="downloading", attempt=1,
+            lease_token="token", lease_owner="worker", lease_expires_at=utcnow() + timedelta(minutes=15),
+            created_by="owner",
+        ))
+        db.add(DatasetImportAttempt(
+            import_id="import-hb", attempt_no=1, lease_token="token", worker_id="worker", stage="downloading",
+        ))
+    beats = []
+    original_heartbeat = dataset_import._heartbeat_lease
+
+    def tracking_heartbeat(import_id, lease_token):
+        """记录后台续租调用，再执行真实更新。"""
+        beats.append((import_id, lease_token))
+        return original_heartbeat(import_id, lease_token)
+
+    def slow_download(_url, _allowed):
+        """模拟长时间单制品下载，等待后台心跳至少完成一次再返回。"""
+        deadline = time.monotonic() + 2.0
+        while not beats and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert beats, "下载期间后台心跳未触发"
+        return content
+
+    monkeypatch.setattr(dataset_import, "SessionLocal", factory)
+    monkeypatch.setattr(dataset_import, "_download_artifact", slow_download)
+    monkeypatch.setattr(dataset_import, "_heartbeat_lease", tracking_heartbeat)
+    monkeypatch.setattr(dataset_import, "IMPORT_LEASE_HEARTBEAT_SECONDS", 0.005)
+
+    dataset_import.run_dataset_import("import-hb", "token")
+
+    assert beats and all(item == ("import-hb", "token") for item in beats)
+    with factory() as db:
+        job = db.get(DatasetImport, "import-hb")
+        assert job.status == "review_ready" and job.lease_token is None
+        assert db.query(DatasetImportRow).filter(DatasetImportRow.import_id == "import-hb").count() == 1
+    engine.dispose()
+
+
+def test_dns_resolution_timeout_is_import_timeout(monkeypatch):
+    """域名解析挂起时按 TIMEOUT 安全失败，不能无限占用导入线程。"""
+
+    def slow_resolve(*_args, **_kwargs):
+        """模拟挂起的系统 DNS 解析。"""
+        time.sleep(0.08)
+        return []
+
+    monkeypatch.setattr(dataset_import.socket, "getaddrinfo", slow_resolve)
+    with pytest.raises(ImportFailure, match="解析超时") as exc_info:
+        _assert_safe_download_url("https://slow.example/a.jsonl", {"slow.example"}, timeout_s=0.01)
+    assert exc_info.value.code == "TIMEOUT"
+
+
+def test_redirect_handler_rejects_link_local_and_expired(monkeypatch):
+    """重定向目标复用私网校验，且超过总时限后直接按 TIMEOUT 拒绝。"""
+
+    monkeypatch.setattr(
+        dataset_import.socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [
+            (dataset_import.socket.AF_INET, dataset_import.socket.SOCK_STREAM, 6, "", ("169.254.169.254", 443))
+        ],
+    )
+    handler = dataset_import._SafeRedirectHandler({"metadata.example"})
+    with pytest.raises(ImportFailure, match="不安全网络地址") as exc_info:
+        handler.redirect_request(None, None, 302, "", {}, "https://metadata.example/latest")
+    assert exc_info.value.code == "VALIDATION"
+    expired = dataset_import._SafeRedirectHandler({"data.example"}, deadline=time.monotonic() - 1)
+    with pytest.raises(ImportFailure, match="下载来源制品超时") as exc_info:
+        expired.redirect_request(None, None, 302, "", {}, "https://data.example/next")
+    assert exc_info.value.code == "TIMEOUT"
+
+
+def test_redirect_handler_pins_validated_addresses(monkeypatch):
+    """重定向跳只解析一次并固定 IP，后续请求无需再次解析域名。"""
+    calls = []
+
+    def fake_resolve(hostname, _timeout):
+        """记录解析调用并返回固定测试地址。"""
+        calls.append(hostname)
+        return [(dataset_import.socket.AF_INET, dataset_import.socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+
+    monkeypatch.setattr(dataset_import, "_resolve_addresses", fake_resolve)
+    handler = dataset_import._SafeRedirectHandler({"data.example"})
+    request = dataset_import.Request("https://data.example/start")
+    redirect = handler.redirect_request(
+        request, None, 302, "Found",
+        {"Location": "https://data.example/next"}, "https://data.example/next",
+    )
+    assert calls == ["data.example"]
+    assert redirect._pinned_download_target == ("data.example", ["93.184.216.34"])
+
+
+def test_pinned_https_connection_uses_resolved_ip_and_original_sni(monkeypatch):
+    """固定连接直接使用已核验 IP，TLS SNI/证书校验仍使用原主机名。"""
+    events = []
+
+    class FakeSocket:
+        """最小 socket 替身，记录 TLS 包装。"""
+
+        def close(self):
+            """关闭替身无副作用。"""
+
+    class FakeContext:
+        """记录 server_hostname 的 TLS 上下文替身。"""
+
+        def wrap_socket(self, sock, server_hostname=None):
+            events.append(("tls", server_hostname))
+            return sock
+
+    def fake_create_connection(address, timeout=None, source_address=None):
+        events.append(("connect", address, timeout, source_address))
+        return FakeSocket()
+
+    monkeypatch.setattr(dataset_import.socket, "create_connection", fake_create_connection)
+    connection = dataset_import._PinnedHTTPSConnection(
+        "data.example", addresses=["93.184.216.34"], context=FakeContext(), timeout=5,
+    )
+    connection.connect()
+    assert events[0] == ("connect", ("93.184.216.34", 443), 5, None)
+    assert events[1] == ("tls", "data.example")

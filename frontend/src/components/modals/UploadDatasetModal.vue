@@ -72,7 +72,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useMessage, type UploadFileInfo } from 'naive-ui'
-import { api } from '../../api/http'
+import { ApiError, api } from '../../api/http'
 import type { Dataset, DatasetMetric } from '../../api/types'
 import { getErrorMessage } from '../../utils/error'
 
@@ -91,11 +91,25 @@ const uploading = ref(false)
 const name = ref('')
 const metric = ref<DatasetMetric>('contain')
 const selectedFile = ref<File | null>(null)
+// 新建流程先建空集再上传；上传失败时保留 id，重试复用同一数据集并在关闭时清理。
+const pendingDataset = ref<{ id: string; name: string; metric: DatasetMetric; uncertain?: boolean } | null>(null)
 
 const isOverride = computed(() => !!props.dataset?.id)
 
+async function cleanupPendingDataset() {
+  const pending = pendingDataset.value
+  pendingDataset.value = null
+  if (!pending || pending.uncertain) return
+  try {
+    await api.datasets.delete(pending.id)
+  } catch {
+    // 清理失败不阻断关闭；空数据集可见时由成员在列表中手动删除。
+  }
+}
+
 function handleVisibilityChange(show: boolean) {
   if (uploading.value && !show) return
+  if (!show) void cleanupPendingDataset()
   emit('update:show', show)
 }
 
@@ -119,6 +133,7 @@ function handleFileChange(options: { fileList: UploadFileInfo[] }) {
 }
 
 async function handleUpload() {
+  if (uploading.value) return
   if (!isOverride.value && !name.value.trim()) {
     message.warning('请输入数据集名称')
     return
@@ -139,8 +154,32 @@ async function handleUpload() {
       await api.datasets.upload(props.dataset.id, selectedFile.value)
       message.success('数据集已覆盖更新，版本已自增')
     } else {
-      const created = await api.datasets.create({ name: name.value, metric: metric.value })
-      await api.datasets.upload(created.id, selectedFile.value)
+      const targetName = name.value.trim()
+      const targetMetric = metric.value
+      let targetId = pendingDataset.value?.id
+      if (targetId) {
+        // 重试沿用上次已创建的空数据集；若用户改了名称/指标则先同步元信息。
+        if (pendingDataset.value!.name !== targetName || pendingDataset.value!.metric !== targetMetric) {
+          await api.datasets.update(targetId, { name: targetName, metric: targetMetric })
+          pendingDataset.value = { ...pendingDataset.value!, name: targetName, metric: targetMetric }
+        }
+      } else {
+        const created = await api.datasets.create({ name: targetName, metric: targetMetric })
+        targetId = created.id
+        pendingDataset.value = { id: targetId, name: targetName, metric: targetMetric }
+      }
+      try {
+        await api.datasets.upload(targetId, selectedFile.value)
+      } catch (err: unknown) {
+        // 只有明确的 4xx 拒绝才能确认未入库；网络/5xx 结果未知时关闭弹窗不得删除数据集。
+        const definiteReject = err instanceof ApiError && typeof err.status === 'number'
+          && err.status >= 400 && err.status < 500 && ![408, 409, 429].includes(err.status)
+        if (!definiteReject && pendingDataset.value?.id === targetId) {
+          pendingDataset.value = { ...pendingDataset.value, uncertain: true }
+        }
+        throw err
+      }
+      pendingDataset.value = null
       message.success('数据集创建并上传成功')
     }
     emit('update:show', false)

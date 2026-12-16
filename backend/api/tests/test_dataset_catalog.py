@@ -1144,6 +1144,12 @@ def test_entry_rejects_unsafe_urls(case, overrides):
         ({"source_revision": " Latest "}, "浮动分支"),
         ({"manifest": {"artifacts": []}}, "artifacts"),
         ({"manifest": {}}, "artifacts"),
+        (
+            {"manifest": {"artifacts": [
+                {"url": "https://example.com/a.jsonl", "sha256": "b" * 64} for _ in range(51)
+            ]}},
+            "数量超过上限",
+        ),
         ({"manifest": {"artifacts": [{"url": "https://example.com/a.jsonl"}]}}, "SHA-256"),
         (
             {"manifest": {"artifacts": [{"url": "https://example.com/a.jsonl", "sha256": "b" * 63}]}},
@@ -1170,7 +1176,7 @@ def test_entry_rejects_unsafe_urls(case, overrides):
         ({"support_status": "unknown"}, "support_status"),
     ],
     ids=[
-        "main", "latest", "no-artifacts", "no-manifest-key", "no-sha", "short-sha",
+        "main", "latest", "no-artifacts", "no-manifest-key", "too-many-artifacts", "no-sha", "short-sha",
         "foreign-domain", "http-artifact", "no-url", "license", "no-version",
         "wrong-version", "fields-not-object", "parser", "task-family", "support-status",
     ],

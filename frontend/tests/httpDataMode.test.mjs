@@ -104,3 +104,22 @@ test('实时模式下 mock 开关不提供伪造数据', () => {
   // 实时模式必须走真实请求；这里只验证模式判定不把 live 误判成 mock。
   assert.equal(api.isMock(), false)
 })
+
+test('mock 模式登出后刷新也不回落到默认管理员', async () => {
+  setMode({ storage: { ae_data_mode: 'mock', ae_user: 'admin' } })
+  const before = await api.auth.getMe()
+  assert.ok(before?.username)
+  await api.auth.logout()
+  await assert.rejects(
+    () => api.auth.getMe(),
+    error => /请先登录/.test(error?.message || ''),
+  )
+})
+
+test('mock 模式下未实现 mock 分支的接口被拦截，不直连真实 API', async () => {
+  setMode({ storage: { ae_data_mode: 'mock', ae_user: 'admin' } })
+  await assert.rejects(
+    () => api.workspaces.list(),
+    error => /Mock 模式不支持/.test(error?.message || '') && error?.code === 'VALIDATION' && error?.status === 400,
+  )
+})

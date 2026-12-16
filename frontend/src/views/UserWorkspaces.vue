@@ -753,6 +753,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
 import { useDialog, useMessage } from 'naive-ui'
 import { api } from '../api/http'
 import type {
@@ -1737,15 +1738,55 @@ async function refreshAll(): Promise<void> {
   }
 }
 
+/** 浏览器刷新/关闭时提示未保存修改，避免整页刷新静默丢失文件编辑。 */
+function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (!isDirty.value) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+/** 路由离开前确认；可保存时提供保存并离开，只读/已删除文件提供明确放弃。 */
+onBeforeRouteLeave(async () => {
+  if (!isDirty.value) return true
+  if (saving.value) {
+    message.warning('正在保存，请稍候再离开')
+    return false
+  }
+  const canSave = !!activeFile.value && canWriteFiles.value
+  return await new Promise<boolean>((resolve) => {
+    dialog.warning({
+      title: '存在未保存的文件修改',
+      content: canSave
+        ? '离开本页会丢失尚未保存的编辑；可先保存，或留在本页继续处理。'
+        : '当前文件无法保存，离开本页会丢失尚未保存的编辑。',
+      positiveText: canSave ? '保存并离开' : '放弃修改并离开',
+      negativeText: '留在本页',
+      onPositiveClick: async () => {
+        if (canSave) {
+          await saveCurrentFile()
+          if (isDirty.value) return false
+        }
+        resolve(true)
+        return true
+      },
+      onNegativeClick: () => resolve(false),
+      onClose: () => resolve(false),
+      onMaskClick: () => resolve(false),
+    })
+  })
+})
+
 onMounted(() => {
   void loadWorkspaces()
   // 捕获阶段监听，避免弹窗内输入框先消费 Esc。
   window.addEventListener('keydown', handleModalEscape, true)
+  window.addEventListener('beforeunload', onBeforeUnload)
 })
 
 onBeforeUnmount(() => {
   ++treeRequestId
   window.removeEventListener('keydown', handleModalEscape, true)
+  window.removeEventListener('beforeunload', onBeforeUnload)
   closeActiveFile(true)
 })
 </script>

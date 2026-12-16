@@ -6,6 +6,7 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from '../stores/auth.ts'
 import { legacyTasksLocation } from '../utils/generationRecords.ts'
 import { safeLoginReturn } from '../utils/loginReturn.ts'
+import { readStorage, removeStorage, writeStorage } from '../utils/storage.ts'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -81,12 +82,16 @@ function isDynamicImportFailure(error: unknown): boolean {
 
 // 已打开页面可能仍引用上一版带哈希的分包；仅刷新一次以获取最新入口，防止网络异常时无限重载。
 router.onError((error, to) => {
-  if (!isDynamicImportFailure(error) || sessionStorage.getItem(DYNAMIC_IMPORT_RETRY_KEY) === to.fullPath) {
+  if (!isDynamicImportFailure(error) || readStorage('session', DYNAMIC_IMPORT_RETRY_KEY) === to.fullPath) {
     console.error('路由懒加载失败', error)
     return
   }
 
-  sessionStorage.setItem(DYNAMIC_IMPORT_RETRY_KEY, to.fullPath)
+  // 无法写入重试标记（如禁用 Web Storage）时不能刷新，否则每次失败都会无限重载。
+  if (!writeStorage('session', DYNAMIC_IMPORT_RETRY_KEY, to.fullPath)) {
+    console.error('路由懒加载失败', error)
+    return
+  }
   window.location.assign(to.fullPath)
 })
 
@@ -125,7 +130,7 @@ router.beforeEach(async (to) => {
 
 // 路由已成功渲染，移除本次重试标记，后续真实的版本切换仍可自动恢复。
 router.afterEach((to) => {
-  sessionStorage.removeItem(DYNAMIC_IMPORT_RETRY_KEY)
+  removeStorage('session', DYNAMIC_IMPORT_RETRY_KEY)
   const title = (to.meta.title as string) || ''
   document.title = title ? `${title} · ${APP_NAME}` : APP_NAME
 })

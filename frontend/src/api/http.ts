@@ -1,4 +1,6 @@
 import { safeLoginReturn } from '../utils/loginReturn.ts'
+import { parseCoverageResult } from '../utils/caseModel.ts'
+import { readStorage, removeStorage, writeStorage } from '../utils/storage.ts'
 /**
  * AI 测试与评估平台 — 统一 HTTP 客户端
  * 依据：docs/AI测试与评估平台-API.md (V1.5)
@@ -183,6 +185,8 @@ const http = axios.create({
 const REMOTE_SSH_TIMEOUT_MS = 60000
 // 上传走 SFTP 整文件传输，大文件需要更长预算（后端上限 20MB）。
 const REMOTE_SSH_UPLOAD_TIMEOUT_MS = 300000
+// 浏览器上传大文件（数据集 50MB / 附件与知识库 20MB）需要超过默认 30s 的预算。
+const UPLOAD_TIMEOUT_MS = 300000
 
 // 远程工作区的 SSH 密码只保存在页面内存（utils/sshPasswordVault，刷新/关闭即失效，
 // 不落 Web Storage），由拦截器按工作区 ID 附加到请求头；服务端不落库、不写日志。
@@ -194,6 +198,16 @@ http.interceptors.request.use(config => {
   if (matched) {
     const encoded = sshPasswordHeaderFor(matched[1])
     if (encoded) config.headers['X-Workspace-SSH-Password'] = encoded
+  }
+  return config
+})
+
+// Mock 模式只允许已显式实现 mock 分支的调用；遗漏分支不得静默访问真实后端。
+http.interceptors.request.use(config => {
+  if (!MOCK_ALLOWED || getDataMode() !== 'mock') return config
+  const path = String(config.url || '').split('?')[0]
+  if (path.startsWith('/api/') && !path.startsWith('/api/health')) {
+    return Promise.reject(new ApiError('Mock 模式不支持该接口，请切换实时模式', ErrorCode.VALIDATION, 400))
   }
   return config
 })
@@ -216,6 +230,8 @@ function handleSessionExpired(url: string) {
 http.interceptors.response.use(
   (res) => res,
   (err: any) => {
+    // 请求拦截器抛出的 ApiError（如 Mock 未支持接口）必须保留原始 code/status。
+    if (err instanceof ApiError) return Promise.reject(err)
     if (err.response) {
       const status = err.response.status
       if (status === 401) handleSessionExpired(String(err.config?.url || ''))
@@ -310,11 +326,11 @@ async function reportsGet(id: string, fmt?: 'md'): Promise<Report | string> {
   }
   if (fmt === 'md') {
     // responseType: 'text' 避免 axios 按 JSON 解析 Markdown 文本
-    const { data } = await http.get(`/api/reports/${id}`, { params: { fmt: 'md', share: currentShareToken() }, responseType: 'text' })
+    const { data } = await http.get(`/api/reports/${encodeURIComponent(id)}`, { params: { fmt: 'md', share: currentShareToken() }, responseType: 'text' })
     return data
   }
   // 实时模式不作 Mock 顶替（API.md §12.3：无报告时显示空/错误态）；报告不存在由页面展示错误态
-  const { data } = await http.get(`/api/reports/${id}`, { params: { share: currentShareToken() } })
+  const { data } = await http.get(`/api/reports/${encodeURIComponent(id)}`, { params: { share: currentShareToken() } })
   return data
 }
 
@@ -362,24 +378,35 @@ export const api = {
     async login(credentials: { username: string; password: string; remember?: boolean }): Promise<AuthUser> {
       if (getDataMode() === 'mock') {
         const u = mockStore.users.find((x) => x.username === credentials.username) || mockStore.users[0]
-        localStorage.setItem('ae_user', u.username)
+        writeStorage('local', 'ae_user', u.username)
+        removeStorage('local', 'ae_mock_logged_out')
         return u
       }
       const { data } = await http.post('/api/auth/login', credentials)
-      localStorage.setItem('ae_user', data.username)
+      // 存储不可用时仍以本次登录成功为准，仅无法记住用户名。
+      writeStorage('local', 'ae_user', data.username)
       return data
     },
     async logout(): Promise<void> {
-      localStorage.removeItem('ae_user')
+      // 先尽力清理本地状态，再调用后端注销；任何存储异常都不能跳过服务端注销。
+      removeStorage('local', 'ae_user')
       // 登出即丢弃本页保存的远程工作区密码，避免换账号后被沿用。
       clearAllSshPasswords()
-      if (getDataMode() === 'mock') return
+      if (getDataMode() === 'mock') {
+        // 记录显式登出，避免刷新后 mock getMe 回落成默认管理员而看起来未登出。
+        writeStorage('local', 'ae_mock_logged_out', '1')
+        return
+      }
       await http.post('/api/auth/logout')
     },
     async getMe(): Promise<AuthUser> {
       if (getDataMode() === 'mock') {
-        const name = localStorage.getItem('ae_user') || 'admin'
-        return mockStore.users.find((x) => x.username === name) || mockStore.users[0]
+        const name = readStorage('local', 'ae_user')
+        if (!name && readStorage('local', 'ae_mock_logged_out') === '1') {
+          throw new ApiError('请先登录', ErrorCode.UNAUTHORIZED, 401)
+        }
+        const lookup = name || 'admin'
+        return mockStore.users.find((x) => x.username === lookup) || mockStore.users[0]
       }
       // 服务重启/冷启动时该接口可能长时间无响应，而路由守卫在等它：
       // 短超时让页面尽快落到登录页，而不是停在空白壳。
@@ -412,7 +439,7 @@ export const api = {
       formData.append('file', file)
       const { data } = await http.post('/api/files', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
-        ...(timeoutMs ? { timeout: timeoutMs } : {}),
+        timeout: timeoutMs || UPLOAD_TIMEOUT_MS,
         onUploadProgress: (event) => {
           if (event.total) onProgress?.(Math.min(100, Math.round((event.loaded * 100) / event.total)))
         },
@@ -680,7 +707,7 @@ export const api = {
           status: 'queued',
           config: taskSpec,
           progress: { done: 0, total: 100, message: '任务已入队排队中' },
-          creator: localStorage.getItem('ae_user') || 'admin',
+          creator: readStorage('local', 'ae_user') || 'admin',
           created_at: new Date().toISOString(),
           report_id: null,
           parent_task_id: taskSpec.parent_task_id || null,
@@ -717,7 +744,7 @@ export const api = {
           status: 'queued',
           config: t ? t.config : { kind: 'benchmark' },
           progress: { done: 0, total: 100, message: '任务已重新入队' },
-          creator: localStorage.getItem('ae_user') || 'admin',
+          creator: readStorage('local', 'ae_user') || 'admin',
           created_at: new Date().toISOString(),
           report_id: null,
           parent_task_id: null,
@@ -952,6 +979,7 @@ export const api = {
       formData.append('file', file)
       const { data } = await http.post(`/api/datasets/${id}/upload`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: UPLOAD_TIMEOUT_MS,
       })
       return data
     },
@@ -1123,12 +1151,11 @@ export const api = {
     }): Promise<CaseCoverageResult> {
       if (getDataMode() === 'mock') return casesMock.checkCoverage(payload)
       const { data } = await http.post('/api/case-sets/ai-coverage', payload, { timeout: 150000 })
-      return {
-        uncovered: Array.isArray(data?.uncovered) ? data.uncovered : [],
-        notes: data?.notes || '',
-        sourceTruncated: Boolean(data?.source_truncated),
-        caseCount: Number(data?.case_count || payload.cases.length),
+      const parsed = parseCoverageResult(data)
+      if (!parsed) {
+        throw new ApiError('覆盖检查返回内容无法识别，请重试', ErrorCode.UPSTREAM, 502)
       }
+      return parsed
     },
     // 契约 POST /api/case-sets/{id}/ai-fill：行级 AI 补全，仅返回未落库候选，需随“保存修改”写入。
     async aiFillCases(id: string, payload: { case_ids: string[]; instruction?: string; fields?: string[] }): Promise<Array<Partial<TestCase> & { id: string }>> {
@@ -1536,6 +1563,7 @@ export const api = {
       formData.append('file', file)
       const { data } = await http.post(`/api/kb/${id}/documents`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: UPLOAD_TIMEOUT_MS,
       })
       return kbDocuments([data])[0]
     },
@@ -1576,6 +1604,7 @@ export const api = {
       formData.append('name', name)
       const { data } = await http.post(`/api/kb/${id}/gold-qa`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: UPLOAD_TIMEOUT_MS,
       })
       return data
     },
@@ -1599,19 +1628,19 @@ export const api = {
     async share(id: string, expireDays: number = 7): Promise<{ token: string; share_url: string }> {
       if (getDataMode() === 'mock') {
         const token = 'share-' + Math.random().toString(36).substring(2, 10)
-        return { token, share_url: `${window.location.origin}/reports/${id}?share=${token}` }
+        return { token, share_url: `${window.location.origin}/reports/${encodeURIComponent(id)}?share=${token}` }
       }
-      const { data } = await http.post(`/api/reports/${id}/share`, { expire_days: expireDays })
-      return { token: data.token, share_url: `${window.location.origin}/reports/${id}?share=${data.token}` }
+      const { data } = await http.post(`/api/reports/${encodeURIComponent(id)}/share`, { expire_days: expireDays })
+      return { token: data.token, share_url: `${window.location.origin}/reports/${encodeURIComponent(id)}?share=${data.token}` }
     },
     async freezeBaseline(id: string): Promise<void> {
       if (getDataMode() === 'mock') return
-      await http.post(`/api/reports/${id}/baseline`)
+      await http.post(`/api/reports/${encodeURIComponent(id)}/baseline`)
     },
     // 逐题样本比对（模型对比页用）：按行聚合各 profile 预测
     async samples(id: string, params: { filter?: 'all' | 'diff' | 'fail'; offset?: number; limit?: number } = {}): Promise<{ items: CompareSampleRow[]; total: number }> {
       if (getDataMode() === 'mock') return { items: [], total: 0 }
-      const { data } = await http.get(`/api/reports/${id}/samples`, { params: { ...params, share: currentShareToken() } })
+      const { data } = await http.get(`/api/reports/${encodeURIComponent(id)}/samples`, { params: { ...params, share: currentShareToken() } })
       return data
     },
   },

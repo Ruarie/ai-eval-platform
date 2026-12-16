@@ -289,6 +289,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { readStorage, writeStorage } from '../../utils/storage'
 
 const props = defineProps<{
   src: string
@@ -372,7 +373,7 @@ watch(
 
 // 音量与偏好记忆
 onMounted(() => {
-  const savedVol = localStorage.getItem('ae_workspace_video_volume')
+  const savedVol = readStorage('local', 'ae_workspace_video_volume')
   if (savedVol !== null) {
     const v = Number.parseFloat(savedVol)
     if (!Number.isNaN(v) && v >= 0 && v <= 1) {
@@ -488,7 +489,7 @@ function onVolumeInput(e: Event): void {
       videoRef.value.muted = false
     }
   }
-  localStorage.setItem('ae_workspace_video_volume', val.toString())
+  writeStorage('local', 'ae_workspace_video_volume', val.toString())
 }
 
 function setPlaybackRate(rate: number): void {
@@ -638,12 +639,12 @@ function handleKeydown(e: KeyboardEvent): void {
     e.preventDefault()
     volume.value = Math.min(1, Number((volume.value + 0.1).toFixed(2)))
     if (videoRef.value) videoRef.value.volume = volume.value
-    localStorage.setItem('ae_workspace_video_volume', volume.value.toString())
+    writeStorage('local', 'ae_workspace_video_volume', volume.value.toString())
   } else if (e.key === 'ArrowDown') {
     e.preventDefault()
     volume.value = Math.max(0, Number((volume.value - 0.1).toFixed(2)))
     if (videoRef.value) videoRef.value.volume = volume.value
-    localStorage.setItem('ae_workspace_video_volume', volume.value.toString())
+    writeStorage('local', 'ae_workspace_video_volume', volume.value.toString())
   } else if (e.key === 'm' || e.key === 'M') {
     e.preventDefault()
     toggleMute()

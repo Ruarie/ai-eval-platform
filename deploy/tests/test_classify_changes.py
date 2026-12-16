@@ -38,6 +38,19 @@ class ClassifyChangesTest(unittest.TestCase):
             self.assertTrue(got["deploy"], path)
             self.assertFalse(got["backend"], path)
 
+    def test_real_dockerfiles_and_dockerignore_run_deploy_gate(self) -> None:
+        """真实路径 Dockerfile 走 backend/frontend 分支时也必须触发部署契约门禁。"""
+        for path, area in [
+            ("frontend/Dockerfile", "frontend"),
+            ("backend/api/Dockerfile", "backend"),
+            ("backend/media_mcp/Dockerfile", "backend"),
+            ("frontend/.dockerignore", "frontend"),
+            ("backend/api/Dockerfile.dockerignore", "backend"),
+        ]:
+            got = CLASSIFIER.classify([path])
+            self.assertTrue(got["deploy"], path)
+            self.assertTrue(got[area], path)
+
     def test_ci_config_runs_everything(self) -> None:
         got = CLASSIFIER.classify([".github/workflows/ci.yml"])
         self.assertTrue(all(got.values()))

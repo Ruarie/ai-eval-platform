@@ -151,7 +151,7 @@ docker compose up -d --build
 - 前端：`http://localhost`
 - 健康检查：`http://localhost:8000/api/health`（存活探针，无 IO）
 - 就绪检查：`http://localhost:8000/api/ready`（校验数据库，供编排层使用）
-- API 文档：`http://localhost:8000/docs`
+- API 文档：`http://localhost:8000/docs`（服务默认仅绑定回环且生产默认关闭 Swagger/OpenAPI；本地查看请在 `.env` 显式设置 `API_DOCS_ENABLED=true`，远程通过 SSH 隧道访问）
 
 > API 端口默认只绑定回环地址（`API_BIND_HOST=127.0.0.1`），远程机器请用 SSH 隧道
 > （`ssh -L 8000:127.0.0.1:8000 <host>`）或显式设置 `API_BIND_HOST=0.0.0.0`；
@@ -198,6 +198,7 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
+npm run check:bundle
 ```
 
 ## 部署说明

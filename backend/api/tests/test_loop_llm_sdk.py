@@ -165,7 +165,8 @@ def install_transport(monkeypatch, sdk, handler):
     original = getattr(module, name)
 
     def factory(**kwargs):
-        """适配器的 max_retries 和超时参数原样进入官方 SDK。"""
+        """适配器的 max_retries 和超时参数原样进入官方 SDK；网络传输替换为进程内替身。"""
+        kwargs.pop("http_client", None)
         return original(
             **kwargs, http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
         )
@@ -713,3 +714,39 @@ def test_runtime_cancel_prefix_next_request_has_no_opaque_or_partial_tools(
             await close_adapter(adapter)
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("full_url", [False, True])
+def test_all_sdk_clients_disable_redirects(full_url):
+    """普通与完整 URL 模型 SDK 客户端都禁止跟随 3xx，避免绕过模型端点安全校验。"""
+    from app.adapters_clients import _anthropic_client, _openai_client
+    from app.responses_adapter import _client as responses_sync_client
+
+    url = "https://unit.invalid/custom" if full_url else "https://unit.invalid/v1"
+    sync_clients = [
+        _openai_client(base_url=url, api_key="unit", timeout_s=5, full_url=full_url),
+        _anthropic_client(base_url=url, api_key="unit", timeout_s=5, full_url=full_url),
+        responses_sync_client(url, "unit", 5, full_url),
+    ]
+    try:
+        for client in sync_clients:
+            assert client._client.follow_redirects is False
+    finally:
+        for client in sync_clients:
+            client.close()
+
+    async def check_async():
+        """异步 AgentLoop 适配器同样关闭重定向并释放连接池。"""
+        adapters = [
+            OpenAiAdapter(api_key="unit", base_url=url, full_url=full_url),
+            AnthropicAdapter(api_key="unit", base_url=url, full_url=full_url),
+            ResponsesAdapter(api_key="unit", base_url=url, full_url=full_url),
+        ]
+        try:
+            for adapter in adapters:
+                assert adapter._client._client.follow_redirects is False
+        finally:
+            for adapter in adapters:
+                await close_adapter(adapter)
+
+    asyncio.run(check_async())

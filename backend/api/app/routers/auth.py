@@ -53,24 +53,42 @@ def _login_identity(username: str, ip: str) -> str:
     return f"{(username or '').strip().lower()}|{ip}"
 
 
-def _prune_login_failures(now: float) -> None:
-    """清理窗口外记录；仍超上限时淘汰最早失败的身份，保证内存有界。
+def _prune_login_failures(now: float, protect: str | None = None) -> None:
+    """清理窗口外记录；仍超上限时淘汰旧身份，保证内存有界。
 
     只删窗口外记录时，5 分钟内构造上千个「账号|IP」组合即可让字典持续增长。
-    淘汰最旧身份只会让被淘汰者提前解除限流，不会误锁正常用户。
+    正常优先淘汰未锁定身份；当全部容量已被已锁定诱饵占满时，淘汰最近锁定的
+    旧身份为新目标腾位（LIFO 保护更早锁定的目标），且不淘汰本次刚写入的受保护
+    身份，避免目标计数刚记录就被挤出而绕过限流。
     """
     expired = [key for key, stamps in _login_failures.items() if not stamps or now - stamps[-1] > LOGIN_FAILURE_WINDOW_S]
     for key in expired:
         _login_failures.pop(key, None)
     overflow = len(_login_failures) - _MAX_TRACKED_IDENTITIES
     if overflow > 0:
-        # 已锁定（窗口内达到阈值）的身份不参与容量淘汰：否则攻击者先锁定
+        # 已锁定（窗口内达到阈值）的身份优先不参与容量淘汰：否则攻击者先锁定
         # 目标，再轮换上千个新用户名就能把目标挤出字典并继续猜测。
+        positions = {key: index for index, key in enumerate(_login_failures)}
         evictable = [
             key for key, stamps in _login_failures.items()
-            if len(stamps) < LOGIN_MAX_FAILURES
+            if key != protect and len(stamps) < LOGIN_MAX_FAILURES
         ]
-        for key in sorted(evictable, key=lambda item: _login_failures[item][-1])[:overflow]:
+        victims = sorted(
+            evictable, key=lambda item: (_login_failures[item][-1], positions[item])
+        )[:overflow]
+        remaining = overflow - len(victims)
+        if remaining > 0:
+            # 所有槽位都是已锁定身份时，仍须为新身份腾位，否则新目标永远记不上失败。
+            # 按最近失败时间与写入顺序淘汰较新的诱饵，保护更早锁定的目标不被挤出。
+            chosen = set(victims)
+            locked = [
+                (key, _login_failures[key][-1], positions[key])
+                for key in _login_failures
+                if key != protect and key not in chosen
+            ]
+            locked.sort(key=lambda item: (item[1], item[2]), reverse=True)
+            victims.extend(key for key, _, _ in locked[:remaining])
+        for key in victims:
             _login_failures.pop(key, None)
 
 
@@ -94,7 +112,7 @@ def _record_login_failure(key: str) -> None:
         stamps.append(now)
         _login_failures[key] = stamps
         if len(_login_failures) > _MAX_TRACKED_IDENTITIES:
-            _prune_login_failures(now)
+            _prune_login_failures(now, protect=key)
 
 
 def _clear_login_failures(key: str) -> None:

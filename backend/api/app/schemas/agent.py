@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .accounts import (
     ApiModel,
@@ -163,6 +163,14 @@ class CaseRequirementLinkIn(ApiModel):
     expected_revision: int = Field(ge=0, strict=True)
     reverify_only: bool = False
     links: list[CaseRequirementLinkItem] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_unique_cases(self) -> CaseRequirementLinkIn:
+        """同一用例一次只能出现一条替换记录，避免未 flush 的删除/插入叠加。"""
+        case_ids = [link.case_item_id for link in self.links]
+        if len(case_ids) != len(set(case_ids)):
+            raise ValueError("同一用例不能重复出现在关联列表")
+        return self
 
 class CaseAutoLinkIn(ApiModel):
     """自动关联候选请求；阈值只影响候选，不直接落库。"""

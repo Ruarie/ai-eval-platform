@@ -6,12 +6,21 @@
   <script type="module">
     import { createApp, h } from 'vue'
     import naive, { NMessageProvider, NDialogProvider } from 'naive-ui'
+    import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
     import Datasets from '../src/views/Datasets.vue'
     import '../src/styles/tokens.css'
     import '../src/styles/base.css'
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: Datasets },
+        { path: '/elsewhere', component: { render: () => h('div', { class: 'elsewhere-page' }, '已离开数据集') } },
+      ],
+    })
+    window.__datasetsRouter = router
     createApp({ render: () => h(NMessageProvider, {}, {
-      default: () => h(NDialogProvider, {}, { default: () => h(Datasets) }),
-    }) }).use(naive).mount('#app')
+      default: () => h(NDialogProvider, {}, { default: () => h(RouterView) }),
+    }) }).use(naive).use(router).mount('#app')
   </script>
 </body>
 </html>

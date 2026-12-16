@@ -233,11 +233,26 @@ const seedOptions = computed(() =>
     })),
 )
 
+// 请求代数：关闭抽屉或切换数据集后，迟到的生成结果不能写入新目标。
+let generation = 0
+function invalidateGeneration() {
+  generation += 1
+  aiGen.value.generating = false
+  aiGen.value.candidates = []
+  aiGen.value.step = 1
+}
+
 // 打开抽屉时回到第一步，并默认选中第一条种子样本
 watch(() => props.show, (visible) => {
+  invalidateGeneration()
   if (!visible) return
-  aiGen.value.step = 1
   if (!aiGen.value.seedSample && seedOptions.value.length) aiGen.value.seedSample = seedOptions.value[0].value
+})
+
+// 切换数据集必须清空旧候选与进行中请求，避免把 A 的候选追加到 B。
+watch(() => props.datasetId, () => {
+  invalidateGeneration()
+  aiGen.value.seedSample = ''
 })
 
 const aiSelectedCount = computed(() => aiGen.value.candidates.filter(c => c.selected).length)
@@ -262,6 +277,9 @@ async function runAiGenerate() {
     message.warning('请粘贴需求文档文本')
     return
   }
+  const targetDatasetId = props.datasetId
+  const requestGeneration = ++generation
+  const isCurrent = () => requestGeneration === generation && props.datasetId === targetDatasetId
   form.generating = true
   try {
     let candidates: AiCandidate[] = []
@@ -277,7 +295,7 @@ async function runAiGenerate() {
       }))
     } else {
       const result = await api.datasets.generateRows({
-        dataset_id: props.datasetId,
+        dataset_id: targetDatasetId,
         mode: form.mode,
         instruction: form.instruction.trim(),
         source_text: form.docText.trim(),
@@ -292,12 +310,13 @@ async function runAiGenerate() {
       })
       if (!candidates.length) throw new Error('未返回候选数据')
     }
+    if (!isCurrent()) return
     form.candidates = candidates
     form.step = 2
   } catch (err: unknown) {
-    message.error(getErrorMessage(err, '数据合成失败'))
+    if (isCurrent()) message.error(getErrorMessage(err, '数据合成失败'))
   } finally {
-    form.generating = false
+    if (requestGeneration === generation) form.generating = false
   }
 }
 

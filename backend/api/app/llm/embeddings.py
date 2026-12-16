@@ -47,7 +47,7 @@ def embed_texts(texts: list[str], *, timeout_s: float = 3.0) -> list[list[float]
     url = base_url if base_url.endswith(_ENDPOINT_SUFFIX) else f"{base_url}{_ENDPOINT_SUFFIX}"
 
     try:
-        with httpx.Client(timeout=timeout_s) as client:
+        with httpx.Client(timeout=timeout_s, follow_redirects=False) as client:
             response = client.post(
                 url, json={"model": model, "input": payload_texts}, headers=headers
             )

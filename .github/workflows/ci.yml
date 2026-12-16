@@ -252,6 +252,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Audit production dependencies (high and above)
+        # 线上曾运行在 DOMPurify 3.4.18 / Vue 3.5.41 等高危依赖上；禁止再合入 high+ 生产依赖。
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Lint (eslint)
         run: npm run lint
 
@@ -270,6 +274,9 @@ jobs:
 
       - name: Build (vite)
         run: npm run build
+
+      - name: Check production bundle for demo credentials and mock data
+        run: npm run check:bundle
 
   # lightrag 适配层与 media_mcp 之前完全没有 CI 作业：前者 46 项契约单测、
   # 后者 5 项上游客户端用例（含 4 项 async），代码改了也不会被验证。

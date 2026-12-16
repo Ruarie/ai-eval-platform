@@ -118,6 +118,10 @@ ACCESS_TOKEN_EXPIRE_MINUTES=720
 WS_TICKET_EXPIRE_MINUTES=5
 WEB_PORT=80
 API_PORT=8000
+# API 默认只绑定宿主回环，公网统一走 web 反代；确需外部直连时人工评估后改为 0.0.0.0。
+API_BIND_HOST=127.0.0.1
+# 生产默认关闭 Swagger/OpenAPI（/docs、/redoc、/openapi.json）。
+API_DOCS_ENABLED=false
 LIGHTRAG_PORT=9621
 # 平台 ↔ LightRAG 适配服务内部口令；未填 LLM/Embedding 时引擎保持未就绪。
 LIGHTRAG_API_KEY=$LIGHTRAG_API_KEY
@@ -142,6 +146,16 @@ else
         chown "$DEPLOY_USER:$DEPLOY_USER" "$APP_DIR/.env"
         chmod 600 "$APP_DIR/.env"
         echo "已为存量 .env 补写 LIGHTRAG_API_KEY（重新 up -d 后生效）"
+    fi
+    # 存量部署未显式配置 API_BIND_HOST 时补写回环绑定；已有值（包括 0.0.0.0）不擅自覆盖，
+    # 但给出告警提醒运维核对外部暴露面。
+    if ! grep -q '^API_BIND_HOST=' "$APP_DIR/.env"; then
+        printf '\n# API 宿主机监听地址（升级补写，默认仅回环）\nAPI_BIND_HOST=127.0.0.1\n' >> "$APP_DIR/.env"
+        chown "$DEPLOY_USER:$DEPLOY_USER" "$APP_DIR/.env"
+        chmod 600 "$APP_DIR/.env"
+        echo "已为存量 .env 补写 API_BIND_HOST=127.0.0.1（重建 api 后生效）"
+    elif ! grep -qE '^API_BIND_HOST=(127\.0\.0\.1|::1|localhost)[[:space:]]*$' "$APP_DIR/.env"; then
+        echo "警告：存量 .env 的 API_BIND_HOST 不是回环地址，请核对公网是否可直接访问 8000 端口" >&2
     fi
     # 存量部署补齐 Runner 内部令牌：缺失时 api 执行 bash 会被 runner 503 拒绝。
     if ! grep -q '^RUNNER_INTERNAL_TOKEN=.\+' "$APP_DIR/.env"; then
@@ -176,12 +190,13 @@ A. 添加 GitHub Deploy Key（只读）：
 
 B. 配置 GitHub Actions Secrets：
    打开 https://github.com/Rue1218/ai-eval-platform/settings/secrets/actions
-   新增 4 个 Secret：
+   新增 5 个 Secret：
 
    SSH_HOST        服务器公网 IP
    SSH_USER        $DEPLOY_USER
    SSH_PORT        22
    SSH_PRIVATE_KEY 服务器上 $PRIVKEY 的完整内容（整段粘贴）
+   SSH_KNOWN_HOSTS 经管理通道核验的目标主机 OpenSSH known_hosts 行（不是部署时即时扫描）
 
 C. 首次部署（二选一）：
    - 在服务器执行：sudo -u $DEPLOY_USER bash $APP_DIR/deploy/deploy.sh

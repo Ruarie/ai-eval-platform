@@ -259,7 +259,21 @@ async def lifespan(app: FastAPI):
                     await task
 
 
-app = FastAPI(title="AI 测试与评估平台", version=APP_VERSION, lifespan=lifespan)
+def _docs_urls(config) -> dict[str, str | None]:
+    """生产环境默认关闭交互文档与 OpenAPI；显式 API_DOCS_ENABLED 可覆盖。"""
+    override = getattr(config, "api_docs_enabled", None)
+    if isinstance(override, bool):
+        enabled = override
+    else:
+        enabled = str(config.app_env or "").strip().lower() not in {"production", "prod"}
+    if not enabled:
+        return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    return {"docs_url": "/docs", "redoc_url": "/redoc", "openapi_url": "/openapi.json"}
+
+
+app = FastAPI(
+    title="AI 测试与评估平台", version=APP_VERSION, lifespan=lifespan, **_docs_urls(settings)
+)
 
 register_error_handlers(app)
 

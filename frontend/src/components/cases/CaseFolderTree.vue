@@ -122,6 +122,7 @@
 import { computed, onUnmounted, ref } from 'vue'
 import { useMessage } from 'naive-ui'
 import type { CaseSet } from '../../api/types'
+import { writeStorage } from '../../utils/storage'
 
 /** 目录树文件夹节点；open 由父组件持有，折叠状态跨组件切换不丢。 */
 export interface CaseTreeFolder {
@@ -201,7 +202,7 @@ function startResize(e: MouseEvent) {
   const move = (ev: MouseEvent) => emit('update:width', clampWidth(startW + ev.clientX - startX))
   const up = () => {
     resizing.value = false
-    localStorage.setItem(TREE_W_KEY, String(props.width))
+    writeStorage('local', TREE_W_KEY, String(props.width))
     window.removeEventListener('mousemove', move)
     window.removeEventListener('mouseup', up)
     stopResize = null
@@ -213,7 +214,7 @@ function startResize(e: MouseEvent) {
 
 function resetWidth() {
   emit('update:width', DEFAULT_W)
-  localStorage.setItem(TREE_W_KEY, String(DEFAULT_W))
+  writeStorage('local', TREE_W_KEY, String(DEFAULT_W))
   message.info(`侧栏宽度已复位为 ${DEFAULT_W}px`)
 }
 

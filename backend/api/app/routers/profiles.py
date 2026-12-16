@@ -822,11 +822,17 @@ def get_profile_models(
         raise AppError(ErrorCode.VALIDATION, "该协议档未配置目标服务的 Base URL")
     _validate_profile_url(base_url, profile.protocol, False)
     api_key = env_api_key
+
+    def validate_target(target: str) -> None:
+        """重定向目标沿用初始端点同一套 SSRF 与格式校验。"""
+        _validate_profile_url(target, profile.protocol, False)
+
     models = fetch_remote_models(
         protocol=profile.protocol,
         base_url=base_url,
         api_key=api_key,
         anthropic_version=profile.anthropic_version,
+        validate_url=validate_target,
     )
     return {"ok": True, "models": models, "total": len(models)}
 
@@ -865,11 +871,16 @@ def fetch_models(
     _validate_profile_url(base_url, protocol, False)
     # 不按 URL 扫描全库凭据：同一个网关下也可能存着其他成员的私有 Key。
 
+    def validate_target(target: str) -> None:
+        """重定向目标沿用初始端点同一套 SSRF 与格式校验。"""
+        _validate_profile_url(target, protocol, False)
+
     models = fetch_remote_models(
         protocol=protocol,
         base_url=base_url,
         api_key=api_key,
         anthropic_version=anthropic_version,
+        validate_url=validate_target,
     )
     return {"ok": True, "models": models, "total": len(models)}
 

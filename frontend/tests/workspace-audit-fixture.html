@@ -6,11 +6,20 @@
   <script type="module">
     import { createApp, h } from 'vue'
     import { NMessageProvider, NDialogProvider } from 'naive-ui'
+    import { createRouter, createMemoryHistory, RouterView } from 'vue-router'
     import UserWorkspaces from '../src/views/UserWorkspaces.vue'
     // 使用真实页面和 HTTP 层；所有业务接口由浏览器测试拦截。
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: UserWorkspaces },
+        { path: '/elsewhere', component: { render: () => h('div', { class: 'elsewhere-page' }, '已离开工作区') } },
+      ],
+    })
+    window.__workspaceRouter = router
     createApp({ render: () => h(NMessageProvider, {}, {
-      default: () => h(NDialogProvider, {}, { default: () => h(UserWorkspaces) }),
-    }) }).mount('#app')
+      default: () => h(NDialogProvider, {}, { default: () => h(RouterView) }),
+    }) }).use(router).mount('#app')
   </script>
 </body>
 </html>

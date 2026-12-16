@@ -241,6 +241,13 @@ def validate_strategy_weights(weights: dict[str, int] | None) -> dict[str, int]:
 _FEATURE_HEAD = re.compile(r"^(#{2,4})\s+4\.\d+\s+\S.*$", re.M)
 _NUMBERED_HEAD = re.compile(r"^(#{2,4})\s+\d+\.\d+\s+\S.*$", re.M)
 _ANY_HEAD = re.compile(r"^(#{2,4})\s+.+$", re.M)
+_HEADING_NUMBER = re.compile(r"^#{2,4}\s+(\d+(?:\.\d+)*)(?=\s|$)")
+
+
+def _heading_number(line: str) -> str:
+    """提取标题编号（如 4.1 / 4.1.1），用于识别必须归属父节的子小节。"""
+    match = _HEADING_NUMBER.match(line)
+    return match.group(1) if match else ""
 
 
 def _split_long(text: str, max_chars: int) -> list[str]:
@@ -328,6 +335,19 @@ def split_sections(
             for index, block in enumerate(_split_long(text, max_chars))
         ]
 
+    # 回退到全部标题时，编号子标题（如 4.1.1）的正文已包含在父节区间内；
+    # 若仍单独切成一批，同一需求会在两个批次重复出现，生成重复用例。
+    selected: list[tuple[int, int]] = []
+    selected_numbers: list[str] = []
+    for start_at, level in picked:
+        number = _heading_number(text[start_at:].split("\n", 1)[0])
+        if number and any(number.startswith(parent + ".") for parent in selected_numbers):
+            continue
+        selected.append((start_at, level))
+        if number:
+            selected_numbers.append(number)
+    picked = selected
+
     sections: list[dict] = []
     # 第一个标题之前的正文常包含需求表或 FR 条目；旧实现直接从 picked[0] 开始
     # 切片，前置内容永远不会进入任何生成批次。这里把非空前言作为独立小节
@@ -340,11 +360,20 @@ def split_sections(
     for index, (start_at, level) in enumerate(picked):
         # 结束位置必须停在"同级或更高级"的下一个标题：否则 4.8 会把后面的
         # 「5. LangGraph 技术方案」一起吞掉，生成出一堆技术实现类用例。
+        current_number = _heading_number(text[start_at:].split("\n", 1)[0])
         end_at = len(text)
         for pos, head_level in all_heads:
-            if pos > start_at and head_level <= level:
-                end_at = pos
-                break
+            if pos <= start_at or head_level > level:
+                continue
+            head_number = _heading_number(text[pos:].split("\n", 1)[0])
+            # 4.1.1 等子小节即使与父节使用相同 Markdown 标题级别，也属于当前
+            # 功能节；否则它的正文既不在 picked 里，又会截断父节而被整段丢掉。
+            if current_number and head_number and (
+                head_number == current_number or head_number.startswith(current_number + ".")
+            ):
+                continue
+            end_at = pos
+            break
         chunk = text[start_at:end_at].strip()
         if not chunk:
             continue

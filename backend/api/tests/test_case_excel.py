@@ -195,6 +195,28 @@ def test_parse_eight_business_headers(classification):
     }
 
 
+def test_parse_clips_long_fields_to_case_contract():
+    """超长子模块/测试点/测试类型按 CaseIn 上限裁剪，不能导致整表入库失败。"""
+    from app.schemas.cases import CaseIn
+
+    raw = _xlsx_from_rows([
+        BUSINESS_HEADERS,
+        ["模块", "子" * 120, "点" * 120, "用例", "前提", "步骤", "预期", "HX"],
+    ])
+    cases, _fmt, _skipped = parse_cases_xlsx(raw)
+    assert len(cases[0]["submodule"]) == 100
+    assert len(cases[0]["feature_point"]) == 100
+    CaseIn.model_validate(cases[0])
+
+    standard = _xlsx_from_rows([
+        ["用例编号", "所属模块", "用例标题", "优先级", "用例类型", "前置条件", "测试步骤", "预期结果"],
+        ["TC-1", "模块", "标题", "P0", "类" * 80, "前提", "步骤", "预期"],
+    ])
+    std_cases, _fmt, _skipped = parse_cases_xlsx(standard)
+    assert len(std_cases[0]["test_type"]) == 64
+    CaseIn.model_validate(std_cases[0])
+
+
 def test_new_template_orders_business_fields_before_compatible_metadata():
     """模板与页面同序，按字段投影示例行，冻结表头并保留旧元信息。"""
     workbook = load_workbook(BytesIO(build_import_template()))

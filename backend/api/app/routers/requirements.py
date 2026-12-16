@@ -635,11 +635,15 @@ def link_case_requirements(
             row.source = "manual"
             row.confidence = 1.0
     else:
-        for link in payload.links:
+        case_ids = [link.case_item_id for link in payload.links]
+        # 一次删除全部目标用例的旧关联再统一插入，避免同事务内 autoflush=False
+        # 导致前一条待插入记录未被后一条 DELETE 清理。
+        if case_ids:
             db.query(CaseRequirementLink).filter(
                 CaseRequirementLink.case_set_id == set_id,
-                CaseRequirementLink.case_item_id == link.case_item_id,
+                CaseRequirementLink.case_item_id.in_(case_ids),
             ).delete(synchronize_session=False)
+        for link in payload.links:
             for requirement_id in dict.fromkeys(link.requirement_ids):
                 db.add(
                     CaseRequirementLink(
