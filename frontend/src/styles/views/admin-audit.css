@@ -4,8 +4,8 @@
 .aa-head h1 { margin: var(--space-1) 0 var(--space-2); font-size: 26px; line-height: 1.35; }
 .aa-head p { margin: 0; color: var(--text-secondary); }
 .aa-eyebrow { color: var(--text-secondary); }
-.aa-readonly { padding: var(--space-1) var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); color: var(--text-secondary); background: var(--bg-card); white-space: nowrap; }
-.aa-filters, .aa-results { padding: var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-xl); background: var(--bg-card); min-width: 0; }
+.aa-readonly { padding: 4px 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); color: var(--text-secondary); background: var(--glass-bg); white-space: nowrap; }
+.aa-filters, .aa-results { padding: var(--space-5); border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--glass-bg); -webkit-backdrop-filter: blur(18px) saturate(150%); backdrop-filter: blur(18px) saturate(150%); box-shadow: var(--shadow-glass); min-width: 0; }
 .aa-section-head, .aa-result-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-4); }
 .aa-section-head h2, .aa-result-head h2 { margin: 0; font-size: var(--font-size-xl); line-height: 1.5; }
 .aa-section-head > span { color: var(--text-secondary); }
@@ -18,8 +18,10 @@
 .aa-quick-dates > span { color: var(--text-secondary); margin-right: var(--space-1); }
 .aa-page :deep(.n-button) { font-size: var(--font-size-base); }
 /* 主色文字与主色按钮分别用成对令牌，深色主按钮不沿用低对比度白字。 */
-.aa-query-button { background: var(--primary); color: var(--bg-main); }
-.aa-query-button:enabled:hover { background: var(--primary); color: var(--bg-main); }
+.aa-query-button,
+.aa-query-button:enabled:focus { background: var(--btn-primary-bg); color: var(--btn-primary-fg); }
+.aa-query-button:enabled:hover,
+.aa-query-button:enabled:active { background: var(--btn-primary-hover); color: var(--btn-primary-fg); }
 .aa-draft-note { margin: var(--space-3) 0 0; color: var(--primary); }
 .aa-form-error { margin: var(--space-3) 0 0; color: var(--danger); }
 .aa-actions-error { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-3); color: var(--accent-warning); }
@@ -53,7 +55,7 @@
 .aa-detail-button:enabled:hover { color: var(--primary); text-decoration: underline; }
 .aa-card-scroll { display: none; max-width: 100%; max-height: clamp(340px, 60vh, 680px); overflow: auto; }
 .aa-log-cards { display: grid; gap: var(--space-3); list-style: none; padding: 0; margin: 0; }
-.aa-log-cards > li { padding: var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); min-width: 0; }
+.aa-log-cards > li { padding: var(--space-4); border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-surface); min-width: 0; }
 .aa-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); overflow-wrap: anywhere; }
 .aa-card-head > span { color: var(--text-secondary); white-space: nowrap; }
 .aa-card-code { display: block; margin-top: var(--space-1); }

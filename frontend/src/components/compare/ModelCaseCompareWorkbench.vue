@@ -1,9 +1,9 @@
 <template>
-  <main class="model-case-compare">
+  <main ref="pageRef" class="model-case-compare">
     <PendingAdoptionRecovery />
     <header class="mc-heading">
       <div>
-        <h1>同需求 · 双模型用例对比</h1>
+        <h1 v-if="!inAppShell">同需求 · 双模型用例对比</h1>
         <p>看业务分支、找可能的漏测、挑选互补内容。生成数量和结构分不能证明模型质量。</p>
       </div>
       <router-link class="btn btn-secondary" to="/my-models">管理我的模型</router-link>
@@ -534,6 +534,12 @@ import {
   type CoverageJudgments,
 } from '../../utils/modelCaseCompare'
 import CompareCaseCard from './CompareCaseCard.vue'
+import { useTopbar } from '../../composables/useTopbar'
+import { useScrollReveal } from '../../composables/useScrollTimeline'
+
+const { inAppShell } = useTopbar('同需求 · 双模型用例对比')
+const pageRef = ref<HTMLElement | null>(null)
+useScrollReveal(pageRef, '.mc-panel')
 import PendingAdoptionRecovery from '../cases/PendingAdoptionRecovery.vue'
 import '../../styles/views/model-case-compare.css'
 

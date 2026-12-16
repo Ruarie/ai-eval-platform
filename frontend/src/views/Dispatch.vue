@@ -1,8 +1,8 @@
 <template>
-  <div class="dispatch-page" data-od-id="dispatch-page">
+  <div ref="pageRef" class="dispatch-page" data-od-id="dispatch-page">
     <header class="dispatch-heading">
       <div>
-        <h1>调度中心</h1>
+        <h1 v-if="!inAppShell">调度中心</h1>
         <p>查看队列积压、Worker 心跳和当前领取设置。</p>
       </div>
       <button v-if="liveMode" type="button" class="btn btn-secondary" :disabled="refreshing" @click="refreshLive(true)">
@@ -274,6 +274,12 @@ import {
   pushBoundedHistory,
 } from '../utils/dispatchFeed'
 import { truncate } from '../utils/dispatchLayout'
+import { useTopbar } from '../composables/useTopbar'
+import { useScrollReveal } from '../composables/useScrollTimeline'
+
+const { inAppShell } = useTopbar('调度中心')
+const pageRef = ref<HTMLElement | null>(null)
+useScrollReveal(pageRef, '.dispatch-panel, .immersive-monitor-panel')
 import { escapeHtml } from '../utils/render'
 import { buildTopo } from '../utils/dispatchTopo'
 import DispatchKpiBand from '../components/dispatch/DispatchKpiBand.vue'
@@ -1541,10 +1547,11 @@ onBeforeUnmount(() => {
 }
 .dispatch-worker {
   width: 100%; height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto;
-  gap: 3px 8px; padding: 9px; text-align: start; font: inherit; cursor: pointer; overflow-wrap: anywhere;
-  border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-elevated); color: var(--text-primary);
+  gap: 3px 8px; padding: 11px 12px; text-align: start; font: inherit; cursor: pointer; overflow-wrap: anywhere;
+  border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--glass-bg); color: var(--text-primary);
+  transition: transform var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out), background-color var(--t-fast) var(--ease-out);
 }
-.dispatch-worker:hover { background: var(--row-hover); }
+.dispatch-worker:hover { background: var(--bg-hover); border-color: var(--primary-border); transform: translateY(-1px); }
 .dispatch-worker-meta { grid-column: 1 / -1; color: var(--text-secondary); }
 .dispatch-worker-state { font-weight: 600; }
 .dispatch-modal-body { display: grid; gap: 8px; overflow-wrap: anywhere; }
@@ -1557,7 +1564,7 @@ onBeforeUnmount(() => {
 .legend-line, .legend-dot { display: inline-block; border-radius: 4px; }
 .legend-line { width: 18px; height: 2px; }
 .legend-dot { width: 7px; height: 7px; }
-.zoom-ctrl { display: inline-flex; border: 1px solid var(--border-subtle); border-radius: 8px; }
+.zoom-ctrl { display: inline-flex; border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); background: var(--glass-bg); overflow: hidden; }
 .zoom-btn { color: var(--text-primary); background: none; border: none; padding: 6px 8px; font: inherit; cursor: pointer; }
 .zoom-btn:hover { background: var(--row-hover); }
 @media (max-width: 980px) {

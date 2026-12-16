@@ -538,18 +538,15 @@ function handleInterpretReport(reportId: string) {
 .chat-team-badge {
   display: inline-flex;
   align-items: center;
-  border-radius: 999px;
-  color: var(--c-agent);
-  background: var(--t-agent);
+  border-radius: var(--radius-pill);
+  color: var(--accent-ai);
+  background: var(--primary-weak);
+  border: 1px solid var(--primary-border);
   font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1;
-  padding: 3px 6px;
+  padding: 3px 8px;
   white-space: nowrap;
-}
-
-.chat-team-badge {
-  font-size: var(--font-size-xs);
 }
 
 /* F3/G5：会话绑定工作区标识（列表 badge / 顶栏 chip / 草稿选择面板）。 */
@@ -560,27 +557,27 @@ function handleInterpretReport(reportId: string) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  border-radius: 999px;
-  color: var(--c-success, #188038);
-  background: var(--t-success, rgba(24, 128, 56, 0.12));
+  border-radius: var(--radius-pill);
+  color: var(--c-success);
+  background: var(--t-success);
   font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1;
-  padding: 3px 6px;
+  padding: 3px 8px;
 }
 
 .chat-ws-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle);
-  background: var(--bg-elevated);
+  background: var(--glass-bg);
   color: var(--text-secondary);
   font-size: var(--font-size-xs);
   font-weight: 500;
   line-height: 1;
-  padding: 4px 8px;
+  padding: 4px 10px;
   white-space: nowrap;
 }
 
@@ -596,10 +593,10 @@ function handleInterpretReport(reportId: string) {
   border-radius: 50%;
 }
 
-/* 移动端：顶栏 58px 且无外边距，对话区高度改用 dvh；头部操作收紧与安全区适配 */
+/* 移动端：顶栏 var(--topbar-h) 且无外边距，对话区高度改用 dvh；头部操作收紧与安全区适配 */
 @media (max-width: 768px) {
   .agent-layout {
-    height: calc(100dvh - 58px);
+    height: calc(100dvh - var(--topbar-h));
   }
   .chat-head-title {
     max-width: calc(100vw - 200px);

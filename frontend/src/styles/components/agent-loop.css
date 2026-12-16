@@ -1,40 +1,33 @@
 /* ============================================================
    智能体循环（AgentLoop）跨组件共享控件样式
-
-   背景：`.loop-control` / `.loop-primary` 由 AgentWorkspace、AgentComposer、
-   LoopContextMeter、ToolInteraction 等多个组件共用。此前这些规则写在
-   AgentWorkspace.vue 的非 scoped <style> 块里——组件文件里的全局样式既无法
-   从文件本身看出影响范围，也让「改一个组件的样式」实际影响其他组件。
-
-   约定：本文件是这几个共享类的唯一定义处。需要跨组件复用的类放这里；
-   只属于单个组件的样式仍写在该组件的 scoped 块内。
+   统一接入 P3 素纸暖岩令牌与 C1 液态胶囊形态。
    ============================================================ */
 
-/* 附件、模型选择、上下文仪表等次要操作按钮共用的透明底控件。 */
 .loop-control {
   background: transparent;
   color: inherit;
   border: 1px solid transparent;
-  border-radius: 7px;
-  padding: 7px 9px;
+  border-radius: var(--radius-pill);
+  padding: 6px 10px;
   font-size: var(--font-size-sm);
   cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 .loop-control:hover {
-  background: #eaf3ee;
+  background: var(--primary-weak);
+  color: var(--text-primary);
 }
 
-/* 交互确认（允许一次 / 确认执行 / 提交回答）的主操作按钮。 */
 .loop-primary {
-  background: #174a3a !important;
-  color: #fff !important;
+  background: var(--btn-primary-bg) !important;
+  color: var(--btn-primary-fg) !important;
+  border-radius: var(--radius-pill) !important;
 }
 
-/* 工作台内所有可聚焦控件共用同一套键盘焦点环。 */
 .loop-workspace button:focus-visible,
 .loop-workspace input:focus-visible,
 .loop-workspace summary:focus-visible {
-  outline: 2px solid #16977a;
+  outline: 2px solid var(--accent-ai);
   outline-offset: 2px;
 }

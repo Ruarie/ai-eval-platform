@@ -1,5 +1,5 @@
 <template>
-  <div class="my-models-page">
+  <div ref="pageRef" class="my-models-page">
     <div class="row-between">
       <div class="info-strip" style="margin: 0; padding: 6px 14px; border-radius: 8px">
         填写 URL、Key、Model ID 即可添加自己的模型；平台内置模型由服务器配置，所有成员均可选用。API Key 只写不回显。
@@ -140,6 +140,10 @@ import EmptyState from '../components/common/EmptyState.vue'
 import ProfileModal from '../components/modals/ProfileModal.vue'
 import { getErrorMessage } from '../utils/error'
 import { formatTimestamp } from '../utils/format'
+import { useScrollReveal } from '../composables/useScrollTimeline'
+
+const pageRef = ref<HTMLElement | null>(null)
+useScrollReveal(pageRef, '.panel')
 
 const message = useMessage()
 const dialog = useDialog()

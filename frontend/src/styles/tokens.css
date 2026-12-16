@@ -1,68 +1,102 @@
 /* ============================================================
    AI 测试与评估平台 — 唯一设计令牌来源 (tokens.css)
-   来源：设计规范 V1.16 §8；布局：规范 §8.3 + 原型方案 §1
-
-   约定：本文件是全站 CSS 变量的**唯一**定义处（此前 base.css 重复定义并
-   覆盖本文件，导致两套值互相打架）。新增/调整颜色、字体、间距、圆角一律
-   改这里，页面样式只允许引用 var(--token)，禁止写死色值。
+   设计系统：DESIGN.md（P3 素纸暖岩 + G1 液态镜面玻璃 + C1/K1/L1/T1）
+   约定：全站 CSS 变量的唯一权威来源，页面样式只允许引用 var(--token)。
+   所有明暗文字与语义色均按 WCAG AA（正文 ≥4.5:1，大字 ≥3:1）校准。
    ============================================================ */
 
 :root {
-  /* 原生控件（select / 日期 / 滚动条）跟随主题，避免深色页出现白色下拉面板 */
   color-scheme: light;
 
-  /* ── 基础色（浅色） ───────────────────────────────────── */
-  --bg-main: #ffffff;
-  --bg-elevated: #f4f8f8;
-  --text-primary: #111827;
-  --text-secondary: #4b5563;
-  /* 原 #9ca3af 在 #fff 上仅 2.5:1；提到 #6b7280 后 4.83:1 */
-  --text-tertiary: #6b7280;
-  --border-subtle: #e5e7eb;
-  --accent-ai: #1f5947;
-  /* 语义色兼作文字/徽标颜色，取白底 ≥4.5:1 的深一档；需要亮绿填充时用 --t-* 或 --c-* */
-  --accent-success: #047857;
-  --accent-warning: #b45309;
-  --accent-error: #dc2626;
-  --accent-info: #3b82f6;
-  --row-hover: rgba(17, 24, 39, 0.035);
-  --sidebar-bg: rgba(255, 255, 255, 0.55);
+  /* ── P3 素纸暖岩 · 浅色基底与表面阶梯 ─────────────────── */
+  --bg-canvas: #f6f4f0;
+  --bg-page: var(--bg-canvas);
+  --bg-main: #fcfbf8;
+  --bg-card: #fcfbf8;
+  --bg-surface: #fcfbf8;
+  --bg-elevated: #ede9e1;
+  --bg-tertiary: #e6e1d7;
+  --bg-main-rgb: 252, 251, 248;
 
-  /* ── 填充 / 边框 / 语义（补齐历史遗漏：曾有多处 var(--bg-card) 等
-     未定义令牌，浅色回退 #fff 在深色下变成白底白字） ────────── */
-  --bg-card: #ffffff;
-  --bg-surface: #ffffff;
-  --bg-tertiary: #f3f4f6;
-  --bg-main-rgb: 255, 255, 255;
-  --border: #e5e7eb;
-  --border-color: #e5e7eb;
-  --border-default: #e5e7eb;
-  --fill-hover: rgba(17, 24, 39, 0.04);
-  --text-quaternary: #9ca3af;
-  --primary: #1f5947;
-  --primary-weak: #e6f1ec;
-  --danger: #b91c1c;
-  /* 需要承载白色文字的主色实底（按钮/头像/气泡/选中 chip）：
-     与 --accent-ai 分开，避免深色下为了让主色当文字而提亮后白字失读 */
-  --accent-solid: #1f5947;
-  /* 语义徽标：--t-* 淡底 / --c-* 深字，成对出现 */
-  --t-success: rgba(4, 120, 87, 0.1);   --c-success: #047857;
-  --t-error: rgba(220, 38, 38, 0.1);    --c-error: #b91c1c;
+  /* ── G1 液态镜面玻璃材质令牌 ──────────────────────────── */
+  --glass-bg: rgba(252, 251, 248, 0.76);
+  --glass-strong: rgba(252, 251, 248, 0.91);
+  --glass-bg-strong: var(--glass-strong);
+  --glass-sidebar: rgba(246, 244, 240, 0.78);
+  --glass-blur: 20px;
+  --glass-sat: 155%;
+  --glass-rim-a: rgba(255, 254, 250, 0.94);
+  --glass-rim-b: rgba(255, 254, 250, 0.34);
+  --glass-rim-bottom: rgba(255, 254, 250, 0.52);
+  --glass-shadow: 0 10px 30px -16px rgba(31, 29, 26, 0.10), 0 1px 2px rgba(31, 29, 26, 0.04);
+  --glass-shadow-float: 0 20px 48px -18px rgba(31, 29, 26, 0.16), 0 2px 6px rgba(31, 29, 26, 0.05);
+  --shadow-glass: var(--glass-shadow);
+  --shadow-sm: 0 1px 2px rgba(31, 29, 26, 0.05), 0 1px 3px rgba(31, 29, 26, 0.04);
+  --shadow-md: 0 8px 24px -10px rgba(31, 29, 26, 0.12), 0 2px 6px rgba(31, 29, 26, 0.05);
+  --shadow-lg: var(--glass-shadow-float);
+  --ambient-blob-1: rgba(176, 162, 142, 0.14);
+  --ambient-blob-2: rgba(140, 158, 150, 0.11);
+  --ambient-blob-3: rgba(218, 210, 196, 0.22);
 
-  /* ── 模块强调色（--t-* 柔和淡底 / --c-* 鲜明深字） ─────── */
-  --t-agent: #e6f1ec;      --c-agent: #1f5947;
-  --t-dispatch: #e0f2fe;   --c-dispatch: #0369a1;
-  --t-tasks: #e0e7ff;      --c-tasks: #4f46e5;
-  --t-reports: #ede9fe;    --c-reports: #6d28d9;
-  --t-datasets: #dbeafe;   --c-datasets: #1d4ed8;
-  --t-cases: #d1fae5;      --c-cases: #047857;
-  --t-kb: #ccfbf1;         --c-kb: #0e7490;
-  --t-profiles: #fef3c7;   --c-profiles: #b45309;
-  --t-stress: #fce7f3;     --c-stress: #be185d;
-  --t-users: #f3f4f6;      --c-users: #4b5563;
-  --t-workspaces: #e6f1ec; --c-workspaces: #1f5947;
+  /* ── 墨色文字阶梯（非纯黑，WCAG AA ≥4.5:1） ──────────── */
+  --text-primary: #1f1d1a;
+  --text-secondary: #5c574f;
+  /* #6e685f 在 #ede9e1 上 4.54:1、在 #f6f4f0 上 5.02:1、在 #fcfbf8 上 5.38:1 */
+  --text-tertiary: #6e685f;
+  --text-quaternary: #8a8379;
 
-  /* ── 字体：优先系统清晰可用字体，避免网络字体闪烁 ─────── */
+  /* ── 边框与悬停 ───────────────────────────────────────── */
+  --border-subtle: rgba(31, 29, 26, 0.09);
+  --border: rgba(31, 29, 26, 0.09);
+  --border-color: rgba(31, 29, 26, 0.09);
+  --border-default: rgba(31, 29, 26, 0.11);
+  --border-strong: rgba(31, 29, 26, 0.17);
+  --row-hover: rgba(31, 29, 26, 0.036);
+  --fill-hover: rgba(31, 29, 26, 0.045);
+  --bg-hover: var(--fill-hover);
+  --sidebar-bg: var(--glass-sidebar);
+
+  /* ── 低饱和微强调色（灰青瓷）与签名炭墨主钮 ──────────── */
+  --accent-ai: #485e56;
+  --primary: #485e56;
+  --primary-weak: rgba(72, 94, 86, 0.09);
+  --primary-weak-hover: rgba(72, 94, 86, 0.15);
+  --primary-border: rgba(72, 94, 86, 0.26);
+  /* 承载白字的实底兜底（向后兼容旧组件）；新主按钮优先配对 --btn-primary-bg/fg */
+  --accent-solid: #25221e;
+  --btn-primary-bg: #25221e;
+  --btn-primary-bg-hover: #38332d;
+  --btn-primary-hover: var(--btn-primary-bg-hover);
+  --btn-primary-fg: #fcfbf8;
+  --focus-ring: 0 0 0 3px rgba(72, 94, 86, 0.18);
+
+  /* ── 低饱和语义色（全部校准 ≥4.5:1） ─────────────────── */
+  --accent-success: #2a634c;
+  --accent-warning: #925318;
+  --accent-error: #a63333;
+  --accent-info: #3b5f7a;
+  --danger: #a63333;
+
+  --t-success: rgba(42, 99, 76, 0.10);    --c-success: #2a634c;
+  --t-warning: rgba(146, 83, 24, 0.10);   --c-warning: #925318;
+  --t-error: rgba(166, 51, 51, 0.10);     --c-error: #a63333;
+  --t-danger: var(--t-error);             --c-danger: var(--c-error);
+  --t-info: rgba(59, 95, 122, 0.10);      --c-info: #3b5f7a;
+
+  /* ── 克制统一模块色（收敛为素纸青瓷单轴，仅微区分语义） ─ */
+  --t-agent: rgba(72, 94, 86, 0.10);      --c-agent: #485e56;
+  --t-dispatch: rgba(59, 95, 122, 0.10);  --c-dispatch: #3b5f7a;
+  --t-tasks: rgba(72, 94, 86, 0.10);      --c-tasks: #485e56;
+  --t-reports: rgba(94, 84, 110, 0.10);   --c-reports: #564c66;
+  --t-datasets: rgba(59, 95, 122, 0.10);  --c-datasets: #3b5f7a;
+  --t-cases: rgba(42, 99, 76, 0.10);      --c-cases: #2a634c;
+  --t-kb: rgba(62, 96, 98, 0.10);         --c-kb: #36595b;
+  --t-profiles: rgba(146, 83, 24, 0.10);  --c-profiles: #925318;
+  --t-stress: rgba(148, 62, 78, 0.10);    --c-stress: #8c3849;
+  --t-users: rgba(92, 87, 79, 0.10);      --c-users: #5c574f;
+  --t-workspaces: rgba(72, 94, 86, 0.10); --c-workspaces: #485e56;
+
+  /* ── 字体栈（F1：零外链无闪烁高清栈，禁 Inter） ───────── */
   --font-display: 'Segoe UI Variable Display', 'Segoe UI Variable Text', 'Segoe UI',
     'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC',
     system-ui, sans-serif;
@@ -72,79 +106,122 @@
     ui-monospace, monospace;
   --font-chat: var(--font-body);
 
-  /* 统一字阶：rem 跟随浏览器默认字号；手机只调整排布，不缩小可读文字。 */
-  --font-size-xs: 0.8125rem;   /* 13px：时间、版本与次要元信息 */
-  --font-size-sm: 0.875rem;    /* 14px：说明、状态与紧凑辅助文字 */
-  --font-size-md: 0.9375rem;   /* 15px：标签、导航与小号控件 */
-  --font-size-base: 1rem;     /* 16px：正文、表格与输入框 */
-  --font-size-chat: 1.0625rem; /* 17px：智能体与用户对话正文 */
-  --font-size-lg: 1.125rem;   /* 18px：分区标题 */
-  --font-size-xl: 1.25rem;    /* 20px：页面标题 */
+  /* ── 统一字阶（rem 锁定 typography.spec.ts 16px 正文红线） */
+  --font-size-xs: 0.8125rem;   /* 13px：时间、版本与元信息 */
+  --font-size-sm: 0.875rem;    /* 14px：说明、徽标与微型按钮 */
+  --font-size-md: 0.9375rem;   /* 15px：表头、小号控件 */
+  --font-size-base: 1rem;      /* 16px：正文、表格、输入框、导航 */
+  --font-size-chat: 1.0625rem; /* 17px：智能体对话正文 */
+  --font-size-lg: 1.125rem;    /* 18px：分区标题 */
+  --font-size-xl: 1.25rem;     /* 20px：顶栏标题 */
+  --font-size-2xl: 1.5rem;     /* 24px：独立页大标题 */
 
-  /* ── 间距 / 圆角（新增页面优先使用，逐步替换硬编码 px） ─ */
+  /* ── 间距与 C1 液态胶囊圆角刻度 ───────────────────────── */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
-  --radius-xl: 14px;
 
-  /* ── 骨架（规范 §8.3） ────────────────────────────────── */
-  --sidebar-w: 260px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 999px;
+
+  /* ── 骨架与版心（S1 + H2） ────────────────────────────── */
+  --sidebar-w: 248px;
   --sidebar-w-fold: 72px;
-  --topbar-h: 64px;
-  --ease-shell: 0.28s cubic-bezier(0.4, 0, 0.2, 1);
-  --focus-ring: 0 0 0 3px rgba(31, 89, 71, 0.16);
+  --topbar-h: 56px;
+  --page-max-w: 1280px;
+  --ease-shell: 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-fast: 140ms;
 }
 
 [data-theme='dark'] {
   color-scheme: dark;
 
-  --bg-main: #111827;
-  --bg-elevated: #1f2937;
-  /* 卡片比页面底色略亮一档，用来区分层级；深色下不能沿用浅色的 #fff */
-  --bg-card: #182032;
-  --bg-surface: #1f2937;
-  --bg-tertiary: #374151;
-  --bg-main-rgb: 17, 24, 39;
-  --border: #374151;
-  --border-color: #374151;
-  --border-default: #374151;
-  --fill-hover: rgba(255, 255, 255, 0.06);
-  --primary: #34d399;
-  --primary-weak: rgba(22, 151, 122, 0.2);
-  --danger: #f87171;
-  --accent-solid: #0f766e;
-  --t-success: rgba(22, 151, 122, 0.2); --c-success: #34d399;
-  --t-error: rgba(248, 113, 113, 0.18); --c-error: #f87171;
-  --text-primary: #f9fafb;
-  --text-secondary: #9ca3af;
-  /* 原 #6b7280 在 #111827 / #1f2937 上只有 3.0:1，深色下提亮到 5.3:1 */
-  --text-tertiary: #8b95a5;
-  --text-quaternary: #7c8698;
-  --border-subtle: #374151;
-  --accent-ai: #16977a;
-  --accent-success: #34d399;
-  --accent-warning: #fbbf24;
-  --accent-error: #f87171;
-  --accent-info: #60a5fa;
-  --row-hover: rgba(255, 255, 255, 0.04);
-  --sidebar-bg: rgba(11, 15, 25, 0.65);
-  --focus-ring: 0 0 0 3px rgba(22, 151, 122, 0.25);
+  /* ── P3 素纸暖岩 · 深色暖炭石基底 ─────────────────────── */
+  --bg-canvas: #131210;
+  --bg-page: var(--bg-canvas);
+  --bg-main: #1b1917;
+  --bg-card: #1b1917;
+  --bg-surface: #1b1917;
+  --bg-elevated: #26231f;
+  --bg-tertiary: #322e29;
+  --bg-main-rgb: 27, 25, 23;
 
-  --t-agent: rgba(22, 151, 122, 0.2);     --c-agent: #34d399;
-  --t-dispatch: #082f49;                  --c-dispatch: #38bdf8;
-  --t-tasks: rgba(79, 70, 229, 0.25);     --c-tasks: #818cf8;
-  --t-reports: rgba(109, 40, 217, 0.25);  --c-reports: #c4b5fd;
-  --t-datasets: rgba(29, 78, 216, 0.25);  --c-datasets: #60a5fa;
-  --t-cases: rgba(4, 120, 87, 0.25);      --c-cases: #34d399;
-  --t-kb: rgba(14, 116, 144, 0.25);       --c-kb: #38bdf8;
-  --t-profiles: rgba(180, 83, 9, 0.25);   --c-profiles: #fbbf24;
-  --t-stress: rgba(190, 24, 93, 0.25);    --c-stress: #f472b6;
-  --t-users: rgba(75, 85, 99, 0.25);      --c-users: #9ca3af;
-  --t-workspaces: rgba(22, 151, 122, 0.25); --c-workspaces: #34d399;
+  /* ── G1 深色液态镜面玻璃 ──────────────────────────────── */
+  --glass-bg: rgba(29, 27, 24, 0.76);
+  --glass-strong: rgba(29, 27, 24, 0.91);
+  --glass-bg-strong: var(--glass-strong);
+  --glass-sidebar: rgba(21, 19, 17, 0.80);
+  --glass-rim-a: rgba(255, 250, 240, 0.22);
+  --glass-rim-b: rgba(255, 250, 240, 0.06);
+  --glass-rim-bottom: rgba(255, 250, 240, 0.11);
+  --glass-shadow: 0 14px 36px -16px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --glass-shadow-float: 0 24px 56px -18px rgba(0, 0, 0, 0.68), 0 2px 8px rgba(0, 0, 0, 0.42);
+  --shadow-glass: var(--glass-shadow);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 12px 28px -10px rgba(0, 0, 0, 0.45);
+  --shadow-lg: var(--glass-shadow-float);
+  --ambient-blob-1: rgba(126, 114, 96, 0.11);
+  --ambient-blob-2: rgba(88, 108, 99, 0.11);
+  --ambient-blob-3: rgba(62, 56, 48, 0.16);
+
+  /* ── 深色暖白文字（#9b948b 在 #26231f 上 5.31:1） ─────── */
+  --text-primary: #f3f1ed;
+  --text-secondary: #b5afa6;
+  --text-tertiary: #9b948b;
+  --text-quaternary: #847d74;
+
+  --border-subtle: rgba(255, 250, 240, 0.09);
+  --border: rgba(255, 250, 240, 0.09);
+  --border-color: rgba(255, 250, 240, 0.09);
+  --border-default: rgba(255, 250, 240, 0.12);
+  --border-strong: rgba(255, 250, 240, 0.18);
+  --row-hover: rgba(255, 250, 240, 0.045);
+  --fill-hover: rgba(255, 250, 240, 0.06);
+  --bg-hover: var(--fill-hover);
+  --sidebar-bg: var(--glass-sidebar);
+
+  /* ── 深色微强调色与柔白签名主钮 ───────────────────────── */
+  --accent-ai: #8eb3a5;
+  --primary: #8eb3a5;
+  --primary-weak: rgba(142, 179, 165, 0.14);
+  --primary-weak-hover: rgba(142, 179, 165, 0.22);
+  --primary-border: rgba(142, 179, 165, 0.32);
+  /* 旧组件 background: var(--accent-solid); color: #fff 保持高对比深青烟底 */
+  --accent-solid: #365249;
+  --btn-primary-bg: #f1eee8;
+  --btn-primary-bg-hover: #ffffff;
+  --btn-primary-hover: var(--btn-primary-bg-hover);
+  --btn-primary-fg: #1b1917;
+  --focus-ring: 0 0 0 3px rgba(142, 179, 165, 0.24);
+
+  --accent-success: #74c2a2;
+  --accent-warning: #e5b263;
+  --accent-error: #f08a8a;
+  --accent-info: #88b3d4;
+  --danger: #f08a8a;
+
+  --t-success: rgba(116, 194, 162, 0.14);  --c-success: #74c2a2;
+  --t-warning: rgba(229, 178, 99, 0.14);   --c-warning: #e5b263;
+  --t-error: rgba(240, 138, 138, 0.14);    --c-error: #f08a8a;
+  --t-danger: var(--t-error);              --c-danger: var(--c-error);
+  --t-info: rgba(136, 179, 212, 0.14);     --c-info: #88b3d4;
+
+  --t-agent: rgba(142, 179, 165, 0.14);     --c-agent: #8eb3a5;
+  --t-dispatch: rgba(136, 179, 212, 0.14);  --c-dispatch: #88b3d4;
+  --t-tasks: rgba(142, 179, 165, 0.14);     --c-tasks: #8eb3a5;
+  --t-reports: rgba(176, 164, 198, 0.14);   --c-reports: #bfb5d6;
+  --t-datasets: rgba(136, 179, 212, 0.14);  --c-datasets: #88b3d4;
+  --t-cases: rgba(116, 194, 162, 0.14);     --c-cases: #74c2a2;
+  --t-kb: rgba(126, 178, 180, 0.14);        --c-kb: #8bc2c4;
+  --t-profiles: rgba(229, 178, 99, 0.14);   --c-profiles: #e5b263;
+  --t-stress: rgba(224, 140, 158, 0.14);    --c-stress: #e89dae;
+  --t-users: rgba(181, 175, 166, 0.14);     --c-users: #c5bfb6;
+  --t-workspaces: rgba(142, 179, 165, 0.14); --c-workspaces: #8eb3a5;
 }

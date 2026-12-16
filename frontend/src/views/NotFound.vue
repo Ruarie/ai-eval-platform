@@ -2,7 +2,8 @@
   <div class="not-found">
     <div class="not-found-card panel">
       <div class="not-found-code mono">404</div>
-      <h1 class="not-found-title">页面不存在</h1>
+      <p v-if="inAppShell" class="not-found-title">页面不存在</p>
+      <h1 v-else class="not-found-title">页面不存在</h1>
       <p class="not-found-desc">
         该地址可能已随版本迭代下线或输入有误，请从左侧导航重新进入。
       </p>
@@ -16,8 +17,10 @@
 
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
+import { useTopbar } from '../composables/useTopbar'
 
 const router = useRouter()
+const { inAppShell } = useTopbar('页面不存在')
 
 function goHome() {
   router.push('/agent')

@@ -1,7 +1,7 @@
 import type { GlobalThemeOverrides } from 'naive-ui'
 
-// Naive UI 主题覆盖（设计规范 §8.4）：令牌优先，主色 = --accent-ai，精准对齐字阶与字体栈
-// 深浅两套必须成对维护：只切 data-theme 而不切 Naive theme，弹窗/表格/输入框会留在浅色。
+// Naive UI 主题覆盖：严格对齐 DESIGN.md（P3 素纸暖岩 + C1 液态胶囊柔圆）
+// 明暗两套令牌成对维护，并与 styles/tokens.css 保持完全一致。
 const fontFamily =
   '"Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif'
 const fontFamilyMono =
@@ -10,7 +10,6 @@ const fontFamilyMono =
 const typography: GlobalThemeOverrides['common'] = {
   fontFamily,
   fontFamilyMono,
-  // 与原生组件共用字阶；小号操作仍清晰可读，不再沿用组件库的 12–13px 默认值。
   fontSize: 'var(--font-size-base)',
   fontSizeMini: 'var(--font-size-sm)',
   fontSizeTiny: 'var(--font-size-sm)',
@@ -18,50 +17,121 @@ const typography: GlobalThemeOverrides['common'] = {
   fontSizeMedium: 'var(--font-size-base)',
   fontSizeLarge: 'var(--font-size-lg)',
   fontSizeHuge: 'var(--font-size-xl)',
-  borderRadius: '6px',
-  borderRadiusSmall: '4px',
+  borderRadius: '12px',
+  borderRadiusSmall: '8px',
 }
 
-export const themeOverrides: GlobalThemeOverrides = {
-  common: {
-    ...typography,
-    primaryColor: '#1f5947',
-    primaryColorHover: '#174a3a',
-    primaryColorPressed: '#143d30',
-    primaryColorSuppl: '#e6f1ec',
-    successColor: '#15803D',
-    warningColor: '#B45309',
-    errorColor: '#DC2626',
-    infoColor: '#0F766E',
-    placeholderColor: '#6b7280',
+const pillShape: Partial<GlobalThemeOverrides> = {
+  Button: {
+    borderRadiusTiny: '999px',
+    borderRadiusSmall: '999px',
+    borderRadiusMedium: '999px',
+    borderRadiusLarge: '999px',
+  },
+  Tag: {
+    borderRadius: '999px',
+  },
+  Input: {
+    borderRadius: '12px',
+  },
+  Card: {
+    borderRadius: '16px',
   },
 }
 
-/** 深色覆盖：色值与 styles/tokens.css 的 [data-theme='dark'] 对齐。 */
-export const darkThemeOverrides: GlobalThemeOverrides = {
+export const themeOverrides: GlobalThemeOverrides = {
+  ...pillShape,
   common: {
     ...typography,
-    primaryColor: '#16977a',
-    primaryColorHover: '#1fae8d',
-    primaryColorPressed: '#127a63',
-    primaryColorSuppl: '#16977a',
-    successColor: '#34d399',
-    warningColor: '#fbbf24',
-    errorColor: '#f87171',
-    infoColor: '#60a5fa',
-    bodyColor: '#111827',
-    cardColor: '#1f2937',
-    modalColor: '#1f2937',
-    popoverColor: '#1f2937',
-    tableColor: '#1f2937',
-    inputColor: '#111827',
-    borderColor: '#374151',
-    dividerColor: '#374151',
-    textColorBase: '#f9fafb',
-    textColor1: '#f9fafb',
-    textColor2: '#9ca3af',
-    textColor3: '#8b95a5',
-    placeholderColor: '#7c8698',
-    hoverColor: 'rgba(255, 255, 255, 0.06)',
+    primaryColor: '#485e56',
+    primaryColorHover: '#384c45',
+    primaryColorPressed: '#2c3d37',
+    primaryColorSuppl: '#e5efea',
+    successColor: '#2a634c',
+    warningColor: '#925318',
+    errorColor: '#a63333',
+    infoColor: '#3b5f7a',
+    bodyColor: '#f6f4f0',
+    cardColor: '#fcfbf8',
+    modalColor: '#fcfbf8',
+    popoverColor: '#fcfbf8',
+    tableColor: '#fcfbf8',
+    tableHeaderColor: '#ede9e1',
+    inputColor: '#fcfbf8',
+    borderColor: 'rgba(31, 29, 26, 0.12)',
+    dividerColor: 'rgba(31, 29, 26, 0.09)',
+    textColorBase: '#1f1d1a',
+    textColor1: '#1f1d1a',
+    textColor2: '#5c574f',
+    textColor3: '#6e685f',
+    placeholderColor: '#6e685f',
+    hoverColor: 'rgba(31, 29, 26, 0.04)',
+  },
+  Button: {
+    ...pillShape.Button,
+    colorPrimary: '#25221e',
+    colorHoverPrimary: '#38332d',
+    colorPressedPrimary: '#1a1815',
+    colorFocusPrimary: '#38332d',
+    colorDisabledPrimary: '#25221e',
+    borderPrimary: '1px solid #25221e',
+    borderHoverPrimary: '1px solid #38332d',
+    borderPressedPrimary: '1px solid #1a1815',
+    borderFocusPrimary: '1px solid #38332d',
+    borderDisabledPrimary: '1px solid #25221e',
+    textColorPrimary: '#fcfbf8',
+    textColorHoverPrimary: '#fcfbf8',
+    textColorPressedPrimary: '#fcfbf8',
+    textColorFocusPrimary: '#fcfbf8',
+    textColorDisabledPrimary: '#fcfbf8',
+  },
+}
+
+/** 深色覆盖：色值与 styles/tokens.css 的 [data-theme='dark'] 完全对齐。 */
+export const darkThemeOverrides: GlobalThemeOverrides = {
+  ...pillShape,
+  common: {
+    ...typography,
+    primaryColor: '#8eb3a5',
+    primaryColorHover: '#a2c4b7',
+    primaryColorPressed: '#789e90',
+    primaryColorSuppl: '#365249',
+    successColor: '#74c2a2',
+    warningColor: '#e5b263',
+    errorColor: '#f08a8a',
+    infoColor: '#88b3d4',
+    bodyColor: '#131210',
+    cardColor: '#1b1917',
+    modalColor: '#1b1917',
+    popoverColor: '#1f1d1a',
+    tableColor: '#1b1917',
+    tableHeaderColor: '#26231f',
+    inputColor: '#1b1917',
+    borderColor: 'rgba(255, 250, 240, 0.12)',
+    dividerColor: 'rgba(255, 250, 240, 0.09)',
+    textColorBase: '#f3f1ed',
+    textColor1: '#f3f1ed',
+    textColor2: '#b5afa6',
+    textColor3: '#9b948b',
+    placeholderColor: '#9b948b',
+    hoverColor: 'rgba(255, 250, 240, 0.05)',
+  },
+  Button: {
+    ...pillShape.Button,
+    colorPrimary: '#f1eee8',
+    colorHoverPrimary: '#ffffff',
+    colorPressedPrimary: '#ddd8ce',
+    colorFocusPrimary: '#ffffff',
+    colorDisabledPrimary: '#f1eee8',
+    borderPrimary: '1px solid #f1eee8',
+    borderHoverPrimary: '1px solid #ffffff',
+    borderPressedPrimary: '1px solid #ddd8ce',
+    borderFocusPrimary: '1px solid #ffffff',
+    borderDisabledPrimary: '1px solid #f1eee8',
+    textColorPrimary: '#1b1917',
+    textColorHoverPrimary: '#1b1917',
+    textColorPressedPrimary: '#1b1917',
+    textColorFocusPrimary: '#1b1917',
+    textColorDisabledPrimary: '#1b1917',
   },
 }

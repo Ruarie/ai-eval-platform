@@ -1,10 +1,10 @@
 <template>
   <div v-if="!authorized" class="mc-access" role="alert">MCP 中心仅供管理员查看。</div>
-  <div v-else class="mc-page">
+  <div v-else ref="pageRef" class="mc-page">
     <header class="mc-head">
       <div>
         <div class="mc-eyebrow">管理后台 · 工具与连接</div>
-        <h1>MCP 中心</h1>
+        <h1 v-if="!inAppShell">MCP 中心</h1>
         <p>查看平台登记的工具、通道检查和调用观察，定位智能体能力边界。</p>
       </div>
       <div class="mc-actions">
@@ -134,6 +134,12 @@ import { MCP_CHANNELS, filterMcpTools, mcpCatalogValid, mcpChannelLabel, mcpChan
   mcpHealthValid, mcpMetricsValid, mcpNumber, mcpPermissionLabel, mcpRegistrationLabel, mcpRiskLabel,
   mcpToolChannel, mcpToolMetric, mcpUnixTimestamp,
   type McpChannelKey } from '../utils/mcpCenter'
+import { useTopbar } from '../composables/useTopbar'
+import { useScrollReveal } from '../composables/useScrollTimeline'
+
+const { inAppShell } = useTopbar('MCP 中心')
+const pageRef = ref<HTMLElement | null>(null)
+useScrollReveal(pageRef, '.mc-stat, .mc-section')
 
 /** 全量目录与健康/观察分开保存，避免不同时间的数量互相覆盖。 */
 interface CatalogSnapshot { items: McpTool[]; total: number }

@@ -1,8 +1,8 @@
 <template>
-  <div class="quality-page">
+  <div ref="pageRef" class="quality-page">
     <header class="page-head">
       <div>
-        <h1>用例质量看板</h1>
+        <h1 v-if="!inAppShell">用例质量看板</h1>
         <p class="page-sub">查看生成产出、入库情况与历史评审，找到需要跟进的运行。</p>
       </div>
       <div class="page-actions">
@@ -245,6 +245,12 @@ import { CASEGEN_STATUS_OPTIONS, casegenStatusLabel, casegenStatusTone, casegenT
 import { getErrorMessage } from '../utils/error'
 import { formatTimestamp } from '../utils/format'
 import { taskRecordLocation } from '../utils/generationRecords'
+import { useTopbar } from '../composables/useTopbar'
+import { useScrollReveal } from '../composables/useScrollTimeline'
+
+const { inAppShell } = useTopbar('用例质量看板')
+const pageRef = ref<HTMLElement | null>(null)
+useScrollReveal(pageRef, '.metric-card, .panel')
 
 const rangeOptions = [{ value: 7, label: '7 天' }, { value: 30, label: '30 天' }, { value: 90, label: '90 天' }]
 const days = ref(30)

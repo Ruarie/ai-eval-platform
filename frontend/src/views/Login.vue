@@ -9,9 +9,9 @@
       <span class="status-text">{{ agentStatusText }}</span>
     </div>
 
-    <!-- 主双栏卡片容器 -->
+    <!-- 主双栏液态玻璃卡片容器 -->
     <div
-      class="login-main-card scanline"
+      class="login-main-card liquid-glass"
       :class="{
         'is-shaking': isShaking,
         'is-success-exit': isSuccessExit,
@@ -88,56 +88,56 @@
           <svg class="ai-svg" viewBox="0 0 340 180" fill="none" xmlns="http://www.w3.org/2000/svg">
             <defs>
               <radialGradient id="baseGlow" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stop-color="#10b981" stop-opacity="0.22" />
-                <stop offset="60%" stop-color="#34d399" stop-opacity="0.08" />
-                <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
+                <stop offset="0%" stop-color="#485E56" stop-opacity="0.18" />
+                <stop offset="60%" stop-color="#8EB3A5" stop-opacity="0.08" />
+                <stop offset="100%" stop-color="#485E56" stop-opacity="0" />
               </radialGradient>
               <linearGradient id="cubeTop" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#d1fae5" stop-opacity="0.9" />
-                <stop offset="100%" stop-color="#6ee7b7" stop-opacity="0.75" />
+                <stop offset="0%" stop-color="#F6F4F0" stop-opacity="0.96" />
+                <stop offset="100%" stop-color="#DCE4E0" stop-opacity="0.88" />
               </linearGradient>
               <linearGradient id="cubeLeft" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#10b981" stop-opacity="0.85" />
-                <stop offset="100%" stop-color="#047857" stop-opacity="0.95" />
+                <stop offset="0%" stop-color="#3C4E47" stop-opacity="0.94" />
+                <stop offset="100%" stop-color="#25221E" stop-opacity="0.96" />
               </linearGradient>
               <linearGradient id="cubeRight" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#34d399" stop-opacity="0.9" />
-                <stop offset="100%" stop-color="#059669" stop-opacity="0.9" />
+                <stop offset="0%" stop-color="#6A837A" stop-opacity="0.92" />
+                <stop offset="100%" stop-color="#485E56" stop-opacity="0.94" />
               </linearGradient>
               <linearGradient id="baseTop" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95" />
-                <stop offset="100%" stop-color="#e6f4ea" stop-opacity="0.9" />
+                <stop offset="0%" stop-color="#FCFBF8" stop-opacity="0.95" />
+                <stop offset="100%" stop-color="#EDE9E1" stop-opacity="0.92" />
               </linearGradient>
               <radialGradient id="particleGlow" cx="35%" cy="35%" r="65%">
-                <stop offset="0%" stop-color="#ecfdf5" />
-                <stop offset="45%" stop-color="#34d399" />
-                <stop offset="100%" stop-color="#047857" />
+                <stop offset="0%" stop-color="#F6F4F0" />
+                <stop offset="48%" stop-color="#8EB3A5" />
+                <stop offset="100%" stop-color="#485E56" />
               </radialGradient>
             </defs>
 
-            <!-- 底层科技光圈 -->
+            <!-- 底层光圈 -->
             <ellipse cx="170" cy="140" rx="140" ry="32" fill="url(#baseGlow)" class="ai-base-glow" />
 
             <!-- 左侧阶梯几何块 -->
             <g class="ai-step-blocks" opacity="0.85">
-              <path d="M48 135 L80 119 L100 129 L68 145 Z" fill="#e2f3e9" stroke="#bbf0d4" stroke-width="1" />
-              <path d="M48 135 L68 145 L68 152 L48 142 Z" fill="#c4eed6" />
-              <path d="M68 145 L100 129 L100 136 L68 152 Z" fill="#9de3bd" />
+              <path d="M48 135 L80 119 L100 129 L68 145 Z" fill="#EFECE6" stroke="#D5D0C6" stroke-width="1" />
+              <path d="M48 135 L68 145 L68 152 L48 142 Z" fill="#DFDAD0" />
+              <path d="M68 145 L100 129 L100 136 L68 152 Z" fill="#C9C3B7" />
 
-              <path d="M72 110 L94 99 L108 106 L86 117 Z" fill="#d9f2e3" stroke="#bbf0d4" stroke-width="1" />
-              <path d="M72 110 L86 117 L86 123 L72 116 Z" fill="#bfe9d0" />
-              <path d="M86 117 L108 106 L108 112 L86 123 Z" fill="#98deb8" />
+              <path d="M72 110 L94 99 L108 106 L86 117 Z" fill="#EAE6DF" stroke="#D5D0C6" stroke-width="1" />
+              <path d="M72 110 L86 117 L86 123 L72 116 Z" fill="#D7D2C7" />
+              <path d="M86 117 L108 106 L108 112 L86 123 Z" fill="#BFC7C3" />
             </g>
 
-            <!-- 核心底座平台 (呼吸动效) -->
+            <!-- 核心底座平台 -->
             <g class="ai-base-pedestal">
-              <path d="M120 148 L170 123 L220 148 L170 173 Z" fill="url(#baseTop)" stroke="#a7f3d0" stroke-width="1.5" />
-              <path d="M120 148 L170 173 L170 180 L120 155 Z" fill="#9fe2be" />
-              <path d="M170 173 L220 148 L220 155 L170 180 Z" fill="#6ee7b7" />
+              <path d="M120 148 L170 123 L220 148 L170 173 Z" fill="url(#baseTop)" stroke="#C8C3B9" stroke-width="1.2" />
+              <path d="M120 148 L170 173 L170 180 L120 155 Z" fill="#D5D0C6" />
+              <path d="M170 173 L220 148 L220 155 L170 180 Z" fill="#B7C4BF" />
 
-              <path d="M132 138 L170 119 L208 138 L170 157 Z" fill="#f0fdf4" stroke="#6ee7b7" stroke-width="1" />
-              <path d="M132 138 L170 157 L170 162 L132 143 Z" fill="#a7f3d0" />
-              <path d="M170 157 L208 138 L208 143 L170 162 Z" fill="#6ee7b7" />
+              <path d="M132 138 L170 119 L208 138 L170 157 Z" fill="#F8F6F1" stroke="#B7C4BF" stroke-width="1" />
+              <path d="M132 138 L170 157 L170 162 L132 143 Z" fill="#D9D5CC" />
+              <path d="M170 157 L208 138 L208 143 L170 162 Z" fill="#A5B7B0" />
             </g>
 
             <!-- AI 悬浮核心立方体 -->
@@ -630,19 +630,8 @@ onUnmounted(() => {
 
 <style scoped>
 /* ==========================================================================
-   动画与设计令牌定义 (严格保持企业级科技绿与深空蓝配色体系)
+   P3 Linen Stone + G1 Liquid Specular Glass 登录页（无扫描线、无网格干扰）
    ========================================================================== */
-:root {
-  --motion-fast: 120ms;
-  --motion-normal: 180ms;
-  --motion-medium: 260ms;
-  --motion-slow: 420ms;
-  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
-  --ease-out: cubic-bezier(0, 0, 0.2, 1);
-  --ease-in: cubic-bezier(0.4, 0, 1, 1);
-}
-
-/* 页面背景主容器：支持 100dvh 与响应式安全内边距 */
 .login-wrapper {
   position: relative;
   display: flex;
@@ -653,41 +642,13 @@ onUnmounted(() => {
   min-height: 100dvh;
   padding: clamp(16px, 3.5vh, 32px) 16px;
   background:
-    radial-gradient(900px 520px at 12% -8%, rgba(16, 185, 129, 0.16), transparent 60%),
-    radial-gradient(1100px 640px at 88% 108%, rgba(94, 234, 212, 0.18), transparent 62%),
-    linear-gradient(158deg, #e7f4ec 0%, #f4f8f8 34%, #e9f5f0 58%, #eef7ec 82%, #e4f2ef 100%);
+    radial-gradient(880px 520px at 14% -6%, rgba(72, 94, 86, 0.1), transparent 62%),
+    radial-gradient(960px 600px at 88% 106%, rgba(168, 152, 132, 0.12), transparent 64%),
+    var(--bg-canvas);
   background-attachment: fixed;
-  animation: page-fade-in 400ms cubic-bezier(0, 0, 0.2, 1) forwards;
+  animation: page-fade-in 360ms var(--ease-out) forwards;
   overflow-x: hidden;
   box-sizing: border-box;
-}
-
-/* 浅绿色数据工程双层网格：缓慢移动模拟数据流动 */
-.login-wrapper::before {
-  content: '';
-  position: absolute;
-  inset: -40px;
-  z-index: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(rgba(16, 185, 129, 0.08) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(16, 185, 129, 0.08) 1px, transparent 1px),
-    linear-gradient(rgba(16, 185, 129, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(16, 185, 129, 0.035) 1px, transparent 1px);
-  background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
-  animation: grid-flow 26s linear infinite;
-}
-
-@keyframes grid-flow {
-  0% {
-    background-position: 0 0, 0 0, 0 0, 0 0;
-  }
-  50% {
-    background-position: 12px 16px, 12px 16px, 6px 8px, 6px 8px;
-  }
-  100% {
-    background-position: 0 0, 0 0, 0 0, 0 0;
-  }
 }
 
 @keyframes page-fade-in {
@@ -708,23 +669,22 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 12px;
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(226, 232, 240, 0.85);
-  border-radius: 999px;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
-  transition: all 180ms ease;
+  padding: 5px 14px;
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-sm);
 }
 
 .status-badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   font-size: var(--font-size-xs);
   font-weight: 600;
-  color: #059669;
+  color: var(--accent-ai);
   letter-spacing: 0.04em;
 }
 
@@ -732,30 +692,29 @@ onUnmounted(() => {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #10b981;
-  box-shadow: 0 0 8px rgba(16, 185, 129, 0.8);
-  animation: dot-pulse 2s infinite ease-in-out;
+  background: var(--c-success);
+  animation: dot-pulse 2.4s infinite ease-in-out;
 }
 
 @keyframes dot-pulse {
   0%, 100% {
     transform: scale(1);
-    opacity: 0.85;
+    opacity: 0.8;
   }
   50% {
-    transform: scale(1.35);
+    transform: scale(1.25);
     opacity: 1;
   }
 }
 
 .status-text {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  color: #64748b;
+  color: var(--text-secondary);
 }
 
 /* ==========================================================================
-   主双栏卡片容器 (960px 宽度，圆角 24px)
+   主双栏液态玻璃卡片容器 (960px 宽度，圆角 24px)
    ========================================================================== */
 .login-main-card {
   position: relative;
@@ -765,24 +724,22 @@ onUnmounted(() => {
   width: 960px;
   max-width: 100%;
   min-height: 560px;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.9);
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  backdrop-filter: blur(24px) saturate(165%);
+  border: 1px solid var(--border-subtle);
   border-radius: 24px;
-  box-shadow:
-    0 24px 64px -12px rgba(15, 23, 42, 0.1),
-    0 2px 8px rgba(0, 0, 0, 0.03);
+  box-shadow: var(--shadow-lg);
   overflow: hidden;
-  animation: card-enter 450ms cubic-bezier(0.16, 1, 0.3, 1) 100ms both;
-  transition: transform 180ms cubic-bezier(0.4, 0, 0.2, 1), opacity 300ms ease;
+  animation: card-enter 420ms var(--ease-out) 60ms both;
+  transition: transform 180ms var(--ease-out), opacity 300ms ease;
   box-sizing: border-box;
 }
 
 @keyframes card-enter {
   from {
     opacity: 0;
-    transform: translateY(16px) scale(0.985);
+    transform: translateY(14px) scale(0.988);
   }
   to {
     opacity: 1;
@@ -805,24 +762,6 @@ onUnmounted(() => {
   75% { transform: translateX(3px); }
 }
 
-.scanline::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 200px;
-  pointer-events: none;
-  background: linear-gradient(100deg, transparent, rgba(94, 234, 212, 0.15) 45%, rgba(16, 185, 129, 0.12) 58%, transparent);
-  transform: translateX(-240px);
-  animation: scan-x 6.5s cubic-bezier(0.4, 0, 0.2, 1) infinite 1s;
-}
-
-@keyframes scan-x {
-  0% { transform: translateX(-240px); }
-  50%, 100% { transform: translateX(1200px); }
-}
-
 /* ==========================================================================
    左侧品牌与特性展示区 (桌面端)
    ========================================================================== */
@@ -831,26 +770,26 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   padding: 44px 40px 32px 48px;
-  background: linear-gradient(180deg, rgba(248, 250, 252, 0.65) 0%, rgba(241, 245, 249, 0.4) 100%);
-  border-right: 1px solid rgba(226, 232, 240, 0.65);
+  background: var(--bg-elevated);
+  border-right: 1px solid var(--border-subtle);
 }
 
 .stagger-item {
-  animation: stagger-in 360ms cubic-bezier(0, 0, 0.2, 1) both;
+  animation: stagger-in 340ms var(--ease-out) both;
 }
 
-.stagger-1 { animation-delay: 60ms; }
-.stagger-2 { animation-delay: 140ms; }
-.stagger-3 { animation-delay: 220ms; }
-.stagger-4 { animation-delay: 300ms; }
-.stagger-5 { animation-delay: 380ms; }
-.stagger-6 { animation-delay: 460ms; }
-.stagger-7 { animation-delay: 540ms; }
+.stagger-1 { animation-delay: 50ms; }
+.stagger-2 { animation-delay: 110ms; }
+.stagger-3 { animation-delay: 170ms; }
+.stagger-4 { animation-delay: 230ms; }
+.stagger-5 { animation-delay: 290ms; }
+.stagger-6 { animation-delay: 350ms; }
+.stagger-7 { animation-delay: 410ms; }
 
 @keyframes stagger-in {
   from {
     opacity: 0;
-    transform: translateX(-16px);
+    transform: translateX(-12px);
   }
   to {
     opacity: 1;
@@ -876,57 +815,57 @@ onUnmounted(() => {
   place-items: center;
   width: 28px;
   height: 28px;
-  background: #0f172a;
-  color: #ffffff;
-  font-family: var(--font-display, sans-serif);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
+  font-family: var(--font-display);
   font-weight: 800;
   font-size: 15px;
-  border-radius: 8px;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.15);
+  border-radius: 9px;
+  box-shadow: var(--shadow-sm);
   transition: transform 180ms ease;
   user-select: none;
 }
 
 .brand-mark:hover {
-  transform: scale(1.06);
+  transform: scale(1.05);
 }
 
 .brand-name {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--font-size-md);
   font-weight: 700;
   letter-spacing: 0.12em;
-  color: #0f172a;
+  color: var(--text-primary);
 }
 
 .brand-ver-tag {
   display: inline-block;
-  padding: 2px 8px;
-  font-family: var(--font-mono, monospace);
+  padding: 2px 9px;
+  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   font-weight: 600;
-  color: #059669;
-  background: rgba(16, 185, 129, 0.1);
-  border: 1px solid rgba(16, 185, 129, 0.25);
-  border-radius: 999px;
+  color: var(--accent-ai);
+  background: var(--primary-weak);
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius-pill);
 }
 
 .left-hero-title {
   font-size: 26px;
-  font-weight: 800;
-  color: #0f172a;
+  font-weight: 750;
+  color: var(--text-primary);
   margin: 0 0 10px 0;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   line-height: 1.25;
 }
 
 .ai-text {
-  color: #10b981;
+  color: var(--accent-ai);
 }
 
 .left-hero-desc {
   font-size: var(--font-size-sm);
-  color: #64748b;
+  color: var(--text-secondary);
   margin: 0 0 28px 0;
   line-height: 1.6;
 }
@@ -942,12 +881,12 @@ onUnmounted(() => {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  transition: transform 180ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition: transform 180ms var(--ease-out);
   cursor: default;
 }
 
 .feature-item:hover {
-  transform: translateX(4px);
+  transform: translateX(3px);
 }
 
 .feature-icon-wrap {
@@ -956,14 +895,15 @@ onUnmounted(() => {
   place-items: center;
   width: 34px;
   height: 34px;
-  background: #e6f7f0;
-  color: #10b981;
+  background: var(--primary-weak);
+  border: 1px solid var(--primary-border);
+  color: var(--accent-ai);
   border-radius: 50%;
-  transition: transform 180ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition: transform 180ms var(--ease-out);
 }
 
 .feature-item:hover .feature-icon-wrap {
-  transform: scale(1.06);
+  transform: scale(1.05);
 }
 
 .feature-content {
@@ -975,13 +915,13 @@ onUnmounted(() => {
 .feature-title {
   font-size: var(--font-size-md);
   font-weight: 600;
-  color: #1e293b;
+  color: var(--text-primary);
   margin: 0;
 }
 
 .feature-desc {
   font-size: var(--font-size-xs);
-  color: #64748b;
+  color: var(--text-secondary);
   margin: 0;
   line-height: 1.5;
 }
@@ -995,7 +935,7 @@ onUnmounted(() => {
   align-items: flex-end;
   justify-content: center;
   pointer-events: none;
-  transition: transform 0.6s cubic-bezier(0.2, 0, 0.2, 1);
+  transition: transform 0.6s var(--ease-out);
 }
 
 .ai-svg {
@@ -1005,17 +945,17 @@ onUnmounted(() => {
 }
 
 .ai-core-cube {
-  animation: ai-cube-float 5s ease-in-out infinite;
+  animation: ai-cube-float 5.5s ease-in-out infinite;
   transform-origin: center center;
 }
 
 @keyframes ai-cube-float {
   0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-6px); }
+  50% { transform: translateY(-5px); }
 }
 
 .ai-base-pedestal {
-  animation: ai-base-breathe 4s ease-in-out infinite;
+  animation: ai-base-breathe 4.5s ease-in-out infinite;
 }
 
 @keyframes ai-base-breathe {
@@ -1023,25 +963,22 @@ onUnmounted(() => {
   50% { opacity: 1; }
 }
 
-.ai-particle-1 { animation: particle-float-1 4s ease-in-out infinite; }
+.ai-particle-1 { animation: particle-float-1 4.5s ease-in-out infinite; }
 @keyframes particle-float-1 {
   0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(4px, -6px); }
+  50% { transform: translate(4px, -5px); }
 }
-
-.ai-particle-2 { animation: particle-float-2 5s ease-in-out infinite; }
+.ai-particle-2 { animation: particle-float-2 5.5s ease-in-out infinite; }
 @keyframes particle-float-2 {
   0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(-3px, -5px); }
+  50% { transform: translate(-3px, -4px); }
 }
-
-.ai-particle-3 { animation: particle-float-3 6s ease-in-out infinite; }
+.ai-particle-3 { animation: particle-float-3 6.5s ease-in-out infinite; }
 @keyframes particle-float-3 {
   0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(3px, -7px); }
+  50% { transform: translate(3px, -6px); }
 }
-
-.ai-particle-4 { animation: particle-float-4 7s ease-in-out infinite; }
+.ai-particle-4 { animation: particle-float-4 7.5s ease-in-out infinite; }
 @keyframes particle-float-4 {
   0%, 100% { transform: translate(0, 0); }
   50% { transform: translate(-4px, -4px); }
@@ -1054,11 +991,10 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   padding: 44px 44px 32px;
-  background: #ffffff;
+  background: var(--bg-surface);
   box-sizing: border-box;
 }
 
-/* 移动端专属品牌顶部栏：桌面端默认隐藏 */
 .mobile-brand-header {
   display: none;
   flex-direction: column;
@@ -1066,7 +1002,7 @@ onUnmounted(() => {
   text-align: center;
   margin-bottom: 20px;
   padding-bottom: 16px;
-  border-bottom: 1px dashed #e2e8f0;
+  border-bottom: 1px dashed var(--border-subtle);
 }
 
 .mobile-brand-row {
@@ -1078,33 +1014,33 @@ onUnmounted(() => {
 
 .mobile-brand-title {
   font-size: 20px;
-  font-weight: 800;
-  color: #0f172a;
+  font-weight: 750;
+  color: var(--text-primary);
   margin: 0 0 4px 0;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 
 .mobile-brand-desc {
   font-size: var(--font-size-xs);
-  color: #64748b;
+  color: var(--text-secondary);
   margin: 0;
 }
 
 .right-header {
-  margin-bottom: 20px;
+  margin-bottom: 22px;
 }
 
 .right-title {
   font-size: 24px;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--text-primary);
   margin: 0 0 6px 0;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 
 .right-subtitle {
   font-size: var(--font-size-md);
-  color: #64748b;
+  color: var(--text-secondary);
   margin: 0;
 }
 
@@ -1113,7 +1049,7 @@ onUnmounted(() => {
 }
 
 .tab-panel-enter {
-  animation: panel-fade-in 200ms cubic-bezier(0, 0, 0.2, 1) both;
+  animation: panel-fade-in 200ms var(--ease-out) both;
 }
 
 @keyframes panel-fade-in {
@@ -1127,11 +1063,10 @@ onUnmounted(() => {
   }
 }
 
-/* 表单字段样式 */
 .login-form {
   display: flex;
   flex-direction: column;
-  gap: 15px;
+  gap: 16px;
 }
 
 .form-field {
@@ -1143,7 +1078,7 @@ onUnmounted(() => {
 .field-label {
   font-size: var(--font-size-md);
   font-weight: 500;
-  color: #334155;
+  color: var(--text-secondary);
 }
 
 .input-shell {
@@ -1152,37 +1087,38 @@ onUnmounted(() => {
   align-items: center;
   height: 44px;
   padding: 0 12px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  transition: border-color 160ms ease, box-shadow 160ms ease;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
 }
 
 .input-shell:hover {
-  border-color: #cbd5e1;
+  border-color: var(--border-strong);
 }
 
 .input-shell.is-focused {
-  border-color: #10b981;
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.12);
+  background: var(--bg-surface);
+  border-color: var(--accent-ai);
+  box-shadow: var(--focus-ring);
 }
 
 .form-field.has-error .input-shell {
-  border-color: #ef4444;
-  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.1);
+  border-color: var(--c-danger);
+  box-shadow: 0 0 0 3px var(--t-danger);
 }
 
 .input-prefix-icon {
   display: grid;
   place-items: center;
-  color: #94a3b8;
+  color: var(--text-tertiary);
   margin-right: 8px;
-  transition: opacity 160ms ease, transform 160ms ease, color 160ms ease;
+  transition: color 160ms ease, transform 160ms ease;
   flex-shrink: 0;
 }
 
 .input-shell.is-focused .input-prefix-icon {
-  color: #10b981;
+  color: var(--accent-ai);
   transform: scale(1.04);
 }
 
@@ -1194,11 +1130,11 @@ onUnmounted(() => {
   outline: none;
   background: transparent;
   font-size: var(--font-size-base);
-  color: #0f172a;
+  color: var(--text-primary);
 }
 
 .native-input::placeholder {
-  color: #94a3b8;
+  color: var(--text-tertiary);
 }
 
 .password-toggle-btn {
@@ -1206,28 +1142,28 @@ onUnmounted(() => {
   place-items: center;
   background: transparent;
   border: none;
-  color: #94a3b8;
+  color: var(--text-tertiary);
   min-width: 36px;
   min-height: 36px;
   cursor: pointer;
-  border-radius: 6px;
-  transition: color 150ms ease, transform 160ms cubic-bezier(0.4, 0, 0.2, 1);
+  border-radius: var(--radius-pill);
+  transition: color 150ms ease, transform 160ms var(--ease-out);
   -webkit-tap-highlight-color: transparent;
   flex-shrink: 0;
 }
 
 .password-toggle-btn:hover {
-  color: #475569;
+  color: var(--text-primary);
 }
 
 .password-toggle-btn:active {
-  transform: scale(0.9);
+  transform: scale(0.92);
 }
 
 .field-error-text {
   font-size: var(--font-size-sm);
-  color: #ef4444;
-  animation: error-slip-in 160ms cubic-bezier(0, 0, 0.2, 1) both;
+  color: var(--c-danger);
+  animation: error-slip-in 160ms var(--ease-out) both;
 }
 
 @keyframes error-slip-in {
@@ -1241,7 +1177,6 @@ onUnmounted(() => {
   }
 }
 
-/* 辅助操作行 */
 .form-aux-row {
   display: flex;
   align-items: center;
@@ -1270,86 +1205,77 @@ onUnmounted(() => {
   place-items: center;
   width: 16px;
   height: 16px;
-  border: 1px solid #cbd5e1;
-  border-radius: 4px;
-  background: #ffffff;
-  color: #ffffff;
-  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 150ms ease, border-color 150ms ease;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--bg-surface);
+  color: var(--btn-primary-fg);
+  transition: transform 180ms var(--ease-out), background-color 150ms ease, border-color 150ms ease;
   flex-shrink: 0;
 }
 
 .custom-checkbox.is-checked {
-  background: #10b981;
-  border-color: #10b981;
-  transform: scale(1);
-  animation: checkbox-pop 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-@keyframes checkbox-pop {
-  0% { transform: scale(0.85); }
-  50% { transform: scale(1.08); }
-  100% { transform: scale(1); }
+  background: var(--btn-primary-bg);
+  border-color: var(--btn-primary-bg);
 }
 
 .checkbox-text {
   font-size: var(--font-size-sm);
-  color: #64748b;
+  color: var(--text-secondary);
 }
 
 .forgot-link-btn {
   font-size: var(--font-size-sm);
-  color: #10b981;
+  color: var(--accent-ai);
   background: transparent;
   border: none;
   cursor: pointer;
   padding: 4px 0;
-  transition: opacity 150ms ease, transform 150ms ease;
+  transition: opacity 150ms ease;
   -webkit-tap-highlight-color: transparent;
 }
 
 .forgot-link-btn:hover {
-  opacity: 0.85;
-  transform: translateY(-1px);
+  opacity: 0.78;
 }
 
 .login-error-banner {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #ef4444;
+  color: var(--c-danger);
   font-size: var(--font-size-sm);
-  padding: 8px 12px;
-  background: #fef2f2;
-  border: 1px solid #fee2e2;
-  border-radius: 8px;
-  animation: error-slip-in 160ms cubic-bezier(0, 0, 0.2, 1) both;
+  padding: 9px 12px;
+  background: var(--t-danger);
+  border: 1px solid color-mix(in srgb, var(--c-danger) 28%, transparent);
+  border-radius: 10px;
+  animation: error-slip-in 160ms var(--ease-out) both;
 }
 
-/* 核心登录按钮 */
+/* 核心登录按钮（C1 液态胶囊柔圆） */
 .login-submit-btn {
   width: 100%;
-  height: 44px;
+  height: 46px;
   font-size: var(--font-size-base);
   font-weight: 600;
-  letter-spacing: 0.15em;
-  margin-top: 4px;
-  border-radius: 10px;
-  background: #0f172a;
-  color: #ffffff;
+  letter-spacing: 0.14em;
+  margin-top: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
   border: none;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
-  transition: transform 160ms cubic-bezier(0.4, 0, 0.2, 1), background-color 160ms ease, box-shadow 160ms ease;
+  box-shadow: var(--shadow-sm);
+  transition: transform 160ms var(--ease-out), background-color 160ms ease, box-shadow 160ms ease;
   -webkit-tap-highlight-color: transparent;
 }
 
 .login-submit-btn:hover:not(:disabled) {
-  background: #1e293b;
+  background: var(--btn-primary-hover);
   transform: translateY(-1px);
-  box-shadow: 0 8px 20px -2px rgba(15, 23, 42, 0.2);
+  box-shadow: var(--shadow-md);
 }
 
 .login-submit-btn:active:not(:disabled) {
@@ -1358,7 +1284,7 @@ onUnmounted(() => {
 
 .login-submit-btn:disabled {
   cursor: not-allowed;
-  opacity: 0.9;
+  opacity: 0.85;
 }
 
 .btn-inner-loading,
@@ -1384,32 +1310,30 @@ onUnmounted(() => {
 .success-check-icon {
   width: 18px;
   height: 18px;
-  stroke: #34d399;
-  animation: check-scale-in 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  stroke: currentColor;
+  animation: check-scale-in 260ms var(--ease-out) both;
 }
 
 @keyframes check-scale-in {
   0% { transform: scale(0); }
-  60% { transform: scale(1.15); }
+  60% { transform: scale(1.12); }
   100% { transform: scale(1); }
 }
 
-
-/* 注册引导行 */
 .register-prompt-row {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
   font-size: var(--font-size-sm);
-  color: #64748b;
+  color: var(--text-secondary);
   margin-top: 20px;
 }
 
 .register-link-btn {
   background: transparent;
   border: none;
-  color: #10b981;
+  color: var(--accent-ai);
   font-weight: 600;
   cursor: pointer;
   padding: 4px;
@@ -1418,17 +1342,16 @@ onUnmounted(() => {
 }
 
 .register-link-btn:hover {
-  opacity: 0.85;
+  opacity: 0.78;
 }
 
 .login-page-footer {
   margin-top: 24px;
   font-size: var(--font-size-sm);
-  color: #64748b;
+  color: var(--text-tertiary);
   text-align: center;
 }
 
-/* 弹窗样式 */
 .custom-dialog-modal {
   border-radius: 16px;
 }
@@ -1441,63 +1364,18 @@ onUnmounted(() => {
 
 .dialog-p {
   font-size: var(--font-size-md);
-  color: #334155;
+  color: var(--text-primary);
   margin: 0;
   line-height: 1.6;
 }
 
 .dialog-sub-tip {
   font-size: var(--font-size-sm);
-  color: #94a3b8;
+  color: var(--text-secondary);
   margin: 0;
   line-height: 1.5;
 }
 
-.account-pill-list {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin: 4px 0;
-}
-
-.account-pill {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  font-family: var(--font-mono, monospace);
-  font-size: var(--font-size-sm);
-}
-
-.pill-name {
-  font-weight: 600;
-  color: #0f172a;
-}
-
-.pill-pwd {
-  color: #64748b;
-}
-
-.pill-tag {
-  font-size: var(--font-size-xs);
-  padding: 1px 5px;
-  background: #e6f7f0;
-  color: #059669;
-  border-radius: 4px;
-}
-
-.req-star {
-  color: #ef4444;
-}
-
-/* ==========================================================================
-   移动端与平板多级响应式适配 (Mobile Responsive Breakpoints)
-   ========================================================================== */
-
-/* 平板 & 窄屏桌面 (<= 900px)：收起左侧宽栏，显示移动端顶部品牌标识 */
 @media (max-width: 900px) {
   .login-main-card {
     grid-template-columns: 1fr;
@@ -1521,7 +1399,6 @@ onUnmounted(() => {
   }
 }
 
-/* 手机端 (<= 640px)：精细化触控尺寸与安全间距适配 */
 @media (max-width: 640px) {
   .login-wrapper {
     padding: 16px 12px;
@@ -1531,15 +1408,12 @@ onUnmounted(() => {
     position: static;
     margin-bottom: 14px;
     align-self: center;
-    padding: 3px 10px;
+    padding: 4px 12px;
   }
   .login-main-card {
     width: 100%;
     max-width: 440px;
     border-radius: 18px;
-    box-shadow:
-      0 12px 32px -8px rgba(15, 23, 42, 0.08),
-      0 2px 6px rgba(0, 0, 0, 0.02);
   }
   .login-right-pane {
     padding: 24px 20px 22px;
@@ -1561,12 +1435,8 @@ onUnmounted(() => {
   .input-shell {
     height: 46px;
   }
-  .native-input {
-    font-size: var(--font-size-base);
-  }
   .login-submit-btn {
     height: 46px;
-    font-size: var(--font-size-base);
   }
   .register-prompt-row {
     margin-top: 16px;
@@ -1577,7 +1447,6 @@ onUnmounted(() => {
   }
 }
 
-/* 超窄屏手机 (<= 380px)：极窄视口紧凑排版 */
 @media (max-width: 380px) {
   .login-wrapper {
     padding: 12px 8px;
@@ -1591,8 +1460,20 @@ onUnmounted(() => {
   .right-title {
     font-size: 20px;
   }
-  .account-pill-list {
-    grid-template-columns: 1fr;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-wrapper,
+  .login-main-card,
+  .stagger-item,
+  .ai-core-cube,
+  .ai-base-pedestal,
+  .ai-particle-1,
+  .ai-particle-2,
+  .ai-particle-3,
+  .ai-particle-4 {
+    animation: none !important;
+    transition: none !important;
   }
 }
 </style>

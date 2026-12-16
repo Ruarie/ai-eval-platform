@@ -93,27 +93,27 @@ function initMermaid(api: MermaidApi, force = false): void {
       themeVariables: {
         darkMode: true,
         background: 'transparent',
-        primaryColor: '#0f3d30',
-        primaryTextColor: '#f8fafc',
-        primaryBorderColor: '#16977a',
-        lineColor: '#34d399',
-        secondaryColor: '#12382c',
-        tertiaryColor: '#0b261e',
-        secondaryTextColor: '#cbd5e1',
-        tertiaryTextColor: '#94a3b8',
+        primaryColor: '#26231F',
+        primaryTextColor: '#F1EEE8',
+        primaryBorderColor: '#8EB3A5',
+        lineColor: '#8EB3A5',
+        secondaryColor: '#1E1C19',
+        tertiaryColor: '#171513',
+        secondaryTextColor: '#B8B1A7',
+        tertiaryTextColor: '#9B948B',
         fontSize: '13.5px',
         fontFamily: '"Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif',
-        nodeBorder: '#16977a',
-        mainBkg: '#0d2820',
-        nodeTextColor: '#f8fafc',
-        actorBkg: '#111827',
-        actorBorder: '#16977a',
-        actorTextColor: '#f8fafc',
-        signalColor: '#34d399',
-        signalTextColor: '#f8fafc',
-        clusterBkg: '#091c16',
-        clusterBorder: '#1a5c48',
-        edgeLabelBackground: '#0b1915',
+        nodeBorder: '#8EB3A5',
+        mainBkg: '#1B1917',
+        nodeTextColor: '#F1EEE8',
+        actorBkg: '#1B1917',
+        actorBorder: '#8EB3A5',
+        actorTextColor: '#F1EEE8',
+        signalColor: '#8EB3A5',
+        signalTextColor: '#F1EEE8',
+        clusterBkg: '#171513',
+        clusterBorder: '#485E56',
+        edgeLabelBackground: '#1B1917',
       },
       securityLevel: 'strict',
       fontFamily: '"Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif',
@@ -125,27 +125,27 @@ function initMermaid(api: MermaidApi, force = false): void {
       themeVariables: {
         darkMode: false,
         background: 'transparent',
-        primaryColor: '#e6f1ec',
-        primaryTextColor: '#143d30',
-        primaryBorderColor: '#1f5947',
-        lineColor: '#1f5947',
-        secondaryColor: '#edf5f1',
-        tertiaryColor: '#f3f8f5',
-        secondaryTextColor: '#374151',
-        tertiaryTextColor: '#6b7280',
+        primaryColor: '#EDE9E1',
+        primaryTextColor: '#22201D',
+        primaryBorderColor: '#485E56',
+        lineColor: '#485E56',
+        secondaryColor: '#F6F4F0',
+        tertiaryColor: '#FCFBF8',
+        secondaryTextColor: '#524E47',
+        tertiaryTextColor: '#6E685F',
         fontSize: '13.5px',
         fontFamily: '"Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif',
-        nodeBorder: '#1f5947',
-        mainBkg: '#f0f7f4',
-        nodeTextColor: '#143d30',
-        actorBkg: '#ffffff',
-        actorBorder: '#1f5947',
-        actorTextColor: '#143d30',
-        signalColor: '#1f5947',
-        signalTextColor: '#143d30',
-        clusterBkg: '#f7faf8',
-        clusterBorder: '#a3c2b5',
-        edgeLabelBackground: '#ffffff',
+        nodeBorder: '#485E56',
+        mainBkg: '#FCFBF8',
+        nodeTextColor: '#22201D',
+        actorBkg: '#FCFBF8',
+        actorBorder: '#485E56',
+        actorTextColor: '#22201D',
+        signalColor: '#485E56',
+        signalTextColor: '#22201D',
+        clusterBkg: '#F6F4F0',
+        clusterBorder: '#B9C9C2',
+        edgeLabelBackground: '#FCFBF8',
       },
       securityLevel: 'strict',
       fontFamily: '"Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif',
@@ -202,9 +202,9 @@ async function renderAllMermaidDiagrams(): Promise<void> {
     } catch {
       card.classList.add('has-error')
       if (props.isStreaming) {
-        chartView.innerHTML = `<div class="md-mermaid-streaming-hint"><span class="md-spin">⏳</span> 架构图生成中...</div>`
+        chartView.innerHTML = `<div class="md-mermaid-streaming-hint">架构图生成中…</div>`
       } else {
-        chartView.innerHTML = `<div class="md-mermaid-error-hint">⚠️ 图表语法不完整或解析异常，请切换「源码」查看</div>`
+        chartView.innerHTML = `<div class="md-mermaid-error-hint">图表语法不完整或解析异常，请切换「源码」查看</div>`
       }
     }
   }
@@ -527,7 +527,7 @@ function renderMarkdown(raw: string): string {
         </div>
       </div>
       <div class="md-mermaid-view-chart">
-        <div class="md-mermaid-loading"><span class="md-spin">⏳</span> 正在渲染架构图...</div>
+        <div class="md-mermaid-loading">正在渲染架构图…</div>
       </div>
       <div class="md-mermaid-view-code" style="display: none;">
         <pre class="md-code-body mono"><code>${escapedCode}</code></pre>
@@ -744,26 +744,22 @@ function handleContainerClick(e: MouseEvent): void {
 </script>
 
 <style scoped>
+/* P3 Linen Stone + G1 Liquid Glass + T1 Clean Table — 全令牌自动适配明暗主题 */
 .markdown-view {
   font-size: var(--font-size-chat);
   line-height: 1.8;
-  color: var(--text-primary, #111827);
+  color: var(--text-primary);
   word-break: break-word;
   position: relative;
-}
-
-[data-theme='dark'] .markdown-view {
-  color: var(--text-primary, #f9fafb);
 }
 
 .markdown-content {
   display: inline;
 }
 
-/* 实时打字机光标 */
 .md-streaming-cursor {
   display: inline-block;
-  color: #1f5947;
+  color: var(--accent-ai);
   font-weight: 700;
   margin-left: 3px;
   font-size: var(--font-size-base);
@@ -771,16 +767,11 @@ function handleContainerClick(e: MouseEvent): void {
   animation: md-cursor-blink 0.8s infinite ease-in-out;
 }
 
-[data-theme='dark'] .md-streaming-cursor {
-  color: #34d399;
-}
-
 @keyframes md-cursor-blink {
   0%, 100% { opacity: 1; transform: scaleY(1); }
   50% { opacity: 0; transform: scaleY(0.85); }
 }
 
-/* 段落与文本排版 */
 :deep(.md-p) {
   margin: 0 0 14px;
   font-size: var(--font-size-chat);
@@ -791,7 +782,6 @@ function handleContainerClick(e: MouseEvent): void {
   margin-bottom: 0;
 }
 
-/* 标题层级 */
 :deep(.md-h1),
 :deep(.md-h2),
 :deep(.md-h3),
@@ -800,22 +790,14 @@ function handleContainerClick(e: MouseEvent): void {
 :deep(.md-h6) {
   font-weight: 700;
   line-height: 1.45;
-  color: var(--text-primary, #111827);
-  letter-spacing: 0.02em;
-}
-[data-theme='dark'] :deep(.md-h1),
-[data-theme='dark'] :deep(.md-h2),
-[data-theme='dark'] :deep(.md-h3),
-[data-theme='dark'] :deep(.md-h4),
-[data-theme='dark'] :deep(.md-h5),
-[data-theme='dark'] :deep(.md-h6) {
-  color: var(--text-primary, #f9fafb);
+  color: var(--text-primary);
+  letter-spacing: 0.01em;
 }
 :deep(.md-h1) {
   font-size: 22px;
   margin: 22px 0 12px;
   padding-bottom: 6px;
-  border-bottom: 1px solid var(--border-subtle, #e5e7eb);
+  border-bottom: 1px solid var(--border-subtle);
 }
 :deep(.md-h2) {
   font-size: 19.5px;
@@ -833,79 +815,52 @@ function handleContainerClick(e: MouseEvent): void {
 :deep(.md-h6) {
   font-size: var(--font-size-base);
   margin: 10px 0 6px;
-  color: var(--text-secondary, #4b5563);
-}
-[data-theme='dark'] :deep(.md-h5),
-[data-theme='dark'] :deep(.md-h6) {
-  color: var(--text-secondary, #9ca3af);
+  color: var(--text-secondary);
 }
 
 :deep(.md-hr) {
   border: 0;
-  border-top: 1px solid var(--border-subtle, #e5e7eb);
+  border-top: 1px solid var(--border-subtle);
   margin: 18px 0;
-}
-[data-theme='dark'] :deep(.md-hr) {
-  border-top-color: var(--border-subtle, rgba(255, 255, 255, 0.08));
 }
 
 :deep(.md-quote) {
   margin: 12px 0;
   padding: 10px 16px;
-  border-left: 3.5px solid #1f5947;
-  background: #f0f6f3;
-  border-radius: 0 8px 8px 0;
-  color: #263d33;
+  border-left: 3px solid var(--accent-ai);
+  background: var(--primary-weak);
+  border-radius: 0 10px 10px 0;
+  color: var(--text-secondary);
   font-size: var(--font-size-base);
   line-height: 1.75;
 }
-[data-theme='dark'] :deep(.md-quote) {
-  border-left-color: #16977a;
-  background: rgba(22, 151, 122, 0.08);
-  color: #cbd5e1;
-}
 
-/* 行内代码 */
 :deep(.md-inline-code) {
-  font-family: var(--font-mono, "JetBrains Mono", "Fira Code", monospace);
+  font-family: var(--font-mono);
   font-size: var(--font-size-base);
-  background: #edf5f1;
-  color: #1f5947;
-  padding: 2.5px 7px;
-  border-radius: 5px;
-  border: 1px solid rgba(31, 89, 71, 0.2);
+  background: var(--primary-weak);
+  color: var(--accent-ai);
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--primary-border);
   margin: 0 2px;
 }
-[data-theme='dark'] :deep(.md-inline-code) {
-  background: rgba(22, 151, 122, 0.15);
-  color: #34d399;
-  border-color: rgba(22, 151, 122, 0.3);
-}
 
-/* 超链接 */
 :deep(.md-link) {
-  color: #1f5947;
+  color: var(--accent-ai);
   text-decoration: underline;
   text-underline-offset: 3px;
   font-weight: 500;
-  transition: opacity 0.15s ease, color 0.15s ease;
+  transition: opacity 0.15s ease;
 }
 :deep(.md-link:hover) {
-  opacity: 0.85;
-  color: #174a3a;
-}
-[data-theme='dark'] :deep(.md-link) {
-  color: #34d399;
-}
-[data-theme='dark'] :deep(.md-link:hover) {
-  color: #6ee7b7;
+  opacity: 0.8;
 }
 :deep(.link-arrow) {
   font-size: var(--font-size-sm);
   opacity: 0.8;
 }
 
-/* 列表样式 */
 :deep(.md-ul) {
   margin: 8px 0 14px 22px;
   padding: 0;
@@ -917,10 +872,7 @@ function handleContainerClick(e: MouseEvent): void {
   line-height: 1.8;
 }
 :deep(.md-li-bullet::marker) {
-  color: #1f5947;
-}
-[data-theme='dark'] :deep(.md-li-bullet::marker) {
-  color: #34d399;
+  color: var(--accent-ai);
 }
 :deep(.md-li-num) {
   list-style-type: decimal;
@@ -929,39 +881,27 @@ function handleContainerClick(e: MouseEvent): void {
   line-height: 1.8;
 }
 :deep(.md-li-num::marker) {
-  color: #1f5947;
+  color: var(--accent-ai);
   font-weight: 600;
 }
-[data-theme='dark'] :deep(.md-li-num::marker) {
-  color: #34d399;
-}
 
-/* 围栏代码块卡片 */
+/* 围栏代码块卡片（K1 液态玻璃卡片，自动随明暗主题切换） */
 :deep(.md-code-card) {
   margin: 14px 0;
-  border: 1px solid #d8e2de;
-  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
   overflow: hidden;
-  background: #f8fafc;
-  box-shadow: 0 2px 8px rgba(23, 74, 58, 0.04);
-}
-[data-theme='dark'] :deep(.md-code-card) {
-  background: #0b1015;
-  border-color: rgba(255, 255, 255, 0.08);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
 }
 
 :deep(.md-code-head) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 7px 14px;
-  background: #eef4f1;
-  border-bottom: 1px solid #d8e2de;
-}
-[data-theme='dark'] :deep(.md-code-head) {
-  background: rgba(255, 255, 255, 0.035);
-  border-bottom-color: rgba(255, 255, 255, 0.07);
+  padding: 8px 14px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 :deep(.md-code-lang-tag) {
@@ -970,94 +910,64 @@ function handleContainerClick(e: MouseEvent): void {
   gap: 6px;
 }
 :deep(.md-code-icon-svg) {
-  color: #1f5947;
+  color: var(--accent-ai);
   flex-shrink: 0;
-}
-[data-theme='dark'] :deep(.md-code-icon-svg) {
-  color: #34d399;
 }
 :deep(.md-code-icon) {
   font-size: 13px;
 }
 :deep(.md-code-lang) {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--font-size-sm);
   font-weight: 600;
-  color: #1f5947;
+  color: var(--accent-ai);
   letter-spacing: 0.04em;
-}
-[data-theme='dark'] :deep(.md-code-lang) {
-  color: #34d399;
 }
 
 :deep(.md-copy-btn) {
   display: flex;
   align-items: center;
   gap: 5px;
-  background: #ffffff;
-  border: 1px solid #d8e2de;
-  color: #4b5563;
-  border-radius: 5px;
-  padding: 3px 9px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+  padding: 3px 11px;
   font-size: var(--font-size-sm);
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
 :deep(.md-copy-btn:hover) {
-  background: #eef4f1;
-  color: #1f5947;
-  border-color: #1f5947;
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
 }
 :deep(.md-copy-btn.copied) {
-  color: #1f5947;
-  border-color: #1f5947;
-  background: #e6f1ec;
-}
-[data-theme='dark'] :deep(.md-copy-btn) {
-  background: rgba(255, 255, 255, 0.04);
-  border-color: rgba(255, 255, 255, 0.12);
-  color: #94a3b8;
-}
-[data-theme='dark'] :deep(.md-copy-btn:hover) {
-  background: rgba(22, 151, 122, 0.1);
-  color: #34d399;
-  border-color: #34d399;
-}
-[data-theme='dark'] :deep(.md-copy-btn.copied) {
-  color: #34d399;
-  border-color: #34d399;
-  background: rgba(22, 151, 122, 0.18);
+  color: var(--accent-ai);
+  border-color: var(--primary-border);
+  background: var(--primary-weak);
 }
 
 :deep(.md-code-body) {
   margin: 0;
-  padding: 12px 16px;
-  font-family: var(--font-mono, "JetBrains Mono", "Fira Code", monospace);
+  padding: 14px 16px;
+  font-family: var(--font-mono);
   font-size: var(--font-size-md);
   line-height: 1.65;
-  color: #1e293b;
+  color: var(--text-primary);
   overflow-x: auto;
   background: transparent;
 }
-[data-theme='dark'] :deep(.md-code-body) {
-  color: #e2e8f0;
-}
 
-/* Mermaid 架构图卡片样式 */
+/* Mermaid 架构图卡片 */
 :deep(.md-mermaid-card) {
   margin: 16px 0;
-  border: 1px solid #d8e2de;
-  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
   overflow: hidden;
-  background: #ffffff;
-  box-shadow: 0 2px 10px rgba(23, 74, 58, 0.04);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
 }
-[data-theme='dark'] :deep(.md-mermaid-card) {
-  background: #0b1015;
-  border-color: rgba(255, 255, 255, 0.08);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-}
-
 :deep(.md-mermaid-actions) {
   display: flex;
   align-items: center;
@@ -1066,37 +976,23 @@ function handleContainerClick(e: MouseEvent): void {
 :deep(.md-mermaid-tab-btn) {
   background: transparent;
   border: 1px solid transparent;
-  color: #4b5563;
-  border-radius: 5px;
-  padding: 2.5px 8px;
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+  padding: 3px 10px;
   font-size: var(--font-size-xs);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 :deep(.md-mermaid-tab-btn:hover) {
-  background: #eef4f1;
-  color: #1f5947;
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 :deep(.md-mermaid-tab-btn.active) {
-  background: #e6f1ec;
-  color: #1f5947;
-  border-color: rgba(31, 89, 71, 0.3);
+  background: var(--primary-weak);
+  color: var(--accent-ai);
+  border-color: var(--primary-border);
   font-weight: 600;
 }
-[data-theme='dark'] :deep(.md-mermaid-tab-btn) {
-  color: #94a3b8;
-}
-[data-theme='dark'] :deep(.md-mermaid-tab-btn:hover) {
-  background: rgba(255, 255, 255, 0.06);
-  color: #f8fafc;
-}
-[data-theme='dark'] :deep(.md-mermaid-tab-btn.active) {
-  background: rgba(22, 151, 122, 0.2);
-  color: #34d399;
-  border-color: rgba(22, 151, 122, 0.4);
-  font-weight: 600;
-}
-
 :deep(.md-mermaid-view-chart) {
   padding: 20px 16px;
   overflow-x: auto;
@@ -1104,12 +1000,8 @@ function handleContainerClick(e: MouseEvent): void {
   justify-content: center;
   align-items: center;
   min-height: 100px;
-  background: #fafcfa;
+  background: var(--bg-surface);
 }
-[data-theme='dark'] :deep(.md-mermaid-view-chart) {
-  background: #08110e;
-}
-
 :deep(.md-mermaid-view-chart svg) {
   max-width: 100% !important;
   height: auto !important;
@@ -1122,36 +1014,23 @@ function handleContainerClick(e: MouseEvent): void {
   align-items: center;
   gap: 8px;
   font-size: var(--font-size-md);
-  color: var(--text-tertiary, #64748b);
+  color: var(--text-tertiary);
   padding: 12px;
 }
 :deep(.md-mermaid-error-hint) {
   font-size: var(--font-size-md);
-  color: #d97706;
+  color: var(--c-warning);
   padding: 12px;
 }
-:deep(.md-spin) {
-  display: inline-block;
-  animation: md-spin 1.5s linear infinite;
-}
-@keyframes md-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
 
-/* GFM 表格样式 */
+/* GFM 表格（T1 液态清朗无竖线表格，明暗自适应） */
 :deep(.md-table-wrap) {
   margin: 14px 0;
   overflow-x: auto;
-  border-radius: 8px;
-  border: 1px solid #d8e2de;
-  box-shadow: 0 1px 4px rgba(23, 74, 58, 0.04);
-  background: #ffffff;
-}
-[data-theme='dark'] :deep(.md-table-wrap) {
-  background: #0f172a;
-  border-color: rgba(255, 255, 255, 0.1);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+  background: var(--bg-surface);
 }
 
 :deep(.md-table) {
@@ -1162,46 +1041,25 @@ function handleContainerClick(e: MouseEvent): void {
   text-align: left;
 }
 :deep(.md-th) {
-  background: #eef5f2;
-  color: #174a3a;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
   font-weight: 600;
   padding: 11px 16px;
-  border-bottom: 2px solid #a3c2b5;
+  border-bottom: 1px solid var(--border-subtle);
   white-space: nowrap;
   font-size: var(--font-size-md);
 }
-[data-theme='dark'] :deep(.md-th) {
-  background: rgba(22, 151, 122, 0.15);
-  color: #ecfdf5;
-  border-bottom-color: rgba(22, 151, 122, 0.35);
-}
-
 :deep(.md-td) {
-  padding: 10px 16px;
-  border-bottom: 1px solid #e5e7eb;
-  color: #1e293b;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-primary);
   font-size: var(--font-size-md);
 }
-[data-theme='dark'] :deep(.md-td) {
-  color: #cbd5e1;
-  border-bottom-color: rgba(255, 255, 255, 0.06);
-}
-
-:deep(.md-table tbody tr:nth-child(even)) {
-  background: rgba(31, 89, 71, 0.018);
-}
-[data-theme='dark'] :deep(.md-table tbody tr:nth-child(even)) {
-  background: rgba(255, 255, 255, 0.02);
-}
-
 :deep(.md-table tbody tr:last-child .md-td) {
   border-bottom: none;
 }
 :deep(.md-table tbody tr:hover) {
-  background: rgba(31, 89, 71, 0.05);
-}
-[data-theme='dark'] :deep(.md-table tbody tr:hover) {
-  background: rgba(22, 151, 122, 0.08);
+  background: var(--bg-hover);
 }
 
 /* 数学公式 */
@@ -1209,27 +1067,17 @@ function handleContainerClick(e: MouseEvent): void {
   padding: 12px 16px;
   margin: 12px 0;
   text-align: center;
-  background: #f3f8f5;
-  border: 1px solid #d8e2de;
-  border-radius: 8px;
-  color: #1e332a;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  color: var(--text-primary);
   font-size: var(--font-size-base);
 }
-[data-theme='dark'] :deep(.md-math-block) {
-  background: rgba(255, 255, 255, 0.03);
-  border-color: rgba(255, 255, 255, 0.06);
-  color: #cbd5e1;
-}
-
 :deep(.md-inline-math) {
   padding: 1px 6px;
-  background: #edf5f1;
-  border-radius: 4px;
-  color: #1f5947;
+  background: var(--primary-weak);
+  border-radius: 6px;
+  color: var(--accent-ai);
   font-size: var(--font-size-md);
-}
-[data-theme='dark'] :deep(.md-inline-math) {
-  background: rgba(22, 151, 122, 0.15);
-  color: #34d399;
 }
 </style>

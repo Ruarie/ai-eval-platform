@@ -316,4 +316,33 @@ async function copy() { const text = JSON.stringify(safePacket(range.value ? row
 .trace-main{grid-template-columns:minmax(0,1fr) minmax(390px,480px)}.trace-empty{font-size:var(--font-size-base)}.trace-row{min-height:40px;grid-template-columns:62px minmax(0,1fr);gap:10px;padding:7px 12px 7px 9px}.trace-row-seq{font:var(--font-size-xs)/1.5 var(--trace-font-mono)}.trace-row-title{gap:8px;font-size:var(--font-size-md)}.trace-badge{padding:2px 6px;font-size:var(--font-size-xs)}.trace-turn-badge{padding:2px 6px;font:700 var(--font-size-xs)/1.4 var(--trace-font-mono)}.trace-row-preview{font:var(--font-size-sm)/1.5 var(--trace-font-mono)}
 .trace-detail-head{padding:15px 18px 12px}.trace-detail-eyebrow{font:var(--font-size-xs)/1.4 var(--trace-font-mono)}.trace-detail-title{font:600 var(--font-size-chat)/1.4 var(--trace-font-mono)}.trace-detail-state{padding:4px 8px;font-size:var(--font-size-xs)}.trace-copy-button{min-height:27px;padding:0 9px;font-size:var(--font-size-xs)}.trace-detail-tabs{padding:0 14px}.trace-detail-tab{min-height:42px;padding:0 9px;font-size:var(--font-size-sm)}.trace-detail-body{padding:18px 20px 30px}.trace-purpose{font-size:var(--font-size-base)}.trace-kv{grid-template-columns:112px minmax(0,1fr);gap:9px 13px;font-size:var(--font-size-base)}.trace-kv dd{font-family:var(--trace-font-mono);font-size:var(--font-size-md);line-height:1.6}.trace-overview-label,.trace-section-title{font-size:var(--font-size-sm)}.trace-preview-empty,.trace-detail-body>p,.trace-workspace>p{font-size:var(--font-size-md)}.trace-result-state{font:var(--font-size-xs)/1.45 var(--trace-font-mono)}.trace-inline-summary{font-size:var(--font-size-md)}.trace-notice{padding:10px 11px;font-size:var(--font-size-sm)}.trace-chain-label{font-size:var(--font-size-sm)}.trace-chain-link{padding:4px 8px;font:var(--font-size-xs)/1.4 var(--trace-font-mono)}
 .trace-field-table,.trace-schema-table{font-size:var(--font-size-sm)}.trace-field-table td,.trace-schema-table td{padding-top:9px;padding-bottom:9px}.trace-field-table td:first-child,.trace-schema-table td:first-child,.trace-field-table code,.trace-schema-table code{font-family:var(--trace-font-mono);font-size:var(--font-size-sm)}.trace-json{padding:13px 14px;font:var(--font-size-base)/1.7 var(--trace-font-mono)}.trace-schema-card{padding:13px}.trace-schema-card-head{gap:5px;margin-bottom:10px}.trace-schema-card-head strong{font:600 var(--font-size-base)/1.55 var(--trace-font-mono)}.trace-schema-card-head p{font-size:var(--font-size-base)}.trace-json-tree{padding:12px 14px;font:var(--font-size-base)/1.72 var(--trace-font-mono)}.trace-json-tree :deep(.json-tree){font:var(--font-size-base)/1.72 var(--trace-font-mono)}.trace-help{padding:7px 16px;font:var(--font-size-xs)/1.55 var(--trace-font-mono)}.trace-pagination{padding:12px;font-size:var(--font-size-sm)}.trace-pagination button{padding:5px 9px}
-.trace-json-tree :deep(summary){padding:2px 0;color:#54647b}.trace-json-tree :deep(.json-children){padding-left:12px;border-left:1px solid #e3e8ef}.trace-json-tree :deep(.json-leaf){padding:2px 0;color:#3f607a}.trace-json-tree :deep(.json-leaf b){color:#6a5baa;font-weight:500}</style>
+.trace-json-tree :deep(summary){padding:2px 0;color:var(--text-secondary)}.trace-json-tree :deep(.json-children){padding-left:12px;border-left:1px solid var(--border-subtle)}.trace-json-tree :deep(.json-leaf){padding:2px 0;color:var(--text-secondary)}.trace-json-tree :deep(.json-leaf b){color:var(--accent-ai);font-weight:500}
+/* P3 Linen Stone 主题适配与去紫靛统一 */
+.trace-workspace { --canvas: var(--bg-canvas); --surface-hover: var(--bg-hover); --line: var(--border-subtle); --text: var(--text-primary); --muted: var(--text-secondary); --subtle: var(--text-tertiary); --accent: var(--accent-ai); }
+.trace-view, .trace-toolbar, .trace-list-panel, .trace-detail, .trace-row { background: var(--bg-surface); color: var(--text-primary); }
+.trace-waterfall-panel { background: var(--bg-elevated); border-bottom-color: var(--border-subtle); }
+.trace-lane-labels { border-right-color: var(--border-subtle); color: var(--text-tertiary); }
+.trace-filter { border-radius: var(--radius-pill); }
+.trace-filter.active { border-color: var(--primary-border); background: var(--primary-weak); color: var(--accent-ai); }
+.trace-search input { border-color: var(--border-subtle); border-radius: var(--radius-pill); background: var(--bg-elevated); color: var(--text-primary); }
+.trace-search input:focus { border-color: var(--accent-ai); box-shadow: var(--focus-ring); }
+.trace-row { border-bottom-color: var(--border-subtle); }
+.trace-row:hover { background: var(--bg-hover); }
+.trace-row.selected { border-left-color: var(--accent-ai); background: var(--primary-weak); }
+.trace-row-title { color: var(--text-primary); }
+.trace-row-seq, .trace-row-preview, .trace-toolbar-meta { color: var(--text-tertiary); }
+.trace-detail-head, .trace-detail-tabs, .trace-help { border-color: var(--border-subtle); }
+.trace-detail-eyebrow { color: var(--accent-ai); }
+.trace-detail-title, .trace-kv dd, .trace-schema-card-head strong, .trace-field-table td:first-child, .trace-schema-table td:first-child { color: var(--text-primary); }
+.trace-detail-tab { color: var(--text-tertiary); }
+.trace-detail-tab.active { color: var(--accent-ai); }
+.trace-detail-tab.active::after { background: var(--accent-ai); }
+.trace-copy-button, .trace-pagination button { border-color: var(--border-subtle); border-radius: var(--radius-pill); background: var(--glass-bg); color: var(--text-primary); }
+.trace-copy-button:hover:not(:disabled), .trace-pagination button:hover:not(:disabled) { border-color: var(--primary-border); background: var(--primary-weak); color: var(--accent-ai); }
+.trace-json, .trace-schema-card, .trace-json-tree, .trace-preview-card, .trace-empty { background: var(--bg-elevated); border-color: var(--border-subtle); color: var(--text-primary); }
+.trace-notice { border-left-color: var(--accent-ai); background: var(--primary-weak); color: var(--text-secondary); }
+.trace-chain-link { border-color: var(--border-subtle); background: var(--bg-elevated); color: var(--text-secondary); }
+.trace-chain-link:hover, .trace-chain-link.current { border-color: var(--primary-border); background: var(--primary-weak); color: var(--accent-ai); }
+.trace-purpose, .trace-inline-summary, .trace-field-table td, .trace-schema-table td { color: var(--text-secondary); border-top-color: var(--border-subtle); }
+.trace-selection-range { border-color: var(--accent-ai); background: var(--primary-weak); box-shadow: none; }
+</style>

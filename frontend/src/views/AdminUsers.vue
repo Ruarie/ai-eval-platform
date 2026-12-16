@@ -1,5 +1,5 @@
 <template>
-  <div class="users-admin-page">
+  <div ref="pageRef" class="users-admin-page">
     <!-- U5 顶部：权限说明条 + 4 维 KPI 统计卡（对齐原型 admin-users.html 70-95） -->
     <div class="row-between">
       <div class="info-strip" style="margin: 0; padding: 6px 14px; border-radius: 8px">
@@ -210,6 +210,10 @@ import UserModal from '../components/modals/UserModal.vue'
 import ResetPasswordModal from '../components/modals/ResetPasswordModal.vue'
 import { formatDate } from '../utils/format'
 import { getErrorMessage } from '../utils/error'
+import { useScrollReveal } from '../composables/useScrollTimeline'
+
+const pageRef = ref<HTMLElement | null>(null)
+useScrollReveal(pageRef, '.kpi, .panel')
 
 const message = useMessage()
 const dialog = useDialog()

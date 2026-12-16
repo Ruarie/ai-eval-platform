@@ -1,7 +1,7 @@
 <template>
-  <div class="aa-page">
+  <div ref="pageRef" class="aa-page">
     <header class="aa-head">
-      <div><div class="aa-eyebrow">管理后台</div><h1>审计日志</h1><p>查找操作记录，核对操作人、对象与变更明细。</p></div>
+      <div><div class="aa-eyebrow">管理后台</div><h1 v-if="!inAppShell">审计日志</h1><p>查找操作记录，核对操作人、对象与变更明细。</p></div>
       <span class="aa-readonly">只读记录</span>
     </header>
 
@@ -127,6 +127,12 @@ import { auditActionLabel } from '../utils/auditActions'
 import { AUDIT_PAGE_SIZE, auditActionsValid, auditActor, auditEntrySnapshot, auditFilterText,
   auditPageValid, auditQuery, auditQuickRange, auditShortId, auditTarget, auditTargetLabel,
   auditTime, emptyAuditFilters, normalizeAuditFilters, type AuditFilters } from '../utils/adminAudit'
+import { useTopbar } from '../composables/useTopbar'
+import { useScrollReveal } from '../composables/useScrollTimeline'
+
+const { inAppShell } = useTopbar('审计日志')
+const pageRef = ref<HTMLElement | null>(null)
+useScrollReveal(pageRef, '.aa-filters, .aa-results')
 
 /** 成功快照与表单草稿分离，分页/刷新不读取尚未提交的筛选值。 */
 interface AuditSnapshot { items: AuditEntry[]; total: number; filters: AuditFilters; page: number; readAt: string }

@@ -1,9 +1,9 @@
 <template>
-  <div class="memories-page">
+  <div ref="pageRef" class="memories-page">
     <header class="memories-header">
       <div>
         <div class="eyebrow">由你保存，由你管理</div>
-        <h1>我的记忆</h1>
+        <h1 v-if="!inAppShell">我的记忆</h1>
         <p>保存常用偏好和事实资料，让之后的私有对话少一些重复说明。</p>
       </div>
       <n-button type="primary" :disabled="busy" @click="openEditor()">新建记忆</n-button>
@@ -109,6 +109,12 @@ import { useMessage } from 'naive-ui'
 import { api, ApiError } from '../api/http'
 import { ErrorCode, type UserWorkspace } from '../api/types'
 import { agentMemories, type AgentMemory, type MemoryCategory, type MemoryInput } from '../api/agentMemories'
+import { useTopbar } from '../composables/useTopbar'
+import { useScrollReveal } from '../composables/useScrollTimeline'
+
+const { inAppShell } = useTopbar('我的记忆')
+const pageRef = ref<HTMLElement | null>(null)
+useScrollReveal(pageRef, '.memory-item')
 
 const message = useMessage()
 const items = ref<AgentMemory[]>([])
@@ -261,22 +267,24 @@ onBeforeUnmount(() => { mounted = false; listRequest += 1 })
 .eyebrow { color: var(--text-tertiary); font-size: var(--font-size-sm); letter-spacing: .08em; }
 h1 { margin: 5px 0 8px; font-size: 26px; font-weight: 650; color: var(--text-primary); }
 .memories-header p { margin: 0; color: var(--text-secondary); font-size: var(--font-size-base); }
-.memory-guidance { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 13px 16px; border-radius: 10px; background: var(--bg-elevated); font-size: var(--font-size-md); color: var(--text-secondary); }
-.privacy-label { color: var(--c-workspaces); font-weight: 600; }
-.memories-panel { background: var(--bg-card, var(--bg-main)); border: 1px solid var(--border-subtle); border-radius: 12px; overflow: hidden; }
+.memory-guidance { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 13px 16px; border-radius: 14px; background: var(--glass-bg); border: 1px solid var(--border-subtle); font-size: var(--font-size-md); color: var(--text-secondary); }
+.privacy-label { color: var(--accent-ai); font-weight: 600; }
+.memories-panel { background: var(--glass-bg); -webkit-backdrop-filter: blur(18px) saturate(150%); backdrop-filter: blur(18px) saturate(150%); border: 1px solid var(--border-subtle); border-radius: 16px; box-shadow: var(--shadow-glass); overflow: hidden; padding-bottom: 12px; }
 .memory-toolbar { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(180px, 250px) auto auto; gap: 10px; padding: 20px 20px 12px; }
-.list-caption { color: var(--text-secondary); font-size: var(--font-size-md); padding: 0 20px 16px; }
+.list-caption { color: var(--text-secondary); font-size: var(--font-size-md); padding: 0 20px 14px; }
 .list-caption span { color: var(--text-tertiary); margin-left: 12px; }
 .list-alert { margin: 0 20px 12px; width: auto; }
 .memory-empty { padding: 65px 20px; text-align: center; }
 .memory-empty p { margin: 18px 0 0; font-size: var(--font-size-md); color: var(--text-tertiary); }
-.memory-item { padding: 20px; border-top: 1px solid var(--border-subtle); }
+/* L1 液态悬浮独立记忆行 */
+.memory-item { margin: 0 16px 10px; padding: 18px 20px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-surface); transition: border-color var(--t-fast) var(--ease-out), transform var(--t-fast) var(--ease-out); }
+.memory-item:hover { border-color: var(--border-strong); transform: translateY(-1px); }
 .memory-item-top, .memory-heading, .memory-actions { display: flex; align-items: center; gap: 10px; }
 .memory-item-top { justify-content: space-between; align-items: flex-start; }
 .memory-heading { flex-wrap: wrap; min-width: 0; }
 .memory-heading h2 { margin: 0; font-size: var(--font-size-base); font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
-.memory-category { flex-shrink: 0; font-size: var(--font-size-xs); padding: 3px 7px; border-radius: 5px; background: var(--bg-elevated); color: var(--text-secondary); }
-.memory-category.preference { background: var(--t-workspaces); color: var(--c-workspaces); }
+.memory-category { flex-shrink: 0; font-size: var(--font-size-xs); padding: 2px 9px; border-radius: var(--radius-pill); background: var(--bg-elevated); color: var(--text-secondary); }
+.memory-category.preference { background: var(--primary-weak); color: var(--accent-ai); border: 1px solid var(--primary-border); }
 .memory-actions { flex-shrink: 0; }
 .memory-content { margin: 13px 0 14px; color: var(--text-secondary); line-height: 1.7; font-size: var(--font-size-base); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .memory-meta { display: flex; flex-wrap: wrap; gap: 5px 18px; font-size: var(--font-size-sm); color: var(--text-tertiary); overflow-wrap: anywhere; }

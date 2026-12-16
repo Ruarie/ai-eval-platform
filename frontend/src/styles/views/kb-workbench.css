@@ -7,12 +7,12 @@
 .kb-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .kb-head .kb-actions { justify-content: flex-end; }
 .kb-workbench :deep(.n-button), .kb-workbench :deep(.n-input), .kb-workbench :deep(.n-base-selection), .kb-workbench :deep(.n-input-number) { font-size: var(--font-size-base); }
-.kb-bar { align-items: center; padding: 18px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-xl); flex-wrap: wrap; }
+.kb-bar { align-items: center; padding: 18px; background: var(--glass-bg); -webkit-backdrop-filter: blur(18px) saturate(150%); backdrop-filter: blur(18px) saturate(150%); border: 1px solid var(--border-subtle); border-radius: 16px; box-shadow: var(--shadow-glass); flex-wrap: wrap; }
 .kb-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .kb-field > label, .kb-field > span { font-weight: 500; }
 .kb-picker { flex: 1 1 300px; max-width: 460px; }
 .kb-current-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.kb-badge { display: inline-flex; align-items: center; padding: 3px 8px; font-size: var(--font-size-base); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); color: var(--text-secondary); background: var(--bg-elevated); overflow-wrap: anywhere; }
+.kb-badge { display: inline-flex; align-items: center; padding: 2px 10px; font-size: var(--font-size-base); border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); color: var(--text-secondary); background: var(--bg-elevated); overflow-wrap: anywhere; }
 .kb-workbench .tone-success { color: var(--c-success); }
 .kb-workbench .tone-error { color: var(--danger); }
 .kb-workbench .tone-pending { color: var(--accent-warning); }
@@ -31,7 +31,7 @@
 .kb-workbench code { font: var(--font-size-base)/1.6 var(--font-mono); overflow-wrap: anywhere; white-space: pre-wrap; }
 .kb-layout { display: grid; grid-template-columns: minmax(280px, 310px) minmax(0, 1fr); gap: 18px; align-items: start; min-width: 0; }
 .kb-layout.kb-external { grid-template-columns: minmax(0, 1fr); }
-.kb-documents, .kb-content { min-width: 0; border: 1px solid var(--border-subtle); background: var(--bg-card); border-radius: var(--radius-xl); }
+.kb-documents, .kb-content { min-width: 0; border: 1px solid var(--border-subtle); background: var(--glass-bg); -webkit-backdrop-filter: blur(18px) saturate(150%); backdrop-filter: blur(18px) saturate(150%); border-radius: 16px; box-shadow: var(--shadow-glass); }
 .kb-documents { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
 .kb-section-head h2 { font-size: 20px; margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .kb-section-head h3 { font-size: 18px; margin: 0; line-height: 1.5; }
@@ -40,8 +40,8 @@
 .kb-doc-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .kb-workbench select { color: var(--text-primary); background: var(--bg-main); font: inherit; padding: 8px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); min-width: 0; width: 100%; min-height: 38px; }
 .kb-doc-list { max-height: clamp(250px, 45dvh, 640px); overflow: auto; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.doc-item { display: flex; align-items: stretch; min-width: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-main); }
-.doc-item.on { border-color: var(--primary); background: var(--primary-weak); }
+.doc-item { display: flex; align-items: stretch; min-width: 0; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-surface); transition: border-color var(--t-fast) var(--ease-out), background-color var(--t-fast) var(--ease-out); }
+.doc-item.on { border-color: var(--primary-border); background: var(--primary-weak); }
 .kb-doc-select { flex: 1; min-width: 0; padding: 12px 10px; text-align: left; border: 0; background: transparent; color: var(--text-primary); font: inherit; cursor: pointer; }
 .kb-doc-select:hover { background: var(--row-hover); }
 .d-name { display: block; overflow-wrap: anywhere; font-weight: 600; }

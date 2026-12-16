@@ -1,9 +1,9 @@
 <template>
-  <div class="report-page">
+  <div ref="pageRef" class="report-page">
     <template v-if="!reportId">
       <header class="report-head">
         <div>
-          <h1>历史报告</h1>
+          <h1 v-if="!inAppShell">历史报告</h1>
           <p>查看已有评测与压测结果，保留报告详情和 Markdown 导出。</p>
         </div>
         <button class="btn btn-secondary" :disabled="loading" @click="loadReport">{{ loading ? '加载中…' : '刷新' }}</button>
@@ -68,7 +68,7 @@
             <KindTag :kind="report.kind" />
             <span v-if="isRetiredKind(report.kind)">历史只读</span>
           </div>
-          <h1>{{ report.title || '历史报告' }}</h1>
+          <h1 v-if="!inAppShell">{{ report.title || '历史报告' }}</h1>
           <div class="report-detail-meta">
             报告 ID: {{ report.id }} · 关联任务: {{ report.task_id || '—' }} · 生成时间: {{ formatDateTime(report.created_at) }}
           </div>
@@ -477,6 +477,11 @@ import RadarMetricsChart from '../components/charts/RadarMetricsChart.vue'
 import StressSeriesChart from '../components/charts/StressSeriesChart.vue'
 import { formatDateTime } from '../utils/format'
 import { getErrorMessage } from '../utils/error'
+import { useTopbar } from '../composables/useTopbar'
+import { useScrollReveal } from '../composables/useScrollTimeline'
+
+const pageRef = ref<HTMLElement | null>(null)
+useScrollReveal(pageRef, '.panel')
 
 const route = useRoute()
 const router = useRouter()
@@ -486,6 +491,7 @@ const message = useMessage()
 const reportId = computed(() => (route.params.id as string) || '')
 // 报告数据仅来自服务端 / Mock 夹具，加载失败时保持 null 并展示空态
 const report = ref<Report | null>(null)
+const { inAppShell } = useTopbar(() => (reportId.value ? (report.value?.title || '历史报告') : '历史报告'))
 const loading = ref(true)
 const loadError = ref(false)
 const reportItems = ref<ReportListItem[]>([])

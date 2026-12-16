@@ -164,9 +164,7 @@ function switchTab(key: TabKey) {
 </script>
 
 <style scoped>
-/* ═══════════════════════════════════════════════════════════════
-   全局页面骨架与自适应容器
-   ═══════════════════════════════════════════════════════════════ */
+/* C1 液态胶囊分段导航栏（已清理旧拆分残留死 CSS） */
 .profiles-page {
   display: flex;
   flex-direction: column;
@@ -176,17 +174,21 @@ function switchTab(key: TabKey) {
   box-sizing: border-box;
 }
 
-/* 导航 Tabs */
 .tabs-nav-bar {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  align-self: flex-start;
+  max-width: 100%;
+  gap: 4px;
   overflow-x: auto;
   white-space: nowrap;
   padding: 4px;
-  background: var(--bg-card, #ffffff);
-  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.08));
-  border-radius: 10px;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-glass);
   box-sizing: border-box;
   -webkit-overflow-scrolling: touch;
 }
@@ -194,211 +196,27 @@ function switchTab(key: TabKey) {
   height: 0;
 }
 .profile-tab-btn {
-  padding: 8px 16px;
-  border-radius: 7px;
-  border: none;
+  padding: 7px 16px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
   background: transparent;
-  color: var(--text-secondary, #6b7280);
+  color: var(--text-secondary);
   font-size: var(--font-size-md);
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out);
   user-select: none;
   white-space: nowrap;
 }
 .profile-tab-btn:hover {
-  color: var(--text-primary, #111827);
-  background: var(--bg-elevated, rgba(0, 0, 0, 0.03));
+  color: var(--text-primary);
+  background: var(--bg-hover);
 }
 .profile-tab-btn.active {
-  background: var(--t-profiles, rgba(22, 151, 122, 0.1));
-  color: var(--c-profiles, #1f5947);
+  background: var(--bg-surface);
+  border-color: var(--primary-border);
+  color: var(--accent-ai);
   font-weight: 600;
-}
-
-/* 通用面板标题与操作栏 */
-.panel-header-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.panel-title-area {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.panel-title-text {
-  font-size: var(--font-size-lg);
-  font-weight: 700;
-  color: var(--text-primary, #111827);
-  letter-spacing: -0.01em;
-}
-.panel-count-pill {
-  font-size: var(--font-size-xs);
-  font-family: var(--font-mono);
-  color: var(--text-tertiary, #9ca3af);
-  background: var(--bg-elevated, #f3f4f6);
-  padding: 2px 8px;
-  border-radius: 12px;
-  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
-}
-.panel-actions-area {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-/* 视图切换按钮 */
-.view-mode-toggle {
-  display: inline-flex;
-  background: var(--bg-elevated, #f3f4f6);
-  padding: 3px;
-  border-radius: 8px;
-  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.08));
-}
-.toggle-btn {
-  border: none;
-  background: transparent;
-  padding: 4px 10px;
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  border-radius: 6px;
-  cursor: pointer;
-  color: var(--text-secondary, #6b7280);
-  transition: all 0.15s ease;
-}
-.toggle-btn.active {
-  background: var(--bg-card, #ffffff);
-  color: var(--c-profiles, #1f5947);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-}
-
-/* ═══════════════════════════════════════════════════════════════
-   Tab 2：向量与重排模型 (RAG)
-   ═══════════════════════════════════════════════════════════════ */
-.rag-models-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
-  gap: 16px;
-}
-.rag-model-card {
-  background: var(--bg-elevated, #f9fafb);
-  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.08));
-  border-radius: 12px;
-  padding: 18px;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-}
-.rag-card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
-}
-.rag-type-pill {
-  font-size: var(--font-size-base);
-  font-weight: 700;
-  color: var(--text-primary, #111827);
-}
-.rag-model-sub {
-  font-size: var(--font-size-xs);
-  color: var(--text-tertiary, #9ca3af);
-}
-.key-status-badge {
-  font-size: var(--font-size-xs);
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-weight: 500;
-}
-.key-status-badge.ok {
-  background: rgba(16, 185, 129, 0.1);
-  color: var(--accent-success, #10b981);
-}
-.key-status-badge.none {
-  background: var(--bg-card, #ffffff);
-  color: var(--text-tertiary, #9ca3af);
-  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.08));
-}
-.rag-check-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding-top: 8px;
-  border-top: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
-}
-.rag-check-feedback {
-  font-size: var(--font-size-xs);
-}
-.rag-check-feedback.success {
-  color: var(--accent-success, #10b981);
-  font-weight: 500;
-}
-.rag-check-feedback.fail {
-  color: var(--accent-error, #ef4444);
-}
-
-/* ═══════════════════════════════════════════════════════════════
-   MCP 面板迁移后仍被其它 Tab 复用的规则
-   ═══════════════════════════════════════════════════════════════ */
-.media-mcp-form-grid .runtime-field {
-  width: auto;
-}
-.filter-search-wrap {
-  flex: 0 1 200px;
-  min-width: 140px;
-}
-
-/* ═══════════════════════════════════════════════════════════════
-/* ═══════════════════════════════════════════════════════════════
-   Tab 5：运行时治理（面板已拆分，保留其它 Tab 复用的规则）
-   ═══════════════════════════════════════════════════════════════ */
-.panel-section-title {
-  font-size: var(--font-size-base);
-  font-weight: 700;
-  color: var(--text-primary, #111827);
-  margin-bottom: 4px;
-}
-.runtime-field .field-label {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--text-primary, #111827);
-}
-.runtime-field .field-hint {
-  font-size: var(--font-size-sm);
-  color: var(--text-tertiary, #9ca3af);
-  margin-top: 2px;
-}
-.status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent-success, #10b981);
-  display: inline-block;
-  flex-shrink: 0;
-}
-.status-dot.is-disabled {
-  background: var(--text-tertiary, #9ca3af);
-}
-.empty-state-wrap {
-  grid-column: 1 / -1;
-  width: 100%;
-}
-.btn-xs {
-  font-size: var(--font-size-xs);
-  padding: 3px 8px;
-  border-radius: 5px;
-}
-.link-btn.small {
-  font-size: var(--font-size-sm);
+  box-shadow: var(--shadow-sm);
 }
 </style>

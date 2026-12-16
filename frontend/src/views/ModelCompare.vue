@@ -33,24 +33,31 @@ const history = computed(
   min-width: 0;
 }
 .compare-modes {
-  display: flex;
-  gap: 8px;
+  display: inline-flex;
+  gap: 4px;
   flex-wrap: wrap;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
   margin-bottom: 20px;
 }
 .compare-modes a {
-  border: 1px solid var(--border-default);
-  background: var(--bg-card);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-secondary);
-  padding: 9px 16px;
-  border-radius: var(--radius-md);
+  padding: 7px 16px;
+  border-radius: var(--radius-pill);
   font-size: 16px;
   text-decoration: none;
+  transition: background-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out);
 }
 .compare-modes a[aria-current='page'] {
-  border-color: var(--accent-ai);
+  border-color: var(--primary-border);
   color: var(--accent-ai);
-  background: var(--t-agent);
+  background: var(--bg-surface);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
 }
 .compare-modes a:focus-visible {
   outline: 2px solid var(--accent-ai);

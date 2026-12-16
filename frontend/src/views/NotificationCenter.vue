@@ -1,8 +1,8 @@
 <template>
-  <div class="notif-page">
+  <div ref="pageRef" class="notif-page">
     <header class="page-head">
       <div>
-        <h1>通知中心</h1>
+        <h1 v-if="!inAppShell">通知中心</h1>
         <p class="page-sub">任务终态、评审指派与结论的站内提醒；通知不代表任务最终状态，请以任务/用例页为准。</p>
       </div>
       <div class="page-actions">
@@ -64,6 +64,12 @@ import { api } from '../api/http'
 import type { NotificationItem } from '../api/types'
 import { getErrorMessage } from '../utils/error'
 import { formatTimestamp } from '../utils/format'
+import { useTopbar } from '../composables/useTopbar'
+import { useScrollReveal } from '../composables/useScrollTimeline'
+
+const { inAppShell } = useTopbar('通知中心')
+const pageRef = ref<HTMLElement | null>(null)
+useScrollReveal(pageRef, '.notif-row')
 
 const router = useRouter()
 const message = useMessage()
@@ -194,9 +200,9 @@ onMounted(load)
 
 .range-switch {
   display: inline-flex;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
   background: var(--bg-elevated);
 }
 
@@ -204,71 +210,86 @@ onMounted(load)
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  padding: 5px 10px;
-  border-radius: 6px;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
   font-size: var(--font-size-sm);
   cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out);
 }
 
 .range-btn.active {
-  background: var(--bg-main);
+  background: var(--bg-surface);
   color: var(--accent-ai);
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
 }
 
 .panel {
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-main);
-  padding: 8px 16px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .notif-state {
-  padding: 48px 12px;
+  padding: 48px 16px;
   text-align: center;
   color: var(--text-tertiary);
   font-size: var(--font-size-md);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  background: var(--glass-bg);
 }
 
+/* L1 液态悬浮独立行列表 */
 .notif-row {
   width: 100%;
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 12px 2px 12px 10px;
-  border: none;
-  border-bottom: 1px solid var(--border-subtle);
-  background: transparent;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
   text-align: left;
   cursor: pointer;
-  /* 预留左侧状态条，已读/未读切换时内容不位移 */
-  box-shadow: inset 3px 0 0 transparent;
+  box-shadow: var(--shadow-glass);
+  transition: transform var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out), background-color var(--t-fast) var(--ease-out);
 }
 
 .notif-row:hover {
-  background: var(--row-hover);
+  background: var(--glass-bg-strong);
+  border-color: var(--border-strong);
+  transform: translateX(2px);
 }
 
 .notif-row.unread {
-  background: color-mix(in srgb, var(--accent-ai) 7%, transparent);
-  box-shadow: inset 3px 0 0 var(--accent-ai);
+  background: var(--primary-weak);
+  border-color: var(--primary-border);
 }
 
 .notif-type {
   flex-shrink: 0;
   margin-top: 1px;
-  border-radius: 999px;
-  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  padding: 2px 9px;
   font-size: var(--font-size-xs);
+  font-weight: 550;
   color: var(--text-secondary);
   background: var(--bg-elevated);
 }
 
-.notif-type[data-type='task_failed'] { color: #b91c1c; background: rgba(239, 68, 68, 0.1); }
-.notif-type[data-type='task_ready'] { color: #b45309; background: rgba(245, 158, 11, 0.12); }
-.notif-type[data-type='review_requested'] { color: #1d4ed8; background: rgba(59, 130, 246, 0.1); }
-.notif-type[data-type='review_approved'] { color: #15803d; background: rgba(34, 197, 94, 0.12); }
-.notif-type[data-type='review_changes'] { color: #b91c1c; background: rgba(239, 68, 68, 0.1); }
+.notif-type[data-type='task_failed'] { color: var(--c-danger); background: var(--t-danger); }
+.notif-type[data-type='task_ready'] { color: var(--c-warning); background: var(--t-warning); }
+.notif-type[data-type='review_requested'] { color: var(--accent-ai); background: var(--primary-weak); }
+.notif-type[data-type='review_approved'] { color: var(--c-success); background: var(--t-success); }
+.notif-type[data-type='review_changes'] { color: var(--c-danger); background: var(--t-danger); }
 
 .notif-main {
   flex: 1;
@@ -296,10 +317,9 @@ onMounted(load)
   margin-top: 2px;
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
 }
 
-/* 已读条目整体降低强调，未读条目保持主文字色，扫描时一眼可分 */
 .notif-row:not(.unread) .notif-title {
   font-weight: 500;
   color: var(--text-secondary);
@@ -308,10 +328,10 @@ onMounted(load)
 .notif-unread-tag {
   flex-shrink: 0;
   margin-top: 1px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--accent-ai);
-  color: #fff;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
   font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1.5;

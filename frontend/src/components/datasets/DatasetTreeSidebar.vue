@@ -178,7 +178,9 @@ onBeforeUnmount(() => stopResize?.())
 <style scoped>
 .nordic-sidebar {
   border-right: 1px solid var(--border-subtle);
-  background: var(--bg-elevated);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(16px) saturate(145%);
+  backdrop-filter: blur(16px) saturate(145%);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -241,16 +243,16 @@ onBeforeUnmount(() => stopResize?.())
 }
 .search-input {
   width: 100%;
-  height: 30px;
+  height: 32px;
   padding-left: 28px;
   padding-right: 24px;
   font-size: var(--font-size-base);
-  border-radius: 6px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle);
-  background: var(--bg-main);
+  background: var(--bg-surface);
   color: var(--text-primary);
   outline: none;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .search-input:focus {
   border-color: var(--accent-ai);
@@ -283,22 +285,22 @@ onBeforeUnmount(() => stopResize?.())
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 10px;
-  border-radius: 6px;
+  padding: 7px 10px;
+  border-radius: 10px;
   font-size: var(--font-size-md);
   cursor: pointer;
   color: var(--text-secondary);
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color 0.14s var(--ease-out), color 0.14s var(--ease-out);
 }
 .tree-node:hover {
-  background: var(--row-hover);
+  background: var(--bg-hover);
   color: var(--text-primary);
 }
 .tree-node.active {
-  background: var(--t-datasets);
-  color: var(--c-datasets);
+  background: var(--primary-weak);
+  color: var(--accent-ai);
   font-weight: 600;
-  border: 1px solid transparent;
+  border: 1px solid var(--primary-border);
 }
 
 .folder-node {

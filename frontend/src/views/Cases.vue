@@ -1,7 +1,13 @@
 <template>
   <div class="cases-workbench" @keydown="onWorkbenchKeydown">
     <PendingAdoptionRecovery />
-    <div class="cases-pagebar">
+    <Teleport v-if="inAppShell && topbarTarget" :to="topbarTarget">
+      <button class="btn btn-compact btn-secondary btn-md" aria-label="打开生成记录" :aria-expanded="recordsOpen" @click="setRecordsOpen(true)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></svg>
+        生成记录
+      </button>
+    </Teleport>
+    <div v-if="!inAppShell" class="cases-pagebar">
       <span>用例库 <span class="pagebar-hint">生成、审核与入库</span></span>
       <button class="btn btn-compact btn-secondary btn-md" aria-label="打开生成记录" :aria-expanded="recordsOpen" @click="setRecordsOpen(true)">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></svg>
@@ -754,6 +760,9 @@ import {
   type CaseStrategy,
   type ExtendedTestCase,
 } from '../utils/caseModel'
+import { useTopbar } from '../composables/useTopbar'
+
+const { inAppShell, topbarTarget } = useTopbar('用例库')
 
 /** 扩展列沿用服务端完整定义，包含排序和必填属性。 */
 type CustomColumn = ColumnSchemaItem

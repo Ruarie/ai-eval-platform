@@ -1,72 +1,46 @@
 /* ============================================================
-   动效层：只做入场与微交互，不改变布局与配色。
-   所有动画都遵守 prefers-reduced-motion；交互时长控制在 320ms 内，
-   避免拖慢键盘操作与 Playwright 的稳定性等待。
+   动效层：轻量 CSS 微交互（滚动时间轴由 composables/useScrollTimeline.ts 驱动）。
+   全部遵循 prefers-reduced-motion，仅使用 transform 与 opacity 合成属性。
    ============================================================ */
 
 :root {
   --motion-fast: 140ms;
   --motion-base: 220ms;
-  --motion-slow: 320ms;
+  --motion-slow: 300ms;
   --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes motion-page-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+  from { opacity: 0.92; }
+  to { opacity: 1; }
 }
 
 @keyframes motion-fade-up {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+  from { opacity: 0.82; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
 }
 
 @keyframes motion-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @keyframes motion-scale-in {
-  from {
-    opacity: 0;
-    transform: scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+  from { opacity: 0; transform: scale(0.985); }
+  to { opacity: 1; transform: none; }
 }
 
 @keyframes motion-float {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0);
-  }
-  50% {
-    transform: translate3d(0, -8px, 0);
-  }
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -6px, 0); }
 }
 
-/* 路由切换：MainLayout 的 .page-motion 以 route.path 为 key 重建，动画只跑一次。 */
 .page-motion {
   height: 100%;
   min-height: 0;
   animation: motion-page-in var(--motion-base) var(--motion-ease) both;
 }
+
 .content.flush .page-motion {
   display: flex;
   flex: 1;
@@ -74,29 +48,24 @@
   flex-direction: column;
 }
 
-/* 卡片/面板错峰入场：给容器加 .motion-stagger，直接子元素依次出现。 */
 .motion-stagger > * {
   animation: motion-fade-up var(--motion-base) var(--motion-ease) both;
 }
 .motion-stagger > *:nth-child(1) { animation-delay: 0ms; }
-.motion-stagger > *:nth-child(2) { animation-delay: 35ms; }
-.motion-stagger > *:nth-child(3) { animation-delay: 70ms; }
-.motion-stagger > *:nth-child(4) { animation-delay: 105ms; }
-.motion-stagger > *:nth-child(5) { animation-delay: 140ms; }
-.motion-stagger > *:nth-child(6) { animation-delay: 175ms; }
-.motion-stagger > *:nth-child(7) { animation-delay: 210ms; }
-.motion-stagger > *:nth-child(8) { animation-delay: 245ms; }
-.motion-stagger > *:nth-child(n + 9) { animation-delay: 280ms; }
+.motion-stagger > *:nth-child(2) { animation-delay: 30ms; }
+.motion-stagger > *:nth-child(3) { animation-delay: 60ms; }
+.motion-stagger > *:nth-child(4) { animation-delay: 90ms; }
+.motion-stagger > *:nth-child(5) { animation-delay: 120ms; }
+.motion-stagger > *:nth-child(n + 6) { animation-delay: 150ms; }
 
 .motion-fade-up { animation: motion-fade-up var(--motion-base) var(--motion-ease) both; }
 .motion-fade-in { animation: motion-fade-in var(--motion-base) ease both; }
 .motion-scale-in { animation: motion-scale-in var(--motion-slow) var(--motion-ease) both; }
 
-/* 按钮按压微交互：只影响需要点击反馈的普通按钮，不改变尺寸。 */
 .btn,
 .login-submit-btn {
   transition:
-    transform var(--motion-fast) ease,
+    transform var(--motion-fast) var(--motion-ease),
     box-shadow var(--motion-fast) ease,
     background-color var(--motion-fast) ease,
     border-color var(--motion-fast) ease,
@@ -104,10 +73,9 @@
 }
 .btn:not(:disabled):active,
 .login-submit-btn:not(:disabled):active {
-  transform: translateY(1px) scale(0.99);
+  transform: translateY(1px) scale(0.985);
 }
 
-/* 管理概览卡片轻抬升；只在支持 hover 的设备上生效。 */
 @media (hover: hover) {
   .ao-card {
     transition:
@@ -117,20 +85,17 @@
   }
   .ao-card:hover {
     transform: translateY(-2px);
-    box-shadow: 0 10px 24px rgba(17, 24, 39, 0.08);
+    box-shadow: var(--glass-shadow-float);
   }
 }
 
-/* 看板 KPI 卡片错峰入场：用量中心 / 用例质量共用 .kpi-grid。 */
 .kpi-grid > * {
   animation: motion-fade-up var(--motion-base) var(--motion-ease) both;
 }
-.kpi-grid > *:nth-child(2) { animation-delay: 35ms; }
-.kpi-grid > *:nth-child(3) { animation-delay: 70ms; }
-.kpi-grid > *:nth-child(4) { animation-delay: 105ms; }
-.kpi-grid > *:nth-child(5) { animation-delay: 140ms; }
-.kpi-grid > *:nth-child(6) { animation-delay: 175ms; }
-.kpi-grid > *:nth-child(n + 7) { animation-delay: 210ms; }
+.kpi-grid > *:nth-child(2) { animation-delay: 30ms; }
+.kpi-grid > *:nth-child(3) { animation-delay: 60ms; }
+.kpi-grid > *:nth-child(4) { animation-delay: 90ms; }
+.kpi-grid > *:nth-child(n + 5) { animation-delay: 120ms; }
 
 @media (prefers-reduced-motion: reduce) {
   .page-motion,

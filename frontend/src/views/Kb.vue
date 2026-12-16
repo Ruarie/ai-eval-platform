@@ -1,7 +1,7 @@
 <template>
-  <div class="kb-workbench">
+  <div ref="pageRef" class="kb-workbench">
     <header class="kb-head">
-      <div><div class="kb-eyebrow">团队知识资产</div><h1>知识库</h1><p>整理需求与业务资料，核对文档状态、检索来源和参考依据。</p></div>
+      <div><div class="kb-eyebrow">团队知识资产</div><h1 v-if="!inAppShell">知识库</h1><p>整理需求与业务资料，核对文档状态、检索来源和参考依据。</p></div>
       <div class="kb-actions"><n-button :loading="catalogLoading" :disabled="catalogLoading || mutationBusy" @click="loadKnowledgeBases">刷新知识库</n-button>
         <n-button type="primary" :disabled="mutationBusy || !authorized" @click="showCreateKbModal = true">+ 新建知识库</n-button></div>
     </header>
@@ -183,6 +183,12 @@ import { useKbResource } from '../composables/useKbResource'
 import { useAuthStore } from '../stores/auth'
 import { getErrorMessage, getErrorStatus } from '../utils/error'
 import { KB_DOC_PAGE_SIZE, KB_QUERY_MODES, filterKbDocs, kbDocStatus, kbSourceLabel, kbTime } from '../utils/kbWorkbench'
+import { useTopbar } from '../composables/useTopbar'
+import { useScrollReveal } from '../composables/useScrollTimeline'
+
+const { inAppShell } = useTopbar('知识库')
+const pageRef = ref<HTMLElement | null>(null)
+useScrollReveal(pageRef, '.kb-bar, .kb-documents, .kb-content')
 
 /** 查询表单和已成功结果各自保留参数，编辑草稿不改写历史结论。 */
 interface QueryRequest { query: string; mode: string; k: number }

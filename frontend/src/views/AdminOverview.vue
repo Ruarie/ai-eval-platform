@@ -1,9 +1,9 @@
 <template>
-  <div class="ao-page">
+  <div ref="pageRef" class="ao-page">
     <header class="ao-head">
       <div>
         <div class="eyebrow">管理后台</div>
-        <h1>平台概览</h1>
+        <h1 v-if="!inAppShell">平台概览</h1>
         <p>成员、协作、任务、存储与审计的一屏口径；数据由服务端聚合，刷新即最新。</p>
       </div>
       <div class="ao-head-actions">
@@ -90,6 +90,12 @@
 import { computed, onMounted, ref } from 'vue'
 import { adminConsole, type AdminOverview } from '../api/adminConsole'
 import { auditActionLabel } from '../utils/auditActions'
+import { useTopbar } from '../composables/useTopbar'
+import { useScrollReveal } from '../composables/useScrollTimeline'
+
+const { inAppShell } = useTopbar('平台概览')
+const pageRef = ref<HTMLElement | null>(null)
+useScrollReveal(pageRef, '.ao-card, .ao-panel')
 
 const data = ref<AdminOverview | null>(null)
 const loading = ref(false)
@@ -180,19 +186,20 @@ onMounted(load)
 .ao-head p { margin: 0; color: var(--text-secondary); font-size: var(--font-size-md); }
 .ao-head-actions { display: flex; gap: 8px; }
 
-.ao-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 10px; }
+.ao-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 12px; }
 .ao-card {
-  border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-card);
-  padding: 12px 14px; display: flex; flex-direction: column; gap: 4px;
-  border-top: 3px solid var(--c);
+  border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(150%); backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: var(--shadow-glass);
+  padding: 16px; display: flex; flex-direction: column; gap: 4px;
 }
 .ao-card-top { display: flex; justify-content: space-between; align-items: center; font-size: var(--font-size-sm); color: var(--text-tertiary); }
-.ao-card b { font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.ao-card b { font-family: var(--font-mono); font-size: 26px; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--text-primary); }
 .ao-card small { font-size: var(--font-size-xs); color: var(--text-tertiary); }
 .ao-hint { font-size: var(--font-size-xs); }
 
-.ao-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.ao-panel { border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-card); padding: 14px 16px; }
+.ao-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.ao-panel { border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--glass-bg); -webkit-backdrop-filter: blur(18px) saturate(150%); backdrop-filter: blur(18px) saturate(150%); box-shadow: var(--shadow-glass); padding: 16px 18px; }
 .ao-panel-wide { grid-column: 1 / -1; }
 .ao-panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; }
 .ao-panel-head h2 { margin: 0; font-size: var(--font-size-base); }

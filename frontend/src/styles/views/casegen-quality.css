@@ -5,9 +5,9 @@
 .page-head h1 { margin: 0; font-size: 24px; letter-spacing: -.02em; }
 .page-sub { margin: 8px 0 0; color: var(--text-secondary); font-size: var(--font-size-base); line-height: 1.6; }
 .page-actions { display: flex; align-items: center; gap: 12px; }
-.range-switch { display: inline-flex; padding: 4px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-elevated); }
-.range-btn { min-height: 36px; padding: 6px 16px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-secondary); font-size: var(--font-size-base); cursor: pointer; white-space: nowrap; }
-.range-btn.active { background: var(--bg-card); color: var(--c-agent); font-weight: 600; }
+.range-switch { display: inline-flex; padding: 3px; border: 1px solid var(--border-subtle); border-radius: var(--radius-pill); background: var(--bg-elevated); }
+.range-btn { min-height: 34px; padding: 5px 16px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-secondary); font-size: var(--font-size-base); cursor: pointer; white-space: nowrap; transition: background-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out); }
+.range-btn.active { background: var(--bg-surface); color: var(--accent-ai); font-weight: 600; box-shadow: var(--shadow-sm); }
 .refresh-btn { min-height: 44px; }
 .scope-row { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .scope-note { margin: 0; flex: 1; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: 1.8; }
@@ -24,13 +24,13 @@
 .notice-error strong { color: var(--accent-error); }
 .notice-loading { background: var(--t-agent); color: var(--c-agent); }
 .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.metric-card { min-width: 0; padding: 20px; border: 1px solid var(--border-subtle); border-radius: var(--radius-xl); background: var(--bg-card); }
-.metric-primary { background: linear-gradient(145deg, var(--t-agent), var(--bg-card) 80%); }
+.metric-card { position: relative; min-width: 0; padding: 20px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--glass-bg); -webkit-backdrop-filter: blur(18px) saturate(150%); backdrop-filter: blur(18px) saturate(150%); box-shadow: var(--shadow-glass); }
+.metric-primary { background: linear-gradient(145deg, var(--primary-weak), var(--glass-bg) 76%); border-color: var(--primary-border); }
 .metric-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--text-secondary); font-size: var(--font-size-base); font-weight: 500; }
 .metric-unit { color: var(--text-secondary); font-size: var(--font-size-sm); }
 .metric-value { margin-top: 12px; font-family: var(--font-mono); font-size: 34px; line-height: 1.2; font-weight: 700; letter-spacing: -.04em; overflow-wrap: anywhere; }
 .metric-hint { margin-top: 10px; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: 1.6; }
-.quality-page .panel { min-width: 0; margin: 0; padding: 20px; border: 1px solid var(--border-subtle); border-radius: var(--radius-xl); background: var(--bg-card); }
+.quality-page .panel { min-width: 0; margin: 0; padding: 20px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--glass-bg); -webkit-backdrop-filter: blur(18px) saturate(150%); backdrop-filter: blur(18px) saturate(150%); box-shadow: var(--shadow-glass); }
 .panel-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
 .panel-head h2 { margin: 0; font-size: var(--font-size-lg); line-height: 1.5; }
 .panel-note { margin: 6px 0 0; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: 1.65; }
@@ -104,7 +104,7 @@
 .record-filters .input, .record-filters .select { width: 100%; min-height: 42px; }
 .record-count { margin-left: auto; font-size: var(--font-size-sm); color: var(--text-secondary); white-space: nowrap; }
 .filter-scope { margin-top: 10px; margin-bottom: 16px; }
-.records-table { min-width: 1080px; }
+.records-table { min-width: 1120px; }
 .records-scroll { max-height: 680px; overflow-y: auto; }
 .records-table th { position: sticky; top: 0; background: var(--bg-card); z-index: 1; }
 .run-link { display: inline-block; min-width: 190px; max-width: 270px; font-size: var(--font-size-base); font-weight: 500; color: var(--primary); overflow-wrap: anywhere; line-height: 1.5; }
