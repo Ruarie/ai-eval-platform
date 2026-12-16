@@ -183,6 +183,8 @@ const http = axios.create({
 const REMOTE_SSH_TIMEOUT_MS = 60000
 // 上传走 SFTP 整文件传输，大文件需要更长预算（后端上限 20MB）。
 const REMOTE_SSH_UPLOAD_TIMEOUT_MS = 300000
+// 浏览器上传大文件（数据集 50MB / 附件与知识库 20MB）需要超过默认 30s 的预算。
+const UPLOAD_TIMEOUT_MS = 300000
 
 // 远程工作区的 SSH 密码只保存在页面内存（utils/sshPasswordVault，刷新/关闭即失效，
 // 不落 Web Storage），由拦截器按工作区 ID 附加到请求头；服务端不落库、不写日志。
@@ -445,7 +447,7 @@ export const api = {
       formData.append('file', file)
       const { data } = await http.post('/api/files', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
-        ...(timeoutMs ? { timeout: timeoutMs } : {}),
+        timeout: timeoutMs || UPLOAD_TIMEOUT_MS,
         onUploadProgress: (event) => {
           if (event.total) onProgress?.(Math.min(100, Math.round((event.loaded * 100) / event.total)))
         },
@@ -985,6 +987,7 @@ export const api = {
       formData.append('file', file)
       const { data } = await http.post(`/api/datasets/${id}/upload`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: UPLOAD_TIMEOUT_MS,
       })
       return data
     },
@@ -1568,6 +1571,7 @@ export const api = {
       formData.append('file', file)
       const { data } = await http.post(`/api/kb/${id}/documents`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: UPLOAD_TIMEOUT_MS,
       })
       return kbDocuments([data])[0]
     },
@@ -1608,6 +1612,7 @@ export const api = {
       formData.append('name', name)
       const { data } = await http.post(`/api/kb/${id}/gold-qa`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: UPLOAD_TIMEOUT_MS,
       })
       return data
     },

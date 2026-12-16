@@ -8,7 +8,7 @@
     "test": "node --loader ./tests/typescript-loader.mjs --test tests/*.test.mjs",
     "test:e2e": "playwright test",
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/check-bundle.mjs",
     "check:bundle": "node scripts/check-bundle.mjs",
     "typecheck": "vue-tsc --noEmit",
     "preview": "vite preview",
