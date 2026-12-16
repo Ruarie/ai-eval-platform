@@ -67,6 +67,10 @@ services:
       # 默认信任本机与私有网段（web/https 反代容器所在的 Compose 网络），使登录限流与审计
       # 记录真实客户端 IP；API 直连端口对公网开放时不受影响（公网地址不在信任列表内）。
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      # 跨域来源默认空；仅开发直连 Vite 时按需填写白名单。
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      # 生产默认关闭 Swagger/ReDoc/OpenAPI；仅本地或 SSH 隧道按需显式设为 true。
+      API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
       # 协议档 URL、模型 ID、API Key 的宿主机环境文件；API 加锁刷新，Worker 只读。
       PROFILE_ENV_FILE: ${PROFILE_ENV_FILE:-/run/config/.env}
       # 平台内置模型只由服务器提供；API 与 Worker 必须使用同一份配置。

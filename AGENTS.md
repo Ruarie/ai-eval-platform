@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
+> 版本：V2.92 ｜ 审查日期：2026-12-16（线上版本测试与修复：通过只读 HTTP/静态产物/全量审计确认生产运行旧提交 ed0f4bd5；修复模型 SDK 重定向、数据集导入 DNS 固定、Nginx 50MB 上传/静态回退限制、登录深链白名单、上传超时、构建产物门禁、生产 API 文档关闭、CORS/初始化默认值与部署密钥文档；无新增 REST/WS 路径、字段或迁移，仍唯一 head `e596cd73d8ce`。线上浏览器直连被环境限制，登录后流程未执行；生产仍未部署，Deploy 因缺 `SSH_KNOWN_HOSTS` 失败。详见文末 V2.92。）
+
 > 版本：V2.91 ｜ 审查日期：2026-12-15（全项目深度审查修复：模型端点/外部请求 SSRF 与重定向 hardening、登录限流、交互卡可见性与用量隐私、评审重排与目录并发一致性、Worker 租约/预算/心跳、子 Agent 工作区 guard、数据集导入限时解析与后台续租、前端未保存与跨目标保护、生产产物去演示数据及部署安全回归；契约见 API V2.102、PRD V1.99。无新增 REST/WS 路径、字段或迁移，仍唯一 head `e596cd73d8ce`。残留：Dispatch 旧 mock 交互逻辑保留但演示数据已从生产产物剔除；数据集导入连接阶段仍依赖系统二次域名解析；Mermaid 传递的 KaTeX 低危告警待升级；详见文末 V2.91。）
 
 > 版本：V2.90 ｜ 审查日期：2026-12-15（生产审查修复：恢复稿重新核验来源且不继承评分，覆盖关联核对绑定正文，区分入库方式，手选已确认需求基线。部署增加就绪、Worker 心跳和迁移备份检查；若 PostgreSQL 未运行但仍有容器或 `pgdata` 持久卷则停止迁移部署。SSH 启用固定主机公钥，队列轮转。契约见 API V2.101、PRD V1.98、设计 V1.36；新增迁移 `e596cd73d8ce`，不回填历史证据。HTTPS 未切换，见安全部署方案。）
@@ -186,7 +188,7 @@
 | 服务名称 | 容器标识 | 端口 | 访问方式 / 说明 |
 | :--- | :--- | :--- | :--- |
 | **Web 前端** | `web` | `80` | `http://47.119.132.83/`（Nginx 反代 `/api` 与 `/ws`） |
-| **API 服务** | `api` | `8000` | `http://47.119.132.83:8000/docs`（FastAPI + Swagger + 短 MCP） |
+| **API 服务** | `api` | `8000` | 默认仅绑定回环 `127.0.0.1:8000`（FastAPI + Swagger + 短 MCP）；生产默认关闭 `/docs`、`/redoc`、`/openapi.json`，仅经 SSH 隧道按需设置 `API_DOCS_ENABLED=true` 查看；生产公网不应暴露 `:8000`，确需直连必须显式设置 `API_BIND_HOST=0.0.0.0` 并配合防火墙或访问控制 |
 | **Worker 引擎** | `worker` | - | 容器内部网络通信，只领取测试用例生成任务 |
 | **数据库** | `postgres` | `5432` | PostgreSQL 16 关系数据库（pgvector 镜像，含向量扩展；持久卷 `pgdata`） |
 | **缓存/记忆** | `redis` | - | 容器内部网络通信；Harness 记忆层短期回合状态与幂等键（持久卷 `redisdata`） |
@@ -418,6 +420,7 @@ push main       ──► 按路径运行应用 CI；成功后才触发 Deploy �
 - `SSH_PORT`：`22`（**必须是 22**，切勿误填 Web 的 80/8000）
 - `SSH_USER`：`root`（服务器无 `deploy` 用户，仓库/密钥/部署均以 root 运行）
 - `SSH_PRIVATE_KEY`：服务器 root 的完整私钥（`/root/.ssh/id_ed25519`，含首尾标记）
+- `SSH_KNOWN_HOSTS`：已在管理通道核验的目标主机 OpenSSH `known_hosts` 行（22 端口主机字段为部署地址；非 22 端口为 `[部署地址]:端口`；获取方式与轮换要求见《生产审查整改与安全部署方案》）；缺少时 Deploy 会在连接服务器前失败，不得用部署时即时扫描结果替代核验
 
 ### 4.2 部署与构建失败排查 SOP
 1. **CI 失败**：本地进入 `backend/api/` 执行 `ruff check --fix .` 与 `pytest`；进入 `frontend/` 执行 `npm run build`。
@@ -973,3 +976,21 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 隔离验证：API 全量 3235 passed / 17 failed / 130 skipped（基线同环境 3211 passed / 17 failed / 130 skipped；17 项均为 Windows 既有环境限制：15 项附件/文档测试缺少 `os.O_DIRECTORY`/符号链接语义，2 项技能模板换行断言，本轮新增回归全部通过）；Worker 全量 130 passed / 8 skipped；Runner 44 passed / 2 skipped；LightRAG 47 passed；media MCP 12 passed；部署单测 96 项 OK；API/shared、Worker/shared、LightRAG、media MCP Ruff 全部通过。前端 typecheck、build 通过，单测 395/395，lint 0 error / 64 条存量 warning，`check:bundle` 通过；复核修复后重新验证 `datasetsAudit` 24/24、`agentLoop` 33/33、`kbLiveErrors` 2/2；此前全站浏览器回归 521/521（13.1 分钟）与 `reportIntegration` 12/12 保持通过。迁移唯一 head 与 `git diff --check` 通过。测试使用临时 SQLite、独立数据目录与回环故障端口，未访问生产或真实模型，未提交、推送或部署。
 
 残留边界：数据集导入已限制前置域名解析、下载总时限并加入后台心跳，但底层 urllib 连接仍会再次解析域名，极端系统解析器阻塞仍可能延迟超时；Dispatch 的 Mock 交互逻辑仍保留但演示数据已从生产产物剔除；`npm audit --omit=dev` 仍有 2 项低危 KaTeX 传递告警（经 Mermaid，修复需 Mermaid 12 / Node ≥22，当前 CI 为 Node 20）；本机 Windows 全量 API 的 17 项既有失败需在 Linux CI/目标环境复验；真实模型质量、PostgreSQL 并发与生产部署未在本轮验证。
+
+## V2.92 线上版本测试与修复（2026-12-16）
+
+对 `http://47.119.132.83/login?returnTo=/agent` 所运行的生产版本做只读测试与源码/产物对照：浏览器直连被本机环境以 `ERR_BLOCKED_BY_CLIENT` 阻止（未绕过协议/代理/隧道），登录后业务流程缺少线下测试账号凭据未执行；通过 HTTP 探测、76 个静态 JS 分包扫描、99 条 GET 接口未认证访问审计、OpenAPI 检查、WebSocket 握手、真实对抗日志及静态源码对比完成测试。线上 `/api/health` 返回提交 `ed0f4bd5`（构建 `2026-12-14T12:50:33Z`），仍运行旧前端与旧安全规则；最新 main `166e9c7e` 因仓库缺少 `SSH_KNOWN_HOSTS` 在 Deploy 前置检查失败，未部署（最近工作流 run `49569334950`，只在建镜像阶段成功，未连接服务器）。
+
+独立审计确认 55 项线上/主分支问题（其中 30+ 项已由 main 166e9c7e 修复但未部署）。本次在 `fix/live-qa-findings` 分支修复仍存在于 main 的可复现缺陷：
+
+- **模型调用 SSRF**：`backend/api/app/adapters_clients.py`、`responses_adapter.py`、`llm/providers/{common,openai,anthropic,responses}.py` 全部 SDK HTTP 客户端显式 `follow_redirects=False`（含 full URL hook 与普通端点），`llm/embeddings.py` 明确关闭重定向；新增同步/异步回归测试。
+- **数据集导入 DNS 固定**：`backend/worker/app/dataset_import.py` 新增 `_PinnedHTTPSConnection` / `_SafeHTTPSHandler`，每次载荷/重定向只解析一次并连接已核验 IP，TLS SNI 与证书仍按原主机名校验，禁用环境代理并保持总下载时限；补充重定向固定 IP 与 TLS 主机名回归。
+- **上传/静态入口**：`frontend/nginx.conf` 将 `client_max_body_size` 从 20m 提升到 55m 覆盖 50MB 数据集上传 + multipart 开销（更小模块仍由后端上限拒绝）；新增 `frontend/public/robots.txt` 与根级 `/robots.txt`、`/favicon.ico`、`/.well-known/` 缺失返回 404，避免 SPA 回退 200 HTML；`frontend/src/api/http.ts` 为 files/datasets/kb/gold-qa 上传增加 300s 超时；部署契约测试补齐。
+- **登录深链**：`frontend/src/utils/loginReturn.ts` 保留 `/reports/:id`（含 share/筛选/页码白名单）、`/reports` 筛选、`/admin/*`、`/admin/profiles?tab=`、`/mcp` 等安全回跳；补单元测试。
+- **构建产物门禁**：`frontend/scripts/check-bundle.mjs` 递归扫描 dist 全部文本文件（含懒加载分包、CSS、HTML、JSON、.map），断言扫描到 JS，扩充演示凭据/调度 mock 节点队列标识并禁止源映射；`npm run build` 直接执行该检查（Docker/本地构建无法绕过）；CI 增加 `npm audit --omit=dev --audit-level=high` 防止高危生产依赖回归。
+- **生产安全配置**：`backend/api/app/main.py` 通过 `_docs_urls` 在 `APP_ENV=production/prod` 默认关闭 `/docs`、`/redoc`、`/openapi.json`（显式 `API_DOCS_ENABLED=true` 可经 SSH 隧道/本地按需开启），`config.py` 默认 `cors_origins` 为空；`docker-compose.yml` 转发 `CORS_ORIGINS`/`API_DOCS_ENABLED`；`deploy/server-setup.sh` 新环境写入 `API_BIND_HOST=127.0.0.1`/`API_DOCS_ENABLED=false`，存量缺键补写回环绑定并对非回环地址告警，Secrets 清单更新为 5 项含 `SSH_KNOWN_HOSTS`；`AGENTS.md` §4.1 补齐 secret 清单。
+- **文档**：`README.md` 更新 API 文档生产默认关闭与 SSH 隧道说明；`AGENTS.md` 同步 API 服务访问说明；部署初始化提示补齐第 5 个 Secret `SSH_KNOWN_HOSTS`。
+
+本轮验证：API 全量 3239 passed / 17 failed / 130 skipped（17 项为此前一致 Windows 既有环境限制）；Worker 全量 132 passed / 8 skipped；部署单测 98 项 OK；API/shared、Worker/shared Ruff 通过；前端 typecheck、build（含新 check-bundle）、单测 396/396、lint 0 error / 64 条存量 warning、登录流程浏览器回归 15/15；`deploy/server-setup.sh` Shell 语法通过。测试使用隔离临时数据/SQLite/回环故障端口，未访问生产写接口，未使用或输出任何凭据。用户随后授权提交、推送并合入 `main`，发布按 PR CI、主干 CI、Deploy 与线上版本核验执行；生产部署仍受缺失 `SSH_KNOWN_HOSTS` 限制。
+
+残留与边界：生产仍运行旧提交 `ed0f4bd5`，最新 main 与本次修复未上线；Deploy 缺 `SSH_KNOWN_HOSTS` Secret，线上 8443 HTTPS 从本机握手被重置，80 为明文 HTTP 且 `COOKIE_SECURE=false`（需可信证书/域名与运维切换）；`http://47.119.132.83:8000` 公网暴露 Swagger/OpenAPI 与健康元数据（需生产 `.env`/防火墙收口）；CSP 仍为最小策略、KaTeX/Mermaid 仍有 2 项 low 依赖告警、受信私网来源的 X-Forwarded-For 伪造面与部分 Dispatch 死 mock 文案保留；线上浏览器 UI 与登录后全流程因本地环境限制/无测试账号凭据未执行，不据此声称线上全流程通过。
