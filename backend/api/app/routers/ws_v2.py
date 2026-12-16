@@ -17,6 +17,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from app.agent.events import (
+    RESTRICTED_TYPES,
     event_schema_catalog,
     event_schema_catalog_etag,
     frame,
@@ -187,6 +188,14 @@ def parse_command(raw: str) -> Command:
 
 
 @dataclass(frozen=True)
+class WsPrincipal:
+    """握手时由短票确定的不可变身份与认证版本，连接存续期以此复验改密/停用。"""
+
+    actor_id: str
+    auth_version: int
+
+
+@dataclass(frozen=True)
 class WsAccess:
     """最新会话可见性已由 authorize 验证，剩余权限默认关闭。"""
 
@@ -223,23 +232,27 @@ class LoopServiceProtocol(Protocol):
     启动有限重连宽限。失败抛 AppError，不返回异常原文。
     """
 
-    async def authenticate(self, ticket: str) -> str:
-        """复用单次票据、用户禁用与 auth_version 校验，返回 actor ID。"""
+    async def authenticate(self, ticket: str) -> WsPrincipal:
+        """复用单次票据、用户禁用与 auth_version 校验，返回 actor 身份与认证版本。"""
         ...
 
-    async def authorize(self, actor_id: str, session_id: str) -> WsAccess:
-        """实时验证 ACL 与 agent_loop_v2 引擎；不可见抛 NOT_FOUND。"""
+    async def authorize(
+        self, actor_id: str, session_id: str, *, auth_version: int | None = None,
+    ) -> WsAccess:
+        """实时验证 ACL、认证版本与 agent_loop_v2 引擎；不可见抛 NOT_FOUND。"""
         ...
 
     async def attach(
         self, actor_id: str, session_id: str, connection_id: str,
         on_transient: Callable[[dict], None], client_id: str | None = None,
+        *, auth_version: int | None = None,
     ) -> None:
         """先注册瞬态回调；回调只接收完整 transient 信封，不等待网络。"""
         ...
 
     async def snapshot(
         self, actor_id: str, session_id: str, connection_id: str | None = None,
+        *, auth_version: int | None = None,
     ) -> StreamSnapshot:
         """返回同一高水位对应的授权快照。"""
         ...
@@ -254,6 +267,7 @@ class LoopServiceProtocol(Protocol):
 
     async def execute_command(
         self, actor_id: str, connection_id: str, command: Command,
+        *, auth_version: int | None = None,
     ) -> CommandReceipt:
         """原子幂等接受并立即返回，不 wait Runtime 的整轮后台任务。"""
         ...
@@ -268,11 +282,14 @@ class WsV2Connection:
 
     def __init__(
         self, websocket: WebSocket, service: LoopServiceProtocol, actor_id: str, *,
+        auth_version: int | None = None,
         queue_size: int = 128, page_size: int = 64, poll_interval: float = 0.1,
         send_timeout: float = 10, access_ttl: float = 1.0,
     ):
         """注入可测试的传输限额，生产使用固定保守默认值。"""
         self.ws, self.service, self.actor_id = websocket, service, actor_id
+        # 握手时的认证版本；每次实时授权携带，改密或重置后旧连接立即失效。
+        self.auth_version = auth_version
         self.connection_id = uuid4().hex
         self.queue: asyncio.Queue[dict] = asyncio.Queue(maxsize=queue_size)
         self.page_size, self.poll_interval = page_size, poll_interval
@@ -376,7 +393,9 @@ class WsV2Connection:
         cached = self._access_cache
         if cached is not None and cached[0] == session_id and now - cached[1] < self.access_ttl:
             return cached[2]
-        access = await self.service.authorize(self.actor_id, session_id)
+        access = await self.service.authorize(
+            self.actor_id, session_id, auth_version=self.auth_version,
+        )
         self._access_cache = (session_id, now, access)
         return access
 
@@ -393,10 +412,19 @@ class WsV2Connection:
             if sid is not None:
                 if sid != self.session_id:
                     continue
-                # trace 是诊断副本，契约要求「撤权立即停止」：每帧实时授权、不复用缓存。
-                # 普通语义帧（含流式增量）走短时缓存，避免按 token 查库。
-                if envelope["type"].startswith("trace."):
-                    access = await self.service.authorize(self.actor_id, sid)
+                etype = envelope["type"]
+                # trace 是诊断副本，受限交互帧携带 nonce/交互元数据，二者都要求
+                # 发送前实时授权、不复用缓存，避免撤权或属主变化在 TTL 内泄露卡；
+                # 重同步快照可能内嵌待处理卡，同样实时复验；普通语义流式增量
+                # （含按 token 的推理/正文增量）继续走短时缓存，避免逐帧查库。
+                if (
+                    etype.startswith("trace.")
+                    or etype in RESTRICTED_TYPES
+                    or etype == "resync.required"
+                ):
+                    access = await self.service.authorize(
+                        self.actor_id, sid, auth_version=self.auth_version,
+                    )
                     self._access_cache = (sid, time.monotonic(), access)
                 else:
                     access = await self.access_for_send(sid)
@@ -435,18 +463,22 @@ class WsV2Connection:
                 self.pump.cancel()
                 with suppress(asyncio.CancelledError):
                     await self.pump
-            await self.service.authorize(self.actor_id, command.session_id)
+            await self.service.authorize(
+                self.actor_id, command.session_id, auth_version=self.auth_version,
+            )
             self.pump = asyncio.create_task(self.stream(command.data["after_cursor"]))
             return
         if self.session_id and self.ready:
             raise AppError(ErrorCode.CONCURRENCY, "请先退订当前会话")
         if self.session_id:
             await self.stop_subscription()
-        await self.service.authorize(self.actor_id, command.session_id)
+        await self.service.authorize(
+            self.actor_id, command.session_id, auth_version=self.auth_version,
+        )
         self.session_id = command.session_id
         await self.service.attach(
             self.actor_id, command.session_id, self.connection_id, self.on_transient,
-            self.client_id,
+            self.client_id, auth_version=self.auth_version,
         )
         self.pump = asyncio.create_task(self.stream(command.data["after_cursor"]))
 
@@ -454,7 +486,9 @@ class WsV2Connection:
         """只推进连续已提交前缀；快照替换后由客户端显式重新订阅。"""
         sid = self.session_id
         try:
-            snapshot = await self.service.snapshot(self.actor_id, sid, self.connection_id)
+            snapshot = await self.service.snapshot(
+                self.actor_id, sid, self.connection_id, auth_version=self.auth_version,
+            )
             high = snapshot.cursor
             self.control("subscribed", {
                 "cursor": high,
@@ -474,7 +508,9 @@ class WsV2Connection:
                 # 订阅了 trace 的连接（诊断场景，管理员/属主少量使用）保持逐轮实时授权，
                 # 撤权立即停止；普通订阅复用短时 ACL，空闲时轮询本身已退避到 3s。
                 if self.trace_enabled:
-                    access = await self.service.authorize(self.actor_id, sid)
+                    access = await self.service.authorize(
+                        self.actor_id, sid, auth_version=self.auth_version,
+                    )
                     self._access_cache = (sid, time.monotonic(), access)
                 else:
                     access = await self.access_for_send(sid)
@@ -493,6 +529,7 @@ class WsV2Connection:
                         # 缺号不得推进；重新获取绑定高水位的授权快照。
                         current = await self.service.snapshot(
                             self.actor_id, sid, self.connection_id,
+                            auth_version=self.auth_version,
                         )
                         self.ready = False
                         self.control("resync.required", {
@@ -549,7 +586,9 @@ class WsV2Connection:
                     continue
                 if command.session_id != self.session_id:
                     raise AppError(ErrorCode.NOT_FOUND, "未订阅会话")
-                access = await self.service.authorize(self.actor_id, command.session_id)
+                access = await self.service.authorize(
+                    self.actor_id, command.session_id, auth_version=self.auth_version,
+                )
                 # 命令路径每次实时授权；顺带刷新发送侧缓存，撤权在下一帧立即生效。
                 self._access_cache = (command.session_id, time.monotonic(), access)
                 if command.type == "ping":
@@ -579,6 +618,7 @@ class WsV2Connection:
                         raise AppError(ErrorCode.UNAUTHORIZED, "没有写权限")
                     receipt = await self.service.execute_command(
                         self.actor_id, self.connection_id, command,
+                        auth_version=self.auth_version,
                     )
                     self.enqueue(frame(
                         "command.accepted", receipt.data, session_id=self.session_id,
@@ -639,12 +679,19 @@ async def agent_websocket_v2(websocket: WebSocket) -> None:
         await websocket.close(code=4401, reason="WebSocket 短票无效")
         return
     try:
-        actor_id = await service.authenticate(ticket)
-        if not isinstance(actor_id, str) or not actor_id:
+        principal = await service.authenticate(ticket)
+        if (
+            not isinstance(principal, WsPrincipal)
+            or not isinstance(principal.actor_id, str)
+            or not principal.actor_id
+            or type(principal.auth_version) is not int
+        ):
             raise AppError(ErrorCode.UNAUTHORIZED, "用户不可用")
     except Exception as exc:
         logger.info("WS v2 鉴权失败 type=%s", type(exc).__name__)
         await websocket.close(code=4401, reason="WebSocket 短票无效")
         return
     await websocket.accept()
-    await WsV2Connection(websocket, service, actor_id).run()
+    await WsV2Connection(
+        websocket, service, principal.actor_id, auth_version=principal.auth_version,
+    ).run()

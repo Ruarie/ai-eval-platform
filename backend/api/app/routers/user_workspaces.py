@@ -40,6 +40,7 @@ from ..workspace_service import (
     create_workspace_file,
     delete_workspace_path,
     folder_summary,
+    format_workspace_quota,
     get_file_tree,
     list_dir_level,
     read_workspace_file,
@@ -134,10 +135,20 @@ class _RenamePathBody(BaseModel):
 
 
 def _owned_workspace(
-    db: Session, user: User, workspace_id: str, *, require_active: bool = True, lock: bool = False
+    db: Session,
+    user: User,
+    workspace_id: str,
+    *,
+    require_active: bool = True,
+    lock: bool = False,
+    refresh: bool = False,
 ) -> Workspace:
     """按属主取工作区；非属主 403（UNAUTHORIZED），不存在 404。"""
     query = db.query(Workspace).filter(Workspace.id == workspace_id)
+    if refresh:
+        # update_file_content 先做过一次无锁查询：加锁复读时刷新身份映射中的
+        # deleted_at，避免并发软删后仍按旧状态写入。
+        query = query.populate_existing()
     if lock:
         # 上传与注销共用行锁，避免并发上传各自通过同一份剩余容量检查。
         query = query.with_for_update()
@@ -590,7 +601,7 @@ def update_file_content(
     ssh_password: str | None = Header(default=None, alias="X-Workspace-SSH-Password"),
     user: User = Depends(get_current_user),
 ):
-    """写回/保存文件内容。"""
+    """写回/保存文件内容；本地写入持工作区行锁核验配额，SSH 写回不持锁。"""
     row = _owned_workspace(db, user, workspace_id)
     if _is_ssh(row):
         res = _remote_call(
@@ -605,6 +616,9 @@ def update_file_content(
         )
         db.commit()
         return {"ok": True, "workspace_id": workspace_id, **res}
+    # 本地写入在行锁内复核配额，避免并发保存各自通过同一份剩余容量检查；
+    # SSH 分支已提前返回，不会在 SFTP 期间长持行锁阻塞改名或 purge。
+    row = _owned_workspace(db, user, workspace_id, lock=True, refresh=True)
     directory = workspace_dir_for(row.id)
     res = write_workspace_file(directory, body.path, body.content)
     write_audit(
@@ -627,8 +641,8 @@ def create_file(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """在指定相对路径下新建单文件。"""
-    row = _owned_workspace(db, user, workspace_id)
+    """在指定相对路径下新建单文件；持工作区行锁核验配额后落盘。"""
+    row = _owned_workspace(db, user, workspace_id, lock=True)
     _require_local(row, "新建文件")
     directory = workspace_dir_for(row.id)
     res = create_workspace_file(directory, body.path, body.name.strip(), body.content)
@@ -786,7 +800,7 @@ def upload_file(
         existing_file_size = os.path.getsize(target_item) if os.path.isfile(target_item) else 0
         available_bytes = quota - summary["total_bytes"] + existing_file_size
         if available_bytes < 0 or (file.size is not None and file.size > available_bytes):
-            raise AppError(ErrorCode.VALIDATION, f"工作区容量超出配额上限（上限 {quota // (1024 * 1024)}MB）")
+            raise AppError(ErrorCode.VALIDATION, f"工作区容量超出配额上限（上限 {format_workspace_quota(quota)}）")
 
     res = save_workspace_file_stream(directory, clean_parent, clean_name, file.file, max_bytes=available_bytes)
     write_audit(

@@ -24,14 +24,20 @@ on:
       - 'tools/check_migration_heads.py'
       - '.github/workflows/ci.yml'
       - '.github/workflows/deploy.yml'
+      # 部署契约测试读取的示例环境与离线评测工作流；改动它们必须跑匹配的契约检查。
+      - '.env.example'
+      - '.github/workflows/agent-eval.yml'
       # 即使开发工具目录新增 Dockerfile，也只走独立离线检查。
       - '!tools/agent-eval/**'
 
 jobs:
+  # 每个作业显式声明 timeout-minutes（分钟），防止单个测试或构建挂起耗尽 GitHub 默认的
+  # 6 小时上限、长期占用 Runner 并阻塞同并发组部署。数值已为慢网络/全站 e2e 预留余量。
   # PR 专用：按改动文件决定后面哪些作业要跑；push 时本作业跳过，各作业自行放行。
   changes:
     name: Detect changed areas
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     if: github.event_name == 'pull_request'
     outputs:
       backend: ${{ steps.classify.outputs.backend }}
@@ -62,6 +68,7 @@ jobs:
     needs: changes
     if: always() && (github.event_name == 'push' || needs.changes.outputs.migrations == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -74,17 +81,17 @@ jobs:
     # PR 时按改动区域放行；push 恒跑。
     if: always() && (github.event_name == 'push' || needs.changes.outputs.deploy == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Check deployment scripts and asset layers
-        # 不接触服务器；验证 Shell 语法与 Dockerfile 静态资源分层的完整性。
+        # 不接触服务器；验证全部部署 Shell 脚本语法与部署/编排静态契约。
         run: |
-          bash -n deploy/deploy.sh
-          bash -n deploy/compose-update.sh
-          bash -n deploy/drain-agents.sh
-          bash -n deploy/auto-deploy-watch.sh
+          for script in deploy/*.sh; do
+            bash -n "$script"
+          done
           python3 -m unittest discover -s deploy/tests -v
 
   backend:
@@ -92,17 +99,19 @@ jobs:
     # PR 时按改动区域放行；push 恒跑。
     if: always() && (github.event_name == 'push' || needs.changes.outputs.backend == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # 隔离临时 PG 运行真实事实/WS/文件闭环测试，绝不借用生产库。
+    # 库名必须以 test_ 开头：Loop、人工/AI 评审、采纳意图与需求影响夹具都会校验前缀。
     services:
       postgres:
         image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: agentloop_ci
+          POSTGRES_DB: test_agentloop_ci
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U postgres -d agentloop_ci"
+          --health-cmd "pg_isready -U postgres -d test_agentloop_ci"
           --health-interval 5s --health-timeout 5s --health-retries 10
     defaults:
       run:
@@ -133,18 +142,23 @@ jobs:
 
       - name: Migrate isolated AgentLoop test database
         env:
-          DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/agentloop_ci
+          DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/test_agentloop_ci
           # Alembic 不经过 pytest conftest，显式加入 backend 以导入共享模型。
           PYTHONPATH: .:..
         run: alembic upgrade head
 
       - name: Test (pytest)
         env:
-          # 三套 Loop PostgreSQL 夹具共用 CI 隔离库；各自仅创建随机 schema 或 UUID 数据，
-          # 不会操作 public 或业务库。三个变量必须同时配置，避免恢复/工具测试被静默跳过。
-          LOOP_TEST_DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/agentloop_ci
-          LOOP_STORE_TEST_DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/agentloop_ci
-          LOOP_TOOLS_TEST_DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/agentloop_ci
+          # 六个 PostgreSQL 夹具变量共用同一已迁移隔离库（alembic upgrade head 覆盖全部表）；
+          # 各套件使用随机 schema/UUID 或外层事务回滚，不会操作 public 或业务库。
+          # 全部变量必须同时配置，缺失会被夹具 skip，导致并发/评审/采纳等真实行锁逻辑零执行。
+          # 库名必须以 test_ 开头（各夹具内前缀校验不得放宽）。
+          LOOP_TEST_DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/test_agentloop_ci
+          LOOP_STORE_TEST_DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/test_agentloop_ci
+          LOOP_TOOLS_TEST_DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/test_agentloop_ci
+          CASE_REVIEW_TEST_DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/test_agentloop_ci
+          CASE_ADOPTION_TEST_DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/test_agentloop_ci
+          REQUIREMENTS_IMPACT_TEST_DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/test_agentloop_ci
           DATA_DIR: ${{ runner.temp }}/ai-eval-data
         run: pytest
 
@@ -152,6 +166,7 @@ jobs:
     # PR 只跑迁移守卫；其余作业留在 main 推送后执行，避免 PR 消耗 Runner。
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         # runner 的 pyproject 将 . 与 .. 加入 pythonpath，以导入 backend/shared。
@@ -166,8 +181,9 @@ jobs:
           python-version: "3.12"
 
       - name: Install test dependencies
-        # Runner 与共享沙箱内核仅依赖标准库；pytest 用于 HTTP 契约和清理语义测试。
-        run: pip install pytest
+        # Runner 与共享沙箱内核仅依赖标准库；pytest 版本与 api/lightrag/media-mcp 统一锁定，
+        # ruff 用于静态检查（安装失败会明确报错，避免测试被跳过或版本漂移）。
+        run: pip install pytest==8.4.2 ruff==0.8.6
 
       - name: Probe Linux sandbox runtime (unshare)
         # 验证 Linux 运行环境具备 util-linux unshare。真实命名空间集成用例需
@@ -177,6 +193,10 @@ jobs:
             && echo "unshare available" \
             || echo "unshare unavailable (namespace integration tests will skip)"
 
+      - name: Lint (ruff)
+        # 与 backend/runner/pyproject.toml 的 ruff 配置对齐（py312 / E,F,I,UP）。
+        run: ruff check .
+
       - name: Test Runner (pytest)
         # 覆盖 Runner HTTP 契约、执行幂等、取消与共享内核的确定性清理路径。
         run: pytest
@@ -185,6 +205,7 @@ jobs:
     # PR 只跑迁移守卫；其余作业留在 main 推送后执行，避免 PR 消耗 Runner。
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: backend/worker
@@ -217,7 +238,8 @@ jobs:
       - name: Install dependencies
         # ruff 不在 requirements.txt 里。漏装时本步骤会以 127 失败，
         # worker 测试不会执行，main 上的 Deploy 也会被跳过。
-        run: pip install -r requirements.txt pytest ruff==0.8.6
+        # pytest 与 api/lightrag/media-mcp 统一锁定 8.4.2，避免上游新版本使主干 CI 漂移。
+        run: pip install -r requirements.txt pytest==8.4.2 ruff==0.8.6
 
       - name: Lint (ruff)
         # worker 之前没有 lint 配置：与 api/shared 使用同一套规则（见本目录 pyproject.toml）。
@@ -235,6 +257,7 @@ jobs:
     # `playwright install --with-deps chromium` 会直接报 "does not support chromium on ubuntu26.04-x64"。
     # 固定到 24.04（Playwright 官方支持矩阵内的最新 LTS）。
     runs-on: ubuntu-24.04
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: frontend
@@ -285,6 +308,7 @@ jobs:
     needs: changes
     if: always() && (github.event_name == 'push' || needs.changes.outputs.backend == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: backend/lightrag
@@ -312,6 +336,7 @@ jobs:
     needs: changes
     if: always() && (github.event_name == 'push' || needs.changes.outputs.backend == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: backend/media_mcp

@@ -16,7 +16,7 @@ const experts = [
 const ui = { version:1,enabled:true,profile:deepseekProfile,profiles:[deepseekProfile,compatibleProfile,...serverProfiles],agent:'general',agents:experts,allowed_efforts:deepseekProfile.allowed_efforts,default_effort:deepseekProfile.default_effort,permissions:{write:true,trace:true,reasoning:true,interactions:true,settings:true},controller:{active:false,owned_by_actor:false},attachments:{upload_suffixes:['.txt'],inline_suffixes:['.txt'],image_suffixes:[],max_bytes:20971520,max_image_bytes:4194304,content_required:true} }
 
 /** 真实页面与 WebSocket transport 使用协议夹具；不把夹具当供应商/沙箱闭环。 */
-async function setup(page: Page, holdNewReplay = false) {
+async function setup(page: Page, holdNewReplay = false, attachmentFixture = false) {
   // 契约回归使用系统字体，避免第三方字体 CDN 可达性影响页面就绪判定。
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({contentType:'text/css',body:''}))
   page.on('pageerror', error => console.log('页面异常：', error.message))
@@ -24,6 +24,9 @@ async function setup(page: Page, holdNewReplay = false) {
   const commands: any[] = [], sessionCreates: Record<string, unknown>[] = [], sockets = new Map<string, any>(), closed: string[] = []
   const requests: string[] = []
   const tierPayloads: { sessionId: string; permission_tier: unknown }[] = []
+  // 附件夹具默认关闭：仅 frontend-8 回归启用时统计 /api/files/:id 元数据读取次数。
+  const fileRequests: Record<string, number> = {}
+  let broadcastPersistent: ((type: string, data: Record<string, unknown>, correlation: Record<string, unknown>) => void) | undefined
   let cursor=0, submit=0
   let releaseUpload: (()=>void) | undefined
   let releaseReplay: (()=>void) | undefined
@@ -46,6 +49,12 @@ async function setup(page: Page, holdNewReplay = false) {
     else if(path==='/api/workspaces' && route.request().method()==='GET') body={items:[{id:'ws-default',name:'默认工作区',deleted:false}],total:1}
     else if(path==='/api/workspaces' && route.request().method()==='POST') body={id:'ws-new',name:'新建工作区',deleted:false}
     else if(path==='/api/files' && route.request().method()==='POST') { await new Promise<void>(resolve=>{releaseUpload=resolve});body={id:'f',filename:'draft.txt',size:5,content_type:'text/plain'} }
+    else if(attachmentFixture && /^\/api\/files\/[^/]+$/.test(path) && route.request().method()==='GET') {
+      const fileId=decodeURIComponent(path.slice('/api/files/'.length))
+      fileRequests[fileId]=(fileRequests[fileId] || 0)+1
+      if(fileId==='missing-file') { await route.fulfill({status:404,json:{code:'NOT_FOUND',message:'文件不存在'}}); return }
+      body={id:fileId,filename:`${fileId}.txt`,size:5,content_type:'text/plain'}
+    }
     else if(/^\/api\/sessions\/[^/]+\/permission-tier$/.test(path) && route.request().method()==='PUT') {
       const sessionId=path.split('/')[3]
       const permissionTier=route.request().postDataJSON().permission_tier
@@ -67,6 +76,8 @@ async function setup(page: Page, holdNewReplay = false) {
       const sid=cmd.session_id, c={turn:1,turn_id:`${sid}:1`,step:1,attempt_id:'a',call_id:'c'}
       if(cmd.type==='ping') send('pong',cmd.data,{},false,sid)
       if(cmd.type==='subscribe') {
+        // 附件夹具复用 setup 的内部游标推进器注入持久帧，避免手工游标与后续发送冲突。
+        if(attachmentFixture && cmd.session_id==='s') broadcastPersistent=(type,data,correlation)=>send(type,data,correlation,true,'s')
         send('subscribed',{cursor:cmd.session_id==='s'?cursor:0},{},false,cmd.session_id)
         const replay=()=>send('replay.completed',{cursor:cmd.session_id==='s'?cursor:0},{},false,cmd.session_id)
         if(holdReplay || holdNewReplay && cmd.session_id==='s3') releaseReplay=replay
@@ -147,7 +158,7 @@ async function setup(page: Page, holdNewReplay = false) {
   await expect(page.getByRole('textbox',{name:'消息'})).toBeVisible()
   // 空会话按当前产品约定隐藏“就绪”状态，运行信息入口仍应可见。
   await expect(page.locator('.loop-runtime-btn')).toBeVisible()
-  return {commands,sessionCreates,get submits(){return submit},get uploading(){return !!releaseUpload},release:()=>releaseUpload?.(),replay:()=>releaseReplay?.(),holdReplay:()=>{holdReplay=true},holdNextTier:()=>{holdTier=true},isTierHeld:()=>heldTier!==null,releaseTier:async()=>{const pending=heldTier;if(!pending)throw new Error('档位请求未挂起');heldTier=null;await pending.route.fulfill({json:{id:pending.sessionId,permission_tier:pending.permissionTier}})},tierPayloads,sockets,closed,requests}
+  return {commands,sessionCreates,get submits(){return submit},get uploading(){return !!releaseUpload},release:()=>releaseUpload?.(),replay:()=>releaseReplay?.(),holdReplay:()=>{holdReplay=true},holdNextTier:()=>{holdTier=true},isTierHeld:()=>heldTier!==null,releaseTier:async()=>{const pending=heldTier;if(!pending)throw new Error('档位请求未挂起');heldTier=null;await pending.route.fulfill({json:{id:pending.sessionId,permission_tier:pending.permissionTier}})},tierPayloads,sockets,closed,requests,fileRequests,pushPersistent:(type:string,data:Record<string,unknown>={},correlation:Record<string,unknown>={})=>{if(!broadcastPersistent)throw new Error('持久帧通道尚未订阅');broadcastPersistent(type,data,correlation)}}
 }
 
 test('工作台初始化不再预加载旧栈偏好、模型和确认卡选项', async ({page}) => {
@@ -766,4 +777,27 @@ for(const width of [375,768,1440]) test(`宽度 ${width}：思考键盘、IME、
   await expect.poll(()=>ctx.commands.find(command=>command.type==='turn.submit')?.data.reasoning_effort).toBe('max')
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true)
   await page.screenshot({path:`test-results/agentloop-${width}.png`,fullPage:true})
+})
+
+test('历史附件按 file_id 缓存：成功项先显示，404 与后续持久帧不重复请求', async ({page}) => {
+  const ctx = await setup(page, false, true)
+  await expect.poll(() => ctx.sockets.has('s')).toBe(true)
+  const correlation = {turn:1,turn_id:'s:1',step:1,attempt_id:'a',call_id:'c'}
+  // 注入带两个历史附件的用户消息：file-ok 可读，missing-file 已删除返回 404。
+  ctx.pushPersistent('user.message', {content:'查看历史附件', client_message_id:'history-1', attachment_refs:['file-ok','missing-file']}, {turn:1,turn_id:'s:1'})
+  await expect(page.locator('.loop-message.user .attachment-name')).toHaveText('file-ok.txt')
+  await expect.poll(() => ctx.fileRequests).toEqual({'file-ok':1,'missing-file':1})
+  // 后续持久帧继续推进游标，不应重新请求已成功或 404 的文件。
+  ctx.pushPersistent('assistant.start', {}, correlation)
+  ctx.pushPersistent('assistant.message', {content:'历史附件已读取'}, correlation)
+  ctx.pushPersistent('assistant.end', {outcome:'committed'}, correlation)
+  ctx.pushPersistent('turn.end', {reason:'completed'}, correlation)
+  await expect(page.locator('.loop-message.assistant')).toContainText('历史附件已读取')
+  expect(ctx.fileRequests).toEqual({'file-ok':1,'missing-file':1})
+  // 再发送一条消息后，历史附件仍只读取一次。
+  await page.getByRole('textbox',{name:'消息'}).fill('继续')
+  await page.getByRole('button',{name:'发送',exact:true}).click()
+  await expect.poll(() => ctx.submits).toBe(1)
+  await page.waitForTimeout(100)
+  expect(ctx.fileRequests).toEqual({'file-ok':1,'missing-file':1})
 })

@@ -3,12 +3,15 @@
 from types import SimpleNamespace
 
 import pytest
+from shared.profile_env import PLATFORM_MODEL_PROFILE_ID
 
 from app.errors import AppError, ErrorCode
 from app.profile_access import (
     assert_create_scope,
+    can_check_profile,
     can_manage_profile,
     can_view_profile,
+    require_checkable_profile,
 )
 
 
@@ -55,3 +58,62 @@ def test_create_scope_defaults_and_denies_member_platform_request() -> None:
     with pytest.raises(AppError) as caught:
         assert_create_scope(_user(), "platform")
     assert caught.value.code == ErrorCode.DENIED
+
+
+@pytest.mark.parametrize("visibility,owner_id,role,user_id,expected", [
+    # 普通成员可查看平台模型但不能探活/拉目录；管理员可以。
+    ("platform", None, "member", "u1", False),
+    ("platform", None, "admin", "u-admin", True),
+    # 个人模型允许属主和管理员；其他成员不可见更不可检测。
+    ("personal", "u1", "member", "u1", True),
+    ("personal", "u1", "admin", "u-admin", True),
+    ("personal", "u1", "member", "u2", False),
+    # 角色缺失按非管理员 fail-closed。
+    (None, None, None, "u1", False),
+])
+def test_can_check_profile_matrix(visibility, owner_id, role, user_id, expected) -> None:
+    """探活/目录权限只授予管理端与个人模型属主，平台模型不向普通成员开放。"""
+    profile = _profile(visibility, owner_id) if visibility else SimpleNamespace(id="p1", owner_id=None)
+    viewer = SimpleNamespace(id=user_id, role=role, disabled=False)
+    assert can_check_profile(profile, viewer) is expected
+
+
+def test_builtin_platform_profile_checkable_by_admin_but_not_manageable() -> None:
+    """内置平台档对管理员不可改删，但仍允许管理端探活与拉取模型目录。"""
+    builtin = SimpleNamespace(id=PLATFORM_MODEL_PROFILE_ID, visibility="platform", owner_id=None)
+    admin = _user("admin", "u-admin")
+    member = _user("member", "u1")
+
+    assert can_check_profile(builtin, admin)
+    assert not can_manage_profile(builtin, admin)
+    assert can_view_profile(builtin, member)
+    assert not can_check_profile(builtin, member)
+
+
+class _SingleProfileDb:
+    """只实现 get 的最小数据库替身，供权限守卫单测使用。"""
+
+    def __init__(self, profile: object):
+        self.profile = profile
+
+    def get(self, *_args: object) -> object:
+        """按主键返回预置协议档。"""
+        return self.profile
+
+
+def test_require_checkable_profile_enforces_visibility_then_check_rights() -> None:
+    """他人个人模型仍按不存在处理；可见但无诊断权的平台模型返回 DENIED。"""
+    platform_profile = _profile("platform")
+    personal_profile = _profile("personal", owner_id="u1")
+    member = _user("member", "u1")
+    other = _user("member", "u2")
+    admin = _user("admin", "u-admin")
+
+    assert require_checkable_profile(_SingleProfileDb(personal_profile), "p1", member) is personal_profile
+    assert require_checkable_profile(_SingleProfileDb(platform_profile), "p1", admin) is platform_profile
+    with pytest.raises(AppError) as denied:
+        require_checkable_profile(_SingleProfileDb(platform_profile), "p1", member)
+    assert denied.value.code == ErrorCode.DENIED
+    with pytest.raises(AppError) as hidden:
+        require_checkable_profile(_SingleProfileDb(personal_profile), "p1", other)
+    assert hidden.value.code == ErrorCode.NOT_FOUND

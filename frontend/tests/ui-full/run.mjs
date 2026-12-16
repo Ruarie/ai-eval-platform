@@ -6,20 +6,21 @@
  *
  * 运行：
  *   cd frontend
- *   UI_BASE_URL=https://21.130.208.250:8443 UI_PASSWORD=xxx node tests/ui-full/run.mjs
+ *   UI_BASE_URL=https://<测试环境地址>:8443 UI_PASSWORD=xxx node tests/ui-full/run.mjs
  *
  * 环境变量：
- *   UI_BASE_URL   目标站点（默认 https://21.130.208.250:8443）
+ *   UI_BASE_URL   目标站点（必填，仅支持 http/https；不再提供默认公网地址）
  *   UI_USER       登录账号（默认 admin）
- *   UI_PASSWORD   登录口令（缺省时读取仓库根 `.env` 的 BOOTSTRAP_ADMIN_PASSWORD）
- *   UI_AGENT_CHAT 是否执行真实模型对话（默认 1；置 0 跳过，省 token）
+ *   UI_PASSWORD   登录口令（必填；不再读取仓库根 `.env`）
+ *   UI_AGENT_CHAT 是否执行真实模型对话（默认 0 跳过，省 token；仅明确置 1 才发起真实对话）
  *   UI_ONLY       只跑指定用例，逗号分隔（如 UI_ONLY=layout-05,cases-01）
  *   UI_HEADLESS   默认 1；置 0 显示浏览器窗口
  *   UI_OUT        产物目录（默认 test-results-ui-full/<时间戳>）
  *   UI_TIMEOUT    单条用例超时毫秒（默认 90000，对话用例单独 210000）
  *
- * 说明：写入类操作只打开弹窗后取消，不落库；唯一会写数据的是智能体真实对话，
- * 会在账号下产生一条会话与消息。
+ * 说明：写入类操作只打开弹窗后取消，不落库；默认跳过智能体真实对话及依赖
+ * agent-02 新建会话的历史会话用例。显式置 UI_AGENT_CHAT=1 后会在账号下产生
+ * 一条会话与消息并消耗模型额度，并执行三条智能体会话用例。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -27,28 +28,24 @@ import { fileURLToPath } from 'node:url'
 
 import { chromium } from 'playwright'
 
+import { realChatEnabled, requireRealPassword, resolveRealBaseUrl } from '../real-env/config.mjs'
+
 const here = path.dirname(fileURLToPath(import.meta.url))
-const repoRoot = path.resolve(here, '../../..')
 
-const BASE = (process.env.UI_BASE_URL || 'https://21.130.208.250:8443').replace(/\/$/, '')
-const USER = process.env.UI_USER || 'admin'
-const HEADLESS = process.env.UI_HEADLESS !== '0'
-const RUN_AGENT_CHAT = process.env.UI_AGENT_CHAT !== '0'
-const CASE_TIMEOUT = Number(process.env.UI_TIMEOUT || 90000)
-
-function readPassword() {
-  if (process.env.UI_PASSWORD) return process.env.UI_PASSWORD
-  const envFile = path.join(repoRoot, '.env')
-  if (!fs.existsSync(envFile)) return ''
-  const line = fs.readFileSync(envFile, 'utf8').split('\n').find(item => item.startsWith('BOOTSTRAP_ADMIN_PASSWORD='))
-  return line ? line.slice('BOOTSTRAP_ADMIN_PASSWORD='.length).trim() : ''
-}
-
-const PASSWORD = readPassword()
-if (!PASSWORD) {
-  console.error('缺少登录口令：请传 UI_PASSWORD 或在仓库根 .env 配置 BOOTSTRAP_ADMIN_PASSWORD')
+// 目标地址与口令必须显式提供：缺失或非法时以退出码 2 立即结束，不访问任何远端。
+let BASE
+let PASSWORD
+try {
+  BASE = resolveRealBaseUrl(process.env.UI_BASE_URL, 'UI_BASE_URL')
+  PASSWORD = requireRealPassword(process.env.UI_PASSWORD, 'UI_PASSWORD')
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err))
   process.exit(2)
 }
+const USER = process.env.UI_USER || 'admin'
+const HEADLESS = process.env.UI_HEADLESS !== '0'
+const RUN_AGENT_CHAT = realChatEnabled(process.env.UI_AGENT_CHAT)
+const CASE_TIMEOUT = Number(process.env.UI_TIMEOUT || 90000)
 
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
 // 不用 frontend/test-results：Playwright 内核会清理该目录，报告必须落在独立路径。
@@ -325,7 +322,7 @@ define('agent-03', '智能体', '历史会话可切换并渲染消息', async pa
   const after = await page.evaluate(() => document.querySelector('[role="log"]')?.innerText || '')
   must(after.trim().length > 0, `切换会话后对话区仍为空（会话：${titles[0]?.replace(/\s+/g, ' ').slice(0, 30)}）`)
   must(!/加载失败|系统异常/.test(after), '会话消息加载出现异常提示')
-})
+}, { skip: !RUN_AGENT_CHAT })
 
 define('agent-04', '智能体', '历史会话的轨迹视图可打开', async page => {
   await open(page, '/agent')
@@ -341,7 +338,7 @@ define('agent-04', '智能体', '历史会话的轨迹视图可打开', async pa
   await page.waitForTimeout(2000)
   const body = await page.locator('body').innerText()
   must(/轨迹|回合|耗时|工具|暂无/.test(body), '轨迹视图未渲染内容')
-})
+}, { skip: !RUN_AGENT_CHAT })
 
 /* -------------------------------- D. 用例 -------------------------------- */
 define('cases-01', '用例', '用例集列表与用例表格加载', async page => {

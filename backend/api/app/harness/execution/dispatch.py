@@ -22,6 +22,8 @@ import logging
 import os
 import re
 import struct
+import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Mapping
@@ -73,6 +75,13 @@ READ_IMAGE_MAX_BYTES = 4 * 1024 * 1024
 # 文件搜索不能借单次调用无限枚举工作区或填满下一步上下文。
 SEARCH_MAX_RESULTS = 500
 SEARCH_MAX_CHARS = 60_000
+# grep 正则可能灾难性回溯并持有 GIL，改在独立子进程执行并设置墙钟总时限；
+# 单文件大小与单行长度同样受限，超限跳过或截断并置 truncated，避免撑满内存。
+GREP_TIMEOUT_S = 15.0
+GREP_MAX_FILE_BYTES = 10 * 1024 * 1024
+GREP_MAX_LINE_CHARS = 65_536
+# 固定辅助脚本路径（只依赖标准库），模型参数经 stdin JSON 传入，不进入 argv。
+GREP_WORKER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "grep_worker.py")
 # 剩余正文按块统计行数/字符，避免对未返回内容逐行建 Python 字符串导致超时。
 READ_SCAN_CHUNK = 256 * 1024
 WRITE_MAX_BYTES = 2 * 1024 * 1024
@@ -408,6 +417,20 @@ def glob_files_safe(pattern: str, sandbox_dir: str, path: str | None = None) -> 
     return FileSearchResult("glob", pattern, tuple(matches[:SEARCH_MAX_RESULTS]), truncated)
 
 
+def _grep_worker_env() -> dict[str, str]:
+    """返回 grep 子进程的最小环境变量。
+
+    ``-I`` 已忽略所有 ``PYTHON*`` 变量，但 Windows 上解释器启动仍需
+    ``SYSTEMROOT``/``WINDIR``；不继承其他宿主环境，避免泄密或行为漂移。
+    """
+    env: dict[str, str] = {}
+    for key in ("SYSTEMROOT", "WINDIR"):
+        value = os.environ.get(key)
+        if value:
+            env[key] = value
+    return env
+
+
 def grep_files_safe(
     pattern: str,
     sandbox_dir: str,
@@ -415,43 +438,67 @@ def grep_files_safe(
     path: str | None = None,
     include: str | None = None,
 ) -> FileSearchResult:
-    """在工作区普通文本文件中执行 Python 正则搜索，返回 ``path:line:text``。"""
+    """在工作区普通文本文件中执行 Python 正则搜索，返回 ``path:line:text``。
+
+    正则可能灾难性回溯并占住 GIL，因此在固定只读子进程中执行并带墙钟总时限；
+    父进程先校验正则与搜索根，再经 stdin 传入模型参数与限额。子进程超限、非零
+    退出或输出不合法时归一为安全的 TIMEOUT/INTERNAL 文案，不回显内部细节。
+    """
     if not pattern.strip():
         raise AppError(ErrorCode.VALIDATION, "pattern 不能为空")
     try:
-        expression = re.compile(pattern)
+        re.compile(pattern)
     except re.error as exc:
         raise AppError(ErrorCode.VALIDATION, "grep 正则表达式无效") from exc
     root = _resolve_safe_path(path or ".", sandbox_dir)
     if not os.path.isdir(root) or os.path.islink(root):
         raise AppError(ErrorCode.VALIDATION, "grep 的 path 必须是工作区内目录")
-    matches: list[str] = []
-    chars = 0
-    truncated = False
-    for candidate in _iter_workspace_files(root, sandbox_dir):
-        relative_root = _workspace_relative(candidate, root)
-        if include and not fnmatch.fnmatchcase(relative_root, include):
-            continue
-        try:
-            with open(candidate, "rb") as handle:
-                if b"\x00" in handle.read(4096):
-                    continue
-            with open(candidate, encoding="utf-8", errors="replace") as handle:
-                for line_number, line in enumerate(handle, start=1):
-                    if expression.search(line) is None:
-                        continue
-                    rendered = f"{_workspace_relative(candidate, sandbox_dir)}:{line_number}:{line.rstrip()}"
-                    if len(matches) >= SEARCH_MAX_RESULTS or chars + len(rendered) > SEARCH_MAX_CHARS:
-                        truncated = True
-                        break
-                    matches.append(rendered)
-                    chars += len(rendered)
-        except OSError:
-            # 单个文件在遍历期间消失或不可读不能扩大搜索根；继续查其他文件。
-            continue
-        if truncated:
-            break
-    return FileSearchResult("grep", pattern, tuple(matches), truncated)
+    job = {
+        "pattern": pattern,
+        "root_real": os.path.realpath(root),
+        "workspace_real": os.path.realpath(sandbox_dir),
+        "include": include,
+        # 限额由父模块常量在调用时取值，便于测试收紧且与 helper 保持一致。
+        "max_file_bytes": GREP_MAX_FILE_BYTES,
+        "max_line_chars": GREP_MAX_LINE_CHARS,
+        "max_results": SEARCH_MAX_RESULTS,
+        "max_chars": SEARCH_MAX_CHARS,
+    }
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-I", "-B", GREP_WORKER_PATH],
+            input=json.dumps(job, ensure_ascii=False).encode("utf-8"),
+            capture_output=True,
+            timeout=GREP_TIMEOUT_S,
+            shell=False,
+            env=_grep_worker_env(),
+            cwd=tempfile.gettempdir(),
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise AppError(ErrorCode.TIMEOUT, "grep 搜索超时，请缩小范围或简化正则") from exc
+    except OSError as exc:
+        logger.warning("grep 子进程启动失败 type=%s", type(exc).__name__)
+        raise AppError(ErrorCode.INTERNAL, "grep 搜索失败") from exc
+    if completed.returncode != 0:
+        logger.warning("grep 子进程失败 returncode=%s", completed.returncode)
+        raise AppError(ErrorCode.INTERNAL, "grep 搜索失败")
+    try:
+        payload = json.loads(completed.stdout.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        logger.warning("grep 子进程输出无效 type=%s", type(exc).__name__)
+        raise AppError(ErrorCode.INTERNAL, "grep 搜索失败") from exc
+    raw_matches = payload.get("matches") if isinstance(payload, dict) else None
+    raw_truncated = payload.get("truncated") if isinstance(payload, dict) else None
+    if (
+        not isinstance(raw_matches, list)
+        or not all(isinstance(item, str) for item in raw_matches)
+        or not isinstance(raw_truncated, bool)
+        or len(raw_matches) > SEARCH_MAX_RESULTS
+        or sum(len(item) for item in raw_matches) > SEARCH_MAX_CHARS
+    ):
+        raise AppError(ErrorCode.INTERNAL, "grep 搜索失败")
+    return FileSearchResult("grep", pattern, tuple(raw_matches), raw_truncated)
 
 
 def resolve_read_offset(arguments: Mapping[str, object] | None) -> object | None:

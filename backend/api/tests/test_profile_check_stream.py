@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import httpx
@@ -13,7 +14,7 @@ from app.llm.providers.reasoning_templates import get_template
 from app.profile_check import _check_model_connection
 from app.routers import profiles
 from tests.test_loop_llm_sdk import install_transport
-from tests.test_profile_check import _ProfileDb
+from tests.test_profile_check import _ADMIN, _ProfileDb
 from tests.test_profile_tool_probe import probe_wire
 
 
@@ -35,6 +36,7 @@ def test_check_saved_profile_uses_runtime_wire(monkeypatch, protocol, template_i
     url = "https://unit.invalid/exact-endpoint?route=1" if full_url else "https://unit.invalid"
     monkeypatch.setattr(profiles, "_profile_connection", lambda *a, **k: (url, model, "unit"))
     monkeypatch.setattr(profiles, "read_profile_env", lambda *a: SimpleNamespace(full_url=full_url))
+    monkeypatch.setattr(profiles, "_model_call_slot", nullcontext)
     sent = []
 
     def handler(request):
@@ -68,7 +70,7 @@ def test_check_saved_profile_uses_runtime_wire(monkeypatch, protocol, template_i
         monkeypatch.setattr(httpx, "AsyncClient", LocalClient)
     else:
         install_transport(monkeypatch, "anthropic" if protocol == "anthropic_messages" else "openai", handler)
-    result = profiles.check_profile("unit", _ProfileDb(profile), SimpleNamespace())
+    result = profiles.check_profile("unit", _ProfileDb(profile), _ADMIN)
     assert result["ok"] is True and result["model"] == model
     assert len(sent) == 1
 
@@ -81,7 +83,8 @@ def test_stale_probe_cannot_claim_new_max_verified(monkeypatch):
                                                "template_version": 2, "supported_efforts": ["max"]})
     monkeypatch.setattr(profiles, "_profile_connection", lambda *a, **k: ("https://unit.invalid", "gpt-5.6-terra", "unit"))
     monkeypatch.setattr(profiles, "read_profile_env", lambda *a: SimpleNamespace(full_url=False))
-    result = profiles.check_profile("unit", _ProfileDb(profile), SimpleNamespace())
+    monkeypatch.setattr(profiles, "_model_call_slot", nullcontext)
+    result = profiles.check_profile("unit", _ProfileDb(profile), _ADMIN)
     assert result["ok"] is False and result["code"] == "VALIDATION" and "重新测试" in result["message"]
 
 

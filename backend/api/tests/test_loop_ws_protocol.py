@@ -14,6 +14,7 @@ from app.agent.events import (
     persistent_frame,
     producer_for_event_type,
     project_fact,
+    schema_catalog,
     trace_frame,
     visible_frame,
 )
@@ -302,6 +303,89 @@ def test_acl_placeholder_and_reasoning_filter():
     delta = frame("assistant.reasoning.delta", {"text": "reason"}, session_id="s")
     assert visible_frame(delta) is None
     assert visible_frame(delta, reasoning=True)["data"]["text"] == "reason"
+
+
+def test_approval_projection_carries_tier_risk_and_safe_argument_display():
+    """真实审批事实投影权限档、风险等级与安全预览，原始参数与凭据不外发。"""
+    event = fact(
+        "approval/asked",
+        id="approval-i",
+        approval_id="approval-i",
+        interaction_id="approval-i",
+        name="bash",
+        toolName="bash",
+        nonce="approval-nonce",
+        expires_at=123.0,
+        permission_tier="tier2",
+        risk_level="code",
+        args={"command": "rm -rf /tmp/demo", "api_key": "PRIVATE-KEY", "timeout": 5},
+    )
+    before = deepcopy(event)
+    projection = project_fact(event)[0]
+    assert projection["type"] == "approval.requested"
+    data = projection["data"]
+    assert data["permission_tier"] == "tier2" and data["risk_level"] == "code"
+    assert data["name"] == "bash" and data["interaction_id"] == "approval-i"
+    assert "args" not in data
+    display = data["display"]
+    assert "rm -rf /tmp/demo" in display["arguments_preview"]
+    assert "PRIVATE-KEY" not in json.dumps(projection)
+    assert "api_key" not in display["arguments_preview"]
+    assert event == before
+
+    wire = persistent_frame("s", 1, projection)
+    full = visible_frame(wire, interactions=True)["data"]
+    assert full["permission_tier"] == "tier2" and full["risk_level"] == "code"
+    assert full["display"]["arguments_preview"] == display["arguments_preview"]
+    assert "rm -rf /tmp/demo" in json.dumps(full)
+    restricted = visible_frame(wire, interactions=False)
+    assert restricted["data"] == {"restricted": True}
+    assert "rm -rf /tmp/demo" not in json.dumps(restricted)
+
+    fields = schema_catalog()["types"]["approval.requested"]["fields"]
+    assert {"permission_tier", "risk_level", "display"} <= set(fields)
+    # 可选新增字段保持既有 stream 版本，避免滚动部署时旧前端重连被拒。
+    assert schema_catalog()["version"] == "agent-loop-stream.v2.3"
+
+
+def test_approval_display_edges_do_not_fabricate_or_leak_previews():
+    """未知工具、无参数旧事实与伪造 display 均按最小安全规则投影。"""
+    unknown = project_fact(fact(
+        "approval/asked", id="i", toolName="mystery_tool", nonce="n",
+        args={"secret": "PRIVATE"},
+    ))[0]["data"]
+    assert unknown["name"] == "mystery_tool"
+    assert "arguments_preview" not in unknown["display"]
+    assert unknown["display"]["unavailable_reason"]
+    assert "PRIVATE" not in json.dumps(unknown)
+
+    legacy = project_fact(fact("approval/asked", id="i", toolName="bash", nonce="n"))[0]["data"]
+    assert legacy["name"] == "bash" and "display" not in legacy
+
+    write = project_fact(fact(
+        "approval/asked", id="i", toolName="write", nonce="n",
+        args={"path": "notes/a.txt", "content": "hello"},
+    ))[0]["data"]
+    assert write["display"]["target"] == "notes/a.txt"
+    assert "notes/a.txt" in write["display"]["arguments_preview"]
+
+    # 来源自带的 display 不得覆盖服务端白名单生成的安全预览。
+    forged = project_fact(fact(
+        "approval/asked", id="i", toolName="read", nonce="n",
+        args={"file_path": "b.txt"}, display={"arguments_preview": "FORGED"},
+    ))[0]["data"]
+    assert "FORGED" not in json.dumps(forged)
+    assert forged["display"]["target"] == "b.txt"
+
+
+def test_approval_display_redacts_credentials_inside_command():
+    """命令中的已知凭据形态与 tool.call 同源脱敏，不把原文带入审批预览。"""
+    projection = project_fact(fact(
+        "approval/asked", id="i", toolName="bash", nonce="n",
+        args={"command": "echo Bearer abcdefghijklmnop"},
+    ))[0]
+    assert "abcdefghijklmnop" not in json.dumps(projection)
+    assert "[已脱敏]" in projection["data"]["display"]["arguments_preview"]
 
 
 def test_source_catalog_unknown_types_and_sensitive_paths():

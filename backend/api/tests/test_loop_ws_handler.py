@@ -14,6 +14,7 @@ from app.routers.ws_v2 import (
     CommandReceipt,
     StreamSnapshot,
     WsAccess,
+    WsPrincipal,
     WsV2Connection,
     agent_websocket_v2,
 )
@@ -79,24 +80,27 @@ class FakeService:
         self.fail_execute = False
 
     async def authenticate(self, ticket):
-        """模拟一次性票据；返回服务端固定 actor。"""
+        """模拟一次性票据；返回服务端固定身份与握手认证版本。"""
         if ticket in self.tickets or ticket == "invalid":
             raise AppError(ErrorCode.UNAUTHORIZED, "private token detail")
         self.tickets.add(ticket)
-        return "server-actor"
+        return WsPrincipal("server-actor", 1)
 
-    async def authorize(self, actor_id, session_id):
-        """权限变更即时影响下一次读取/发送。"""
+    async def authorize(self, actor_id, session_id, *, auth_version=None):
+        """权限变更即时影响下一次读取/发送；可选认证版本由真实服务复核。"""
         assert actor_id == "server-actor"
         if not self.visible or session_id != "s":
             raise AppError(ErrorCode.NOT_FOUND, "hidden")
         return self.access
 
-    async def attach(self, actor_id, session_id, connection_id, on_transient, client_id=None):
+    async def attach(
+        self, actor_id, session_id, connection_id, on_transient, client_id=None,
+        *, auth_version=None,
+    ):
         """观察订阅不得启动回合或 claim writer。"""
         self.attachments[connection_id] = on_transient
 
-    async def snapshot(self, actor_id, session_id, connection_id=None):
+    async def snapshot(self, actor_id, session_id, connection_id=None, *, auth_version=None):
         """读取绑定高水位的状态，仅供恢复，不执行任何命令。"""
         assert self.attachments
         high = max((row["cursor"] for row in self.rows), default=0)
@@ -117,7 +121,7 @@ class FakeService:
         """从 seq=0 的事实读取诊断。"""
         return [row for row in self.facts if row["seq"] > after_seq][:limit]
 
-    async def execute_command(self, actor_id, connection_id, value):
+    async def execute_command(self, actor_id, connection_id, value, *, auth_version=None):
         """模拟原子接受：去重发生在服务，不在连接缓存中。"""
         if self.fail_execute:
             raise RuntimeError("SQL password=private-secret")
@@ -230,9 +234,9 @@ def test_replay_boundary_precedes_new_rows_and_duplicates_are_ignored():
         service.rows = [frame("turn.start", {}, session_id="s", cursor=1)]
         original = service.snapshot
 
-        async def racing_snapshot(*args):
+        async def racing_snapshot(*args, **kwargs):
             """高水位取 1 后新提交 2。"""
-            result = await original(*args)
+            result = await original(*args, **kwargs)
             service.rows.append(frame("step.start", {}, session_id="s", cursor=2))
             return result
 
@@ -463,9 +467,10 @@ def test_stream_frames_reuse_short_lived_acl_and_revocation_applies_after_ttl():
         calls = []
         original = service.authorize
 
-        async def counting(actor_id, session_id):
+        async def counting(actor_id, session_id, *, auth_version=None):
+            """记录每次真实授权查询的会话。"""
             calls.append(session_id)
-            return await original(actor_id, session_id)
+            return await original(actor_id, session_id, auth_version=auth_version)
 
         service.authorize = counting
         socket, connection, task = await connect(service, access_ttl=60)
@@ -492,5 +497,76 @@ def test_stream_frames_reuse_short_lived_acl_and_revocation_applies_after_ttl():
         await until(lambda: any(f["type"] == "assistant.text.delta" for f in socket.sent))
         assert not any(f["type"] == "assistant.reasoning.delta" and f["data"].get("text") == "hidden"
                        for f in socket.sent)
+        await disconnect(socket, task)
+    asyncio.run(scenario())
+
+
+def test_restricted_frames_recheck_acl_even_inside_short_lived_cache():
+    """受限交互帧不复用 1 秒发送缓存：撤掉交互权限后立即输出占位而非 nonce。"""
+    async def scenario():
+        """先让缓存固定为可交互，再追加属主的审批卡帧。"""
+        service = FakeService()
+        service.access = WsAccess(write=True, interactions=True)
+        socket, connection, task = await connect(service, access_ttl=60)
+        assert (await connection.access_for_send("s")).interactions is True
+        service.access = WsAccess(write=True)
+        connection.enqueue(frame(
+            "approval.requested",
+            {"interaction_id": "i", "nonce": "owner-secret-nonce", "name": "bash"},
+            session_id="s", cursor=1,
+        ))
+        await until(lambda: any(f["type"] == "approval.requested" for f in socket.sent))
+        card = next(f for f in socket.sent if f["type"] == "approval.requested")
+        assert card["data"] == {"restricted": True} and card["cursor"] == 1
+        assert "owner-secret-nonce" not in json.dumps(socket.sent)
+        await disconnect(socket, task)
+    asyncio.run(scenario())
+
+
+def test_restricted_frames_recheck_acl_when_cache_is_stale_restricted():
+    """缓存仍为受限但权限已恢复时，属主仍能收到完整交互卡字段。"""
+    async def scenario():
+        """先缓存无交互权限，再授予属主并追加问题卡。"""
+        service = FakeService()
+        service.access = WsAccess(write=True)
+        socket, connection, task = await connect(service, access_ttl=60)
+        assert (await connection.access_for_send("s")).interactions is False
+        service.access = WsAccess(write=True, interactions=True)
+        connection.enqueue(frame(
+            "question.requested",
+            {
+                "interaction_id": "q",
+                "nonce": "owner-question-nonce",
+                "questions": [{"id": "q1", "question": "继续吗？"}],
+                "expires_at": 9999999999,
+            },
+            session_id="s", cursor=1,
+        ))
+        await until(lambda: any(f["type"] == "question.requested" for f in socket.sent))
+        card = next(f for f in socket.sent if f["type"] == "question.requested")
+        assert card["data"]["nonce"] == "owner-question-nonce"
+        assert card["data"]["questions"] == [{"id": "q1", "question": "继续吗？"}]
+        assert "restricted" not in card["data"]
+        await disconnect(socket, task)
+    asyncio.run(scenario())
+
+
+def test_resync_snapshot_rechecks_acl_before_embedding_pending_card():
+    """重同步控制帧内嵌待处理卡时同样实时复核授权，不依赖旧的 1 秒缓存。"""
+    async def scenario():
+        """缓存可交互后撤权，再注入带 nonce 的重同步快照。"""
+        service = FakeService()
+        service.access = WsAccess(write=True, interactions=True)
+        socket, connection, task = await connect(service, access_ttl=60)
+        assert (await connection.access_for_send("s")).interactions is True
+        service.access = WsAccess(write=True)
+        connection.control("resync.required", {
+            "cursor": 3,
+            "snapshot": {"pending_confirm": {"nonce": "pending-secret", "interaction_id": "i"}},
+        })
+        await until(lambda: any(f["type"] == "resync.required" for f in socket.sent))
+        card = next(f for f in socket.sent if f["type"] == "resync.required")
+        assert card["data"]["snapshot"]["pending_confirm"] == {"restricted": True}
+        assert "pending-secret" not in json.dumps(socket.sent)
         await disconnect(socket, task)
     asyncio.run(scenario())

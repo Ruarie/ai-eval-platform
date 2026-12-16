@@ -192,7 +192,8 @@ def register_file_tools(registry: Any) -> None:
             description=(
                 "在会话工作区文本文件中按 Python 正则搜索内容，返回 path:line:text。"
                 "可选 path 限定搜索目录，include 用 glob 过滤文件；自动跳过二进制文件、"
-                "版本库、依赖缓存和符号链接。"
+                "版本库、依赖缓存和符号链接。搜索在独立只读子进程执行，总时限 15 秒；"
+                "超过 10MB 的文件会跳过，超长行仅匹配前 65536 字符并标记 truncated。"
             ),
             parameters_schema={
                 "type": "object",

@@ -25,3 +25,19 @@ export function getErrorFields(error: unknown): Record<string, string> | undefin
   const fields = (error as { fields?: unknown } | null)?.fields
   return fields && typeof fields === 'object' ? (fields as Record<string, string>) : undefined
 }
+
+/**
+ * 判断异常是否为请求等待超时（用于把英文 axios 超时提示换成中文）。
+ *
+ * axios 的超时与 AbortController 主动取消共用 `ECONNABORTED`，必须结合
+ * `timeout of Nms exceeded` 文案区分：用户取消、路由中止（ERR_CANCELED）
+ * 或普通网络异常返回 false，避免把主动取消误报为超时。
+ */
+export function isRequestTimeoutError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const { code, message } = error as { code?: unknown; message?: unknown }
+  if (code === 'ETIMEDOUT') return true
+  return code === 'ECONNABORTED'
+    && typeof message === 'string'
+    && /timeout of \d+ms exceeded/i.test(message)
+}

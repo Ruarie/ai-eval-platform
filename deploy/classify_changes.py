@@ -24,6 +24,21 @@ CONFIG_PATTERNS = (
     "tools/check_migration_heads.py",
 )
 
+# 部署/网关契约测试直接读取的输入文件：修改它们必须触发 deploy-scripts，
+# 否则只改 Nginx 上传上限、静态 404 规则或机器人白名单时 PR 阶段不会跑对应契约。
+# 这些路径同时保留原有区域判定（如 datasets.py 仍跑 backend），不额外连跑 lightrag/media-mcp。
+DEPLOY_CONTRACT_INPUTS = frozenset(
+    {
+        "frontend/nginx.conf",
+        "frontend/public/robots.txt",
+        "backend/api/app/routers/datasets.py",
+        "backend/api/app/agent/deploy_guard.py",
+        # 部署/编排契约测试直接读取这些配置/测试依赖，改动必须触发 deploy-scripts。
+        ".env.example",
+        "backend/media_mcp/requirements-dev.txt",
+    }
+)
+
 
 def classify(paths: Iterable[str]) -> dict[str, bool]:
     """返回每个作业是否需要运行。"""
@@ -49,6 +64,7 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
             or name.startswith("Dockerfile")
             or name.endswith("Dockerfile")
             or name == ".dockerignore"
+            or path in DEPLOY_CONTRACT_INPUTS
         ):
             result["deploy"] = True
     return result

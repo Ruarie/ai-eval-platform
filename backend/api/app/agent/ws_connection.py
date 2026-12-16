@@ -59,6 +59,9 @@ async def handle_connection(websocket: Any) -> None:
             return
 
         await websocket.accept()
+        # 记录握手时的认证版本；改密、重置口令或停用都会递增 auth_version，
+        # 后续每条消息前重新查询数据库确认连接仍然有效。
+        initial_av = int(user.auth_version)
         ws_router.SESSION_CONNECTION_HUB.register(
             connection_id,
             session.id,
@@ -89,6 +92,30 @@ async def handle_connection(websocket: Any) -> None:
 
         while True:
             raw = await websocket.receive_text()
+            # 每次收包先复验成员状态与认证版本：旧连接不能在停用或改密后继续操作。
+            # 使用独立短会话，避免读取长事务里的陈旧 ORM 状态。
+            try:
+                with ws_router.SessionLocal() as check_db:
+                    current = (
+                        check_db.query(
+                            ws_router.User.id,
+                            ws_router.User.disabled,
+                            ws_router.User.auth_version,
+                        )
+                        .filter(ws_router.User.id == user.id)
+                        .first()
+                    )
+            except Exception as exc:
+                logger.error("Agent WS 成员状态复核失败 type=%s", type(exc).__name__)
+                await websocket.close(code=1011, reason="成员状态复核失败")
+                return
+            if (
+                current is None
+                or bool(current.disabled)
+                or current.auth_version != initial_av
+            ):
+                await websocket.close(code=4401, reason="成员不可用")
+                return
             try:
                 message = json.loads(raw)
             except json.JSONDecodeError:

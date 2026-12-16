@@ -33,6 +33,7 @@ from app.routers.ws_v2 import (
     _DATA_TYPES,
     StreamSnapshot,
     WsAccess,
+    WsPrincipal,
     WsV2Connection,
     agent_websocket_v2,
     parse_command,
@@ -124,9 +125,9 @@ class RealAccessService(FakeService):
         super().__init__()
         self.real = real
 
-    async def authorize(self, actor_id, session_id):
-        """不复用替身的固定授权，让真实的账号、归属与角色判断生效。"""
-        return await self.real.authorize(actor_id, session_id)
+    async def authorize(self, actor_id, session_id, *, auth_version=None):
+        """不复用替身的固定授权，让真实的账号、认证版本、归属与角色判断生效。"""
+        return await self.real.authorize(actor_id, session_id, auth_version=auth_version)
 
 
 def _ticket(sub=MEMBER, **overrides) -> str:
@@ -192,13 +193,15 @@ def test_handshake_accepts_each_single_use_ticket_only_once(monkeypatch):
     monkeypatch.setattr(ws_tickets, "_get_redis_client", lambda: None)
     ws_tickets.reset_memory_tickets()
     actors = []
+    versions = []
     original = ws_v2.WsV2Connection
 
     class Recording(original):
-        """记录握手解析出的服务端身份。"""
+        """记录握手解析出的服务端身份与认证版本。"""
 
         def __init__(self, websocket, service, actor_id, **kwargs):
             actors.append(actor_id)
+            versions.append(kwargs.get("auth_version"))
             super().__init__(websocket, service, actor_id, **kwargs)
 
     monkeypatch.setattr(ws_v2, "WsV2Connection", Recording)
@@ -211,13 +214,13 @@ def test_handshake_accepts_each_single_use_ticket_only_once(monkeypatch):
         await first.incoming.put(None)
         await agent_websocket_v2(first)
         assert first.accepted and first.closed is None
-        assert actors == [MEMBER]
+        assert actors == [MEMBER] and versions == [1]
 
         # 同一枚短票只能连上一次。
         replay = ReasonSocket(service, ticket=valid)
         await agent_websocket_v2(replay)
         assert (replay.closed, replay.reason) == (4401, "WebSocket 短票无效")
-        assert not replay.accepted and len(actors) == 1
+        assert not replay.accepted and len(actors) == 1 and len(versions) == 1
 
         invalid = {
             "garbage": "not-a-token",
@@ -386,6 +389,57 @@ def test_disabled_member_cannot_subscribe_or_receive_content():
     asyncio.run(scenario())
 
 
+def test_authenticate_returns_principal_with_auth_version(monkeypatch):
+    """真实签票认证返回成员 ID 与握手认证版本，供连接存续期复验。"""
+    monkeypatch.setattr(ws_tickets, "_get_redis_client", lambda: None)
+    ws_tickets.reset_memory_tickets()
+    service = LoopService(_access_factory())
+    principal = asyncio.run(service.authenticate(_ticket(jti="jti-principal")))
+    assert principal == WsPrincipal(MEMBER, 1)
+
+
+def test_authorize_compares_connection_auth_version():
+    """连接携带的认证版本与数据库不一致时按成员不可用拒绝，未携带时保持旧兼容。"""
+    service = LoopService(_access_factory())
+    assert asyncio.run(service.authorize(MEMBER, TEAM, auth_version=1)).write is True
+    with pytest.raises(AppError) as exc_info:
+        asyncio.run(service.authorize(MEMBER, TEAM, auth_version=2))
+    assert exc_info.value.code == ErrorCode.UNAUTHORIZED
+
+
+def test_auth_version_change_rejects_commands_then_closes_on_next_poll():
+    """连接存续期改密/重置后，命令实时复验被拒；缓存 TTL 外轮询关闭连接且不再发帧。"""
+    async def scenario():
+        """以认证版本 1 建立订阅，再在数据库中递增版本模拟改密。"""
+        factory = _access_factory()
+        service = RealAccessService(LoopService(factory))
+        socket, connection, task = await open_connection(
+            service, MEMBER, auth_version=1, access_ttl=60,
+        )
+        with factory.begin() as db:
+            db.get(User, MEMBER).auth_version = 2
+        await socket.push("ping", {}, request_id="ping-stale")
+        await until(
+            lambda: any(item["request_id"] == "ping-stale" for item in _sent(socket, "command.rejected"))
+        )
+        rejected = next(
+            item for item in _sent(socket, "command.rejected") if item["request_id"] == "ping-stale"
+        )
+        assert rejected["data"] == {
+            "code": "UNAUTHORIZED", "message": "当前账号没有操作该会话的权限"
+        }
+        assert socket.closed is None and not _sent(socket, "pong")
+
+        # 超过短时缓存后，轮询读流前的授权失败按现有路径关闭连接，不再输出新帧。
+        sent_before = len(socket.sent)
+        connection.access_ttl = 0
+        await asyncio.wait_for(task, 2)
+        assert socket.closed == 1011
+        assert not any(item["durability"] == "persistent" for item in socket.sent[sent_before:])
+        assert not _sent(socket, "pong")
+    asyncio.run(scenario())
+
+
 # ==== 三、正常路径 ====
 
 def test_handshake_announces_protocol_and_command_catalog():
@@ -510,10 +564,10 @@ def test_send_side_access_cache_is_bounded_by_ttl_and_session():
         calls = []
         original = service.authorize
 
-        async def counting(actor_id, session_id):
+        async def counting(actor_id, session_id, *, auth_version=None):
             """记录每次真实授权查询的会话。"""
             calls.append(session_id)
-            return await original(actor_id, session_id)
+            return await original(actor_id, session_id, auth_version=auth_version)
 
         service.authorize = counting
         connection = WsV2Connection(FakeSocket(), service, "server-actor", access_ttl=60)
@@ -622,10 +676,10 @@ def test_command_without_subscription_closes_and_mutation_waits_for_replay():
         gate = asyncio.Event()
         original = service.snapshot
 
-        async def delayed(*args):
+        async def delayed(*args, **kwargs):
             """快照读取被闸门挂起，回放无法完成。"""
             await gate.wait()
-            return await original(*args)
+            return await original(*args, **kwargs)
 
         service.snapshot = delayed
         socket, connection, task = await open_connection(service, subscribe=False)
@@ -722,10 +776,10 @@ def test_service_exception_becomes_sanitized_rejection():
     async def scenario():
         """订阅完成后替换授权为抛出异常的实现。"""
         service = FakeService()
-        # 读流与发送在 TTL 内复用已有授权，这里只有命令路径会实时调用 authorize。
+        # 普通读流与流式增量在 TTL 内复用已有授权；只有命令路径和受限/诊断帧实时授权。
         socket, connection, task = await open_connection(service, access_ttl=60)
 
-        async def broken(actor_id, session_id):
+        async def broken(actor_id, session_id, *, auth_version=None):
             """模拟携带连接串的数据库异常。"""
             raise RuntimeError("postgres://user:SECRET-PASSWORD@db/internal")
 
@@ -772,7 +826,7 @@ def test_missing_snapshot_prefix_or_read_failure_closes_connection():
         """先构造高水位领先于已提交行的快照，再让读流抛出异常。"""
         service = FakeService()
 
-        async def ahead(*args):
+        async def ahead(*args, **kwargs):
             """高水位为 3，但已提交流里没有任何行。"""
             return StreamSnapshot(3, 1, {})
 
@@ -785,7 +839,7 @@ def test_missing_snapshot_prefix_or_read_failure_closes_connection():
 
         service = FakeService()
 
-        async def broken(*args):
+        async def broken(*args, **kwargs):
             """模拟带有敏感信息的查询异常。"""
             raise RuntimeError("SELECT * FROM secrets -- SECRET-PASSWORD")
 
@@ -813,7 +867,7 @@ def test_snapshot_authorization_failures_map_to_close_codes(error, expected):
         """用固定抛错替换快照读取。"""
         service = FakeService()
 
-        async def failing(*args):
+        async def failing(*args, **kwargs):
             """模拟授权失败。"""
             raise error
 

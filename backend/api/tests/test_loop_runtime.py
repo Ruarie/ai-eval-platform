@@ -104,6 +104,70 @@ class MemoryLog:
         pass
 
 
+class CountingLog(MemoryLog):
+    """统计全量 read 次数，并提供定向查询以避免启动路径全量扫描。"""
+
+    def __init__(self):
+        super().__init__()
+        self.reads = 0
+
+    def read(self):
+        """每次全量读取都计数，调用前重置以单独统计目标路径。"""
+        self.reads += 1
+        return super().read()
+
+    def last_turn_number(self):
+        """定向返回已提交的最大回合号，避免为回合号扫描全部事件。"""
+        return max(
+            (
+                event["data"].get("turn", 0)
+                for event in self.events
+                if event["type"] == "turn/start" and isinstance(event.get("data"), dict)
+            ),
+            default=0,
+        )
+
+    def last_event(self, *types):
+        """定向返回最近一条指定类型事件，供请求头状态恢复使用。"""
+        if not types:
+            return None
+        for event in reversed(self.events):
+            if event["type"] in types:
+                return deepcopy(event)
+        return None
+
+
+class CountingAtomicLog(CountingLog):
+    """带 begin_turn 的计数日志；替身内部不额外调用 read，便于精确计数。"""
+
+    def begin_turn(self, data, *, writer_id=None):
+        """原子接受输入并返回已提交事件，行为对齐持久日志的幂等接收边界。"""
+        turn = 1 + sum(event["type"] == "turn/start" for event in self.events)
+        return (
+            self.append("turn/start", {"turn": turn}),
+            self.append("user/message", {**data, "turn": turn}),
+        )
+
+
+class NoNextSeqLog(CountingLog):
+    """隐藏 next_seq 的日志替身，验证缺少高水位接口时调用方回退全量读取。"""
+
+    @property
+    def next_seq(self):
+        raise AttributeError("next_seq unavailable")
+
+    def append(self, kind, data):
+        """序号直接取自当前事件数，不依赖被隐藏的 next_seq 属性。"""
+        event = {
+            "seq": len(self.events),
+            "ts": float(len(self.events)),
+            "type": kind,
+            "data": deepcopy(data),
+        }
+        self.events.append(event)
+        return deepcopy(event)
+
+
 class ScriptedAdapter:
     """逐次返回确定性片段，记录实际请求以验证历史回填。"""
 
@@ -251,6 +315,62 @@ async def test_seven_nodes_tool_loop_second_turn_and_committed_publication():
     assert adapter.requests[0].profile_version == 7
     messages = [event["data"] for event in runtime.log.read() if event["type"] == "assistant/message"]
     assert all(isinstance(message["latency_ms"], int) and message["latency_ms"] >= 0 for message in messages)
+    await runtime.close()
+
+
+@pytest.mark.parametrize("steps", [1, 3])
+async def test_tool_steps_use_next_seq_without_extra_full_history_reads(steps):
+    """工具节点按 next_seq 取高水位，全量 read 次数不随工具步骤数增长。"""
+    adapter = ScriptedAdapter(
+        *(tool_chunks(f"call-{index}") for index in range(steps)),
+        [TextDelta("完成"), Done("stop")],
+    )
+    log = CountingLog()
+    runtime = await make_runtime(adapter, log=log, scheduler=RecordingScheduler())
+    await runtime.start_turn("请读取文件")
+    await runtime.wait()
+
+    # 启动路径全量读取 2 次（恢复检查 + 初始化上下文）；修复前每个工具步骤
+    # 末尾还会再调用一次 log.read()，总数为 2 + steps。
+    assert log.reads == 2
+    tool_messages = [message for message in derive_messages(log.events) if message["role"] == "tool"]
+    assert len(tool_messages) == steps
+    assert all(message["content"] == "完整工具正文" for message in tool_messages)
+    ends = [event for event in log.events if event["type"] == "turn/end"]
+    assert len(ends) == 1 and ends[0]["data"]["reason"] == "completed"
+    await runtime.close()
+
+
+async def test_start_turn_with_atomic_log_reads_committed_events_once():
+    """begin_turn 提交后的单次读取同时用于幂等判断与上下文推导。"""
+    adapter = ScriptedAdapter([TextDelta("好"), Done("stop")])
+    graph = await build_agent(LoopSettings(), adapter=adapter, request=request())
+    log = CountingAtomicLog()
+    runtime = AgentRuntime(log, graph, writer_id="owner", actor_id="actor")
+    assert await runtime.submit("请求") == 1
+    await runtime.wait()
+
+    # 两次分别用于：开始前的开放回合保护检查，以及提交后的幂等/上下文读取。
+    assert log.reads == 2
+    ends = [event for event in log.events if event["type"] == "turn/end"]
+    assert len(ends) == 1 and ends[0]["data"]["reason"] == "completed"
+    await runtime.close()
+
+
+async def test_run_tools_falls_back_when_log_lacks_next_seq():
+    """缺少 next_seq 的日志实现仍可回退全量读取，历史与终态保持正确。"""
+    adapter = ScriptedAdapter(tool_chunks("call-fallback"), [TextDelta("完成"), Done("stop")])
+    log = NoNextSeqLog()
+    runtime = await make_runtime(adapter, log=log, scheduler=RecordingScheduler())
+    await runtime.start_turn("请读取文件")
+    await runtime.wait()
+
+    # 启动恢复与上下文 2 次；两次模型调用与一次工具节点各自回退读取 1 次。
+    assert log.reads == 5
+    tool_messages = [message for message in derive_messages(log.events) if message["role"] == "tool"]
+    assert len(tool_messages) == 1 and tool_messages[0]["content"] == "完整工具正文"
+    ends = [event for event in log.events if event["type"] == "turn/end"]
+    assert len(ends) == 1 and ends[0]["data"]["reason"] == "completed"
     await runtime.close()
 
 

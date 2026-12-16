@@ -402,12 +402,22 @@ def _iter_artifact_rows(content: bytes, parser_kind: str):
             emitted += 1
             yield value
     elif parser_kind == "csv":
-        reader = csv.DictReader(io.StringIO(text))
-        if not reader.fieldnames:
-            raise ImportFailure("VALIDATION", "来源 CSV 缺少表头")
-        for row in reader:
-            emitted += 1
-            yield dict(row)
+        # 严格 CSV 语法：未闭合引号、引号后非法字符或超大单元格都拒绝整份制品，
+        # 不能用宽松解析把损坏行合并后写入 staging。
+        reader = csv.DictReader(io.StringIO(text), strict=True)
+        try:
+            if not reader.fieldnames:
+                raise ImportFailure("VALIDATION", "来源 CSV 缺少表头")
+            for row in reader:
+                if None in row:
+                    # 数据行列数多于表头时 DictReader 把溢出值放进 None 键，显式拒绝。
+                    raise ImportFailure("VALIDATION", "来源 CSV 数据行列数超过表头列数")
+                emitted += 1
+                yield dict(row)
+        except csv.Error as exc:
+            raise ImportFailure(
+                "VALIDATION", "来源 CSV 格式无效或单元格超过解析上限"
+            ) from exc
     else:
         raise ImportFailure("VALIDATION", "未注册的受控解析器")
     if not emitted:

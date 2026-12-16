@@ -35,6 +35,7 @@ from app.models import (
     CaseSet,
     CaseSetVersion,
     Dataset,
+    DatasetFolder,
     DatasetRow,
     Notification,
     RequirementBaseline,
@@ -47,6 +48,7 @@ from app.models import (
 )
 from app.routers import case_reviews, requirements
 from app.routers import cases as routes
+from app.routers import datasets as dataset_routes
 from app.routers import tasks as task_routes
 from app.schemas import (
     CaseAiCompareIn,
@@ -61,6 +63,7 @@ from app.schemas import (
     CaseSetFromCandidatesIn,
     CaseSetUpdate,
     CasesPayload,
+    DatasetUpdate,
 )
 
 
@@ -884,6 +887,79 @@ def test_independent_column_update_rejects_null_without_db_error(cases_db):
     assert error.value.code == ErrorCode.VALIDATION
     assert cases_db.get(CaseSet, "set").column_schema == []
     assert cases_db.get(CaseSet, "set").revision == 0
+
+
+def test_update_case_set_rejects_explicit_null_name(cases_db):
+    """名称显式传 null 必须返回 VALIDATION，不写非空列、不推进修订号也不写审计。"""
+    case_set = cases_db.get(CaseSet, "set")
+    case_set.revision = 2
+    cases_db.commit()
+    with pytest.raises(AppError) as error:
+        routes.update_case_set("set", CaseSetUpdate(name=None), _request(), cases_db, _actor())
+    assert error.value.code == ErrorCode.VALIDATION
+    refreshed = cases_db.get(CaseSet, "set")
+    assert refreshed.name == "需求用例"
+    assert refreshed.revision == 2
+    assert cases_db.query(AuditLog).count() == 0
+
+
+def test_update_case_set_null_name_http_returns_validation(cases_db):
+    """HTTP 层把显式 null 名称归一为 400 VALIDATION，而不是 NOT NULL 冲突 500。"""
+    from app.main import app
+
+    app.dependency_overrides[get_db] = lambda: cases_db
+    app.dependency_overrides[get_current_user] = _actor
+    try:
+        client = TestClient(app)
+        response = client.put("/api/case-sets/set", json={"name": None})
+        assert response.status_code == 400, response.text
+        assert response.json()["code"] == "VALIDATION"
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
+    assert cases_db.get(CaseSet, "set").name == "需求用例"
+
+
+@pytest.mark.parametrize("field", ["name", "metric", "column_schema"])
+def test_update_dataset_rejects_explicit_null_required_fields(cases_db, field):
+    """数据集必填字段显式 null 在路由层返回 VALIDATION，原值不变且不写审计。"""
+    cases_db.add(Dataset(
+        id="ds-null", name="原数据集", metric="contain",
+        column_schema=[{"key": "owner", "name": "负责人", "type": "string"}],
+        version=1, row_count=0, pending_complete_count=0,
+    ))
+    cases_db.commit()
+    with pytest.raises(AppError) as error:
+        dataset_routes.update_dataset(
+            "ds-null", DatasetUpdate(**{field: None}), _request(), cases_db, _actor()
+        )
+    assert error.value.code == ErrorCode.VALIDATION
+    refreshed = cases_db.get(Dataset, "ds-null")
+    assert refreshed.name == "原数据集"
+    assert refreshed.metric == "contain"
+    assert refreshed.column_schema == [{"key": "owner", "name": "负责人", "type": "string"}]
+    assert cases_db.query(AuditLog).filter_by(action="dataset_update").count() == 0
+
+
+def test_update_dataset_allows_clearing_schema_and_folder(cases_db):
+    """column_schema=[] 清空扩展列、folder_id=null 清空目录，合法路径不回归。"""
+    cases_db.add(DatasetFolder(id="ds-folder", name="数据集目录"))
+    cases_db.add(Dataset(
+        id="ds-clear", name="原数据集", metric="contain",
+        column_schema=[{"key": "owner", "name": "负责人", "type": "string"}],
+        folder_id="ds-folder", version=1, row_count=0, pending_complete_count=0,
+    ))
+    cases_db.commit()
+    updated = dataset_routes.update_dataset(
+        "ds-clear", DatasetUpdate(column_schema=[], folder_id=None), _request(), cases_db, _actor()
+    )
+    assert updated.column_schema == []
+    assert updated.folder_id is None
+    changed = dataset_routes.update_dataset(
+        "ds-clear", DatasetUpdate(name="新名称", metric="exact"), _request(), cases_db, _actor()
+    )
+    assert changed.name == "新名称"
+    assert changed.metric == "exact"
 
 
 @pytest.mark.parametrize("status", ["confirmed", "cancelled"])

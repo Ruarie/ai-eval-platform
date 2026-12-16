@@ -54,6 +54,7 @@ class _Log:
         self.command_context = {}
         self.state = SimpleNamespace(active_turn=1)
         self.in_transaction = False
+        self.reads = 0
 
     @property
     def events(self):
@@ -87,7 +88,8 @@ class _Log:
         self.closed = True
 
     def read(self, after_seq=-1, *, limit=None):
-        """提供规范事实快照。"""
+        """提供规范事实快照，并记录全量读取次数以验证装配不重复反序列化。"""
+        self.reads += 1
         return deepcopy([e for e in self.events if e["seq"] > after_seq][:limit])
 
     def append(self, kind, data):
@@ -841,9 +843,13 @@ async def test_model_switch_keeps_portable_history_and_drops_old_opaque_state(wi
         "content": "old tool result", "status": "succeeded",
     })
     before = wired.entry.log.read()
+    # 重置计数后只统计本次装配：协议迁移分支与普通路径一样只应全量读取 2 次
+    # （一次历史推导复用于迁移，一次压缩预检）。
+    wired.entry.log.reads = 0
     dependencies, resources = await loop_wiring.build_dependencies(
         wired.service, wired.entry, "actor", {"content": "new input"},
     )
+    assert wired.entry.log.reads == 2
     assert dependencies.request.messages == [
         {"role": "user", "content": "old input"},
         {

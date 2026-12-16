@@ -11,12 +11,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.config import settings
-from app.errors import AppError, ErrorCode
+from app.errors import AppError, ErrorCode, log_exception_safely
 from app.harness.execution.approval import ApprovalBroker
 from app.harness.memory.agent_events import SessionLog
 from app.harness.memory.agent_recovery import recovery_events
 from app.models import Session, User
-from app.routers.ws_v2 import CommandReceipt, StreamSnapshot, WsAccess
+from app.routers.ws_v2 import CommandReceipt, StreamSnapshot, WsAccess, WsPrincipal
 from app.session_access import require_visible_session
 
 from .deploy_guard import turn_admission
@@ -83,18 +83,24 @@ class LoopService:
         self._broker = ApprovalBroker()
         self._closed = False
 
-    async def authenticate(self, ticket: str) -> str:
-        """复用一次性短票与账号状态检查，不另造认证机制。"""
+    async def authenticate(self, ticket: str) -> WsPrincipal:
+        """复用一次性短票与账号状态检查，不另造认证机制；返回身份与认证版本。"""
         from app.routers.ws import _consume_ws_ticket
 
         with self.session_factory() as db:
-            return str(_consume_ws_ticket(db, ticket).id)
+            user = _consume_ws_ticket(db, ticket)
+            return WsPrincipal(str(user.id), int(user.auth_version))
 
-    async def authorize(self, actor_id: str, session_id: str) -> WsAccess:
-        """每次操作及发送前复验账号和会话 ACL，管理员诊断不授予他人确认权。"""
+    async def authorize(
+        self, actor_id: str, session_id: str, *, auth_version: int | None = None,
+    ) -> WsAccess:
+        """每次操作及发送前复验账号、认证版本和会话 ACL，管理员诊断不授予他人确认权。"""
         with self.session_factory() as db:
             user = db.get(User, actor_id)
             if user is None or user.disabled:
+                raise AppError(ErrorCode.UNAUTHORIZED, "成员不可用")
+            # 改密、重置或停用都会递增 auth_version；握手版本不一致说明登录态已失效。
+            if auth_version is not None and user.auth_version != auth_version:
                 raise AppError(ErrorCode.UNAUTHORIZED, "成员不可用")
             session = require_visible_session(db, session_id, actor_id)
             if session.engine_version != "agent_loop_v2":
@@ -111,9 +117,11 @@ class LoopService:
         connection_id: str,
         on_transient: Callable,
         client_id: str | None = None,
+        *,
+        auth_version: int | None = None,
     ) -> None:
         """登记订阅；同成员在宽限期重连时迁移控制权，绝不抢占其他成员。"""
-        await self.authorize(actor_id, session_id)
+        await self.authorize(actor_id, session_id, auth_version=auth_version)
         async with self._locks.setdefault(session_id, asyncio.Lock()):
             if self._closed:
                 raise AppError(ErrorCode.VALIDATION, "服务正在关闭")
@@ -173,9 +181,11 @@ class LoopService:
         actor_id: str,
         session_id: str,
         connection_id: str | None = None,
+        *,
+        auth_version: int | None = None,
     ) -> StreamSnapshot:
         """快照与 H 取自同一事务，交互卡按实际回执成员裁剪。"""
-        access = await self.authorize(actor_id, session_id)
+        access = await self.authorize(actor_id, session_id, auth_version=auth_version)
         log = SessionLog(session_id, self.session_factory)
         log.bridge_worker()
         cursor, state = log.snapshot(actor_id=actor_id)
@@ -255,11 +265,14 @@ class LoopService:
             raise AppError(ErrorCode.CONCURRENCY, "同一 request_id 对应不同命令")
         return CommandReceipt(value["data"], value.get("correlation", {}))
 
-    async def execute_command(self, actor_id: str, connection_id: str, command) -> CommandReceipt:
+    async def execute_command(
+        self, actor_id: str, connection_id: str, command, *,
+        auth_version: int | None = None,
+    ) -> CommandReceipt:
         """会话命令串行受理；模型与工具任务始终在锁外后台运行。"""
         if self._closed:
             raise AppError(ErrorCode.VALIDATION, "服务正在关闭")
-        await self.authorize(actor_id, command.session_id)
+        await self.authorize(actor_id, command.session_id, auth_version=auth_version)
         if command.type == "turn.submit":
             # 锁外等待上一轮资源收尾：cleanup 可能含不可取消的同步工具，
             # 在锁内 await 会把同一会话的 turn.cancel 一起堵死（用户无法自救）。
@@ -274,7 +287,9 @@ class LoopService:
                 return self._receipt(old, command.fingerprint)
             entry = await self._entry(command.session_id, actor_id)
             if command.type == "turn.submit":
-                return await self._submit(entry, actor_id, connection_id, command)
+                return await self._submit(
+                    entry, actor_id, connection_id, command, auth_version=auth_version,
+                )
             if entry.controller != (actor_id, connection_id):
                 raise AppError(ErrorCode.UNAUTHORIZED, "当前连接不是该回合控制者")
             if command.type == "turn.cancel":
@@ -306,10 +321,15 @@ class LoopService:
             await asyncio.shield(cleanup)
         except asyncio.CancelledError:
             raise
-        except Exception:
-            logger.warning("上一轮资源收尾失败 session=%s", session_id, exc_info=True)
+        except Exception as exc:
+            log_exception_safely(
+                logger, logging.WARNING, "上一轮资源收尾失败 session=%s", session_id, exc=exc,
+            )
 
-    async def _submit(self, entry: _Entry, actor_id: str, connection_id: str, command) -> CommandReceipt:
+    async def _submit(
+        self, entry: _Entry, actor_id: str, connection_id: str, command, *,
+        auth_version: int | None = None,
+    ) -> CommandReceipt:
         """回合边界重新取得写者并读取事实，空闲连接不占用 PG 连接池。"""
         claimed = False
         previous_cleanup = entry.cleanup
@@ -330,13 +350,18 @@ class LoopService:
                 entry.runtime.writer_id = entry.log.writer_id
                 # 空闲期间可能由其他实例写入，恢复和模型预检都读取新句柄的持久事实。
                 await entry.runtime.recover()
-            return await self._submit_owned(entry, actor_id, connection_id, command)
+            return await self._submit_owned(
+                entry, actor_id, connection_id, command, auth_version=auth_version,
+            )
         finally:
             # 幂等旧回执、预检/构造异常没有后台收尾任务，也必须归还本次 writer。
             if claimed and entry.cleanup is previous_cleanup and not entry.runtime.running:
                 self._release_writer(entry)
 
-    async def _submit_owned(self, entry: _Entry, actor_id: str, connection_id: str, command) -> CommandReceipt:
+    async def _submit_owned(
+        self, entry: _Entry, actor_id: str, connection_id: str, command, *,
+        auth_version: int | None = None,
+    ) -> CommandReceipt:
         """构造已授权依赖后原子提交输入，重复 client_message_id 不会创建新回合。"""
         data = command.data
         client_message_id = data.get("client_message_id")
@@ -371,7 +396,9 @@ class LoopService:
             if self._closed:
                 raise AppError(ErrorCode.VALIDATION, "服务正在关闭")
             # 依赖装配可能等待 Runner 握手，提交输入前必须复验账号和会话权限。
-            await self.authorize(actor_id, command.session_id)
+            await self.authorize(
+                actor_id, command.session_id, auth_version=auth_version,
+            )
             entry.controller = (actor_id, connection_id)
             entry.controller_client_id = self._connection_clients.get(
                 (command.session_id, connection_id),
@@ -412,8 +439,10 @@ class LoopService:
                 session_row = db.query(Session).filter(Session.id == session_id).first()
                 if not session_row or (session_row.title and session_row.title != "新会话"):
                     return
-        except Exception:
-            logger.warning("会话标题生成前置查询失败 session=%s", session_id, exc_info=True)
+        except Exception as exc:
+            log_exception_safely(
+                logger, logging.WARNING, "会话标题生成前置查询失败 session=%s", session_id, exc=exc,
+            )
             return
 
         _TITLE_GENERATING.add(session_id)

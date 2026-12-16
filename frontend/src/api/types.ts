@@ -1737,7 +1737,8 @@ export interface AdminSettings {
     webhook: boolean
   }
   prod_approvers: string[]
-  // Agent 运行时治理（协议档页运行时 Tab）
+  // 后端兼容字段：仅旧 /ws/agent 心跳读取 ws_ping_s，ws_timeout_s/strict_session_slot
+  // 无消费方；运行时治理页不读写这些字段，保留可选类型兼容旧响应与缓存旧前端。
   runtime?: {
     ws_ping_s: number
     ws_timeout_s: number

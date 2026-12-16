@@ -412,6 +412,7 @@ import DatasetRowView from '../components/datasets/DatasetRow.vue'
 import { highlightText, renderIcon } from '../utils/render'
 import { getErrorMessage } from '../utils/error'
 import { readStorage, writeStorage } from '../utils/storage'
+import { isLoggingOut } from '../utils/logoutState'
 import { fromColumnSchema, type CustomColumn } from '../utils/datasetModel'
 
 interface EditableDatasetRow {
@@ -1822,6 +1823,7 @@ function onGlobalKeydown(e: KeyboardEvent) {
 
 /** 浏览器刷新/关闭时提示未保存修改，避免整页刷新静默丢失样本行草稿。 */
 function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (isLoggingOut()) return
   if (!hasUnsavedChanges.value || isGoldQaActive.value) return
   event.preventDefault()
   event.returnValue = ''
@@ -1829,6 +1831,8 @@ function onBeforeUnload(event: BeforeUnloadEvent) {
 
 /** 路由离开前确认；保存失败时仍提供明确的放弃出口，避免导航永久挂起。 */
 onBeforeRouteLeave(async () => {
+  // 退出登录流程直接放行，避免已注销用户被未保存确认留在数据集页面。
+  if (isLoggingOut()) return true
   if (!hasUnsavedChanges.value || isGoldQaActive.value) return true
   if (savingRows.value || (showUploadModal.value && datasetForUpload.value?.id === activeDatasetId.value)) {
     message.warning('当前修改正在保存或上传，请完成后再离开')

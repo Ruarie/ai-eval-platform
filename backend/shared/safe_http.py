@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ipaddress
 import socket
+import time
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
@@ -44,3 +45,40 @@ def assert_not_link_local(host: str) -> None:
 def open_no_redirect(request: Request, *, timeout: float):
     """使用禁用重定向的 opener 发起一次性请求。"""
     return build_opener(NoRedirectHandler()).open(request, timeout=timeout)
+
+
+def read_bounded(
+    response: object,
+    *,
+    deadline: float,
+    limit: int,
+    chunk_size: int = 65536,
+) -> bytes:
+    """按墙钟总时限读取至多 ``limit`` 字节的响应体。
+
+    ``socket`` 超时只约束单次读操作，上游慢速滴流会让整次调用无限拖长并长期
+    占住请求线程。响应对象提供可调用的 ``read1`` 时按块读取，每轮读取前检查
+    ``time.monotonic()`` 是否达到 ``deadline``；没有 ``read1`` 时仅在调用前检查
+    一次后一次性读取，兼容简单测试桩（真实 ``HTTPResponse`` 均提供 ``read1``）。
+    """
+    if limit <= 0:
+        return b""
+    read_chunk = getattr(response, "read1", None)
+    if not callable(read_chunk):
+        if time.monotonic() >= deadline:
+            raise TimeoutError("响应读取超过总时限")
+        return response.read(limit)  # type: ignore[attr-defined]
+    chunks: list[bytes] = []
+    total = 0
+    while total < limit:
+        if time.monotonic() >= deadline:
+            raise TimeoutError("响应读取超过总时限")
+        remaining = limit - total
+        data = read_chunk(min(chunk_size, remaining))
+        if not data:
+            break
+        if len(data) > remaining:
+            data = data[:remaining]
+        chunks.append(data)
+        total += len(data)
+    return b"".join(chunks)

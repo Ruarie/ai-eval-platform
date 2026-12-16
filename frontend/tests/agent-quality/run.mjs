@@ -1,43 +1,50 @@
 /**
  * Agent 回答质量回归：真实登录 + 固定题库，按关键词与"禁止编造"规则打分。
  *
- * 不进入常规 e2e（会真实调用模型、需要账号）：手动运行
- *   cd frontend && node tests/agent-quality/run.mjs
- * 需要环境变量：AGENT_QA_BASE_URL（默认 http://127.0.0.1:16675）、
- * AGENT_QA_USER（默认 admin）、AGENT_QA_PASSWORD（缺省时从 docker inspect 读取）。
+ * 不进入常规 e2e（会真实调用模型、需要账号）：手动运行或由 deploy/agent-quality-check.sh 调度
+ *   cd frontend && AGENT_QA_PASSWORD=xxx node tests/agent-quality/run.mjs
+ * 需要环境变量：
+ *   AGENT_QA_BASE_URL  目标环境（默认 http://127.0.0.1:16675，仅本机回环）
+ *   AGENT_QA_USER      登录账号（默认 admin）
+ *   AGENT_QA_PASSWORD  登录口令（必填；不再从 docker inspect 读取容器环境变量）
  */
-import { execSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { chromium } from 'playwright'
 
+import { requireRealPassword, resolveRealBaseUrl } from '../real-env/config.mjs'
+
 const here = path.dirname(fileURLToPath(import.meta.url))
+
+// 启动浏览器或读取题库前先校验目标与口令：缺失或非法时以退出码 2 结束，不访问远端。
+let BASE_URL
+let PASSWORD
+try {
+  BASE_URL = resolveRealBaseUrl(
+    process.env.AGENT_QA_BASE_URL || 'http://127.0.0.1:16675',
+    'AGENT_QA_BASE_URL',
+  )
+  PASSWORD = requireRealPassword(process.env.AGENT_QA_PASSWORD, 'AGENT_QA_PASSWORD')
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err))
+  process.exit(2)
+}
+
 const allCases = JSON.parse(fs.readFileSync(path.join(here, 'cases.json'), 'utf8'))
 const limit = Number(process.env.AGENT_QA_LIMIT || 0)
 const only = (process.env.AGENT_QA_ONLY || '').split(',').map(s => s.trim()).filter(Boolean)
 const filtered = only.length ? allCases.filter(item => only.includes(item.id)) : allCases
 const cases = limit > 0 ? filtered.slice(0, limit) : filtered
 
-const BASE_URL = process.env.AGENT_QA_BASE_URL || 'http://127.0.0.1:16675'
 const USER = process.env.AGENT_QA_USER || 'admin'
 const ANSWER_TIMEOUT_MS = Number(process.env.AGENT_QA_TIMEOUT_MS || 180000)
-
-function adminPassword() {
-  if (process.env.AGENT_QA_PASSWORD) return process.env.AGENT_QA_PASSWORD
-  const out = execSync(
-    "docker inspect ai-eval-platform-api-1 --format '{{range .Config.Env}}{{println .}}{{end}}'",
-    { encoding: 'utf8' },
-  )
-  const line = out.split('\n').find(item => item.startsWith('BOOTSTRAP_ADMIN_PASSWORD='))
-  return line ? line.slice('BOOTSTRAP_ADMIN_PASSWORD='.length).trim() : ''
-}
 
 async function login(page) {
   await page.goto(`${BASE_URL}/login`, { waitUntil: 'networkidle' })
   await page.getByPlaceholder('请输入用户名').fill(USER)
-  await page.getByPlaceholder('请输入密码').fill(adminPassword())
+  await page.getByPlaceholder('请输入密码').fill(PASSWORD)
   await page.locator('.login-submit-btn').click()
   await page.waitForURL(/\/agent$/, { timeout: 30000 })
 }

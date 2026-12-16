@@ -10,7 +10,7 @@ from sqlalchemy import text
 
 from .config import settings
 from .db import SessionLocal
-from .errors import register_error_handlers
+from .errors import SafeErrorLogMiddleware, log_exception_safely, register_error_handlers
 from .harness.execution.registry import build_default_registry
 from .harness.orchestration.agents import (
     get_default_agent_registry,
@@ -54,7 +54,7 @@ from .routers import (
 )
 from .security import hash_password, verify_password
 from .security_headers import SecurityHeadersMiddleware
-from .seed import bootstrap_preview_data
+from .seed import bootstrap_preview_data, preview_seed_allowed
 from .startup_security import (
     bootstrap_admin_finding,
     collect_config_findings,
@@ -117,15 +117,17 @@ def _bootstrap_admin() -> None:
 
 
 def _bootstrap_preview() -> None:
-    """全新部署时播种非执行预览数据；播种失败仅记录日志，不阻塞服务启动。"""
+    """仅开发/测试环境播种预览数据；生产等环境只清理旧演示节点，失败不阻塞启动。"""
     db = SessionLocal()
     try:
         admin = db.query(User).filter(User.username == settings.bootstrap_admin_username).first()
-        if admin:
-            bootstrap_preview_data(db, admin)
-    except Exception:
+        # 清理旧演示节点不依赖引导管理员；缺少管理员时由播种函数跳过演示数据。
+        bootstrap_preview_data(db, admin, seed_preview=preview_seed_allowed(settings.app_env))
+    except Exception as exc:
         db.rollback()
-        logger.exception("预览种子数据播种失败（不影响服务运行）")
+        log_exception_safely(
+            logger, logging.ERROR, "预览种子数据播种与清理失败（不影响服务运行）", exc=exc
+        )
     finally:
         db.close()
 
@@ -276,6 +278,10 @@ app = FastAPI(
 )
 
 register_error_handlers(app)
+
+# 数据库异常日志脱敏中间件：先于 CORS/安全头注册，位于它们的内层，
+# 这样 500 响应仍带安全头与 CORS，同时避免原始 SQL 异常冒泡到 uvicorn 日志。
+app.add_middleware(SafeErrorLogMiddleware)
 
 # 开发环境跨域由环境变量白名单控制，生产通常由 nginx 同源反代。
 app.add_middleware(

@@ -520,6 +520,7 @@ import type {
 import { getErrorMessage } from '../../utils/error'
 import { createRequestId } from '../../utils/requestId'
 import { forgetAdoption, rememberAdoption } from '../../utils/adoptionIntent'
+import { isLoggingOut } from '../../utils/logoutState'
 import {
   comparisonFields,
   comparisonRows,
@@ -1363,6 +1364,8 @@ async function resolveDraftSave() {
 
 /** 导航保护共用一个确认承诺，保存结果未确认时不能卸载或重复操作。 */
 async function guardNavigation() {
+  // 退出登录流程直接放行，避免已注销用户被未保存确认留在对比工作台。
+  if (isLoggingOut()) return true
   if (navigationPending) return navigationPending
   if (saveUncertain.value) {
     message.warning('保存结果暂未确认，请先核对保存结果')
@@ -1394,6 +1397,7 @@ onBeforeRouteUpdate((to, from) =>
 )
 /** 刷新/关页会丢失本地选择和判断，在途操作须保留浏览器原生提醒。 */
 function beforeUnload(event: BeforeUnloadEvent) {
+  if (isLoggingOut()) return
   if (dirty.value || busy.value) {
     event.preventDefault()
     event.returnValue = ''

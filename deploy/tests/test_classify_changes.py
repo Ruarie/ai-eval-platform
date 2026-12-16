@@ -71,6 +71,33 @@ class ClassifyChangesTest(unittest.TestCase):
         self.assertTrue(got["frontend"])
         self.assertFalse(got["migrations"])
 
+    def test_nginx_and_robots_changes_run_deploy_contract(self) -> None:
+        """Nginx 上传上限/静态 404 契约测试在 deploy-scripts：只改配置也必须跑它。"""
+        for path in ["frontend/nginx.conf", "frontend/public/robots.txt"]:
+            got = CLASSIFIER.classify([path])
+            self.assertTrue(got["frontend"], path)
+            self.assertTrue(got["deploy"], path)
+            self.assertFalse(got["backend"], path)
+            self.assertFalse(got["migrations"], path)
+
+    def test_backend_contract_inputs_keep_backend_and_run_deploy(self) -> None:
+        """部署契约读取的后端文件保留 backend 作业，并额外触发 deploy-scripts（不连带 lightrag/media-mcp）。"""
+        for path in [
+            "backend/api/app/routers/datasets.py",
+            "backend/api/app/agent/deploy_guard.py",
+            "backend/media_mcp/requirements-dev.txt",
+        ]:
+            got = CLASSIFIER.classify([path])
+            self.assertTrue(got["backend"], path)
+            self.assertTrue(got["deploy"], path)
+            self.assertFalse(got["frontend"], path)
+            self.assertFalse(got["migrations"], path)
+
+    def test_env_example_change_runs_deploy_contract(self) -> None:
+        """.env.example 被组合/部署契约测试读取：修改它必须触发 deploy-scripts 而不连带业务测试。"""
+        got = CLASSIFIER.classify([".env.example"])
+        self.assertEqual(got, {"backend": False, "frontend": False, "deploy": True, "migrations": False})
+
 
 if __name__ == "__main__":
     unittest.main()

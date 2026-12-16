@@ -171,9 +171,10 @@ async function handleUpload() {
       try {
         await api.datasets.upload(targetId, selectedFile.value)
       } catch (err: unknown) {
-        // 只有明确的 4xx 拒绝才能确认未入库；网络/5xx 结果未知时关闭弹窗不得删除数据集。
+        // 只有明确的 4xx 拒绝才能确认未入库；408/409 可能已受理，429 为上传闸门明确拒绝，
+        // 应视为未开始上传并按明确拒绝清理空数据集。
         const definiteReject = err instanceof ApiError && typeof err.status === 'number'
-          && err.status >= 400 && err.status < 500 && ![408, 409, 429].includes(err.status)
+          && err.status >= 400 && err.status < 500 && ![408, 409].includes(err.status)
         if (!definiteReject && pendingDataset.value?.id === targetId) {
           pendingDataset.value = { ...pendingDataset.value, uncertain: true }
         }

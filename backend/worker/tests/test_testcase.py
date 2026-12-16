@@ -488,6 +488,62 @@ def test_generation_uses_task_snapshot_profile_before_global_agent_profile(
         assert task.result["model_name"] == "snapshot-model"
 
 
+def test_generation_survives_snapshot_profile_deleted_during_model_call(
+    worker_db_factory, monkeypatch,
+):
+    """生成期间快照协议档被另一会话删除，仍按开始时的快照落库并保留归因字段。"""
+    with worker_db_factory() as db:
+        db.add(ProtocolProfile(
+            id="snapshot-profile", name="快照档", protocol="openai_chat",
+            base_url="https://example.test", model="snapshot-model",
+            visibility="personal", owner_id="owner",
+        ))
+        db.add(ProtocolProfile(
+            id="global-profile", name="全局档", protocol="openai_chat",
+            base_url="https://example.test", model="global-model",
+        ))
+        db.add(Setting(key="agent_profile_id", value="global-profile"))
+        db.add(Task(
+            id="task", kind="testcase", status="running", created_by="owner",
+            claimed_by_worker_id="worker", claim_expires_at=utcnow() + timedelta(minutes=1),
+            config={
+                "case_source": {"text": "登录需求"},
+                "profile_ids": ["snapshot-profile"],
+                "max_count": 1,
+                "strategy_weights": {"positive": 100},
+            },
+        ))
+        db.commit()
+    monkeypatch.setattr(testcase, "profile_connection", lambda *_a, **_k: (
+        "https://example.test", "snapshot-model", "local-test-placeholder",
+    ))
+    monkeypatch.setattr(testcase, "read_profile_env", lambda _id: SimpleNamespace(full_url=False))
+
+    def model(**_kwargs):
+        """模型返回前由另一会话删除个人协议档，模拟生成期间档位被删除。"""
+        with worker_db_factory() as db:
+            db.delete(db.get(ProtocolProfile, "snapshot-profile"))
+            db.commit()
+        return SimpleNamespace(
+            text='[{"name":"登录成功","strategy":"正向","priority":"HX","expected":"进入工作台"}]',
+            finish_reason="stop",
+        )
+
+    monkeypatch.setattr(testcase, "call_protocol", model)
+    testcase.run_testcase("task")
+
+    with worker_db_factory() as db:
+        assert db.get(ProtocolProfile, "snapshot-profile") is None
+        task = db.get(Task, "task")
+        assert task.status == "awaiting_case_confirm"
+        assert "error_code" not in (task.result or {})
+        assert db.query(CaseSet).count() == 1
+        assert db.query(CaseItem).count() == 1
+        assert task.result["profile_id"] == "snapshot-profile"
+        assert task.result["profile_name"] == "快照档"
+        assert task.result["model_name"] == "snapshot-model"
+
+
 def test_generation_retries_once_with_larger_budget_when_truncated(worker_db_factory, monkeypatch):
     """输出被 max_tokens 截断时抬预算重试一次，而不是直接判「无法解析」。"""
     with worker_db_factory() as db:

@@ -37,6 +37,8 @@ class SessionConnectionHub:
 
     def __init__(self) -> None:
         self._connections: dict[str, dict[str, LiveSessionConnection]] = {}
+        # 记录登记连接时所在事件循环，供同步路由线程调度关闭指定成员连接。
+        self._loop: asyncio.AbstractEventLoop | None = None
 
     def register(
         self,
@@ -49,6 +51,11 @@ class SessionConnectionHub:
         ready: bool = True,
     ) -> None:
         """登记已通过会话可见性校验的长连接。"""
+        try:
+            self._loop = asyncio.get_running_loop()
+        except RuntimeError:
+            # 测试等同步上下文直接登记时没有运行中事件循环，仅跳过即时撤权调度。
+            pass
         self._connections.setdefault(session_id, {})[connection_id] = LiveSessionConnection(
             connection_id=connection_id,
             session_id=session_id,
@@ -171,12 +178,51 @@ class SessionConnectionHub:
         """软删除会话后关闭全部连接，后续访问统一由 4404 表达。"""
         await self._close_rows(list(self._connections.get(session_id, {}).values()))
 
-    async def _close_rows(self, rows: list[LiveSessionConnection]) -> None:
+    async def close_user(
+        self, user_id: str, *, code: int = 4401, reason: str = "成员不可用"
+    ) -> None:
+        """关闭指定成员在本进程的全部旧协议连接，用于停用或改密后的即时撤权。"""
+        rows = [
+            row
+            for session_rows in list(self._connections.values())
+            for row in list(session_rows.values())
+            if row.user_id == user_id
+        ]
+        await self._close_rows(rows, code=code, reason=reason)
+
+    def revoke_user(self, user_id: str) -> None:
+        """从同步路由线程调度关闭指定成员连接；无在线连接或事件循环时静默跳过。"""
+        if not any(
+            row.user_id == user_id
+            for session_rows in list(self._connections.values())
+            for row in session_rows.values()
+        ):
+            return
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+        try:
+            asyncio.run_coroutine_threadsafe(self.close_user(user_id), loop)
+        except RuntimeError as exc:
+            # 事件循环正在关闭属预期场景，不阻塞已完成的账号状态提交。
+            logger.debug("调度关闭成员连接失败 type=%s", type(exc).__name__)
+
+    async def _close_rows(
+        self,
+        rows: list[LiveSessionConnection],
+        *,
+        code: int = 4404,
+        reason: str = "",
+    ) -> None:
         """关闭指定连接并从 Hub 移除；关闭异常不影响已完成的数据库事务。"""
         async def _close(row: LiveSessionConnection) -> None:
             try:
                 async with row.state.lock:
-                    await row.websocket.close(code=4404)
+                    # 既有测试/协议桩只实现 close(code)；仅带原因时传 reason。
+                    if reason:
+                        await row.websocket.close(code=code, reason=reason)
+                    else:
+                        await row.websocket.close(code=code)
             except Exception as exc:
                 # 对端可能已断开，关闭失败属预期；仍记录类型便于排查连接泄漏。
                 logger.debug("关闭会话连接失败 type=%s", type(exc).__name__)

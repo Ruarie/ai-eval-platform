@@ -66,9 +66,12 @@ def users_case():
             )
         )
 
+    # 当前请求用户可按用例切换；默认管理员，保持既有分页/停用用例不受影响。
+    state = {"user_id": "u-admin"}
+
     def current_user():
         with factory() as db:
-            return db.get(User, "u-admin")
+            return db.get(User, state["user_id"])
 
     def database():
         with factory() as db:
@@ -79,7 +82,11 @@ def users_case():
     app.dependency_overrides[get_db] = database
     client = TestClient(app)
     try:
-        yield SimpleNamespace(client=client, factory=factory)
+        yield SimpleNamespace(
+            client=client,
+            factory=factory,
+            set_user=lambda user_id: state.__setitem__("user_id", user_id),
+        )
     finally:
         app.dependency_overrides = old_overrides
 
@@ -159,3 +166,96 @@ def test_members_with_equal_creation_time_are_stably_paginated(users_case):
         ids.extend(item["id"] for item in data["items"])
     assert len(ids) == len(set(ids)) == 202
     assert [item for item in ids if item.startswith("same-")] == [f"same-{i:03}" for i in reversed(range(201))]
+
+
+def _seed_directory_users(users_case) -> dict[str, tuple[str, str]]:
+    """预置管理员、三种非管理角色与停用成员，均带邮箱和最近登录信息。"""
+    from datetime import UTC, datetime
+
+    login_at = datetime(2025, 6, 1, 12, 30, tzinfo=UTC)
+    expected = {
+        "u-admin": ("admin@example.test", "10.0.0.1"),
+        "u-member": ("member@example.test", "10.0.0.2"),
+        "u-engineer": ("engineer@example.test", "10.0.0.3"),
+        "u-readonly": ("readonly@example.test", "10.0.0.4"),
+        "u-disabled": ("disabled-member@example.test", "10.0.0.5"),
+    }
+    with users_case.factory.begin() as db:
+        admin = db.get(User, "u-admin")
+        admin.email, admin.last_login_ip = expected["u-admin"]
+        admin.last_login_at = login_at
+        for user_id, username, role, disabled in (
+            ("u-member", "member", "member", False),
+            ("u-engineer", "engineer", "engineer", False),
+            ("u-readonly", "readonly", "readonly", False),
+            ("u-disabled", "disabled-member", "member", True),
+        ):
+            email, ip = expected[user_id]
+            db.add(User(
+                id=user_id,
+                username=username,
+                display_name=username,
+                email=email,
+                password_hash="x",
+                role=role,
+                disabled=disabled,
+                last_login_at=login_at,
+                last_login_ip=ip,
+            ))
+    return expected
+
+
+@pytest.mark.parametrize("viewer_id", ["u-member", "u-engineer", "u-readonly"])
+def test_non_admin_directory_masks_other_users_contact_and_login(users_case, viewer_id):
+    """非管理员读取成员目录时，他人邮箱与最近登录信息置空，本人保留实际值。
+
+    目录范围、总数、排序与分页不变，响应键名不删除，其它协作者选择字段保持原值。
+    """
+    expected = _seed_directory_users(users_case)
+    admin_page = users_case.client.get("/api/users?offset=0&limit=50")
+    assert admin_page.status_code == 200
+    admin_items = admin_page.json()
+    admin_by_id = {item["id"]: item for item in admin_items["items"]}
+
+    users_case.set_user(viewer_id)
+    response = users_case.client.get("/api/users?offset=0&limit=50")
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["total"] == admin_items["total"]
+    assert [item["id"] for item in data["items"]] == [item["id"] for item in admin_items["items"]]
+    assert set(data) == set(admin_items)
+
+    by_id = {item["id"]: item for item in data["items"]}
+    for user_id, item in by_id.items():
+        assert {"email", "last_login_at", "last_login_ip"} <= set(item)
+        if user_id == viewer_id:
+            assert item["email"] == expected[user_id][0]
+            assert item["last_login_ip"] == expected[user_id][1]
+            assert item["last_login_at"] is not None
+        else:
+            assert item["email"] is None
+            assert item["last_login_at"] is None
+            assert item["last_login_ip"] is None
+        # 其他成员仍可用于评审指派与展示，字段值与管理端视角一致。
+        for key in ("username", "display_name", "role", "disabled", "must_change_password", "created_at"):
+            assert item[key] == admin_by_id[user_id][key]
+
+    # 分页读取同样返回脱敏结果且排序不变。
+    page = users_case.client.get("/api/users?offset=1&limit=2")
+    assert page.status_code == 200
+    assert [item["id"] for item in page.json()["items"]] == [item["id"] for item in admin_items["items"][1:3]]
+    assert page.json()["total"] == admin_items["total"]
+
+
+def test_admin_directory_keeps_all_contact_and_login_values(users_case):
+    """管理员读取成员目录时所有行（含停用成员）保留实际邮箱与最近登录信息。"""
+    expected = _seed_directory_users(users_case)
+    response = users_case.client.get("/api/users?offset=0&limit=50")
+    assert response.status_code == 200
+    items = {item["id"]: item for item in response.json()["items"]}
+    for user_id, (email, ip) in expected.items():
+        assert items[user_id]["email"] == email
+        assert items[user_id]["last_login_ip"] == ip
+        assert items[user_id]["last_login_at"] is not None
+    assert items["u-disabled"]["disabled"] is True
+    assert items["u-disabled"]["email"] == "disabled-member@example.test"

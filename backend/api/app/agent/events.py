@@ -36,7 +36,7 @@ _FIELDS = {
     "tool.dispatch": "name execution_id registry_name wire_name tool_contract_version",
     "tool.result": "name status synthetic display error_code exit_code",
     "task_plan.updated": "plan",
-    "approval.requested": "interaction_id nonce name expires_at display",
+    "approval.requested": "interaction_id nonce name expires_at display permission_tier risk_level",
     "approval.resolved": "interaction_id decision source_outcome",
     "question.requested": "interaction_id nonce questions expires_at",
     "question.resolved": "interaction_id outcome answers",
@@ -64,7 +64,8 @@ CONTROL_TYPES = frozenset({
 CORRELATION_FIELDS = frozenset({
     "turn_id", "turn", "step", "attempt_id", "call_id", "call_seq", "task_id", "source_seq",
 })
-_RESTRICTED_TYPES = frozenset({
+# 交互卡事件携带 nonce 与待办元数据，仅对当前属主或管理员完整可见。
+RESTRICTED_TYPES = frozenset({
     "approval.requested", "approval.resolved", "question.requested", "question.resolved",
     "task_confirmation.requested", "task_confirmation.resolved",
 })
@@ -243,14 +244,27 @@ def project_fact(event: dict) -> list[dict]:
                 and item.get("type") == "text" and isinstance(item.get("text"), str)
             )
         data["content"] = content if isinstance(content, str) else ""
-    if event_type in _RESTRICTED_TYPES:
+    if event_type in RESTRICTED_TYPES:
         # 源审批身份显式映射；nonce 只能由主服务持久创建，不能在投影中伪造。
         if "interaction_id" not in data:
             identity = source.get("approval_id", source.get("id"))
             if identity is not None:
                 data["interaction_id"] = identity
-        if event_type == "approval.requested" and "name" not in data:
-            data["name"] = source.get("toolName", "")
+        if event_type == "approval.requested":
+            # 优先源 name，其次旧事实 toolName；非字符串统一归一为空，避免展示层猜测。
+            name = source.get("name")
+            if not isinstance(name, str) or not name:
+                name = source.get("toolName")
+            if not isinstance(name, str):
+                name = ""
+            if "name" not in data or not isinstance(data["name"], str) or not data["name"]:
+                data["name"] = name
+            # 审批事实带真实参数时按工具白名单重新生成安全预览，覆盖任何来源 display；
+            # 无 args 的旧/手工事实不伪造空对象预览，保持历史兼容。
+            if isinstance(source.get("args"), dict):
+                from .loop_presentation import tool_display
+
+                data["display"] = tool_display({**source, "name": name})
     if event_type == "assistant.message":
         message = source.get("message") or {}
         data["content"] = source.get("content", message.get("content", ""))
@@ -331,7 +345,7 @@ def visible_frame(envelope: dict, *, interactions: bool = False, reasoning: bool
         cursor=envelope.get("cursor"), correlation=envelope.get("correlation"),
         request_id=envelope.get("request_id"), ts=envelope.get("ts"),
     )
-    if event_type in _RESTRICTED_TYPES and not interactions:
+    if event_type in RESTRICTED_TYPES and not interactions:
         result["data"] = {"restricted": True}
     if event_type == "resync.required" and not interactions:
         state = result["data"].get("snapshot", {})

@@ -4,6 +4,8 @@
 解析逻辑（黄金 QA 上传格式、文档文本解码、切块）为纯函数单测。
 """
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -125,6 +127,29 @@ def test_parse_qa_items_keeps_known_doc_ids():
         "reference": "1-3 个工作日",
         "expected_doc_ids": ["doc-1"],
     }]
+
+
+@pytest.mark.parametrize("bad_ids", [123, 12.5, True, {"doc-1": 1}, [["doc-1"]]])
+def test_parse_qa_items_ignores_unexpected_expected_doc_ids_types(bad_ids):
+    """模型可选字段输出成标量/对象时按空列表处理，不能迭代抛 TypeError 变成 500。"""
+    text = json.dumps([
+        {"question": "坏字段问题", "reference": "坏字段答案", "expected_doc_ids": bad_ids},
+        {"question": "正常问题", "reference": "正常答案", "expected_doc_ids": ["doc-1", "other"]},
+    ], ensure_ascii=False)
+    items = _parse_qa_items(text, {"doc-1"}, 8)
+    assert len(items) == 2
+    assert items[0]["expected_doc_ids"] == []
+    assert items[1]["expected_doc_ids"] == ["doc-1"]
+
+
+def test_parse_qa_items_keeps_string_and_mixed_list_doc_ids():
+    """分号字符串与混合列表仍沿用原口径，只保留本库文档编号。"""
+    text = json.dumps([
+        {"question": "字符串", "reference": "答", "expected_doc_ids": "doc-1;other"},
+        {"question": "混合列表", "reference": "答", "expected_doc_ids": ["doc-1", 2]},
+    ], ensure_ascii=False)
+    items = _parse_qa_items(text, {"doc-1"}, 8)
+    assert [item["expected_doc_ids"] for item in items] == [["doc-1"], ["doc-1"]]
 
 
 def test_chunk_text_single_short():

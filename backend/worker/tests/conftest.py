@@ -20,6 +20,7 @@ from app.models import (
     Task,
     TaskEvent,
     UsageLedger,
+    User,
 )
 
 
@@ -41,10 +42,20 @@ def worker_db_factory(tmp_path, monkeypatch):
     engine = create_engine(f"sqlite:///{tmp_path / 'worker.db'}")
     for model in (
         Task, TaskEvent, CaseSet, CaseItem, Setting, StoredFile, ProtocolProfile, Notification,
-        CaseAiJob, CaseReviewRequest, CaseReviewRun, UsageLedger,
+        CaseAiJob, CaseReviewRequest, CaseReviewRun, UsageLedger, User,
     ):
         model.__table__.create(engine)
     factory = sessionmaker(engine, autoflush=False)
+    with factory() as db:
+        # Worker 消费前会复查发起账号；夹具默认种入活跃成员，停用/缺失场景由用例自行修改。
+        db.add_all([
+            User(
+                id=identity, username=identity, password_hash="fixture-hash",
+                role="admin" if identity == "admin" else "member",
+            )
+            for identity in ("owner", "other", "admin")
+        ])
+        db.commit()
     for module in (main, task_state, testcase, case_ai):
         monkeypatch.setattr(module, "SessionLocal", factory)
     for module in (main, task_state, testcase):

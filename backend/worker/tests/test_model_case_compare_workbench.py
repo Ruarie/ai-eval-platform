@@ -10,13 +10,10 @@ from app.models import CaseAiJob, ProtocolProfile, User
 
 
 def _setup(factory, user_id="owner", **payload_overrides):
-    """单个测试内补用户表，生产 User/模型表结构保持不变。"""
+    """构造对比作业，复用夹具默认种入的 owner/other/admin 活跃成员。"""
     source = "FR-101 非属主不能审批订单"
     prepared = prepare_source(source)
     with factory() as db:
-        User.__table__.create(db.get_bind(), checkfirst=True)
-        db.add_all([User(id=identity, username=identity, password_hash="fixture-hash",
-                         role="admin" if identity == "admin" else "member") for identity in ("owner", "other", "admin")])
         db.add_all([
             ProtocolProfile(id="a", name="平台样例", model="configured-a", protocol="openai_chat",
                             base_url="https://unit.invalid", usages=["agent"], visibility="platform"),

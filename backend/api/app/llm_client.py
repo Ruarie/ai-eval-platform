@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from .adapters import AdapterResult, call_protocol
 from .config import settings
-from .errors import AppError, ErrorCode
+from .errors import AppError, ErrorCode, log_exception_safely
 from .models import ProtocolProfile, Setting
 from .routers.profiles import _profile_connection
 
@@ -205,7 +205,7 @@ def call_profile_model(
         # 上游 4xx/5xx / 超时 / 协议不支持已归一为 AppError，直接透传
         raise
     except Exception as exc:
-        logger.exception("AI 生成调用未预期异常: %s", exc)
+        log_exception_safely(logger, logging.ERROR, "AI 生成调用未预期异常", exc=exc)
         raise AppError(ErrorCode.INTERNAL, "AI 生成调用失败，请稍后重试") from exc
 
 

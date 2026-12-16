@@ -18,7 +18,7 @@ from typing import Any
 
 from ..config import settings
 from ..db import SessionLocal
-from ..errors import ErrorCode
+from ..errors import ErrorCode, log_exception_safely
 from ..models import WsEvent
 
 # 单向依赖（poller → ws）：ws 不反向导入本模块，由 main.lifespan 在 ws 就绪后启动，
@@ -96,8 +96,10 @@ class WsEventPoller:
             return
         try:
             self._cursor = _max_row_id()
-        except Exception:  # noqa: BLE001 - 启动期读不到就从头扫描，不影响正确性
-            logger.warning("WS 事件轮询初始化游标失败，从 0 开始", exc_info=True)
+        except Exception as exc:  # noqa: BLE001 - 启动期读不到就从头扫描，不影响正确性
+            log_exception_safely(
+                logger, logging.WARNING, "WS 事件轮询初始化游标失败，从 0 开始", exc=exc,
+            )
             self._cursor = 0
         self._task = asyncio.create_task(self._run(), name="ws-event-poller")
         logger.info("WS 事件轮询已启动 cursor=%s", self._cursor)
@@ -119,8 +121,8 @@ class WsEventPoller:
                 continue
             try:
                 rows = await asyncio.to_thread(_fetch, self._cursor)
-            except Exception:  # noqa: BLE001 - 单轮查询失败不应终止轮询
-                logger.info("WS 事件轮询查询失败", exc_info=True)
+            except Exception as exc:  # noqa: BLE001 - 单轮查询失败不应终止轮询
+                log_exception_safely(logger, logging.INFO, "WS 事件轮询查询失败", exc=exc)
                 continue
             if not rows:
                 continue
@@ -129,12 +131,10 @@ class WsEventPoller:
             for row in rows:
                 try:
                     await self._dispatch(row)
-                except Exception:  # noqa: BLE001 - 单条分发失败不影响后续事件
-                    logger.info(
-                        "WS 事件分发失败 event=%s session=%s",
-                        row.get("event"),
-                        row.get("session_id"),
-                        exc_info=True,
+                except Exception as exc:  # noqa: BLE001 - 单条分发失败不影响后续事件
+                    log_exception_safely(
+                        logger, logging.INFO, "WS 事件分发失败 event=%s session=%s",
+                        row.get("event"), row.get("session_id"), exc=exc,
                     )
 
     async def _dispatch(self, row: dict[str, Any]) -> None:

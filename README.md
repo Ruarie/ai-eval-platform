@@ -81,7 +81,7 @@ Worker 任务队列（SELECT … FOR UPDATE SKIP LOCKED）
 | 知识库 | 文档管理、检索验证、参考问答和只读知识图谱 |
 | 模型管理 | 服务器环境变量内置模型（页面只读）与三字段个人模型（仅属主可用）；可选高级协议与思考探测；API Key 只写不回显 |
 | 工作区 | 本地工作区与远程 SSH 工作区（只读浏览、两阶段审批的远程命令）；会话绑定与文件预览 |
-| 协作与治理 | 站内通知、Token 用量中心、全局搜索（Cmd/Ctrl+K）、管理后台概览 / 审计日志 / 资源治理 |
+| 协作与治理 | 站内通知、Token 用量中心、全局搜索（Cmd/Ctrl+K）、管理后台概览 / 审计日志 / 模型与账号管理 |
 | 历史记录 | 历史评测任务与报告只读；历史数据集仍支持维护 |
 
 ### 入口状态
@@ -118,7 +118,7 @@ Worker 任务队列（SELECT … FOR UPDATE SKIP LOCKED）
 ├── frontend/                 Vue 前端工作台
 ├── backend/
 │   ├── api/                  FastAPI、REST、WebSocket、AgentLoop 与认证
-│   ├── worker/               用例生成任务执行器（停用评测执行器仅保留历史代码）
+│   ├── worker/               用例生成与页面 AI 作业执行器（旧评测执行器已移除）
 │   ├── runner/               受控 bash 沙箱执行服务
 │   ├── shared/               API 与 Worker 共用模型、事件与公共能力
 │   ├── media_mcp/            媒体生成 MCP 工具服务（Compose 内网）
@@ -145,6 +145,8 @@ docker compose up -d --build
 ```
 
 > Compose 默认 `APP_ENV=production`：`SECRET_KEY` 仍为示例值或短于 32 位、或首次部署的引导管理员口令为 `admin123` 等弱口令时，API 会拒绝启动并在日志中给出检查项编码。仅本地体验时可在 `.env` 中设 `APP_ENV=development`（只告警不阻止）。
+>
+> 预览种子数据仅在全新部署且 `APP_ENV` 为 `development`/`dev`/`local`/`test`/`testing` 时播种（生产、预发 staging、空值或未知环境不播种，只清理仍保持原名的旧演示 Worker 节点）；既有生产库中的历史演示数据不会自动删除。Compose 默认 `production` 不播种预览数据。
 
 启动后可访问：
 

@@ -134,9 +134,10 @@ API 恢复后，用原会话和原审批卡提交一次 `tool_approval_ack`：
 | `docker-compose.yml` | 注入 H5 配置、连接 API 与 runner 专用内网、隔离 runner 默认业务网 |
 | `deploy/deploy.sh` | 部署前校验混合引擎必须使用 PostgreSQL/严格门禁及 runner 网络隔离 |
 | `deploy/docker-compose-h5-multi-api.yml` | 提供 Linux/Docker 多 API 副本演练覆盖 |
-| `frontend/nginx.conf` | 按 `session_id` 对 WS 做一致性哈希并动态解析 API 副本 |
+| `frontend/nginx.conf` | 按 `session_id` 对 WS 做一致性哈希并动态解析 API 副本；上传上限、根级静态 404 与 WS/X-Forwarded-Proto 静态契约现同时由 `deploy/tests/test_deploy_workflow_gate.py` 覆盖 |
 | `frontend/Dockerfile` | 固定支持 `resolve` upstream 的 Nginx 版本 |
-| `backend/api/tests/test_h5_deployment_contract.py` | 覆盖 Compose、Nginx 与多副本覆盖文件的静态契约 |
+| `backend/api/tests/test_h5_deployment_contract.py` | 覆盖 Compose、Nginx 与多副本覆盖文件的静态契约；Nginx/静态回退/WS 契约测试现同时由 `deploy/tests/test_deploy_workflow_gate.py` 覆盖（保留本 backend 副本，后续真正迁移时可删除并同步本表） |
+| `deploy/tests/test_deploy_workflow_gate.py` | 部署工作流门禁测试；现同时覆盖 Nginx 上传上限、根级静态 404 不回退 SPA 与 WS/X-Forwarded-Proto 静态契约（与 backend 副本并行维护） |
 | `docs/AI测试与评估平台-混合驱动引擎开发计划.md` | 更新 H5 收尾状态与实现记录 |
 | `docs/AI测试与评估平台-Agent开发文档.md` | 更新检查点、网关与 sandbox 状态 |
 | `docs/AI测试与评估平台-API.md` | 同步 H5 V1.70 的生产前提与当前实现状态 |

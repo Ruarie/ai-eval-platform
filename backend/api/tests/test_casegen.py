@@ -642,15 +642,89 @@ def test_plan_splits_unheaded_source_by_case_count():
 
 
 def test_plan_keeps_heading_modules_and_respects_hard_cap():
-    """有标题的节保留模块约束；12 节 × 每节至少 6 条也不能超过 80 条上限。"""
+    """有标题的节保留模块约束；计划总目标严格等于 80，不因多节超配。"""
     source = "\n".join(f"## 4.{index} 模块{index}\nFR-{index:03d} 规则{index}" for index in range(1, 13))
     plan = casegen.plan_generation_batches(source, 80)
-    assert sum(item["target"] for item in plan) <= casegen.MAX_COUNT
-    assert all(item["target"] <= casegen.MAX_CASES_PER_BATCH for item in plan)
+    assert sum(item["target"] for item in plan) == casegen.MAX_COUNT
+    assert all(1 <= item["target"] <= casegen.MAX_CASES_PER_BATCH for item in plan)
     assert plan[0]["module"] == "模块1"
     two = casegen.plan_generation_batches("## 4.1 登录\nFR-1\n## 4.2 支付\nFR-2", 60)
     # 旧口径 2 节时每节封顶 10 条，60 条最多只能生成 20 条。
     assert sum(item["target"] for item in two) == 60
+
+
+@pytest.mark.parametrize("max_count", [1, 5, 10, 20, 45, 60, 80])
+@pytest.mark.parametrize("section_count", [8, 12])
+def test_plan_distributes_exact_target_across_sections(section_count, max_count):
+    """多节需求按 max_count 均分目标：不超配、不丢节，小节多于条数时合并相邻节。"""
+    source = "\n".join(
+        f"## 4.{index} 模块{index}\nFR-{index:03d} 规则{index}"
+        for index in range(1, section_count + 1)
+    )
+    plan = casegen.plan_generation_batches(source, max_count)
+    assert sum(item["target"] for item in plan) == max_count
+    assert all(1 <= item["target"] <= casegen.MAX_CASES_PER_BATCH for item in plan)
+    assert len(plan) <= max_count
+    # 各节需求原样进入批次正文，顺序不变且不丢失、不重复。
+    joined = "\n".join(item["text"] for item in plan)
+    positions = [joined.index(f"FR-{index:03d}") for index in range(1, section_count + 1)]
+    assert positions == sorted(positions)
+    for index in range(1, section_count + 1):
+        assert joined.count(f"FR-{index:03d}") == 1
+
+    if section_count <= max_count:
+        # 小节数不超过条数时逐节独立，标题仍作为 module 约束。
+        for index in range(1, section_count + 1):
+            matching = [item for item in plan if f"FR-{index:03d}" in item["text"]]
+            assert len(matching) == 1 and matching[0]["module"] == f"模块{index}"
+        if max_count >= 6 * section_count:
+            # 条数充足时每节仍能分到至少 6 条。
+            by_module: dict[str, int] = {}
+            for item in plan:
+                by_module[item["module"]] = by_module.get(item["module"], 0) + item["target"]
+            assert len(by_module) == section_count
+            assert all(value >= 6 for value in by_module.values())
+    else:
+        # 小节数多于目标条数时合并成恰好 max_count 批，每批 1 条。
+        assert len(plan) == max_count
+        assert [item["target"] for item in plan] == [1] * max_count
+        for index in range(1, section_count + 1):
+            matching = [item for item in plan if f"FR-{index:03d}" in item["text"]]
+            assert len(matching) == 1
+            if " + " in matching[0]["title"]:
+                # 跨节合并组不能再以单个标题约束 module。
+                assert matching[0]["module"] == ""
+            else:
+                assert matching[0]["module"] == f"模块{index}"
+
+
+@pytest.mark.parametrize("section_count,max_count,merged_groups", [(8, 5, 3), (12, 10, 2), (12, 1, 1)])
+def test_plan_merges_sections_when_fewer_cases_than_sections(section_count, max_count, merged_groups):
+    """条数少于小节数时按原顺序合并相邻小节，单节组保留 module。"""
+    source = "\n".join(
+        f"## 4.{index} 模块{index}\nFR-{index:03d} 规则{index}"
+        for index in range(1, section_count + 1)
+    )
+    plan = casegen.plan_generation_batches(source, max_count)
+    assert len(plan) == max_count
+    assert [item["target"] for item in plan] == [1] * max_count
+    merged = [item for item in plan if " + " in item["title"]]
+    assert len(merged) == merged_groups
+    assert all(item["module"] == "" for item in merged)
+    assert all(item["module"] for item in plan if " + " not in item["title"])
+    # 合并后仍完整保留各节原文，顺序与原需求一致。
+    joined = "\n".join(item["text"] for item in plan)
+    assert [joined.index(f"FR-{index:03d}") for index in range(1, section_count + 1)] == sorted(
+        joined.index(f"FR-{index:03d}") for index in range(1, section_count + 1)
+    )
+
+
+def test_plan_three_sections_six_cases_keeps_three_batches():
+    """3 节 6 条按节均分为 2/2/2，仍保持每节独立一批。"""
+    source = "\n".join(f"## 4.{index} 模块{index}\nFR-{index:03d} 规则{index}" for index in range(1, 4))
+    plan = casegen.plan_generation_batches(source, 6)
+    assert [item["target"] for item in plan] == [2, 2, 2]
+    assert [item["module"] for item in plan] == ["模块1", "模块2", "模块3"]
 
 
 def test_plan_small_request_is_single_batch():

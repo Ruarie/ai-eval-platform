@@ -11,6 +11,8 @@ import logging
 from typing import Any
 from uuid import uuid4
 
+from ..errors import log_exception_safely
+
 logger = logging.getLogger("ai-eval.ws")
 
 
@@ -268,7 +270,10 @@ async def run_turn(
         )
     except Exception as exc:
         db.rollback()
-        logger.exception("Agent 回合内部异常 session=%s type=%s", session_id, type(exc).__name__)
+        log_exception_safely(
+            logger, logging.ERROR, "Agent 回合内部异常 session=%s type=%s",
+            session_id, type(exc).__name__, exc=exc,
+        )
         if turn_sink is not None:
             turn_sink["error"] = {"code": ws_router.ErrorCode.INTERNAL.value, "message": "Agent 调用失败"}
             turn_sink["error_emitted"] = True

@@ -14,6 +14,7 @@ from ..errors import AppError, ErrorCode
 from ..models import AuditLog, Task, User
 from ..schemas import ResetPasswordRequest, UserCreate, UserOut, UserStatusUpdate, UserUpdate
 from ..security import hash_password, verify_password
+from ..session_connections import SESSION_CONNECTION_HUB
 from ._common import client_ip
 
 router = APIRouter(prefix="/api/users", tags=["users"])
@@ -23,6 +24,23 @@ def _validate_password(password: str) -> None:
     """执行 PRD 规定的至少八位且包含字母和数字的密码校验。"""
     if len(password) < 8 or not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
         raise AppError(ErrorCode.VALIDATION, "密码至少 8 位且包含字母和数字")
+
+
+def _serialize_directory_user(row: User, viewer: User | None) -> dict:
+    """序列化成员目录行，并按查看者收敛邮箱与最近登录信息。
+
+    协作者选择只需要成员标识与启停状态；非管理员读取他人记录时将 ``email``、
+    ``last_login_at``、``last_login_ip`` 置为 null，保留键名与其它字段，管理员
+    和本人仍得到实际值。查看者角色缺失时按非管理员 fail-closed 处理。
+    """
+    data = UserOut.model_validate(row).model_dump(mode="json")
+    is_admin_viewer = getattr(viewer, "role", None) == "admin"
+    is_self = viewer is not None and row.id == getattr(viewer, "id", None)
+    if not is_admin_viewer and not is_self:
+        data["email"] = None
+        data["last_login_at"] = None
+        data["last_login_ip"] = None
+    return data
 
 
 @router.get("")
@@ -36,7 +54,7 @@ def list_users(
     query = db.query(User)
     total = query.count()
     rows = query.order_by(User.created_at.desc(), User.id.desc()).offset(offset).limit(limit).all()
-    return {"items": [UserOut.model_validate(row).model_dump(mode="json") for row in rows], "total": total}
+    return {"items": [_serialize_directory_user(row, user) for row in rows], "total": total}
 
 
 @router.post("", response_model=UserOut, status_code=201)
@@ -294,6 +312,9 @@ def update_user_status(
     )
     db.commit()
     db.refresh(member)
+    # 停用后立即关闭该成员的旧协议长连接，避免仅靠下行推送继续收到会话数据。
+    if member.disabled:
+        SESSION_CONNECTION_HUB.revoke_user(member.id)
     return member
 
 
@@ -333,4 +354,6 @@ def reset_password(
         )
     )
     db.commit()
+    # 重置口令使旧登录态失效，同时关闭该成员当前在线连接。
+    SESSION_CONNECTION_HUB.revoke_user(member.id)
     return {"ok": True}

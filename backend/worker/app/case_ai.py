@@ -488,6 +488,12 @@ def run_case_ai_job(job_id: str) -> None:
         payload = dict(job.payload or {})
         kind = job.kind
         user_id = job.user_id
+        if kind in ("generate", "review"):
+            # 消费前复查发起账号：停用或已删除账号的排队作业不得继续调用模型。
+            # 对比保留 _run_compare 内原有校验顺序与文案。
+            user = db.get(User, user_id)
+            if user is None or user.disabled:
+                raise PreviewError("NOT_FOUND", "发起账号不可用，作业未执行")
         db.commit()
         if kind == "generate":
             result = _run_generate(db, payload)

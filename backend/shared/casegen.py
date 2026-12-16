@@ -29,8 +29,6 @@ OUTPUT_TOKEN_CEILING = 16384
 # 一次性生成必然截断或超时（线上 60 条单批 280s 未返回，整单 0 条）。
 # 15 条一批的输出约 8K token，单批耗时可控，失败也只损失这一批。
 MAX_CASES_PER_BATCH = 15
-# 多节文档每节至少请求的条数：节太碎时仍保证每个功能域都有用例。
-MIN_CASES_PER_SECTION = 6
 
 
 def generation_token_budget(target_count: int) -> int:
@@ -311,7 +309,8 @@ def split_sections(
     """把需求文档切成若干"功能节"，供分批生成使用。
 
     分批的原因：推理模型"一次产出几十条 JSON"时会无节制思考、把 max_tokens 烧光，
-    正文为空（实测 hy4 单模块 16K 预算输出 0 字符）。按节拆分后每批只产 6–10 条，
+    正文为空（实测 hy4 单模块 16K 预算输出 0 字符）。按节拆分后每批按
+    ``plan_generation_batches`` 分配的目标条数请求（单批不超过 15 条），
     思考量可控，也不会撞上单次输出上限。
 
     优先级：功能需求小节（``4.x`` / ``FR-xxx`` 标题）→ 任意 2–4 级标题 → 按长度切块。
@@ -432,6 +431,30 @@ def _focus_groups(text: str, parts: int) -> list[list[str]] | None:
     return None
 
 
+def _group_sections(sections: list[dict], max_count: int) -> list[dict]:
+    """小节数多于目标条数时按原顺序合并成恰好 ``max_count`` 组。
+
+    每组至少保留 1 节；只含 1 节的组原样保留标题与 heading 语义，跨多节合并的
+    组保留全部原文但不能再拿标题约束 ``module``（与 ``_merge_sections`` 同口径）。
+    """
+    base, extra = divmod(len(sections), max_count)
+    sizes = [base + 1 if index < extra else base for index in range(max_count)]
+    grouped: list[dict] = []
+    start = 0
+    for size in sizes:
+        group = sections[start:start + size]
+        start += size
+        if len(group) == 1:
+            grouped.append(group[0])
+        else:
+            grouped.append({
+                "title": " + ".join(item["title"] for item in group)[:60],
+                "text": "\n".join(item["text"] for item in group),
+                "heading": False,
+            })
+    return grouped
+
+
 def plan_generation_batches(
     source_text: str,
     max_count: int,
@@ -442,11 +465,14 @@ def plan_generation_batches(
     """把一次用例生成拆成若干批，API 页面生成与 Worker 任务共用同一份计划。
 
     规则：
-    1. 先按 ``split_sections`` 分节；多节时每节至少 ``MIN_CASES_PER_SECTION`` 条，
-       计划总数不超过 ``MAX_COUNT``，保证每个功能域都有用例且不会超上限；
-    2. 单节（或某节）条数超过 ``max_per_batch`` 时按条数再拆子批次，并把该节的
+    1. 先按 ``split_sections`` 分节；小节数多于 ``max_count`` 时把相邻小节按原顺序
+       合并成恰好 ``max_count`` 组，保证每个功能域仍有批次且计划不会超出请求条数；
+    2. 计划目标总数严格等于 ``max_count``（超出 ``MAX_COUNT`` 时封顶），按节均分
+       （余数分给靠前的小节），每节至少 1 条；单节时该节目标即为 ``max_count``；
+    3. 单节（或某节）条数超过 ``max_per_batch`` 时按条数再拆子批次，并把该节的
        需求条目分给不同子批次（``focus``），减少同一规则被重复生成；
-    3. 只有来自真实标题的节才把标题当 module 约束，按长度切出的「第 N 段」不约束。
+    4. 只有来自真实标题的节才把标题当 module 约束，按长度切出的「第 N 段」、
+       跨节合并组以及无标题小节不约束。
 
     返回的每一项：``title``、``text``（本批参与的需求原文）、``target``（本批条数）、
     ``module``（为空表示不约束）、``focus``（本批负责的条目，None 表示全部）、
@@ -455,15 +481,16 @@ def plan_generation_batches(
     sections = split_sections(source_text, max_chars=max_chars, max_sections=max_sections)
     if not sections or max_count <= 0:
         return []
+    max_count = min(max_count, MAX_COUNT)
+    if len(sections) > max_count:
+        # 目标条数少于小节数时，不按「每节至少 6 条」超配，而是合并相邻小节。
+        sections = _group_sections(sections, max_count)
     count = len(sections)
-    if count == 1:
-        per_section = max_count
-    else:
-        per_section = max(min(MIN_CASES_PER_SECTION, max_count), -(-max_count // count))
-        per_section = min(per_section, max(1, MAX_COUNT // count))
+    base, extra = divmod(max_count, count)
+    targets = [base + 1 if index < extra else base for index in range(count)]
     batches: list[dict] = []
-    for section in sections:
-        sizes = split_count(per_section, max_per_batch)
+    for section, target in zip(sections, targets, strict=True):
+        sizes = split_count(target, max_per_batch)
         groups = _focus_groups(section["text"], len(sizes))
         module = module_label(section["title"]) if section.get("heading") else ""
         for index, size in enumerate(sizes):

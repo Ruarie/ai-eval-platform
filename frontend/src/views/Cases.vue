@@ -741,6 +741,7 @@ import AgentGenerationScopePanel from '../components/cases/AgentGenerationScopeP
 import PendingAdoptionRecovery from '../components/cases/PendingAdoptionRecovery.vue'
 import { getErrorMessage, getErrorStatus, getErrorFields } from '../utils/error'
 import { readStorage } from '../utils/storage'
+import { isLoggingOut } from '../utils/logoutState'
 import { createRequestId } from '../utils/requestId'
 import { forgetAdoption, rememberAdoption } from '../utils/adoptionIntent'
 import { caseClassificationLabel, caseClassificationOptions, type CaseClassification } from '../utils/caseClassification'
@@ -933,14 +934,28 @@ const missingTaskDescription = computed(() => {
   if (['succeeded', 'awaiting_case_confirm'].includes(missingTaskStatus.value || '')) return `任务 ${id} 没有可访问的用例集。`
   return `任务 ${id} 尚未生成对应用例集，完成后刷新即可查看草稿。`
 })
+/**
+ * 确认期限使用响应式时钟判定；页面跨过 expires_at 后立即禁用编辑、保存与确认。
+ * 每秒只刷新时钟值，依赖它的计算属性结果不变时不会触发多余渲染。
+ */
+const nowMs = ref(Date.now())
+const expiryTimer = window.setInterval(() => { nowMs.value = Date.now() }, 1000)
+
 /** 确认期限已过时，接口会拒绝保存、确认和废弃；页面不能继续表现成可编辑草稿。 */
-function confirmationDeadlinePassed(set: { status?: string; expires_at?: string | null } | undefined): boolean {
+function confirmationDeadlinePassed(set: { status?: string; expires_at?: string | null } | undefined, now = Date.now()): boolean {
   if (!set || set.status !== 'generated' || !set.expires_at) return false
   const deadline = new Date(set.expires_at).getTime()
-  return Number.isFinite(deadline) && deadline <= Date.now()
+  return Number.isFinite(deadline) && deadline <= now
 }
 
-const confirmationExpired = computed(() => confirmationDeadlinePassed(currentSet.value))
+const confirmationExpired = computed(() => confirmationDeadlinePassed(currentSet.value, nowMs.value))
+// 跨过确认期限的瞬间关闭仍打开的单元格编辑器，避免继续输入无法保存的内容。
+watch(confirmationExpired, (expired) => {
+  if (expired && editingCell.value) {
+    cancelEditing()
+    message.warning('确认期限已过，当前单元格编辑已取消')
+  }
+})
 const canEditCases = computed(() => currentSet.value?.status === 'generated'
   && !confirmationExpired.value
   && loadedSetId.value === activeSetId.value && !loadingCases.value && !confirmingSet.value)
@@ -956,7 +971,7 @@ const countdownHours = computed(() => {
   const expires = currentSet.value?.expires_at || (currentSet.value as any)?.confirm_deadline
   if (!expires || confirmationExpired.value) return null
   const deadline = new Date(expires).getTime()
-  const now = Date.now()
+  const now = nowMs.value
   const diff = deadline - now
   if (diff <= 0) return 0
   return Math.max(1, Math.round(diff / 3600000))
@@ -1304,6 +1319,8 @@ function batchDeleteCases() {
 
 // 单元格即时编辑
 function editCell(row: ExtendedTestCase, field: string) {
+  // 已在编辑同一单元格时忽略 td 冒泡点击，避免把 original 覆盖为已修改文本而无法取消还原。
+  if (editingCell.value?.row === row && editingCell.value?.field === field) return
   // 步骤是多行数组，不能走单值恢复逻辑；只读版本也允许查看完整步骤。
   if (field === 'steps') {
     openCaseEditModal(getOriginalCaseIndex(row))
@@ -1485,6 +1502,11 @@ async function persistCases(recover = false): Promise<boolean> {
   if (saveRequest) return saveRequest
   if (uncertainAdoption.value && !recover) {
     message.warning('保存结果暂未确认，请先在候选窗口核对保存结果')
+    return false
+  }
+  // 过期草稿的保存必然被服务端拒绝；普通保存直接拦截，只有重放既有保存意图时才允许。
+  if (!recover && confirmationExpired.value) {
+    message.warning('确认期限已过，当前未保存的修改无法再保存')
     return false
   }
   const set = currentSet.value
@@ -1809,14 +1831,14 @@ const ctxMenuOptions = computed<DropdownOption[]>(() => {
   if (ctxMenu.value.type === 'file') {
     const s = caseSets.value.find((item: any) => item.id === ctxMenu.value.targetId)
     return [
-      { label: '确认入库', key: 'confirm-set', disabled: s?.status !== 'generated' || confirmationDeadlinePassed(s), icon: renderIcon('M20 6L9 17l-5-5', '#15803D') },
+      { label: '确认入库', key: 'confirm-set', disabled: s?.status !== 'generated' || confirmationDeadlinePassed(s, nowMs.value), icon: renderIcon('M20 6L9 17l-5-5', '#15803D') },
       { type: 'divider', key: 'd1' },
       { label: '导出 Excel', key: 'export-excel', icon: renderIcon(['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M7 10l5 5 5-5', 'M12 15V3']) },
       { label: '导出 XMind', key: 'export-xmind', icon: renderIcon(['M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9', 'M13.73 21a2 2 0 0 1-3.46 0']) },
       { label: '重命名', key: 'rename', icon: renderIcon('M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z') },
       { label: '复制用例集 ID', key: 'copy-id', icon: renderIcon(['M8 4v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7.242a2 2 0 0 0-.602-1.43L16.083 2.57A2 2 0 0 0 14.685 2H10a2 2 0 0 0-2 2z', 'M16 18v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2']) },
       { type: 'divider', key: 'd2' },
-      { label: '废弃草稿用例集', key: 'delete-set', disabled: s?.status !== 'generated' || confirmationDeadlinePassed(s), props: { style: 'color: #DC2626' }, icon: renderIcon(['M3 6h18', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'], '#DC2626') },
+      { label: '废弃草稿用例集', key: 'delete-set', disabled: s?.status !== 'generated' || confirmationDeadlinePassed(s, nowMs.value), props: { style: 'color: #DC2626' }, icon: renderIcon(['M3 6h18', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'], '#DC2626') },
       { label: '删除用例集', key: 'remove-set', props: { style: 'color: #DC2626' }, icon: renderIcon(['M3 6h18', 'M8 6V4h8v2', 'M6 6l1 14h10l1-14'], '#DC2626') },
     ]
   }
@@ -1853,6 +1875,11 @@ async function handleFileCtxAction(key: string, targetId: string) {
   if (!s) return
   switch (key) {
     case 'confirm-set':
+      // 右键菜单打开后可能跨过确认期限，点击时复验并给出明确提示。
+      if (confirmationDeadlinePassed(s)) {
+        message.warning('确认期限已过，不能再确认入库')
+        break
+      }
       requestSelectCaseSet(targetId, () => { void confirmCaseSet() })
       break
     case 'export-excel':
@@ -1885,6 +1912,11 @@ async function handleFileCtxAction(key: string, targetId: string) {
 
 function confirmDeleteCaseSet(s: CaseSet) {
   if (s.status !== 'generated') return
+  // 右键菜单打开后可能跨过确认期限，点击时按当前时间复验，避免发出必被拒绝的废弃请求。
+  if (confirmationDeadlinePassed(s)) {
+    message.warning('确认期限已过，不能再废弃该草稿')
+    return
+  }
   dialog.warning({
     title: '废弃草稿用例集',
     content: `确认废弃「${s.name}」？它仍会保留在列表中供查看，但无法继续编辑或入库。`,
@@ -2934,7 +2966,8 @@ async function commitAiCandidates() {
 
 function onGlobalKeydown(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-    if (hasUnsavedChanges.value && currentSet.value?.status === 'generated') {
+    // 与工具栏保存按钮一致：确认期限已过或只读草稿不再触发保存请求。
+    if (canEditCases.value && hasUnsavedChanges.value) {
       e.preventDefault()
       void persistCases()
     }
@@ -2943,12 +2976,15 @@ function onGlobalKeydown(e: KeyboardEvent) {
 
 /** 浏览器刷新/关闭时提示未保存修改，避免整页刷新静默丢失编辑。 */
 function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (isLoggingOut()) return
   if (!hasUnsavedChanges.value && !uncertainAdoption.value) return
   event.preventDefault()
   event.returnValue = ''
 }
 
 onBeforeRouteLeave(async () => {
+  // 退出登录已清空本地登录状态：放行导航，已注销用户不能停留在敏感页面。
+  if (isLoggingOut()) return true
   // 筛选和滚动只保留在本条浏览器历史，返回时恢复；不会写入地址或账号设置。
   try {
     window.history.replaceState({ ...window.history.state, caseDirectory: {
@@ -2964,6 +3000,21 @@ onBeforeRouteLeave(async () => {
   if (savingCases.value) {
     message.warning('正在保存，请稍候再离开')
     return false
+  }
+  // 确认期限已过后“保存并离开”必然失败；直接提供明确的放弃出口，避免无法站内离开。
+  if (confirmationExpired.value) {
+    return await new Promise<boolean>((resolve) => {
+      dialog.warning({
+        title: '存在未保存的用例修改',
+        content: '确认期限已过，当前未保存的编辑无法再保存；离开本页将丢失这些修改。',
+        positiveText: '放弃修改并离开',
+        negativeText: '留在本页',
+        onPositiveClick: () => { hasUnsavedChanges.value = false; resolve(true); return true },
+        onNegativeClick: () => resolve(false),
+        onClose: () => resolve(false),
+        onMaskClick: () => resolve(false),
+      })
+    })
   }
   return await new Promise<boolean>((resolve) => {
     dialog.warning({
@@ -3002,6 +3053,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   clearTimeout(directorySearchTimer)
+  clearInterval(expiryTimer)
   caseSetListRequest++
   loadVersion++
   supplementRun?.abort()

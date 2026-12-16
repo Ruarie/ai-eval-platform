@@ -47,6 +47,7 @@ from ..schemas import (
     RowsPayload,
     StagingRowsSave,
 )
+from ..upload_guard import read_upload_limited, upload_slot
 from ._common import assert_folder_exists, client_ip, get_folder_or_404
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
@@ -149,10 +150,15 @@ def _require_independent_staging_reviewer(job: DatasetImport, user: User) -> Non
 
 
 def _refresh_dataset_counters(db: Session, dataset: Dataset) -> None:
-    """按 dataset_rows 实况重算数据集行数与待补全行数。"""
-    rows = db.query(DatasetRow).filter(DatasetRow.dataset_id == dataset.id).all()
-    dataset.row_count = len(rows)
-    dataset.pending_complete_count = sum(1 for row in rows if row.pending_complete)
+    """按 dataset_rows 实况重算数据集行数与待补全行数。
+
+    查询只投影主键列并交给 SQL ``COUNT(*)`` 聚合，不把最多 2 万行的
+    question/reference/context 正文加载进内存；调用方须先 ``db.flush()``
+    让本次增删改反映到同一事务。
+    """
+    base = db.query(DatasetRow.id).filter(DatasetRow.dataset_id == dataset.id)
+    dataset.row_count = base.count()
+    dataset.pending_complete_count = base.filter(DatasetRow.pending_complete.is_(True)).count()
 
 
 def _upsert_row(db: Session, dataset: Dataset, row_in: DatasetRowIn, row: DatasetRow | None) -> DatasetRow:
@@ -335,6 +341,13 @@ def update_dataset(
     """按提供的字段更新数据集；column_schema 整体替换，已有报告不受影响。"""
     dataset = _get_dataset_or_404(db, dataset_id)
     values = body.model_dump(exclude_unset=True)
+    # 必填列显式传 null 时在写库前返回 VALIDATION，避免落到 NOT NULL 列抛 IntegrityError 变成 500。
+    if "name" in values and values["name"] is None:
+        raise AppError(ErrorCode.VALIDATION, "数据集名称不能为空")
+    if "metric" in values and values["metric"] is None:
+        raise AppError(ErrorCode.VALIDATION, "评判口径不能为空")
+    if "column_schema" in values and values["column_schema"] is None:
+        raise AppError(ErrorCode.VALIDATION, "column_schema 不能为 null，请传空数组清空扩展列")
     if "folder_id" in values:
         folder_id = values.pop("folder_id")
         if folder_id is not None:
@@ -394,17 +407,24 @@ _UPLOAD_MAX_ROWS = 20_000
 
 
 def _parse_upload_rows(filename: str, content: bytes) -> list[dict[str, Any]]:
-    """解析 JSONL / CSV 上传内容为行字典列表；非法结构整文件拒绝（VALIDATION）。"""
+    """解析 JSONL / CSV 上传内容为行字典列表；非法结构整文件拒绝（VALIDATION）。
+
+    超出行数上限立即拒绝，避免继续解析超大文件；CSV 使用严格语法，未闭合引号、
+    引号后非法字符或超大单元格都整文件拒绝，不能用宽松解析静默合并后覆盖旧行。
+    """
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
         raise AppError(ErrorCode.VALIDATION, "文件必须为 UTF-8 编码") from None
     rows: list[dict[str, Any]] = []
     if filename.lower().endswith(".jsonl"):
-        for line_no, line in enumerate(text.splitlines(), start=1):
+        # newline=None 开启通用换行，保持与旧 splitlines() 相同的 CR/CRLF/LF 兼容。
+        for line_no, line in enumerate(io.StringIO(text, newline=None), start=1):
             line = line.strip()
             if not line:
                 continue
+            if len(rows) >= _UPLOAD_MAX_ROWS:
+                raise AppError(ErrorCode.VALIDATION, f"行数超过上限（{_UPLOAD_MAX_ROWS} 行）")
             try:
                 obj = json.loads(line)
             except json.JSONDecodeError:
@@ -413,16 +433,30 @@ def _parse_upload_rows(filename: str, content: bytes) -> list[dict[str, Any]]:
                 raise AppError(ErrorCode.VALIDATION, f"第 {line_no} 行必须为 JSON 对象")
             rows.append(obj)
     elif filename.lower().endswith(".csv"):
-        reader = csv.DictReader(io.StringIO(text))
-        if not reader.fieldnames or "question" not in reader.fieldnames or "reference" not in reader.fieldnames:
-            raise AppError(ErrorCode.VALIDATION, "CSV 必须包含 question,reference 列（context 可选）")
-        rows.extend(dict(row) for row in reader)
+        # 表头读取与逐行解析放在同一 try：坏表头、未闭合引号、>131072 字符单元格
+        # 都会抛 csv.Error，统一转成不含原文的 VALIDATION。
+        reader = csv.DictReader(io.StringIO(text), strict=True)
+        try:
+            fieldnames = reader.fieldnames
+            if not fieldnames or "question" not in fieldnames or "reference" not in fieldnames:
+                raise AppError(ErrorCode.VALIDATION, "CSV 必须包含 question,reference 列（context 可选）")
+            for row in reader:
+                if len(rows) >= _UPLOAD_MAX_ROWS:
+                    raise AppError(ErrorCode.VALIDATION, f"行数超过上限（{_UPLOAD_MAX_ROWS} 行）")
+                if None in row:
+                    # 数据行列数多于表头时 DictReader 把溢出值放在 None 键，整文件拒绝且不回显内容。
+                    raise AppError(ErrorCode.VALIDATION, "CSV 数据行列数超过表头列数")
+                rows.append(dict(row))
+        except csv.Error:
+            # 不拼接解析器异常原文或单元格内容，避免损坏正文进入响应或日志。
+            raise AppError(
+                ErrorCode.VALIDATION,
+                "CSV 格式无效或单元格超过解析上限，请检查引号闭合或拆分文件后重试",
+            ) from None
     else:
         raise AppError(ErrorCode.VALIDATION, "仅支持 .jsonl 或 .csv 文件")
     if not rows:
         raise AppError(ErrorCode.VALIDATION, "文件内容为空")
-    if len(rows) > _UPLOAD_MAX_ROWS:
-        raise AppError(ErrorCode.VALIDATION, f"行数超过上限（{_UPLOAD_MAX_ROWS} 行）")
     return rows
 
 
@@ -438,62 +472,62 @@ async def upload_dataset_file(
     dataset = _get_dataset_or_404(db, dataset_id)
     if dataset.active_version_id:
         raise AppError(ErrorCode.VALIDATION, "已发布数据集只能通过受控导入产生新版本")
-    content = await file.read()
-    if len(content) > _UPLOAD_MAX_BYTES:
-        raise AppError(ErrorCode.VALIDATION, "文件大小超过 50MB 上限")
     filename = file.filename or ""
+    # 读取、解析和写库全程持有上传闸门：content 与 ORM 行在此期间存活，不能解析后提前释放。
+    with upload_slot():
+        content = await read_upload_limited(file, _UPLOAD_MAX_BYTES, "文件大小超过 50MB 上限")
 
-    def write() -> dict[str, int]:
-        """解析（最多 50MB、2 万行）、行锁等待与逐行写入都是阻塞工作，在线程池执行。"""
-        raw_rows = _parse_upload_rows(filename, content)
+        def write() -> dict[str, int]:
+            """解析（最多 50MB、2 万行）、行锁等待与逐行写入都是阻塞工作，在线程池执行。"""
+            raw_rows = _parse_upload_rows(filename, content)
 
-        # 与手工保存共用数据集行锁，避免两种全量写入交错。
-        dataset = (
-            db.query(Dataset)
-            .filter(Dataset.id == dataset_id)
-            .populate_existing()
-            .with_for_update()
-            .first()
-        )
-        if not dataset:
-            raise AppError(ErrorCode.NOT_FOUND, "数据集不存在")
-        if dataset.active_version_id:
-            raise AppError(ErrorCode.VALIDATION, "已发布数据集只能通过受控导入产生新版本")
-        # 全量覆盖：清空旧行后按新文件顺序重建 row_no
-        db.query(DatasetRow).filter(DatasetRow.dataset_id == dataset.id).delete(synchronize_session=False)
-        for idx, raw in enumerate(raw_rows, start=1):
-            question = str(raw.get("question") or raw.get("q") or "")
-            reference = str(raw.get("reference") or raw.get("r") or "")
-            context = raw.get("context") or raw.get("c")
-            extras = {k: v for k, v in raw.items() if k not in _RESERVED_EXTRA_KEYS}
+            # 与手工保存共用数据集行锁，避免两种全量写入交错。
+            dataset = (
+                db.query(Dataset)
+                .filter(Dataset.id == dataset_id)
+                .populate_existing()
+                .with_for_update()
+                .first()
+            )
+            if not dataset:
+                raise AppError(ErrorCode.NOT_FOUND, "数据集不存在")
+            if dataset.active_version_id:
+                raise AppError(ErrorCode.VALIDATION, "已发布数据集只能通过受控导入产生新版本")
+            # 全量覆盖：清空旧行后按新文件顺序重建 row_no
+            db.query(DatasetRow).filter(DatasetRow.dataset_id == dataset.id).delete(synchronize_session=False)
+            for idx, raw in enumerate(raw_rows, start=1):
+                question = str(raw.get("question") or raw.get("q") or "")
+                reference = str(raw.get("reference") or raw.get("r") or "")
+                context = raw.get("context") or raw.get("c")
+                extras = {k: v for k, v in raw.items() if k not in _RESERVED_EXTRA_KEYS}
+                db.add(
+                    DatasetRow(
+                        dataset_id=dataset.id,
+                        row_no=idx,
+                        question=question,
+                        reference=reference,
+                        context=str(context) if context is not None else None,
+                        extras=extras,
+                        pending_complete=not question.strip() or not reference.strip(),
+                    )
+                )
+            dataset.version += 1
+            db.flush()
+            _refresh_dataset_counters(db, dataset)
             db.add(
-                DatasetRow(
-                    dataset_id=dataset.id,
-                    row_no=idx,
-                    question=question,
-                    reference=reference,
-                    context=str(context) if context is not None else None,
-                    extras=extras,
-                    pending_complete=not question.strip() or not reference.strip(),
+                AuditLog(
+                    user_id=user.id,
+                    action="dataset_upload",
+                    target_type="dataset",
+                    target_id=dataset.id,
+                    detail={"filename": filename, "row_count": dataset.row_count, "version": dataset.version},
+                    ip=client_ip(request),
                 )
             )
-        dataset.version += 1
-        db.flush()
-        _refresh_dataset_counters(db, dataset)
-        db.add(
-            AuditLog(
-                user_id=user.id,
-                action="dataset_upload",
-                target_type="dataset",
-                target_id=dataset.id,
-                detail={"filename": filename, "row_count": dataset.row_count, "version": dataset.version},
-                ip=client_ip(request),
-            )
-        )
-        db.commit()
-        return {"version": dataset.version, "row_count": dataset.row_count}
+            db.commit()
+            return {"version": dataset.version, "row_count": dataset.row_count}
 
-    return await asyncio.to_thread(write)
+        return await asyncio.to_thread(write)
 
 
 @router.get("/{dataset_id}/rows")
@@ -716,19 +750,19 @@ def save_dataset_rows(
     for row_no, row in existing.items():
         if row_no not in payload_row_nos:
             db.delete(row)
-    for row_in in body.rows:
+    saved_rows = [
         _upsert_row(db, dataset, row_in, existing.get(row_in.row_no))
+        for row_in in body.rows
+    ]
     db.flush()
     _refresh_dataset_counters(db, dataset)
     dataset.version += 1
+    # expire_on_commit=True 会在提交后使 ORM 行过期，响应 items 必须在提交前按 row_no 排序
+    # 构造并固定版本号，避免提交后再全表查询一次 2 万行正文。
+    version = dataset.version
+    items = [_row_to_item(row) for row in sorted(saved_rows, key=lambda row: row.row_no)]
     db.commit()
-    rows = (
-        db.query(DatasetRow)
-        .filter(DatasetRow.dataset_id == dataset.id)
-        .order_by(DatasetRow.row_no.asc())
-        .all()
-    )
-    return {"items": [_row_to_item(row) for row in rows], "total": len(rows), "version": dataset.version}
+    return {"items": items, "total": len(items), "version": version}
 
 
 @router.post("/ai-generate")

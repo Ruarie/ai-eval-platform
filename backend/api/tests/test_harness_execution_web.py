@@ -9,6 +9,7 @@ trafilatura 降级链与回环集成对照。工具辅助（``_ARTICLE_HTML``、
 import asyncio
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -502,3 +503,155 @@ def test_web_fetch_integration_reachable_when_guard_disabled(loopback_server, mo
     result = dispatch.web_fetch(loopback_server, timeout_s=3.0)
     assert "integration-ok" in result.content
     assert _RecordingHandler.requests == ["/health"]
+
+
+class _FakeTextHeaders:
+    """纯文本响应的最小头对象，供慢速滴流桩复用。"""
+
+    def get_content_type(self) -> str:
+        """声明纯文本响应，允许流式分发。"""
+        return "text/plain"
+
+    def get_content_charset(self) -> str:
+        """返回 UTF-8 字符集。"""
+        return "utf-8"
+
+
+class _SlowDripResponse:
+    """每 0.03s 返回 1 字节且永不结束的慢速响应桩，用于验证墙钟总时限。"""
+
+    def __init__(self, *, url: str = "http://93.184.216.34/slow.txt") -> None:
+        """初始化调用计数、关闭标记与响应头。"""
+        self.calls = 0
+        self.closed = False
+        self._url = url
+        self.headers = _FakeTextHeaders()
+
+    def __enter__(self) -> "_SlowDripResponse":
+        """支持 with 上下文管理。"""
+        return self
+
+    def __exit__(self, *_exc: object) -> bool:
+        """记录连接已关闭。"""
+        self.closed = True
+        return False
+
+    def read1(self, _size: int) -> bytes:
+        """睡眠后滴出一字节，模拟慢速上游。"""
+        self.calls += 1
+        time.sleep(0.03)
+        return b"x"
+
+    def geturl(self) -> str:
+        """返回响应最终地址。"""
+        return self._url
+
+
+def test_firecrawl_request_enforces_wall_clock_deadline_on_slow_drip(monkeypatch) -> None:
+    """Firecrawl 非流式读取遇到慢速滴流时按总时限返回 TIMEOUT，且不泄露密钥。"""
+    from app.config import settings
+
+    response = _SlowDripResponse()
+    monkeypatch.setattr(settings, "firecrawl_api_key", "private-key")
+    monkeypatch.setattr(dispatch_web, "urlopen", lambda *_args, **_kwargs: response)
+    started = time.monotonic()
+    with pytest.raises(AppError) as error:
+        dispatch_web.web_search("慢速", limit=1, timeout_s=0.3)
+    elapsed = time.monotonic() - started
+    assert error.value.code == ErrorCode.TIMEOUT
+    assert elapsed < 1.0
+    assert response.calls > 1
+    assert response.closed is True
+    assert "private-key" not in error.value.message
+
+
+def test_fetch_direct_enforces_wall_clock_deadline_on_slow_drip(monkeypatch) -> None:
+    """直抓路径非流式与流式读取都在总时限内中止并归一为 TIMEOUT。"""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "firecrawl_api_key", "")
+
+    class _SlowOpener:
+        """每次打开都返回新的慢速响应桩，便于两段断言互不干扰。"""
+
+        def __init__(self) -> None:
+            """记录本轮创建的响应对象。"""
+            self.responses: list[_SlowDripResponse] = []
+
+        def open(self, _request: object, timeout: float) -> _SlowDripResponse:
+            """忽略 timeout 返回慢速响应，模拟单次 socket 超时无法兜底的情况。"""
+            _ = timeout
+            response = _SlowDripResponse()
+            self.responses.append(response)
+            return response
+
+    opener = _SlowOpener()
+    monkeypatch.setattr(dispatch_web, "build_opener", lambda *_args, **_kwargs: opener)
+
+    started = time.monotonic()
+    with pytest.raises(AppError) as error:
+        dispatch_web.web_fetch("http://93.184.216.34/slow.txt", format="text", timeout_s=0.3)
+    assert error.value.code == ErrorCode.TIMEOUT
+    assert time.monotonic() - started < 1.0
+    assert opener.responses[-1].closed is True
+
+    chunks: list[str] = []
+    started = time.monotonic()
+    with pytest.raises(AppError) as streamed:
+        dispatch_web.web_fetch(
+            "http://93.184.216.34/slow.txt",
+            format="text",
+            timeout_s=0.3,
+            on_output=lambda _channel, text, _line: chunks.append(text),
+        )
+    assert streamed.value.code == ErrorCode.TIMEOUT
+    assert time.monotonic() - started < 1.0
+    assert opener.responses[-1].calls > 1
+    assert "".join(chunks).startswith("x")
+    assert opener.responses[-1].closed is True
+
+
+def test_read_limited_response_stream_hides_probe_byte_and_honors_deadline() -> None:
+    """流式回调只收到正文窗口内字节；探针字节仅用于判断截断，超时按 deadline 中断。"""
+    body = b"a" * dispatch_web.WEB_RESPONSE_MAX_BYTES + b"b" * 5
+
+    class _ChunkedResponse:
+        """按 read1 分块返回固定字节的响应桩。"""
+
+        def __init__(self, data: bytes) -> None:
+            """保存待读取字节与游标。"""
+            self._data = data
+            self._offset = 0
+
+        def read1(self, size: int) -> bytes:
+            """返回下一块不超过 size 的字节。"""
+            if self._offset >= len(self._data):
+                return b""
+            stop = min(len(self._data), self._offset + size)
+            chunk = self._data[self._offset:stop]
+            self._offset = stop
+            return chunk
+
+    received = bytearray()
+    raw, truncated = dispatch_web._read_limited_response(
+        _ChunkedResponse(body),
+        deadline=time.monotonic() + 5.0,
+        on_chunk=received.extend,
+    )
+    assert truncated is True
+    assert len(raw) == dispatch_web.WEB_RESPONSE_MAX_BYTES
+    assert bytes(received) == b"a" * dispatch_web.WEB_RESPONSE_MAX_BYTES
+    assert b"b" not in received
+
+    slow = _SlowDripResponse()
+    streamed: list[bytes] = []
+    started = time.monotonic()
+    with pytest.raises(TimeoutError):
+        dispatch_web._read_limited_response(
+            slow,
+            deadline=time.monotonic() + 0.2,
+            on_chunk=streamed.append,
+        )
+    assert time.monotonic() - started < 1.0
+    assert slow.calls > 1
+    assert streamed and streamed[0] == b"x"

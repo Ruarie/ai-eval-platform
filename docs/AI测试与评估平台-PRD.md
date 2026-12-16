@@ -6,11 +6,11 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V1.100 |
-| 本轮审查日期 | 2026-12-16（确认后仍可打开用例集；过期草稿与已废弃文案对齐） |
+| 文档版本 | V1.101 |
+| 本轮审查日期 | 2026-12-16（创始人审计修复批次：预览种子仅开发/测试、成员目录脱敏、确认期限响应式到期与登出放行、Worker 停用账号复查；治理待决策项如实标注为未解决） |
 | 文档状态 | V1.31 已实现三类准备专家与受控草稿；V1.30 的完整计划/报告连接仍待实现，后台恢复与专家通讯仍待 P2/P3 |
 | 撰写日期 | 2026-08-17 |
-| 本轮修订 | 2026-12-16：用例任务确认入库或废弃后仍打开对应用例集；确认期限已过与已废弃只读文案对齐，AI 评审过期按当前修订、显式整数用例条数与在途评审门禁判定。2026-12-15：全面审查修复安全、数据一致性、Worker 租约与前端可靠性缺陷；不改变测试用例生成产品边界、人工确认入库与质量门禁。 |
+| 本轮修订 | 2026-12-16（V1.101）：创始人审计修复批次——预览种子仅开发/测试环境播种；成员目录非管理员脱敏；确认期限页面响应式到期与登出放行离开守卫；Worker 停用账号不消费排队作业；拒绝自审等治理事项未解决并如实列入「已知风险与待决策」。2026-12-16（V1.100）：用例任务确认入库或废弃后仍打开对应用例集；确认期限已过与已废弃只读文案对齐，AI 评审过期按当前修订、显式整数用例条数与在途评审门禁判定。2026-12-15：全面审查修复安全、数据一致性、Worker 租约与前端可靠性缺陷；不改变测试用例生成产品边界、人工确认入库与质量门禁。 |
 | 最近修订 | 2026-12-07：用例生成在原结构自检上增加质量提示。同一分支仅措辞不同的条目会整理掉；标题与预期矛盾、原文没有的节点、必填缺项和「只约束某一类」的例外缺口以警告显示，不单独阻断入库。 |
 | 最近修订 | 2026-08-31：V1.17 增加危险 bash 的 LangGraph 人在回路：风险命令必须弹出确认卡，原发起成员确认后才进入 bwrap 沙箱；拒绝不执行。思考卡只呈现过程摘要，禁止显示会与工具真实结果冲突的原始推理。2026-08-30：V1.16 增加受控 Agent 技能文件与协议档专属补充提示词管理；技能正文遵循渐进式披露，核心安全提示词不可覆盖。2026-08-28：V1.15 统一基准目录治理、独立导入队列、staging 并发发布、成员同权双人复核与 M3 里程碑；冻结任务必须锁定数据集/黄金集版本。2026-08-28：V1.14 新增基准数据集目录、异步导入、staging 表格和发布门禁；下载/解析仅由 Worker 执行，未审核行不得评测。2026-08-24：补充 Agent 多附件交互：支持图片（PNG/JPG/JPEG/WEBP/GIF）、Markdown/TXT/HTML/JSON/YAML、PDF、Word（DOC/DOCX）、Excel（XLS/XLSX）、CSV/JSONL 与音频；输入区支持文件选择和拖拽上传，图片显示缩略图，PDF/文本支持预览，Office 文件显示类型卡片并可打开/下载。2026-08-23：补齐 Gemini OpenAI 兼容端点的思考摘要请求与增量归一化；增加 Agent 思考摘要开关与思考强度设置；将用户回显固定为 `user_message`，将完成信号固定为 `response.completed`，明确 `thought` 不承载助手正文；协议档增加可选 Embedding / Reranker 独立端点配置，三类 Key 均按 profile 写入受控环境文件 |
 | 适用版本 | 平台 V1.0 |
@@ -20,6 +20,7 @@
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
+| V1.101 | 2026-12-16 | 创始人审计修复批次：预览种子仅开发/测试环境播种；成员目录非管理员查看他人记录时隐藏邮箱、最近登录时间与登录 IP（键保留）；确认期限到点即只读并关闭未完成编辑，过期未保存离开可明确放弃，退出登录放行未保存守卫；Worker 消费前复查发起账号，停用或删除后排队中的用例任务与页面生成/评审不调用模型并以 NOT_FOUND 结束（已开始的调用不中断）。拒绝自审、调度写权限与全员同权边界等治理问题未解决，见文末「已知风险与待决策」 |
 | V1.100 | 2026-12-16 | 用例任务确认入库或废弃后，智能体任务卡仍打开对应用例集；失败仍去生成记录，取代 V1.88 中 succeeded/cancelled 用例任务进入生成记录的旧口径。确认期限已过、扫描尚未改状态时，用例页不再允许编辑、确认或废弃，并标明确认已超时。已废弃集合的只读说明写「已废弃」，不写成已入库。质量警告仍不单独阻断入库；AI 评审是否过期按当前修订、显式整数 case_count 与在途评审门禁判定 |
 | V1.99 | 2026-12-15 | 全项目深度审查修复：模型端点与外部请求重定向/SSRF 防护、登录限流与权限边界、评审意见不可通过重排绕过、目录与 QA 并发一致性、Worker 租约/心跳与 SQLite 兼容；前端未保存离开保护、跨目标迟到响应隔离、上传重试复用与生产产物去演示数据。不改产品范围、人工确认入库和质量门禁 |
 | V1.97 | 2026-12-14 | 评审负责人支持搜索完整读取的成员目录；读取失败、超出安全上限时明确提示并可重试，发起时服务端仍检查停用状态。 |
@@ -136,6 +137,7 @@
 | 议题 | 决策 |
 | --- | --- |
 | 切分 | Agent + 用例工作台生成测试用例；评测与压测停用 |
+| 预览种子 | 仅全新部署且 `APP_ENV` 为 development/dev/local/test/testing 时播种演示数据；生产、预发（staging）、空值或未知环境不播种，只清理仍保持原名的旧演示 Worker 节点；既有生产库中的历史演示数据不自动删除 |
 | 交互 | Agent 主、表单辅；同一任务表 |
 | MCP | 仅内部；Agent 当 Host 调短工具并下单；长任务由 worker 调同一 MCP |
 | Skill | 当前仅启用测试用例生成；旧评测技能停止调用 |
@@ -184,6 +186,10 @@ WebSocket 短票
 | **模型配置** | 内置平台模型由服务器配置，所有账号只读；成员及管理员均可添加自己的私有模型，管理端保留 RAG 全局模型与旧协议档治理 | 新增只填 URL、Key、Model ID，默认 OpenAI 兼容协议；个人模型仅属主可用；API Key 只写不回显 |
 | **配置与治理** | 管理端维护协议档与连通性检查、账号、审计与调度配置；历史压测配置仅供查看 | 新发压及压测会签停用 |
 | **账号与成员** | 管理端开户、停用账号、重置密码；成员修改个人凭据 | 强制保护：不可停用系统中最后一名正常账号 |
+
+成员目录 `GET /api/users` 仍对登录成员开放；非管理员查看他人记录时 `email`、`last_login_at`、`last_login_ip` 返回 null（键保留），管理员与本人返回实际值。
+
+管理员停用或删除账号后，尚未开始执行的排队用例生成任务与本人页面生成/评审作业不再调用模型，以 `NOT_FOUND` 结束（用例任务「任务发起账号不可用，任务未执行」；页面生成/评审「发起账号不可用，作业未执行」，缺失用户行时不写失败通知）；已进入模型调用的作业不中断，对比作业沿用既有账号校验与文案。
 
 首次部署：环境变量创建初始成员账号。密码 ≥8 位，含字母和数字。浏览器会话使用 HttpOnly Cookie（12h 可续）。WebSocket 连接使用 5 分钟短票（ticket），见 F-AGT-01。（V1.19 修订：不再强制首次改密——账号可自主在右上角「修改密码」更新凭据。）
 
@@ -259,6 +265,8 @@ queued → running → succeeded
 | running | worker 执行用例生成 | 创建者可取消；遗留评测与压测运行任务统一取消 |
 | awaiting_case_confirm | 用例已生成未确认 | 人工确认则 **succeeded**（用例域入库）；取消或 72h → cancelled |
 | succeeded / failed / cancelled | 终态 | 用例生成任务可复制为新任务；旧评测与压测只读 |
+
+确认期限（默认 72h，接口 `expires_at`）到达时，即使超时扫描尚未把状态改为 `cancelled`，用例页也立即转为只读：关闭未完成单元格编辑，确认与废弃入口关闭；过期且存在未保存修改时离开页面提供「放弃修改并离开」。退出登录清空本地会话后，未保存离开确认与 `beforeunload` 放行，不再滞留原页面。
 
 压测子任务是历史机制；当前不再派生、不接受会签，旧运行任务进入取消与外部停发流程。
 
@@ -2075,3 +2083,20 @@ AI 评审仍由成员选择发起，只对可编辑草稿有效。相同修订�
 - `backend/api/app/routers/{cases,case_reviews,requirements}.py`：实现门禁、评审来源、入库事实及关联复核。
 - `frontend/src/components/drawers/` 中三个用例评审与覆盖抽屉：展示差异口径与可执行操作。
 - `backend/worker/app/main.py`：三队列轮转，保留跨 Worker 用例并发限制。
+
+## V1.101 创始人审计修复批次（2026-12-16）
+
+预览种子仅 `development/dev/local/test/testing` 的全新部署播种；生产、预发或未识别环境不播种，只清理仍保持原名的旧演示 Worker 节点，既有生产库演示数据不自动清理。成员目录非管理员查看他人记录时隐藏邮箱、最近登录时间与 IP（键保留，管理员与本人可见实际值）。确认期限在页面停留期间到点即转只读并取消未完成编辑，过期未保存离开可明确放弃；退出登录放行未保存守卫。Worker 消费前复查发起账号，停用或删除账号后尚未开始的排队用例任务与页面生成/评审以 `NOT_FOUND` 结束、不调用模型，已开始的调用不中断。本批无新 REST/WS 路径、字段或数据库迁移。
+
+### 已知风险与待决策（本批未解决）
+
+- **评审自审与代批**：人工评审决策/撤回未校验负责人或发起人，发起人可自己通过自己的评审或撤回他人修改意见（PRD 现行通知规则仍允许自己评审自己）；是否禁止自审、仅负责人可决策及通知口径需产品拍板，不得视为已解决。
+- **调度中心写权限**：`/api/dispatch` 的创建/治理/并发/重启写接口仍仅要求登录，普通成员可暂停领取、调整 `max_running_tasks` 或重启 Worker；收口管理员或保留成员协作需拍板。
+- **全员同权边界**：用例确认/废弃/删除、数据集与知识库写入等业务资产仍对全部成员开放；远程 SSH 工作区默认不限制主机，同一成员可发起并确认远程命令；需结合三端角色草案决策。
+- **其他残留**：上传并发闸门为单 API 进程容量 1、多副本各自计数；Linux userns 降权对非 root 属主挂载文件与 network 档低端口/raw socket 的影响未在 Linux 实测；页面生成停止/异常时首批用量台账（`worker-jobs-budget-4`）与历史轨迹大 envelope 投影（`perf-cost-4`）未在本批完成；生产库既有演示数据待运营盘点决定是否清理。
+
+### 修改代码文件与作用清单
+
+- 后端：`backend/api/app/{upload_guard,errors,main,seed,workspace_service,case_review_service,profile_access}.py`、`routers/{cases,datasets,kb,user_workspaces,case_reviews,profiles,users,auth,ws,ws_v2}.py`、`agent/{ws_connection,events,loop_service,ws_event_poller}.py`、`harness/execution/{dispatch,dispatch_web,grep_worker}.py`、`backend/shared/{casegen,case_review_terminal,safe_http,sandbox_kernel}.py`、`backend/worker/app/{testcase,case_ai,dataset_import}.py`。
+- 前端：`frontend/src/views/{Cases,Datasets,UserWorkspaces,AdminProfiles}.vue`、`layouts/MainLayout.vue`、`stores/auth.ts`、`utils/{logoutState,error,loginReturn}.ts`、`agent/loop/attachmentHydration.ts`、`components/agent/loop/{AgentWorkspace,InteractionDrawer}.vue`、`components/compare/ModelCaseCompareWorkbench.vue`、`components/modals/UploadDatasetModal.vue`、`components/admin/RuntimeGovernancePanel.vue`、`api/{http,types}.ts`；删除 `components/drawers/{BenchmarkLaunchDrawer,RagLaunchDrawer}.vue`、`schemas/confirmCard.ts`、`stores/mode.ts`。
+- 部署与测试：`docker-compose.yml`、`.github/workflows/{ci,deploy,agent-eval}.yml`、`deploy/{classify_changes.py,server-setup.sh,check-runner-isolation.sh}`、`deploy/tests/` 与 API/Worker/Runner/前端回归测试；接口细节见 API.md 本批修订，本批未改数据库迁移。

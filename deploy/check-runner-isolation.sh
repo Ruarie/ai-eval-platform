@@ -11,6 +11,10 @@ docker run --rm --network none --read-only --tmpfs /tmp:rw,size=64m --tmpfs /run
     --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt no-new-privileges:true \
     --env RUNNER_TEST_UNSHARE=1 --entrypoint sh aieval-runner-namespace-test -ec '
         unshare --net --pid --fork --mount-proc true
+        unshare --user --map-root-user true
         cd /app/runner
-        python -m pytest -p no:cacheprovider -q tests/test_kernel_cancellation.py::test_linux_cancel_kills_setsid_descendants
+        python -m pytest -p no:cacheprovider -q \
+            tests/test_kernel_cancellation.py::test_linux_cancel_kills_setsid_descendants \
+            tests/test_kernel_cancellation.py::test_linux_child_userns_blocks_umount_and_sibling_access \
+            tests/test_kernel_cancellation.py::test_linux_probe_sandbox_reports_ready
     '

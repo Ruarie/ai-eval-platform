@@ -221,23 +221,29 @@ class AgentRuntime:
                 started, user_event = begin_turn(user_message, writer_id=self.writer_id)
                 turn = started["data"]["turn"]
                 # begin_turn 可返回幂等收据；已结算的旧输入不重新请求模型。
+                # 提交后只读取一次事实：同一份列表既用于幂等判断，也用于重建初始上下文。
+                events = self.log.read()
                 if any(
                     event["type"] == "turn/end" and event["data"].get("turn") == turn
-                    for event in self.log.read()
+                    for event in events
                 ):
                     return turn
             else:
                 started = self.log.append("turn/start", {"turn": turn})
                 user_event = self.log.append("user/message", user_message)
+                # 非原子日志路径同样只读一次已提交事实，供下方推导初始上下文。
+                events = self.log.read()
             # 根据已提交历史建立本次初始上下文；图内之后会把 assistant/tool 消息继续
             # 追加到 AgentState.messages，直到本 Turn 结束。
             messages = derive_messages(
-                self.log.read(),
+                events,
                 protocol_state_compatibility=(
                     dependencies.protocol_state_compatibility
                     if dependencies is not None else None
                 ),
             )
+            # 推导结果已是独立消息副本，释放已提交事实快照避免重复驻留内存。
+            del events
             self._publish({
                 "kind": "user_message", "seq": user_event["seq"],
                 "event_ts": user_event["ts"], "record_type": user_event["type"],

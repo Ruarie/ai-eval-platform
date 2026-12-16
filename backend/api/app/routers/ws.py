@@ -52,7 +52,7 @@ from ..agent.ws_turn import run_turn as _run_turn
 from ..agent.ws_turn_events import translate_event as _translate_event  # noqa: F401
 from ..agent_prompt_settings import get_agent_prompt_overlay  # noqa: F401
 from ..db import SessionLocal
-from ..errors import AppError, ErrorCode
+from ..errors import AppError, ErrorCode, log_exception_safely
 from ..harness.context import skill_hint_lines  # noqa: F401
 from ..harness.execution.ask_user import validate_answers
 from ..harness.execution.context import ToolExecutionContext  # noqa: F401
@@ -267,8 +267,10 @@ def _start_confirm_replay(
                 workflow_confirm={"task_spec": dict(task_spec)},
                 turn_sink=sink,
             )
-        except Exception:
-            logger.exception("确认卡回执重放失败 session=%s", session_id)
+        except Exception as exc:
+            log_exception_safely(
+                logger, logging.ERROR, "确认卡回执重放失败 session=%s", session_id, exc=exc,
+            )
             sink.setdefault(
                 "error",
                 {"code": ErrorCode.INTERNAL.value, "message": "确认任务重放失败，请稍后重试"},
@@ -590,10 +592,13 @@ def _start_card_resume(
                 resume=resume_value,
                 resume_thread_id=thread_id,
             )
-        except Exception:  # F5/G6（M-R3-7）：恢复失败不再只记日志——广播终态
+        except Exception as exc:  # F5/G6（M-R3-7）：恢复失败不再只记日志——广播终态
             # 事件（recovery_failed，卡已先行清空，与 expired/voided 同族终态，
             # 供前端/审计确认无悬挂续跑）；广播失败不影响主日志留痕。
-            logger.exception("%s恢复回合失败 session=%s", log_label, session_id)
+            log_exception_safely(
+                logger, logging.ERROR, "%s恢复回合失败 session=%s",
+                log_label, session_id, exc=exc,
+            )
             try:
                 approval_id = str(resume_value.get("id") or "")
                 db_session = SessionLocal()
@@ -658,8 +663,10 @@ async def _approval_resume_probe(thread_id: str) -> bool:
     """
     try:
         return await _AGENT.ahas_pending_interrupt(thread_id)
-    except Exception:  # noqa: BLE001 —— 预检失败按不可恢复处理（fail-closed）
-        logger.exception("审批卡恢复预检异常 thread=%s", thread_id)
+    except Exception as exc:  # noqa: BLE001 —— 预检失败按不可恢复处理（fail-closed）
+        log_exception_safely(
+            logger, logging.ERROR, "审批卡恢复预检异常 thread=%s", thread_id, exc=exc,
+        )
         return False
 
 

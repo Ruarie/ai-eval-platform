@@ -59,8 +59,9 @@ def _result(
             "id": call_id,
             "call_seq": call_seq,
             "name": name,
+            # 持久事实只保留规范字段 content（对齐 loop_events 的 tool/result schema），
+            # 不再重复写入内容相同的 output；实时观察帧仍单独携带 output。
             "content": result.content,
-            "output": result.content,
             "status": result.status,
             "is_error": result.is_error,
             "synthetic": result.synthetic or result.status in {"not_started", "outcome_unknown"},
