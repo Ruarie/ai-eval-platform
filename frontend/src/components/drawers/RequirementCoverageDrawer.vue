@@ -112,6 +112,20 @@
               </div>
             </div>
 
+            <details v-if="staleRequirements.length" class="req-section">
+              <summary>{{ staleRequirements.length }} 条需求有待复核的关联</summary>
+              <p>以下旧关联不计入覆盖率或需求变更影响。请核对当前用例正文，再重新确认需要保留的关联。</p>
+              <ul>
+                <li v-for="item in staleRequirements" :key="item.id">
+                  {{ item.req_no }} · {{ item.title }}（{{ item.stale_case_ids?.length }} 条用例）
+                  <div class="small">{{ item.stale_case_names?.join('、') }}</div>
+                </li>
+              </ul>
+              <button type="button" class="btn btn-secondary btn-sm" :disabled="autoLoading || linking" @click="reviewStaleLinks">
+                核对旧关联
+              </button>
+            </details>
+
             <div class="req-actions">
               <button class="btn btn-secondary btn-sm" :disabled="binding" @click="reloadCoverage">重新计算</button>
               <button class="btn btn-secondary btn-sm" :disabled="autoLoading" @click="runAutoLink">
@@ -208,7 +222,7 @@
                   <span>新增 <b>{{ changeDiff.added_count }}</b></span>
                   <span>删除 <b>{{ changeDiff.removed_count }}</b></span>
                   <span>修改 <b>{{ changeDiff.changed_count }}</b></span>
-                  <span v-if="changeDiff.truncated" class="small tertiary">明细仅展示前 500 条</span>
+                  <span v-if="changeDiff.added_count > 20 || changeDiff.removed_count > 20 || changeDiff.changed_count > 20" class="small tertiary">每类最多展示前 20 条需求</span>
                 </div>
 
                 <div v-if="changeDiff?.added.length" class="req-change-group">
@@ -242,16 +256,18 @@
                 <div v-if="changeImpact" class="req-change-impact">
                   <div class="small">
                     受影响用例集 <b>{{ changeImpact.affected_set_count }}</b> 个 · 用例 <b>{{ changeImpact.affected_case_count }}</b> 条
-                    <span v-if="changeImpact.truncated" class="tertiary">（明细截断）</span>
+                    <span v-if="changeImpact.truncated" class="tertiary">（仅返回部分影响明细，需继续核对）</span>
                   </div>
-                  <div v-if="!changeImpact.affected_case_count" class="small tertiary">
-                    没有已关联用例受本次变更影响；新增需求仍需补充用例。
+                  <div class="small tertiary">
+                    <template v-if="!changeImpact.affected_case_count">未找到与修改或删除需求关联的用例。</template>
+                    未关联的需求仍需人工核对；新增需求需补充用例。
                   </div>
                   <div v-for="item in changeImpact.sets" :key="item.case_set_id" class="req-change-row">
                     <router-link :to="`/cases?set_id=${item.case_set_id}`" class="link">{{ item.name }}</router-link>
                     <span class="small tertiary">{{ item.status }} · {{ item.affected_cases }} 条受影响</span>
                   </div>
                   <div class="req-change-cases">
+                    <div v-if="changeImpact.cases.length > 50" class="small tertiary">仅展示前 50 条关联原因。</div>
                     <div v-for="item in changeImpact.cases.slice(0, 50)" :key="`${item.case_set_id}-${item.case_item_id}-${item.req_no}`" class="req-change-row">
                       <span class="mono small">{{ item.req_no }}</span>
                       <span>{{ item.case_name }}</span>
@@ -286,15 +302,15 @@
           </div>
 
           <div v-if="autoLinks.length" class="req-section req-candidates">
-            <div class="req-section-title">自动关联候选（{{ autoLinks.length }} 条，需人工确认）</div>
-            <p class="small tertiary">确认后会替换这些用例现有的需求关联；未列出的用例不受影响。</p>
+            <div class="req-section-title">{{ reviewingStale ? '复核旧关联' : '自动关联候选' }}（{{ autoLinks.length }} 条，需人工确认）</div>
+            <p class="small tertiary">{{ reviewingStale ? '只确认选中的旧关联，其他关联保持原状态。' : '确认后会替换这些用例现有的需求关联；未列出的用例不受影响。' }}</p>
             <label v-for="link in autoLinks" :key="`${link.case_item_id}-${link.requirement_id}`" class="req-candidate">
               <input v-model="selectedCandidates[`${link.case_item_id}-${link.requirement_id}`]" type="checkbox" />
               <span class="req-candidate-main">
                 <b>{{ link.case_name || link.case_item_id }}</b>
                 <span class="small tertiary">→ {{ link.req_no }} {{ link.req_title }}</span>
               </span>
-              <span class="small mono">{{ Math.round(link.confidence * 100) }}% · {{ link.reason }}</span>
+              <span class="small mono"><template v-if="link.confidence !== undefined">{{ Math.round(link.confidence * 100) }}% · </template>{{ link.reason }}</span>
             </label>
             <div class="req-actions">
               <button class="btn btn-primary btn-sm" :disabled="linking || !selectedCandidateCount" @click="applyAutoLinks">
@@ -350,6 +366,10 @@ const selectedId = ref('')
 const boundId = ref('')
 const detail = ref<RequirementBaselineDetail | null>(null)
 const coverage = ref<CaseCoverage | null>(null)
+const staleRequirements = computed(() => (coverage.value?.requirements || [])
+  .filter(item => item.stale_case_ids?.length))
+let candidateContext: { setId: string; baselineId: string; revision: number } | null = null
+const reviewingStale = ref(false)
 const loading = ref(false)
 const binding = ref(false)
 const confirming = ref(false)
@@ -358,7 +378,7 @@ const autoLoading = ref(false)
 const linking = ref(false)
 const error = ref('')
 const showCreate = ref(false)
-const autoLinks = ref<RequirementAutoLink[]>([])
+const autoLinks = ref<Array<Omit<RequirementAutoLink, 'confidence'> & { confidence?: number }>>([])
 const selectedCandidates = reactive<Record<string, boolean>>({})
 const selectedGapIds = ref<string[]>([])
 let readVersion = 0
@@ -408,6 +428,8 @@ function resetState(): void {
   coverage.value = null
   error.value = ''
   autoLinks.value = []
+  candidateContext = null
+  reviewingStale.value = false
   for (const key of Object.keys(selectedCandidates)) delete selectedCandidates[key]
 }
 
@@ -611,10 +633,20 @@ async function bindBaseline(): Promise<void> {
 }
 
 async function runAutoLink(): Promise<void> {
-  if (!selectedId.value || autoLoading.value) return
+  const revision = coverage.value?.case_revision
+  if (!selectedId.value || autoLoading.value || revision === undefined) return
+  const context = { setId: props.setId, baselineId: selectedId.value, revision }
+  const read = readVersion
+  const isCurrent = () => props.show && props.setId === context.setId
+    && selectedId.value === context.baselineId && readVersion === read
+  candidateContext = null
+  reviewingStale.value = false
+  autoLinks.value = []
   autoLoading.value = true
   try {
-    const result = await api.requirements.autoLink(props.setId, selectedId.value)
+    const result = await api.requirements.autoLink(context.setId, context.baselineId)
+    if (!isCurrent()) return
+    candidateContext = context
     autoLinks.value = result.links
     for (const key of Object.keys(selectedCandidates)) delete selectedCandidates[key]
     for (const link of result.links) {
@@ -622,16 +654,39 @@ async function runAutoLink(): Promise<void> {
     }
     if (!result.links.length) message.info('没有达到阈值的自动关联候选，可先人工补充需求编号')
   } catch (err) {
-    message.error(err instanceof Error ? err.message : '自动关联失败')
+    if (isCurrent()) message.error(err instanceof Error ? err.message : '自动关联失败')
   } finally {
     autoLoading.value = false
   }
+}
+
+/** 待复核来自真实旧关联，不预选、不提供虚构的匹配分。 */
+function reviewStaleLinks(): void {
+  const revision = coverage.value?.case_revision
+  if (revision === undefined || !selectedId.value) return
+  candidateContext = { setId: props.setId, baselineId: selectedId.value, revision }
+  reviewingStale.value = true
+  for (const key of Object.keys(selectedCandidates)) delete selectedCandidates[key]
+  autoLinks.value = staleRequirements.value.flatMap(item => (item.stale_case_ids || []).map((id, index) => ({
+    case_item_id: id,
+    case_name: item.stale_case_names?.[index],
+    requirement_id: item.id,
+    req_no: item.req_no,
+    req_title: item.title,
+    reason: '待复核的旧关联',
+  })))
 }
 
 async function applyAutoLinks(): Promise<void> {
   const { setId } = props
   const baselineId = selectedId.value
   if (!setId || !baselineId || linking.value) return
+  const snapshot = candidateContext
+  if (!snapshot || snapshot.setId !== setId || snapshot.baselineId !== baselineId
+      || snapshot.revision !== coverage.value?.case_revision) {
+    message.warning('用例已变更，请重新生成关联候选')
+    return
+  }
   const grouped = new Map<string, string[]>()
   for (const link of autoLinks.value) {
     const key = `${link.case_item_id}-${link.requirement_id}`
@@ -650,11 +705,16 @@ async function applyAutoLinks(): Promise<void> {
       setId,
       baselineId,
       [...grouped.entries()].map(([case_item_id, requirement_ids]) => ({ case_item_id, requirement_ids })),
+      snapshot.revision,
+      reviewingStale.value,
     )
-    autoLinks.value = []
-    await loadCoverage()
     emit('linked', baselineId, setId)
-    message.success('需求关联已保存')
+    if (candidateContext === snapshot && props.show && props.setId === setId && selectedId.value === baselineId) {
+      autoLinks.value = []
+      candidateContext = null
+      await loadCoverage()
+      message.success('需求关联已保存')
+    }
   } catch (err) {
     message.error(err instanceof Error ? err.message : '保存需求关联失败')
   } finally {

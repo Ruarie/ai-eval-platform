@@ -7,12 +7,66 @@ messages、responses）解耦；协议适配层复用 service_base_url 生成真
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.parse import urljoin, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
+
+from shared.model_urls import same_origin
 
 from .errors import AppError, ErrorCode
+
+# 模型目录只接受小型 JSON；限制单次响应体与墙钟总时长，避免慢速滴流或大包耗尽线程池。
+MAX_MODEL_LIST_BYTES = 5 * 1024 * 1024
+MODEL_LIST_TOTAL_TIMEOUT_S = 30.0
+
+
+class _ValidatedRedirectHandler(HTTPRedirectHandler):
+    """每次重定向都重新执行端点安全校验，禁止跳往内网/元数据地址或带凭据目标。"""
+
+    def __init__(self, validate_url: Callable[[str], None]) -> None:
+        """保存调用方提供的 URL 校验器（与初始端点同一套规则）。"""
+        super().__init__()
+        self._validate_url = validate_url
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        """先校验解析后的目标地址，再交给标准处理器发起下一跳。"""
+        target = urljoin(req.full_url, str(newurl))
+        parsed = urlsplit(target)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+        ):
+            raise AppError(ErrorCode.VALIDATION, "上游重定向地址不合法")
+        # 携带模型凭据的请求只允许同源跳转；跨源重定向不得转发 Authorization/x-api-key。
+        if not same_origin(req.full_url, target):
+            raise AppError(ErrorCode.VALIDATION, "禁止跨源重定向")
+        self._validate_url(target)
+        return super().redirect_request(req, fp, code, msg, headers, target)
+
+
+def _read_limited(response, deadline: float) -> bytes:
+    """按单次 read1 分块读取并同时执行大小与墙钟总时限。"""
+    reader = getattr(response, "read1", None)
+    if not callable(reader):
+        reader = response.read
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("模型目录探测总超时")
+        chunk = reader(64 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_MODEL_LIST_BYTES:
+            raise ValueError("模型目录响应过大")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def service_base_url(base_url: str) -> str:
@@ -87,11 +141,14 @@ def fetch_remote_models(
     api_key: str | None = None,
     anthropic_version: str | None = None,
     timeout_s: float = 15.0,
+    total_timeout_s: float = MODEL_LIST_TOTAL_TIMEOUT_S,
+    validate_url: Callable[[str], None] | None = None,
 ) -> list[dict]:
     """从目标服务端点动态获取可用模型列表（如 /v1/models）。
 
     统一返回结构：``[{"id": "模型标识", "name": "显示名称", "owned_by": "所属供应商/系统"}]``。
-    真实调用远程端点解析实际可用模型，不返回硬编码假数据。
+    真实调用远程端点解析实际可用模型，不返回硬编码假数据。传入 ``validate_url`` 时，
+    每跳重定向都会重新执行 SSRF 校验，并限制总耗时与响应大小。
     """
     base = service_base_url(base_url)
     raw_clean = base_url.strip().rstrip("/")
@@ -145,14 +202,27 @@ def fetch_remote_models(
 
     last_error: Exception | None = None
     data: dict | list | None = None
+    deadline = time.monotonic() + max(0.1, float(total_timeout_s))
+    # 有校验器时使用逐跳校验重定向的 opener；无校验器的直调保留可替换的 urlopen。
+    opener = build_opener(_ValidatedRedirectHandler(validate_url)) if validate_url is not None else None
     for url in urls_to_try:
+        if time.monotonic() >= deadline:
+            last_error = TimeoutError("模型目录探测总超时")
+            break
+        if validate_url is not None:
+            validate_url(url)
+        remaining = max(0.1, deadline - time.monotonic())
         try:
             req = Request(url, headers=headers, method="GET")
-            with urlopen(req, timeout=timeout_s) as response:
-                raw_bytes = response.read()
+            open_request = opener.open if opener is not None else urlopen
+            with open_request(req, timeout=min(timeout_s, remaining)) as response:
+                raw_bytes = _read_limited(response, deadline)
                 data = json.loads(raw_bytes.decode("utf-8", errors="replace"))
                 if isinstance(data, dict | list):
                     break
+        except AppError:
+            # URL/重定向安全校验失败必须直接拒绝，不能吞掉后伪装成上游错误。
+            raise
         except HTTPError as exc:
             last_error = exc
             if exc.code in (401, 403):
@@ -160,12 +230,16 @@ def fetch_remote_models(
             continue
         except TimeoutError as exc:
             last_error = exc
+            if time.monotonic() >= deadline:
+                break
             continue
         except URLError as exc:
             last_error = exc
             continue
         except Exception as exc:
             last_error = exc
+            if time.monotonic() >= deadline:
+                break
             continue
 
     models_list: list[dict] = []

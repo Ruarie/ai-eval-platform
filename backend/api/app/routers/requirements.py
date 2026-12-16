@@ -403,7 +403,7 @@ def bind_case_set_baseline(
     baseline_id = payload.baseline_id
     baseline = _get_baseline_or_404(db, baseline_id)
     _assert_confirmed(baseline)
-    case_set = _get_case_set_or_404(db, set_id)
+    case_set = _get_case_set_or_404(db, set_id, lock=True)
     if case_set.status == "cancelled":
         raise AppError(ErrorCode.VALIDATION, "用例集已废弃，不能绑定需求基线")
 
@@ -454,6 +454,11 @@ def _coverage_for(
     else:
         # 空基线没有分母，不查询关联；覆盖率会返回 0/0。
         links = []
+    case_names = {case.id: case.name for case in cases}
+    stale: dict[str, list[str]] = {}
+    for link in links:
+        if link.verified_current is not True and link.case_item_id in case_names:
+            stale.setdefault(link.requirement_id, []).append(link.case_item_id)
     coverage = build_coverage(
         [
             {
@@ -483,12 +488,17 @@ def _coverage_for(
                 "confidence": link.confidence,
             }
             for link in links
+            if link.verified_current is True
         ],
     )
+    for row in [*coverage["requirements"], *coverage["uncovered"]]:
+        row["stale_case_ids"] = sorted(stale.get(row["id"], []))
+        row["stale_case_names"] = [case_names[case_id] for case_id in row["stale_case_ids"]]
     return CaseCoverageOut(
         baseline_id=baseline.id,
         baseline_name=baseline.name,
         baseline_version=baseline.revision,
+        case_revision=case_set.revision,
         **coverage,
     )
 
@@ -576,7 +586,7 @@ def link_case_requirements(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """按用例替换关联；空数组表示解除该用例在当前基线下的全部关联。"""
+    """按用例替换关联，或只复核已存在的目标关系。"""
     baseline = _get_baseline_or_404(db, payload.baseline_id)
     _assert_confirmed(baseline)
     # 按用例替换是读-删-写复合操作：锁住用例集行，避免两个并发替换把结果合并。
@@ -584,6 +594,8 @@ def link_case_requirements(
     _assert_bound(case_set, baseline.id)
     if case_set.status == "cancelled":
         raise AppError(ErrorCode.VALIDATION, "用例集已废弃，不能调整需求关联")
+    if case_set.revision != payload.expected_revision:
+        raise AppError(ErrorCode.CONCURRENCY, "用例正文已变更，请重新查看候选后保存关联")
     if len(payload.links) > MAX_LINK_CASES:
         raise AppError(ErrorCode.VALIDATION, f"单次最多关联 {MAX_LINK_CASES} 条用例")
 
@@ -607,21 +619,42 @@ def link_case_requirements(
         if unknown:
             raise AppError(ErrorCode.VALIDATION, "关联需求不属于当前基线")
 
-    for link in payload.links:
-        db.query(CaseRequirementLink).filter(
+    if payload.reverify_only:
+        case_ids = {link.case_item_id for link in payload.links}
+        existing = db.query(CaseRequirementLink).filter(
             CaseRequirementLink.case_set_id == set_id,
-            CaseRequirementLink.case_item_id == link.case_item_id,
-        ).delete(synchronize_session=False)
-        for requirement_id in dict.fromkeys(link.requirement_ids):
-            db.add(
-                CaseRequirementLink(
-                    case_set_id=set_id,
-                    case_item_id=link.case_item_id,
-                    requirement_id=requirement_id,
-                    source="manual",
-                    confidence=1.0,
+            CaseRequirementLink.case_item_id.in_(case_ids),
+        ).all()
+        by_pair = {(row.case_item_id, row.requirement_id): row for row in existing}
+        pairs = {(link.case_item_id, req_id) for link in payload.links for req_id in link.requirement_ids}
+        if not pairs or pairs - by_pair.keys():
+            raise AppError(ErrorCode.CONCURRENCY, "原有需求关联已变化，请重新读取后复核")
+        for pair in pairs:
+            row = by_pair[pair]
+            row.verified_current = True
+            row.source = "manual"
+            row.confidence = 1.0
+    else:
+        case_ids = [link.case_item_id for link in payload.links]
+        # 一次删除全部目标用例的旧关联再统一插入，避免同事务内 autoflush=False
+        # 导致前一条待插入记录未被后一条 DELETE 清理。
+        if case_ids:
+            db.query(CaseRequirementLink).filter(
+                CaseRequirementLink.case_set_id == set_id,
+                CaseRequirementLink.case_item_id.in_(case_ids),
+            ).delete(synchronize_session=False)
+        for link in payload.links:
+            for requirement_id in dict.fromkeys(link.requirement_ids):
+                db.add(
+                    CaseRequirementLink(
+                        case_set_id=set_id,
+                        case_item_id=link.case_item_id,
+                        requirement_id=requirement_id,
+                        source="manual",
+                        confidence=1.0,
+                        verified_current=True,
+                    )
                 )
-            )
 
     db.add(
         AuditLog(
@@ -634,6 +667,7 @@ def link_case_requirements(
                 "baseline_revision": baseline.revision,
                 "case_count": len(payload.links),
                 "link_count": sum(len(link.requirement_ids) for link in payload.links),
+                "reverify_only": payload.reverify_only,
             },
             ip=client_ip(request),
         )

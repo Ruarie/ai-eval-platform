@@ -521,7 +521,7 @@ def test_always_grant_is_scoped_and_controller_cleanup():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("receipt", ["success", "unknown", "missing_evidence", "wrong_fingerprint", "tombstone"])
+@pytest.mark.parametrize("receipt", ["success", "unknown", "missing_evidence", "wrong_fingerprint", "tombstone", "busy_not_started"])
 async def test_runner_receipt_evidence_controls_result(tmp_path, receipt):
     """停止证据、代次、指纹全部对齐才允许给 Store 可释放终态。"""
     from app.harness.execution.loop_runner import RunnerResult
@@ -540,12 +540,78 @@ async def test_runner_receipt_evidence_controls_result(tmp_path, receipt):
             values.update(request_fingerprint="wrong")
         elif receipt == "tombstone":
             values.update(status="not_started", execution_started=False, termination_evidence="not_started", request_fingerprint=None)
+        elif receipt == "busy_not_started":
+            # Runner 已登记原请求但因 BUSY/启动失败未执行；收据仍带原请求摘要。
+            values.update(status="not_started", execution_started=False, termination_evidence="not_started")
         return RunnerResult(**values)
 
     bridge = bridge_for(tmp_path, names=("bash",), runner=runner, runner_instance_id="instance-1")
     _, log = await run(ToolScheduler(settings(), bridge.tools), [call("bash", command="echo controlled")])
-    expected = {"success": "succeeded", "tombstone": "not_started"}.get(receipt, "outcome_unknown")
+    expected = {"success": "succeeded", "tombstone": "not_started", "busy_not_started": "not_started"}.get(receipt, "outcome_unknown")
     assert results(log)[0]["status"] == expected
+
+
+@pytest.mark.asyncio
+async def test_non_bash_tool_timeout_records_failed_instead_of_invalid_status(tmp_path):
+    """同步或 MCP 回调超时须落合法六态 failed，不能构造非法 timeout 状态中断回合。"""
+    from app.harness.execution.registry import ToolDef, ToolRegistry
+
+    def slow_handler(_args, _root):
+        """阻塞超过工具超时，模拟卡死的同步短工具。"""
+        import time as time_module
+
+        time_module.sleep(0.08)
+        return "late"
+
+    async def slow_mcp(_definition, _args, _context, _identity):
+        """MCP 回调阻塞超过工具超时。"""
+        await asyncio.sleep(0.08)
+        return ToolExecutionResult("late", "succeeded")
+
+    registry = ToolRegistry()
+    definition = ToolDef(
+        name="slow_tool", description="慢工具", parameters_schema={"type": "object", "properties": {}},
+        permission="test.slow", timeout_s=0.01, handler=slow_handler, output_schema={},
+        transport="native", server_id="platform.test", execution_mode="short",
+    )
+    registry.register(definition)
+    mcp_definition = replace(definition, name="slow_mcp", transport="mcp")
+    registry.register(mcp_definition)
+
+    sync_bridge = bridge_for(tmp_path, registry=registry, names=("slow_tool",))
+    _, sync_log = await run(ToolScheduler(settings(), sync_bridge.tools), [call("slow_tool", "c-sync")])
+    assert results(sync_log)[0]["status"] == "failed"
+    assert results(sync_log)[0]["error_code"] == "tool_timeout"
+
+    mcp_bridge = bridge_for(tmp_path, registry=registry, names=("slow_mcp",), mcp=slow_mcp)
+    _, mcp_log = await run(ToolScheduler(settings(), mcp_bridge.tools), [call("slow_mcp", "c-mcp")])
+    assert results(mcp_log)[0]["status"] == "failed"
+    assert results(mcp_log)[0]["error_code"] == "tool_timeout"
+
+
+@pytest.mark.asyncio
+async def test_ask_user_question_waits_for_user_instead_of_tool_timeout(tmp_path):
+    """澄清/确认类交互回调按审批时限等待，不能被通用 2s/10s 工具超时提前取消。"""
+    registry = build_default_registry()
+    definition = replace(registry.get("ask_user_question"), timeout_s=0.01)
+    custom = ToolRegistry()
+    custom.register(definition)
+    answered = []
+
+    async def interaction(_definition, args, _context, _identity):
+        """模拟等待用户作答后再返回澄清结果。"""
+        await asyncio.sleep(0.05)
+        answered.append(args["questions"][0]["id"])
+        return ToolExecutionResult('{"answers":[{"id":"q1","custom":"是"}]}', "succeeded")
+
+    bridge = bridge_for(tmp_path, registry=custom, names=("ask_user_question",), interaction=interaction)
+    _, log = await run(ToolScheduler(settings(), bridge.tools), [call(
+        "ask_user_question", "c-ask", questions=[{"id": "q1", "question": "继续吗？"}],
+    )])
+    result = results(log)[0]
+    assert answered == ["q1"]
+    assert result["status"] == "succeeded"
+    assert result["is_error"] is False
 
 
 @pytest.mark.asyncio

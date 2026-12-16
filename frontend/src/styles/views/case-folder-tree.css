@@ -1,0 +1,259 @@
+/* ─── 用例集目录树侧边栏（从 cases.css 拆出，随 CaseFolderTree.vue 一起 scoped） ─── */
+
+.nordic-sidebar {
+  border-right: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  position: relative;
+  user-select: none;
+}
+
+/* 侧边栏操作按钮：与 cases.css 工作台按钮保持同一套 scoped 定义，保证拆分前后外观一致 */
+.btn-xs {
+  min-height: 24px;
+  padding: 2px 7px;
+  font-size: var(--font-size-sm);
+  border-radius: 4px;
+}
+.btn-ghost-subtle {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+}
+.btn-ghost-subtle:hover {
+  background: var(--row-hover);
+  color: var(--text-primary);
+}
+
+.sidebar-header {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.sidebar-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.sidebar-title {
+  display: flex;
+  align-items: center;
+  flex: 1 1 100%;
+  gap: 6px;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: var(--font-size-md);
+  color: var(--text-primary);
+}
+.title-icon {
+  color: var(--c-cases);
+}
+.sidebar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.search-icon {
+  position: absolute;
+  left: 9px;
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+.search-input {
+  width: 100%;
+  height: 30px;
+  padding-left: 28px;
+  padding-right: 24px;
+  font-size: var(--font-size-base);
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-main);
+  color: var(--text-primary);
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+.search-input:focus {
+  border-color: var(--accent-ai);
+  box-shadow: var(--focus-ring);
+}
+.clear-search-btn {
+  position: absolute;
+  right: 7px;
+  background: none;
+  border: none;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  padding: 2px;
+}
+.clear-search-btn:hover {
+  color: var(--text-primary);
+}
+
+.tree-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tree-node {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: var(--font-size-md);
+  cursor: pointer;
+  color: var(--text-secondary);
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.tree-node:hover {
+  background: var(--row-hover);
+  color: var(--text-primary);
+}
+.tree-node.active {
+  background: var(--t-cases);
+  color: var(--c-cases);
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.folder-node {
+  font-weight: 600;
+  color: var(--text-primary);
+  font-size: var(--font-size-md);
+}
+.folder-children {
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chevron-icon {
+  display: grid;
+  place-items: center;
+  color: var(--text-tertiary);
+  transition: transform 0.15s ease;
+}
+.chevron-icon.rotated {
+  transform: rotate(90deg);
+}
+
+.folder-icon {
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+.file-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.file-icon.case-set { color: var(--c-cases); }
+
+.node-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.version-badge {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--bg-elevated);
+  color: var(--text-tertiary);
+  border: 1px solid var(--border-subtle);
+}
+.tree-node.active .version-badge {
+  /* 浅色态半透明白底在深色下会变成浅底 + 亮色字（对比度 1.1:1），改为跟随底色 */
+  background: color-mix(in srgb, var(--bg-main) 60%, transparent);
+  color: var(--c-cases);
+}
+.badge-confirmed { background: var(--t-cases); color: var(--c-cases); }
+.badge-cancelled { background: var(--bg-elevated); color: var(--text-secondary); }
+.badge-draft { background: var(--t-profiles); color: var(--c-profiles); }
+
+.pending-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-warning);
+}
+.node-badge {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--text-tertiary);
+}
+
+.tree-empty {
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
+}
+
+.sidebar-resizer {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+}
+.resizer-bar {
+  width: 2px;
+  height: 24px;
+  border-radius: 1px;
+  background: transparent;
+}
+.sidebar-resizer:hover .resizer-bar,
+.sidebar-resizer.active .resizer-bar {
+  background: var(--accent-ai);
+}
+
+/* 目录树滚动区沿用工作台的细滚动条；scoped 后需在本组件内再声明一次 */
+.custom-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.custom-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.14);
+  border-radius: 3px;
+}
+.custom-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.24);
+}
+
+@media (max-width: 900px) {
+  .nordic-sidebar {
+    max-height: 240px;
+    border-right: 0;
+    border-bottom: 1px solid #E7E7E2;
+  }
+  .sidebar-resizer {
+    display: none;
+  }
+}
+.directory-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 14px; color: var(--text-secondary); }
+.directory-error, .directory-current { padding: 0 14px 8px; color: var(--text-secondary); overflow-wrap: anywhere; }

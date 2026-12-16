@@ -619,11 +619,6 @@ async function handleSave() {
   flex-direction: column;
   gap: 12px;
 }
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 .field-label {
   display: flex;
   align-items: center;

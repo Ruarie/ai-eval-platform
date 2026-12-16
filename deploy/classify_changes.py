@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Iterable
+from pathlib import PurePosixPath
 
 # 改了这些路径就当成「配置面」，四个作业全开。
 CONFIG_PATTERNS = (
@@ -39,7 +40,16 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
             result["backend"] = True
         elif path.startswith("frontend/"):
             result["frontend"] = True
-        elif path.startswith("deploy/") or path.startswith("docker-compose") or "Dockerfile" in path:
+        # Dockerfile/.dockerignore 判断独立于区域分支：frontend/Dockerfile 等
+        # 仍需触发 deploy-scripts 契约检查，同时保留对应区域测试。
+        name = PurePosixPath(path).name
+        if (
+            path.startswith("deploy/")
+            or path.startswith("docker-compose")
+            or name.startswith("Dockerfile")
+            or name.endswith("Dockerfile")
+            or name == ".dockerignore"
+        ):
             result["deploy"] = True
     return result
 

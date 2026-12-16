@@ -200,7 +200,7 @@ for _attempt in $(seq 1 30); do
 done
 if [ "$HEALTH_OK" != "1" ]; then
     _log "错误：部署后 150 秒内健康检查未通过（API=$API_HEALTH_URL Web=$WEB_HEALTH_URL），请排查 docker compose logs"
-    _notify "【ai-eval 备用部署】${REMOTE_SHA:0:8} 部署后健康检查失败！回滚命令：cd $APP_DIR && git reset --hard $PREV_SHA && bash deploy/deploy.sh"
+    _notify "【ai-eval 备用部署】${REMOTE_SHA:0:8} 部署后健康检查失败！回滚前先 echo actions > $APP_DIR/.deploy-mode 停止备用巡检，再执行 cd $APP_DIR && git reset --hard $PREV_SHA && DEPLOY_COMMIT=\$(git rev-parse HEAD) DEPLOY_SCRIPT_RELOADED=1 bash deploy/deploy.sh，并用 git revert 恢复主干"
     exit 1
 fi
 

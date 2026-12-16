@@ -24,6 +24,8 @@ from fastapi import Request as FastApiRequest
 from pydantic import ValidationError
 from shared.case_compare_workbench import prepare_source, source_digest, validate_evidence
 from shared.case_preview import PreviewError, generate_candidates, run_compare
+from shared.case_review import CASE_DIFF_FIELDS, serialize_case
+from shared.case_review_terminal import close_pending_reviews
 from shared.case_task_progress import public_generation_scope
 from shared.casegen import (
     MAX_COUNT,
@@ -38,7 +40,7 @@ from shared.casegen import (
     validate_strategy_weights,
 )
 from shared.document_text import MAX_DOCUMENT_BYTES, DocumentTextError, extract_document_text
-from sqlalchemy import func
+from sqlalchemy import String, and_, cast, func, or_
 from sqlalchemy.orm import Session
 
 from ..case_asset_service import materialize_case_set
@@ -48,7 +50,15 @@ from ..case_excel import (
     parse_cases_xlsx,
     xlsx_media_type,
 )
-from ..case_review_service import create_version
+from ..case_review_service import (
+    create_version,
+    current_human_approval,
+    generation_origin,
+    invalidate_review_for_edit,
+    latest_review_request,
+    outstanding_requests,
+    restore_origin,
+)
 from ..case_task_progress import record_case_outcome
 from ..db import get_db
 from ..deps import get_current_user
@@ -61,13 +71,17 @@ from ..llm_client import (
 )
 from ..models import (
     AuditLog,
+    CaseAdoptionReceipt,
     CaseAiJob,
     CaseFolder,
     CaseItem,
+    CaseRequirementLink,
     CaseReviewRequest,
     CaseReviewRun,
     CaseSet,
     ProtocolProfile,
+    RequirementBaseline,
+    RequirementItem,
     Task,
     User,
     utcnow,
@@ -94,6 +108,7 @@ from ..schemas import (
     FolderIn,
     FolderOut,
 )
+from ..services.adoption_intents import reserve_intent
 from ..services.case_io import (  # noqa: F401  对外重导出（路由与测试沿用旧名）
     _RESERVED_EXTRA_KEYS,
 )
@@ -201,9 +216,7 @@ def _lock_editable_case_set(db: Session, set_id: str) -> tuple[CaseSet, Task | N
 
 def _generation_source(db: Session, case_set: CaseSet, user_id: str) -> tuple[str, bool]:
     """复用任务的文本/文件来源并保留截断信号，已知来源不可读时不得伪装无需求。"""
-    if not case_set.task_id:
-        return "", False
-    task = db.query(Task).filter(Task.id == case_set.task_id).first()
+    task, restored = generation_origin(db, case_set)
     config = (task.config or {}) if task else {}
     source = config.get("case_source") or {}
     text = str(source.get("text") or "").strip()
@@ -216,6 +229,8 @@ def _generation_source(db: Session, case_set: CaseSet, user_id: str) -> tuple[st
         owner_id = str(getattr(task, "created_by", "") or user_id)
         text = _read_stored_file_text(db, file_id, owner_id)
     if not text:
+        if restored and task is not None:
+            raise AppError(ErrorCode.VALIDATION, "原生成任务缺少可核验需求，不能以无来源稿件入库")
         return "", False
     return clip_source(text)
 
@@ -314,6 +329,22 @@ def _upsert_case(
     return case
 
 
+def _coverage_content(case: CaseItem) -> str:
+    """沿用业务快照口径，不把排序和运行状态当作需求证据变更。"""
+    snapshot = serialize_case(case)
+    return json.dumps([snapshot[key] for key in CASE_DIFF_FIELDS], sort_keys=True, ensure_ascii=False)
+
+
+def _invalidate_case_links(db: Session, set_id: str, changed_ids: set[str]) -> None:
+    """同一用例集事务内使旧证据失效，保留关联供人工重新核对。"""
+    if changed_ids:
+        db.query(CaseRequirementLink).filter(
+            CaseRequirementLink.case_set_id == set_id,
+            CaseRequirementLink.case_item_id.in_(changed_ids),
+            CaseRequirementLink.verified_current.is_(True),
+        ).update({CaseRequirementLink.verified_current: False}, synchronize_session="fetch")
+
+
 def _merge_column_schema(case_set: CaseSet, extra_keys: list[str]) -> None:
     """把用例中未登记的扩展列并入 column_schema，已有 key 不覆盖。"""
     schema = [col for col in (case_set.column_schema or []) if isinstance(col, dict)]
@@ -362,6 +393,16 @@ def _generation_strategy(task: Task | None) -> tuple[dict[str, int] | None, int 
     return weights, target
 
 
+def _review_checks(db: Session, case_set: CaseSet) -> list[dict]:
+    """旧恢复稿若没有自己的任何评审记录，不能展示原集合复制来的评分。"""
+    reviews = [check for check in (case_set.checks or [])
+               if isinstance(check, dict) and check.get("kind") == "ai_review"]
+    if reviews and restore_origin(db, case_set.id) is not None:
+        if not db.query(CaseReviewRun.id).filter_by(case_set_id=case_set.id).first():
+            return []
+    return reviews
+
+
 def _refresh_case_checks(
     db: Session, case_set: CaseSet, items: list[dict], user_id: str = "",
 ) -> list[dict]:
@@ -370,14 +411,12 @@ def _refresh_case_checks(
     生成任务的需求原文要传回自检。否则保存一次后，臆造节点和分支缺口会从确认页消失。
     入库门禁仍只看 error，这里多算的 warning 不改变能否确认。
     """
-    task = db.query(Task).filter(Task.id == case_set.task_id).first() if case_set.task_id else None
+    task, _restored = generation_origin(db, case_set)
     weights, target = _generation_strategy(task)
     source_text = _generation_source_text(db, case_set, user_id) if user_id else ""
     checks = (selfcheck(items, weights=weights, target_count=target, source_text=source_text)
               if weights is not None else _selfcheck_items(items))
-    reviews = [check for check in (case_set.checks or [])
-               if isinstance(check, dict) and check.get("kind") == "ai_review"]
-    return [*checks, *reviews]
+    return [*checks, *_review_checks(db, case_set)]
 
 
 def _require_case_quality(db: Session, case_set: CaseSet, task: Task | None) -> list[CaseItem]:
@@ -402,12 +441,13 @@ def _require_case_quality(db: Session, case_set: CaseSet, task: Task | None) -> 
         if errors:
             shown = "；".join(errors[:8])
             raise AppError(ErrorCode.VALIDATION, shown, fields={"checks": shown})
-    reviews = [check for check in (case_set.checks or [])
-               if isinstance(check, dict) and check.get("kind") == "ai_review"]
+    reviews = _review_checks(db, case_set)
     has_history = db.query(CaseReviewRun.id).filter(CaseReviewRun.case_set_id == case_set.id).first() is not None
     if reviews or has_history:
         current = reviews[-1] if reviews else {}
-        if type(current.get("revision")) is not int or current["revision"] != case_set.revision:
+        if (current.get("case_set_id", case_set.id) != case_set.id
+                or type(current.get("revision")) is not int
+                or current["revision"] != case_set.revision):
             raise AppError(ErrorCode.VALIDATION, "AI 评审已过期，请对当前用例重新评审后入库",
                            fields={"ai_review": "请重新评审当前修订"})
         score = current.get("score")
@@ -451,7 +491,7 @@ def list_case_sets(
         query = query.filter(*filters)
     # 只对主键做聚合，避免 count 包一层「全列子查询」。
     total = db.query(func.count(CaseSet.id)).filter(*filters).scalar() or 0
-    query = query.order_by(CaseSet.created_at.desc())
+    query = query.order_by(CaseSet.created_at.desc(), CaseSet.id.desc())
     if page is not None and page_size is not None:
         rows = query.offset((page - 1) * page_size).limit(page_size).all()
     else:
@@ -533,6 +573,33 @@ def _enqueue_case_ai(db: Session, user: User, kind: str, payload: dict[str, Any]
     return {"job_id": job.id, "status": job.status}
 
 
+def _active_ai_review(db: Session, case_set_id: str, revision: int) -> CaseAiJob | None:
+    """查询同修订有效在途作业；调用方需先锁用例集以串行化入队和确认。"""
+    return (
+        db.query(CaseAiJob)
+        .filter(
+            CaseAiJob.kind == "review",
+            CaseAiJob.payload["case_set_id"].as_string() == case_set_id,
+            cast(CaseAiJob.payload["revision"].as_string(), String) == str(revision),
+            or_(CaseAiJob.status == "queued", and_(CaseAiJob.status == "running",
+                                                   CaseAiJob.claim_expires_at > utcnow())),
+        )
+        .order_by(CaseAiJob.created_at, CaseAiJob.id)
+        .first()
+    )
+
+
+def _enqueue_ai_review(db: Session, user: User, payload: dict[str, Any]) -> dict[str, str]:
+    """复用本人在途任务；跨成员仅说明进行中，不暴露个人作业身份。"""
+    active = _active_ai_review(db, payload["case_set_id"], payload["revision"])
+    if active:
+        result = ({"job_id": active.id, "status": active.status}
+                  if active.user_id == user.id else {"status": "in_progress"})
+        db.commit()
+        return result
+    return _enqueue_case_ai(db, user, "review", payload)
+
+
 def execute_generate_cases(
     body: CaseAiGenerateIn,
     db: Session,
@@ -584,6 +651,29 @@ def ai_generate_cases(
     })
 
 
+def _public_review_diagnostics(result: Any) -> dict[str, Any] | None:
+    """只展示评审实测耗时与用量，历史异常字段和未知数值不能透传。"""
+    diagnostics = result.get("diagnostics") if isinstance(result, dict) else None
+    if not isinstance(diagnostics, dict):
+        return None
+
+    def number(value: Any) -> int | None:
+        return value if type(value) is int and value >= 0 else None
+
+    def usage(value: Any) -> dict[str, int | None] | None:
+        if not isinstance(value, dict):
+            return None
+        return {key: number(value.get(key)) for key in ("prompt_tokens", "completion_tokens", "total_tokens")}
+
+    raw_attempts = diagnostics.get("attempts")
+    attempts = [
+        {"elapsed_ms": number(item.get("elapsed_ms")), "usage": usage(item.get("usage"))}
+        for item in raw_attempts[:2] if isinstance(item, dict)
+    ] if isinstance(raw_attempts, list) else []
+    return {"elapsed_ms": number(diagnostics.get("elapsed_ms")), "attempts": attempts,
+            "total_usage": usage(diagnostics.get("total_usage"))}
+
+
 @router.get("/ai-jobs/{job_id}")
 def get_case_ai_job(
     job_id: str,
@@ -600,6 +690,10 @@ def get_case_ai_job(
         body["result"] = job.result or {}
     if job.status == "failed":
         body["error"] = public_error(job.error_code, job.error_message or "AI 任务失败")
+        if job.kind == "review":
+            diagnostics = _public_review_diagnostics(job.result)
+            if diagnostics is not None:
+                body["diagnostics"] = diagnostics
     return body
 
 
@@ -620,12 +714,18 @@ def retry_case_ai_job(
         raise AppError(ErrorCode.VALIDATION, "原作业缺少需求快照，请重新发起")
     if job.kind == "review":
         try:
-            body = CaseAiReviewIn(source_text=payload.get("source_text"))
+            baseline_id = payload.get("source_baseline_id")
+            if baseline_id:
+                body = CaseAiReviewIn(source_baseline_id=baseline_id)
+            elif payload.get("source_kind") == "generation":
+                body = CaseAiReviewIn()
+            else:
+                body = CaseAiReviewIn(source_text=payload.get("source_text"))
         except ValidationError as exc:
             raise AppError(ErrorCode.VALIDATION, "原评审来源无效，请重新发起") from exc
         prepared = _prepare_review_payload(str(payload.get("case_set_id") or ""), body, db, user)
         prepared["source_truncated"] = prepared["source_truncated"] or bool(payload.get("source_truncated"))
-        return _enqueue_case_ai(db, user, "review", prepared)
+        return _enqueue_ai_review(db, user, prepared)
     if job.kind not in {"generate", "compare"}:
         raise AppError(ErrorCode.VALIDATION, "作业类型不支持重试")
     if "max_count" not in payload or "strategy_weights" not in payload:
@@ -781,6 +881,18 @@ def check_case_coverage(
     return {**coverage, "source_truncated": source_truncated, "case_count": len(cases)}
 
 
+@router.get("/adoption-intents/{intent_id}")
+def get_adoption_intent(intent_id: str, db: Session = Depends(get_db),
+                        user: User = Depends(get_current_user)):
+    """仅核对本人已提交的采纳入口；未找到不代表另一个请求已经结束。"""
+    receipt = (db.query(CaseAdoptionReceipt)
+               .filter_by(user_id=user.id, intent_id=intent_id).first())
+    if not receipt or not receipt.result_set_id or receipt.result is None:
+        raise AppError(ErrorCode.NOT_FOUND, "没有找到已提交的保存回执")
+    _get_case_set_or_404(db, receipt.result_set_id)
+    return {"operation": receipt.operation, "case_set_id": receipt.result_set_id}
+
+
 @router.post("/from-candidates", response_model=CaseSetDetailOut, status_code=201)
 def create_case_set_from_candidates(
     body: CaseSetFromCandidatesIn,
@@ -793,6 +905,10 @@ def create_case_set_from_candidates(
     if not name:
         raise AppError(ErrorCode.VALIDATION, "用例集名称不能为空")
     try:
+        receipt, replay = reserve_intent(db, user.id, body.save_intent_id, "create", None, body)
+        if replay:
+            _get_case_set_or_404(db, receipt.result_set_id)
+            return CaseSetDetailOut.model_validate(receipt.result)
         source_job = lock_adoption_job(db, body.source_job_id, user.id)
         if body.folder_id:
             assert_folder_exists(db, CaseFolder, body.folder_id)
@@ -815,13 +931,17 @@ def create_case_set_from_candidates(
             detail={"name": case_set.name, "source": "ai_candidates", "case_count": len(items)},
             ip=client_ip(request),
         ))
+        db.flush()
+        db.refresh(case_set)
+        detail = CaseSetDetailOut.model_validate(case_set)
+        detail.cases = items
+        if receipt is not None:
+            receipt.result_set_id = case_set.id
+            receipt.result = detail.model_dump(mode="json")
         db.commit()
     except Exception:
         db.rollback()
         raise
-    db.refresh(case_set)
-    detail = CaseSetDetailOut.model_validate(case_set)
-    detail.cases = items
     return detail
 
 
@@ -945,7 +1065,9 @@ def delete_case_set(
             task.finished_at = utcnow()
             cancelled_task_id = task.id
             record_case_outcome(db, task, "cancelled")
+    if case_set.status == "generated":
         case_set.status = "cancelled"
+    close_pending_reviews(db, case_set, actor_id=user.id, reason="用例集已删除，评审请求关闭")
     db.add(
         AuditLog(
             user_id=user.id,
@@ -974,6 +1096,9 @@ def get_case_set(
     """读取用例集详情，含全部用例行（固定字段 + 扩展列平铺）。"""
     case_set = _get_case_set_or_404(db, set_id)
     detail = CaseSetDetailOut.model_validate(case_set)
+    detail.checks = [
+        check for check in (detail.checks or []) if check.get("kind") != "ai_review"
+    ] + _review_checks(db, case_set)
     detail.cases = [_case_to_item(case) for case in _list_cases(db, case_set)]
     detail.agent_generation_scope = _agent_generation_scope(db, case_set)
     return detail
@@ -1003,6 +1128,7 @@ def update_case_set(
     if "column_schema" in values:
         case_set.column_schema = values.pop("column_schema")
         case_set.revision += 1
+        invalidate_review_for_edit(db, case_set, user.id)
     for field, value in values.items():
         setattr(case_set, field, value)
     # 用例集元信息变更写审计（与 dataset_update / folder_update 口径一致）
@@ -1029,6 +1155,10 @@ def save_cases(
     user: User = Depends(get_current_user),
 ):
     """按用例 id 批量 upsert 用例行与扩展列；id 缺省时服务端生成，保存后重算 generated_count。"""
+    receipt, replay = reserve_intent(db, user.id, body.save_intent_id, "append", set_id, body)
+    if replay:
+        _get_case_set_or_404(db, receipt.result_set_id)
+        return receipt.result
     case_set, _task = _lock_editable_case_set(db, set_id)
     if case_set.revision != body.expected_revision:
         raise AppError(ErrorCode.CONCURRENCY, "用例已由其他操作更新，请刷新后再保存")
@@ -1050,20 +1180,50 @@ def save_cases(
         case.id
         for case in db.query(CaseItem).filter(CaseItem.id.in_(missing_ids)).all()
     } if missing_ids else set()
+    changed_ids: set[str] = set()
     for index, case_in in enumerate(body.cases):
         target = existing.get(case_in.id) if case_in.id else None
         if case_in.id and target is None and case_in.id in clashes:
             raise AppError(ErrorCode.VALIDATION, f"用例 {case_in.id} 不属于该用例集")
-        _upsert_case(db, case_set, case_in, target, index)
+        previous = _coverage_content(target) if target is not None else None
+        saved = _upsert_case(db, case_set, case_in, target, index)
+        if previous is not None and previous != _coverage_content(saved):
+            changed_ids.add(saved.id)
+    _invalidate_case_links(db, set_id, changed_ids)
     db.flush()
     _refresh_generated_count(db, case_set)
     cases = _list_cases(db, case_set)
     case_set.checks = _refresh_case_checks(db, case_set, [_case_to_item(case) for case in cases], user.id)
     case_set.revision += 1
+    invalidate_review_for_edit(db, case_set, user.id)
     record_adoption(source_job, case_set.id)
+    result = {"items": [_case_to_item(case) for case in cases], "total": len(cases),
+              "checks": case_set.checks, "revision": case_set.revision}
+    if receipt is not None:
+        receipt.result_set_id = case_set.id
+        receipt.result = result
     db.commit()
-    return {"items": [_case_to_item(case) for case in cases], "total": len(cases),
-            "checks": case_set.checks, "revision": case_set.revision}
+    return result
+
+
+def _baseline_review_source(db: Session, baseline_id: str) -> tuple[str, bool]:
+    """已确认基线与需求详情接口同权，只将人工校对后的条目送入评审。"""
+    baseline = db.get(RequirementBaseline, baseline_id)
+    if baseline is None:
+        raise AppError(ErrorCode.NOT_FOUND, "需求基线不存在")
+    if baseline.status != "confirmed":
+        raise AppError(ErrorCode.VALIDATION, "只能选择已确认的需求基线")
+    items = db.query(RequirementItem).filter_by(baseline_id=baseline_id).order_by(
+        RequirementItem.sort_order, RequirementItem.id,
+    )
+    source = ""
+    for item in items.yield_per(100):
+        source += f"{item.req_no} {item.priority} {item.title}\n{item.description}\n"
+        if len(source) > _SOURCE_DOC_MAX_CHARS:
+            break
+    if not source.strip():
+        raise AppError(ErrorCode.VALIDATION, "该基线没有已确认的需求条目")
+    return clip_source(source)
 
 
 def _prepare_review_payload(
@@ -1073,7 +1233,7 @@ def _prepare_review_payload(
     user: User,
 ) -> dict[str, Any]:
     """首次评审与记录重试共用存在性、来源、非空和当前修订校验。"""
-    case_set = _get_case_set_or_404(db, set_id, lock=True)
+    case_set, _task = _lock_editable_case_set(db, set_id)
     case_count = db.query(CaseItem.id).filter(CaseItem.case_set_id == set_id).count()
     if not case_count:
         raise AppError(ErrorCode.VALIDATION, "用例集为空，没有可评审的内容")
@@ -1089,22 +1249,35 @@ def _prepare_review_payload(
 
     source_text = (body.source_text or "").strip()
     doc_id = body.source_doc_id
-    if not source_text and not doc_id and case_set.task_id:
+    baseline_id = body.source_baseline_id
+    if baseline_id and (source_text or doc_id):
+        raise AppError(ErrorCode.VALIDATION, "需求基线、文本和文件来源不能同时选择")
+    source_kind = "structure"
+    source_truncated = False
+    if baseline_id:
+        source_text, source_truncated = _baseline_review_source(db, baseline_id)
+        source_kind = "baseline"
+    elif not source_text and not doc_id:
         source_text, source_truncated = _generation_source(db, case_set, user.id)
-    else:
-        source_truncated = False
-    if doc_id and not source_text:
+        if source_text:
+            source_kind = "generation"
+    elif doc_id and not source_text:
         source_text = _read_stored_file_text(db, doc_id, user.id)
+        source_kind = "document"
+    else:
+        source_kind = "text"
     if source_text.strip():
         source_text, truncated = clip_source(source_text)
         source_truncated = source_truncated or truncated
-    task = db.query(Task).filter(Task.id == case_set.task_id).first() if case_set.task_id else None
+    task, _restored = generation_origin(db, case_set)
     weights, _target = _generation_strategy(task)
     return {
         "case_set_id": set_id,
         "revision": case_set.revision,
         "source_text": source_text,
         "source_truncated": source_truncated,
+        "source_kind": source_kind,
+        "source_baseline_id": baseline_id,
         "strategy_weights": weights,
     }
 
@@ -1117,27 +1290,7 @@ def ai_review_case_set(
     user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """只登记评审；打分及版本证据仍由 Worker 执行，不在请求线程等待模型。"""
-    return _enqueue_case_ai(db, user, "review", _prepare_review_payload(set_id, body, db, user))
-
-
-def _close_pending_review_requests(
-    db: Session, case_set: CaseSet, user_id: str, *, status: str, note: str
-) -> None:
-    """确认或废弃用例集时关闭仍挂起的人工评审请求，保持评审状态与事实一致。"""
-    pending = (
-        db.query(CaseReviewRequest)
-        .filter(
-            CaseReviewRequest.case_set_id == case_set.id,
-            CaseReviewRequest.status == "pending",
-        )
-        .with_for_update()
-        .all()
-    )
-    for review in pending:
-        review.status = status
-        review.decision_note = note
-        review.decided_by = user_id
-        review.decided_at = utcnow()
+    return _enqueue_ai_review(db, user, _prepare_review_payload(set_id, body, db, user))
 
 
 @router.post("/{set_id}/confirm", response_model=CaseSetOut)
@@ -1156,14 +1309,20 @@ def confirm_case_set(
     case_set, task = _lock_editable_case_set(db, set_id)
     if case_set.revision != body.expected_revision:
         raise AppError(ErrorCode.CONCURRENCY, "用例已由其他操作更新，请刷新后再审核")
+    method = None
     if body.ok:
+        if _active_ai_review(db, case_set.id, case_set.revision):
+            raise AppError(ErrorCode.VALIDATION, "当前修订的 AI 评审正在进行，请完成后再确认入库")
         # 人工评审结论必须约束确认：评审人明确要求修改时，作者不能直接入库。
-        if case_set.review_state == "changes_requested":
+        if case_set.review_state == "changes_requested" or outstanding_requests(db, case_set.id):
             raise AppError(ErrorCode.VALIDATION, "评审要求修改，请先处理评审意见或重新发起评审")
-        _close_pending_review_requests(
-            db, case_set, user.id, status="cancelled", note="确认入库时关闭未完成的评审请求"
-        )
-        cases = _require_case_quality(db, case_set, task)
+        if db.query(CaseReviewRequest.id).filter(
+            CaseReviewRequest.case_set_id == case_set.id, CaseReviewRequest.status == "pending"
+        ).first():
+            raise AppError(ErrorCode.VALIDATION, "人工评审仍在进行，请先完成评审或明确关闭请求")
+        close_pending_reviews(db, case_set, actor_id=user.id, reason="确认入库时关闭未完成的评审请求")
+        quality_task, _restored = generation_origin(db, case_set)
+        cases = _require_case_quality(db, case_set, quality_task)
         _require_p0_waiver(db, case_set, user.id, body.p0_waiver_reason)
         case_set.generated_count = len(cases)
         case_set.checks = _refresh_case_checks(db, case_set, [_case_to_item(case) for case in cases], user.id)
@@ -1173,16 +1332,15 @@ def confirm_case_set(
         create_version(db, case_set, user_id=user.id, reason="confirm")
         case_set.status = "confirmed"
         case_set.confirmed_count = case_set.generated_count
+        latest = latest_review_request(db, case_set.id)
+        method = "human_review" if current_human_approval(case_set, latest) else "direct"
         case_set.review_state = "approved"
         # N-05：确认入库即物化为跨用例集资产；重复确认幂等。
         materialize_case_set(db, case_set, user_id=user.id)
         task_status = "succeeded"
     else:
-        _close_pending_review_requests(
-            db, case_set, user.id, status="cancelled", note="用例集废弃时关闭评审请求"
-        )
+        close_pending_reviews(db, case_set, actor_id=user.id, reason="用例集废弃时关闭评审请求")
         case_set.status = "cancelled"
-        case_set.review_state = "draft"
         task_status = "cancelled"
     # 仅当关联任务仍在等待用例确认时联动流转，其余状态由任务域自行负责。
     # 进度里的「等待确认入库」是生成当时的句子，入库或废弃后要改成当前结果。
@@ -1199,6 +1357,7 @@ def confirm_case_set(
             detail={
                 "name": case_set.name,
                 "ok": body.ok,
+                "confirmation_method": method,
                 "mapping_target": body.mapping_target,
                 "target_id": body.target_id,
                 "p0_waiver_reason": (body.p0_waiver_reason or "").strip() or None,
@@ -1223,6 +1382,7 @@ def cancel_case_set(
     case_set, task = _lock_editable_case_set(db, set_id)
     if case_set.revision != body.expected_revision:
         raise AppError(ErrorCode.CONCURRENCY, "用例已由其他操作更新，请刷新后再废弃")
+    close_pending_reviews(db, case_set, actor_id=user.id, reason="用例集废弃时关闭评审请求")
     case_set.status = "cancelled"
     if task:
         task.status = "cancelled"
@@ -1376,6 +1536,7 @@ def _write_imported_cases(
 
     sort_base = 0 if mode == "replace" else len(existing)
     imported = 0
+    changed_ids: set[str] = set()
     for offset, item in enumerate(parsed):
         try:
             case_in = _parsed_row_to_case_in(item)
@@ -1386,17 +1547,22 @@ def _write_imported_cases(
         if case_in.id and target is None and case_in.id in occupied:
             # 其他用例集占用该编号时改为新 id，避免跨集串行
             case_in.id = None
+        previous = _coverage_content(target) if target is not None else None
         saved = _upsert_case(db, case_set, case_in, target, sort_base + offset)
+        if previous is not None and previous != _coverage_content(saved):
+            changed_ids.add(saved.id)
         # 包含尚未 flush 的新行；跨集编号重建后也按原编号复用本批副本。
         if source_id:
             existing[source_id] = saved
         imported += 1
+    _invalidate_case_links(db, case_set.id, changed_ids)
     db.flush()
     _refresh_generated_count(db, case_set)
     case_set.checks = _refresh_case_checks(
         db, case_set, [_case_to_item(case) for case in _list_cases(db, case_set)], user.id,
     )
     case_set.revision += 1
+    invalidate_review_for_edit(db, case_set, user.id)
     db.add(
         AuditLog(
             user_id=user.id,

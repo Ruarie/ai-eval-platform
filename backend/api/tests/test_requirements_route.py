@@ -4,6 +4,7 @@ SQLite 只验证路由、ORM 映射与事务流程，不声称覆盖 PostgreSQL 
 并发语义；生产迁移仍以 Alembic 为准。
 """
 
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -178,6 +179,7 @@ def test_requirement_baseline_create_confirm_and_coverage(requirement_case):
         "/api/case-sets/set-1/requirements/link",
         json={
             "baseline_id": baseline_id,
+            "expected_revision": bound.json()["case_revision"],
             "links": [{"case_item_id": "case-1", "requirement_ids": [requirement_id]}],
         },
     )
@@ -193,6 +195,60 @@ def test_requirement_baseline_create_confirm_and_coverage(requirement_case):
     assert body["p0_percent"] == 100.0
     assert body["linked_case_count"] == 1
     assert body["unlinked_case_count"] == 1
+
+
+def test_requirement_link_rejects_duplicate_case_entries(requirement_case):
+    """同一用例重复出现在关联请求时拒绝，避免同事务合并两组关联或撞唯一键。"""
+    client = requirement_case.client
+    created = client.post(
+        "/api/requirement-baselines",
+        json={
+            "name": "登录需求",
+            "source_text": "### 4.1 登录\n| FR-101 | 支持登录 | P0 | 登录 |\n| FR-102 | 错误提示 | P1 | 登录 |\n",
+        },
+    )
+    assert created.status_code == 201, created.text
+    baseline = created.json()
+    baseline_id = baseline["id"]
+    req_ids = [item["id"] for item in baseline["requirements"]]
+    assert client.post(f"/api/requirement-baselines/{baseline_id}/confirm").status_code == 200
+    bound = client.post(
+        "/api/case-sets/set-1/requirement-baseline", json={"baseline_id": baseline_id}
+    )
+    assert bound.status_code == 200, bound.text
+    revision = bound.json()["case_revision"]
+
+    duplicate = client.post(
+        "/api/case-sets/set-1/requirements/link",
+        json={
+            "baseline_id": baseline_id,
+            "expected_revision": revision,
+            "links": [
+                {"case_item_id": "case-1", "requirement_ids": [req_ids[0]]},
+                {"case_item_id": "case-1", "requirement_ids": [req_ids[1]]},
+            ],
+        },
+    )
+    assert duplicate.status_code == 400, duplicate.text
+    assert duplicate.json()["code"] == "VALIDATION"
+    with requirement_case.factory() as db:
+        assert db.query(CaseRequirementLink).count() == 0
+
+    # 正常批量替换仍一次删除旧关联并写入全部用例的新关联。
+    ok = client.post(
+        "/api/case-sets/set-1/requirements/link",
+        json={
+            "baseline_id": baseline_id,
+            "expected_revision": revision,
+            "links": [
+                {"case_item_id": "case-1", "requirement_ids": [req_ids[0]]},
+                {"case_item_id": "case-2", "requirement_ids": [req_ids[1]]},
+            ],
+        },
+    )
+    assert ok.status_code == 200, ok.text
+    coverage = client.get("/api/case-sets/set-1/coverage").json()
+    assert coverage["covered"] == 2 and coverage["coverage_percent"] == 100.0
 
 
 def test_requirement_baseline_rejects_text_without_numbers(requirement_case):
@@ -238,6 +294,7 @@ def test_requirement_version_diff_and_impact(requirement_case):
         "/api/case-sets/set-1/requirements/link",
         json={
             "baseline_id": base_id,
+            "expected_revision": 0,
             "links": [{"case_item_id": "case-1", "requirement_ids": [req_101]}],
         },
     ).status_code == 200
@@ -292,3 +349,172 @@ def test_requirement_version_diff_and_impact(requirement_case):
         json={"name": "V3", "source_text": "| FR-101 | 登录 | P0 | 登录 |"},
     )
     assert confirmed_child.status_code == 201
+
+
+def _seed_impact_versions(db):
+    """准备一条修改、一条删除和一条新增需求。"""
+    db.add(RequirementBaseline(id="impact-base", name="旧版", status="confirmed"))
+    db.flush()
+    db.add(RequirementBaseline(id="impact-target", name="新版", status="draft", parent_id="impact-base"))
+    db.flush()
+    db.add_all([
+        RequirementItem(id="impact-req-1", baseline_id="impact-base", req_no="FR-1", title="原内容"),
+        RequirementItem(id="impact-req-2", baseline_id="impact-base", req_no="FR-2", title="被删除"),
+        RequirementItem(id="impact-req-new-1", baseline_id="impact-target", req_no="FR-1", title="新内容"),
+        RequirementItem(id="impact-req-new-3", baseline_id="impact-target", req_no="FR-3", title="新增"),
+    ])
+    db.flush()
+
+
+def _impact_set(index, *, created_at, deleted_at=None):
+    """创建已绑定旧基线的合成用例集。"""
+    return CaseSet(
+        id=f"impact-set-{index:04d}",
+        name=f"用例集 {index}",
+        status="generated",
+        requirement_baseline_id="impact-base",
+        created_at=created_at,
+        deleted_at=deleted_at,
+    )
+
+
+def _impact_item(index, set_id):
+    """创建可关联的合成用例。"""
+    return CaseItem(
+        id=f"impact-case-{index:04d}", case_set_id=set_id,
+        strategy="正向", priority="P1", name=f"用例 {index}",
+    )
+
+
+def test_impact_counts_unique_cases_across_all_sets_and_retains_reasons(requirement_case):
+    """最老的第 101 个集合也要检查，同一用例的不同原因不能重复计数。"""
+    timestamp = datetime(2026, 1, 1, tzinfo=UTC)
+    with requirement_case.factory.begin() as db:
+        _seed_impact_versions(db)
+        db.add_all(_impact_set(i, created_at=timestamp + timedelta(seconds=i)) for i in range(101))
+        db.add(_impact_set(101, created_at=timestamp + timedelta(seconds=102), deleted_at=timestamp))
+        db.flush()
+        db.add_all([_impact_item(0, "impact-set-0000"), _impact_item(101, "impact-set-0101")])
+        db.flush()
+        db.add_all([
+            CaseRequirementLink(case_set_id="impact-set-0000", case_item_id="impact-case-0000", requirement_id="impact-req-1", verified_current=True),
+            CaseRequirementLink(case_set_id="impact-set-0000", case_item_id="impact-case-0000", requirement_id="impact-req-2", verified_current=True),
+            CaseRequirementLink(case_set_id="impact-set-0101", case_item_id="impact-case-0101", requirement_id="impact-req-1", verified_current=True),
+        ])
+
+    response = requirement_case.client.get("/api/requirement-baselines/impact-target/impact")
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert report["affected_set_count"] == 1
+    assert report["affected_case_count"] == 1
+    assert report["sets"][0]["affected_cases"] == 1
+    assert {(row["req_no"], row["change_type"]) for row in report["cases"]} == {
+        ("FR-1", "changed"), ("FR-2", "removed")
+    }
+    assert report["diff"]["added_count"] == 1
+    assert report["truncated"] is False
+
+
+@pytest.mark.parametrize("count", [99, 100, 101])
+def test_impact_set_limit_is_reported_only_when_exceeded(requirement_case, count):
+    """集合总数全量计数，相同时间按稳定 ID 排序，超过上限才截断。"""
+    timestamp = datetime(2026, 1, 1, tzinfo=UTC)
+    with requirement_case.factory.begin() as db:
+        _seed_impact_versions(db)
+        sets = [_impact_set(i, created_at=timestamp) for i in range(count)]
+        db.add_all(sets)
+        db.flush()
+        cases = [_impact_item(i, case_set.id) for i, case_set in enumerate(sets)]
+        db.add_all(cases)
+        db.flush()
+        db.add_all(CaseRequirementLink(
+            case_set_id=case_set.id, case_item_id=case.id, requirement_id="impact-req-1", verified_current=True
+        ) for case_set, case in zip(sets, cases, strict=True))
+
+    report = requirement_case.client.get("/api/requirement-baselines/impact-target/impact").json()
+    assert report["affected_set_count"] == count
+    assert report["affected_case_count"] == count
+    assert len(report["sets"]) == min(count, 100)
+    assert report["truncated"] is (count > 100)
+    assert [row["case_set_id"] for row in report["sets"]] == sorted(
+        row["case_set_id"] for row in report["sets"]
+    )
+
+
+@pytest.mark.parametrize("count", [999, 1000, 1001])
+def test_impact_case_detail_limit_is_reported_only_when_exceeded(requirement_case, count):
+    """恰好 1000 条不是截断；超出时仍返回完整总数。"""
+    timestamp = datetime(2026, 1, 1, tzinfo=UTC)
+    with requirement_case.factory.begin() as db:
+        _seed_impact_versions(db)
+        case_set = _impact_set(0, created_at=timestamp)
+        db.add(case_set)
+        db.flush()
+        cases = [_impact_item(i, case_set.id) for i in range(count)]
+        db.add_all(cases)
+        db.flush()
+        db.add_all(CaseRequirementLink(
+            case_set_id=case_set.id, case_item_id=case.id, requirement_id="impact-req-1",
+            created_at=timestamp, id=f"impact-link-{i:04d}", verified_current=True,
+        ) for i, case in enumerate(cases))
+
+    report = requirement_case.client.get("/api/requirement-baselines/impact-target/impact").json()
+    assert report["affected_set_count"] == 1
+    assert report["affected_case_count"] == count
+    assert report["sets"][0]["affected_cases"] == count
+    assert len(report["cases"]) == min(count, 1000)
+    assert report["truncated"] is (count > 1000)
+    assert [row["case_item_id"] for row in report["cases"]] == sorted(
+        row["case_item_id"] for row in report["cases"]
+    )
+
+
+def test_impact_uses_changes_beyond_diff_display_limit(requirement_case):
+    """差异展示截断时仍分析第 501 条需求的关联。"""
+    timestamp = datetime(2026, 1, 1, tzinfo=UTC)
+    with requirement_case.factory.begin() as db:
+        db.add(RequirementBaseline(id="impact-base", name="旧版", status="confirmed"))
+        db.flush()
+        db.add(RequirementBaseline(id="impact-target", name="新版", status="draft", parent_id="impact-base"))
+        db.flush()
+        for i in range(501):
+            db.add_all([
+                RequirementItem(id=f"old-{i}", baseline_id="impact-base", req_no=f"FR-{i}", title="旧", sort_order=i),
+                RequirementItem(id=f"new-{i}", baseline_id="impact-target", req_no=f"FR-{i}", title="新", sort_order=i),
+            ])
+        db.flush()
+        case_set = _impact_set(0, created_at=timestamp)
+        case = _impact_item(0, case_set.id)
+        db.add(case_set)
+        db.flush()
+        db.add(case)
+        db.flush()
+        db.add(CaseRequirementLink(case_set_id=case_set.id, case_item_id=case.id, requirement_id="old-500",
+                                   verified_current=True))
+
+    report = requirement_case.client.get("/api/requirement-baselines/impact-target/impact").json()
+    assert report["diff"]["truncated"] is True
+    assert report["diff"]["changed_count"] == 501
+    assert report["affected_case_count"] == 1
+    assert report["cases"][0]["req_no"] == "FR-500"
+
+
+def test_impact_ignores_cross_set_inconsistent_link(requirement_case):
+    """异常关联指向其他集合的用例时不得计入影响。"""
+    timestamp = datetime(2026, 1, 1, tzinfo=UTC)
+    with requirement_case.factory.begin() as db:
+        _seed_impact_versions(db)
+        db.add_all([_impact_set(0, created_at=timestamp), _impact_set(1, created_at=timestamp)])
+        db.flush()
+        db.add(_impact_item(1, "impact-set-0001"))
+        db.flush()
+        db.add(CaseRequirementLink(
+            case_set_id="impact-set-0000", case_item_id="impact-case-0001", requirement_id="impact-req-1",
+            verified_current=True,
+        ))
+
+    report = requirement_case.client.get("/api/requirement-baselines/impact-target/impact").json()
+    assert report["affected_set_count"] == 0
+    assert report["affected_case_count"] == 0
+    assert report["cases"] == []
+    assert report["truncated"] is False

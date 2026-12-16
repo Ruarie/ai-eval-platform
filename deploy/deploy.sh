@@ -15,6 +15,24 @@ GIT_REPO=${GIT_REPO:-git@github.com:Rue1218/ai-eval-platform.git}
 BRANCH=${BRANCH:-main}
 # CI 会传入精确提交；手动部署未传入时仍保持部署 main 分支的原有行为。
 DEPLOY_COMMIT=${DEPLOY_COMMIT:-}
+# 显式回滚/部署当前 HEAD 时跳过同步 origin/main（否则 reset 回旧提交后又被拉回坏提交）。
+DEPLOY_CURRENT_HEAD=${DEPLOY_CURRENT_HEAD:-0}
+if [[ "$DEPLOY_CURRENT_HEAD" != "0" && "$DEPLOY_CURRENT_HEAD" != "1" ]]; then
+    echo "错误：DEPLOY_CURRENT_HEAD 必须为 0 或 1" >&2
+    exit 1
+fi
+if [ "$DEPLOY_CURRENT_HEAD" = "1" ]; then
+    if [ -n "$DEPLOY_COMMIT" ]; then
+        echo "错误：DEPLOY_CURRENT_HEAD 与 DEPLOY_COMMIT 不能同时指定" >&2
+        exit 1
+    fi
+    if [ ! -d "$APP_DIR/.git" ]; then
+        echo "错误：DEPLOY_CURRENT_HEAD 需要已有 Git 仓库" >&2
+        exit 1
+    fi
+    DEPLOY_COMMIT=$(git -C "$APP_DIR" rev-parse HEAD)
+    export DEPLOY_COMMIT
+fi
 # CI 传入上次成功部署的提交，用于只构建真正发生变化的服务。
 # 显式传入空值代表基准不可信，不能回退到服务器可能已污染的成功标记。
 DEPLOY_BASE_COMMIT_IS_SET=${DEPLOY_BASE_COMMIT+x}
@@ -189,6 +207,10 @@ export DEPLOY_COMMIT
 # git reset 可能刚更新本脚本；重新加载一次，确保手动部署也使用当前提交的逻辑。
 if [ "${DEPLOY_SCRIPT_RELOADED:-0}" != "1" ]; then
     echo "==> 重新加载当前提交的部署脚本"
+    # 当前 HEAD 已在上面绑定到 DEPLOY_COMMIT；重载后不再重复解析，避免与已导出值冲突。
+    if [ "$DEPLOY_CURRENT_HEAD" = "1" ]; then
+        export DEPLOY_CURRENT_HEAD=0
+    fi
     export DEPLOY_SCRIPT_RELOADED=1
     exec bash "$APP_DIR/deploy/deploy.sh"
 fi
@@ -423,33 +445,56 @@ except KeyError:
 TARGET_POSTGRES_IMAGE=$(sed -n '1p' <<<"$INFRA_IMAGES")
 TARGET_REDIS_IMAGE=$(sed -n '2p' <<<"$INFRA_IMAGES")
 
-# PostgreSQL 镜像变更属于有状态升级：先完整备份，再拉取目标镜像。
-POSTGRES_CONTAINER=$(docker compose ps -q postgres 2>/dev/null || true)
+# PostgreSQL 镜像变更、常规迁移或基准未知，均先在现有数据库上备份。
+source "$APP_DIR/deploy/postgres-backup-guard.sh"
+load_postgres_backup_state
 CURRENT_POSTGRES_IMAGE=""
 POSTGRES_IMAGE_CHANGED=0
-if [ -n "$POSTGRES_CONTAINER" ]; then
-    CURRENT_POSTGRES_IMAGE=$(docker inspect --format '{{.Config.Image}}' "$POSTGRES_CONTAINER")
+POSTGRES_IMAGE_CONTAINER="$POSTGRES_CONTAINER"
+if [ -z "$POSTGRES_IMAGE_CONTAINER" ] && [ -n "$POSTGRES_EXISTING_CONTAINERS" ]; then
+    POSTGRES_IMAGE_CONTAINER=${POSTGRES_EXISTING_CONTAINERS%%$'\n'*}
+fi
+if [ -n "$POSTGRES_IMAGE_CONTAINER" ]; then
+    CURRENT_POSTGRES_IMAGE=$(docker inspect --format '{{.Config.Image}}' "$POSTGRES_IMAGE_CONTAINER")
+fi
+
+POSTGRES_MIGRATIONS_CHANGED=0
+if [ -z "$DEPLOY_BASE_COMMIT" ] \
+    || ! git diff --quiet "$DEPLOY_BASE_COMMIT" "$DEPLOY_COMMIT" -- backend/api/migrations; then
+    POSTGRES_MIGRATIONS_CHANGED=1
+fi
+# 单文件 bind mount 在 git reset 替换 inode 后不会反映到旧容器，需强制重建 https。
+NGINX_CONFIG_CHANGED=0
+if [ -z "$DEPLOY_BASE_COMMIT" ] \
+    || ! git diff --quiet "$DEPLOY_BASE_COMMIT" "$DEPLOY_COMMIT" -- deploy/https/nginx.conf; then
+    NGINX_CONFIG_CHANGED=1
+fi
+POSTGRES_BACKUP_REQUIRED=0
+if [ "$CURRENT_POSTGRES_IMAGE" != "$TARGET_POSTGRES_IMAGE" ] \
+    || [ "$POSTGRES_MIGRATIONS_CHANGED" = "1" ] \
+    || [ -z "$DEPLOY_BASE_COMMIT" ]; then
+    POSTGRES_BACKUP_REQUIRED=1
+fi
+require_postgres_backup_source "$POSTGRES_BACKUP_REQUIRED"
+
+if [ "$POSTGRES_BACKUP_REQUIRED" = "1" ] && [ -n "$POSTGRES_CONTAINER" ]; then
+    BACKUP_DIR="$APP_DIR/data/backups"
+    mkdir -p -m 700 "$BACKUP_DIR"
+    BACKUP_TMP=$(mktemp "$BACKUP_DIR/.postgres-pre-upgrade-XXXXXX")
+    BACKUP_FILE="$BACKUP_DIR/postgres-pre-upgrade-$(date -u +'%Y%m%dT%H%M%SZ')-${BACKUP_TMP##*-}.sql.gz"
+    echo "==> 迁移前执行 pg_dumpall"
+    if ! timeout 600 docker compose exec -T postgres sh -c 'pg_dumpall -U "$POSTGRES_USER"' | gzip -c > "$BACKUP_TMP" \
+        || ! gzip -t "$BACKUP_TMP"; then
+        rm -f "$BACKUP_TMP"
+        echo "错误：PostgreSQL 备份失败，已中止升级" >&2
+        exit 1
+    fi
+    mv -f "$BACKUP_TMP" "$BACKUP_FILE"
 fi
 
 if [ "$CURRENT_POSTGRES_IMAGE" != "$TARGET_POSTGRES_IMAGE" ]; then
     POSTGRES_IMAGE_CHANGED=1
     echo "==> PostgreSQL 镜像更新：${CURRENT_POSTGRES_IMAGE:-首次部署} -> ${TARGET_POSTGRES_IMAGE}"
-    if [ -n "$POSTGRES_CONTAINER" ]; then
-        BACKUP_DIR="$APP_DIR/data/backups"
-        BACKUP_FILE="$BACKUP_DIR/postgres-pre-upgrade-$(date -u +'%Y%m%dT%H%M%SZ').sql.gz"
-        mkdir -p "$BACKUP_DIR"
-        echo "==> 升级前执行 pg_dumpall：$BACKUP_FILE"
-        if ! docker compose exec -T postgres sh -c 'pg_dumpall -U "$POSTGRES_USER"' | gzip -c > "$BACKUP_FILE"; then
-            rm -f "$BACKUP_FILE"
-            echo "错误：PostgreSQL 升级前备份失败，已中止镜像切换" >&2
-            exit 1
-        fi
-        chmod 600 "$BACKUP_FILE"
-        if [ ! -s "$BACKUP_FILE" ]; then
-            echo "错误：PostgreSQL 备份文件为空，已中止镜像切换" >&2
-            exit 1
-        fi
-    fi
     echo "==> 拉取 PostgreSQL 目标镜像"
     timeout 300 docker pull "$TARGET_POSTGRES_IMAGE"
 fi
@@ -564,6 +609,18 @@ else
     fi
 fi
 
+if [ "$NGINX_CONFIG_CHANGED" = "1" ] && [[ " ${DEPLOY_SERVICES[*]:-} " == *" https "* ]]; then
+    echo "==> nginx 绑定配置已变更，强制重建 https 容器"
+    docker compose up -d --no-build --force-recreate --no-deps https
+    if ! docker compose exec -T https nginx -t >/dev/null 2>&1; then
+        sleep 2
+        if ! docker compose exec -T https nginx -t >/dev/null 2>&1; then
+            echo "错误：https 新配置未通过 nginx -t，不推进成功基准" >&2
+            exit 1
+        fi
+    fi
+fi
+
 # 受控 MCP 在 API 调用前必须完成服务端健康检查。为后续 MCP 固化 healthcheck
 # 契约：缺少健康检查也会阻断部署，而不是把连接失败留到 Agent 回合才暴露。
 for service in "${DEPLOY_SERVICES[@]}"; do
@@ -615,6 +672,7 @@ fi
 
 verify_bootstrap_api
 verify_deployed_api_health
+verify_deployed_worker_health
 
 # 先原子持久化镜像引用，再更新成功基准，避免中断留下新基准与旧镜像映射。
 # 使用 %q 防止再次 source 时发生 shell 注入；临时文件位于同目录以保证原子替换。
@@ -648,8 +706,13 @@ done
 GHCR_PREFIX=""
 api_image_var="$(service_image_variable api)"
 api_image="${!api_image_var:-}"
-case "$api_image" in
-    ghcr.io/*-api) GHCR_PREFIX="${api_image%-api}" ;;
+# 去掉 digest 与 tag 后再匹配仓库名；此前直接匹配带 :tag 的完整引用导致永不清理。
+api_repo="${api_image%%@*}"
+if [[ "$api_repo" == *:* ]]; then
+    api_repo="${api_repo%:*}"
+fi
+case "$api_repo" in
+    ghcr.io/*-api) GHCR_PREFIX="${api_repo%-api}" ;;
 esac
 if [ -n "$GHCR_PREFIX" ]; then
     docker images --format '{{.Repository}}:{{.Tag}}' \

@@ -305,6 +305,33 @@ test('网络/5xx 不确定保存结果锁住重试，仍保留选中候选', asy
   await expect(page.locator('.mc-adoption')).toContainText('已选择 1/80 条')
   await expect(page.getByRole('button', { name: '保存选中用例为新草稿', exact: true })).toBeDisabled()
   expect(await calls(page, '/api/case-sets/from-candidates')).toHaveLength(1)
+  const first = (await calls(page, '/api/case-sets/from-candidates'))[0].body!
+  expect(first.save_intent_id).toBeTruthy()
+  await page.evaluate(() => { window.__modelCaseCompareFixture.state.autoSave = true })
+  await page.getByRole('button', { name: '核对保存结果', exact: true }).click()
+  await expect(page.locator('.mc-success')).toBeVisible()
+  const saves = await calls(page, '/api/case-sets/from-candidates')
+  expect(saves).toHaveLength(2)
+  expect(saves[1].body).toEqual(first)
+  expect(await calls(page, `/api/case-sets/adoption-intents/${first.save_intent_id}`, 'get')).toHaveLength(1)
+  expect(await page.evaluate(() => window.__modelCaseCompareFixture.setCount())).toBe(1)
+})
+
+test('已保存后明确另存时使用新的保存意图', async ({ page }) => {
+  await setup(page, 'job_id=history')
+  await page.getByRole('checkbox', { name: '选择 A-1', exact: true }).check()
+  await page.getByRole('checkbox', { name: '已审核选中候选', exact: true }).check()
+  await page.getByRole('button', { name: '保存选中用例为新草稿', exact: true }).click()
+  await expect(page.locator('.mc-success')).toBeVisible()
+  await page.getByRole('button', { name: '另存新草稿', exact: true }).click()
+  await page.getByRole('checkbox', { name: '已审核选中候选', exact: true }).check()
+  await page.getByRole('button', { name: '保存选中用例为新草稿', exact: true }).click()
+  await expect.poll(async () => (await calls(page, '/api/case-sets/from-candidates')).length).toBe(2)
+  await expect(page.locator('.mc-success')).toBeVisible()
+  const saves = await calls(page, '/api/case-sets/from-candidates')
+  expect(saves[0].body?.save_intent_id).toBeTruthy()
+  expect(saves[1].body?.save_intent_id).not.toBe(saves[0].body?.save_intent_id)
+  expect(await page.evaluate(() => window.__modelCaseCompareFixture.setCount())).toBe(2)
 })
 
 test('来源变化立即失效，旧结果和选择保留但不可采纳；恢复条件后才能继续', async ({ page }) => {

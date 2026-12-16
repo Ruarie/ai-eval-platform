@@ -436,6 +436,25 @@ def test_gold_csv_valid_quoted_multiline_round_trip(kb_case):
         assert row.question == "first, question" and row.reference == "first line\nsecond line"
 
 
+def test_delete_kb_takes_same_kb_row_lock_as_gold_upload(kb_case, monkeypatch):
+    """删除知识库先取得知识库行锁再删子表，避免与黄金 QA 上传反向锁序死锁。"""
+    gold = _gold(kb_case, [{"question": "原问题", "reference": "原答案"}])
+    monkeypatch.setattr(router, "delete_documents", lambda *_args: True)
+    original = router._get_kb_or_404
+    lock_calls = []
+
+    def tracking(db, kb_id, *, lock=False):
+        lock_calls.append(lock)
+        return original(db, kb_id, lock=lock)
+
+    monkeypatch.setattr(router, "_get_kb_or_404", tracking)
+    response = kb_case.client.delete("/api/kb/kb-a")
+    assert response.status_code in (200, 204), response.text
+    assert lock_calls.count(True) >= 1
+    with kb_case.factory() as db:
+        assert db.get(GoldQa, gold["id"]) is None
+
+
 def test_gold_byte_limit_rejected_before_parsing_and_persistence(kb_case):
     """参考文件超 20MiB 在解析前完整拒绝，不以截断的前缀覆盖旧集。"""
     response = kb_case.client.post("/api/kb/kb-a/gold-qa", data={"name": "超大上传"}, files={"file": ("gold.json", b"x" * (20 * 1024 * 1024 + 1))})

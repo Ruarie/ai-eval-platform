@@ -280,6 +280,8 @@ def put_settings(
         db.rollback()
         if env_snapshot:
             restore_snapshot(env_snapshot)
+        # 仅记录异常类型名，不记录可能含配置值的异常原文（AGENTS.md §5.2.1）。
+        agent_trace(f"运行时配置写入失败 type={type(exc).__name__}")
         raise AppError(ErrorCode.INTERNAL, "运行时配置写入失败") from exc
     return _load(db)
 
@@ -353,6 +355,8 @@ def put_agent_skill(
         db.commit()
     except Exception as exc:
         db.rollback()
+        # 仅记录异常类型名：恢复成功与失败两条分支都能留下审计写入失败的类型。
+        agent_trace(f"技能文件审计写入失败 type={type(exc).__name__}")
         try:
             restore_skill_document(skill_id, previous.content, document.revision)
         except AppError as restore_error:
@@ -493,8 +497,14 @@ def put_agent_prompt(
     )
     try:
         db.commit()
+    except AppError:
+        # 业务错误保留原错误码；回滚与下方一致（AGENTS.md §5.2.1）。
+        db.rollback()
+        raise
     except Exception as exc:
         db.rollback()
+        # 仅记录异常类型名，不记录可能含提示词内容的异常原文（AGENTS.md §5.2.1）。
+        agent_trace(f"提示词配置写入失败 type={type(exc).__name__}")
         raise AppError(ErrorCode.INTERNAL, "提示词配置写入失败") from exc
     return {
         "profile_id": profile.id,
@@ -578,10 +588,18 @@ def put_rag_models(
             )
         )
         db.commit()
+    except AppError:
+        # 业务错误保留原错误码；回滚与环境文件恢复和下方一致（AGENTS.md §5.2.1）。
+        db.rollback()
+        if env_snapshot:
+            restore_snapshot(env_snapshot)
+        raise
     except Exception as exc:
         db.rollback()
         if env_snapshot:
             restore_snapshot(env_snapshot)
+        # 仅记录异常类型名：异常原文可能回显带密钥的请求地址。
+        agent_trace(f"全局 RAG 模型配置保存失败 type={type(exc).__name__}")
         raise AppError(ErrorCode.INTERNAL, "全局 RAG 模型配置保存失败") from exc
     return get_rag_models(user=user)
 

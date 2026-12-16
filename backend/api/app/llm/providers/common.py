@@ -45,6 +45,12 @@ def normalize_base_url(base_url: str, protocol: str, *, full_url: bool = False) 
     return url[:-len(suffix)] if url.endswith(suffix) else url.rsplit("/messages", 1)[0]
 
 
+def safe_http_client_options(*, asynchronous: bool = False) -> dict:
+    """普通 SDK 调用也禁止跟随重定向，防止 3xx 绕过模型端点安全校验。"""
+    client_class = httpx.AsyncClient if asynchronous else httpx.Client
+    return {"http_client": client_class(follow_redirects=False)}
+
+
 def full_url_client_options(url: str, *, asynchronous: bool = False) -> dict:
     """在 HTTP 发送前固定目标，避免 SDK 追加路径；客户端随 SDK 一同关闭。"""
     target = httpx.URL(normalize_base_url(url, "openai_chat", full_url=True))
@@ -58,8 +64,12 @@ def full_url_client_options(url: str, *, asynchronous: bool = False) -> dict:
         exact_endpoint(request)
 
     if asynchronous:
-        return {"http_client": httpx.AsyncClient(event_hooks={"request": [exact_endpoint_async]})}
-    return {"http_client": httpx.Client(event_hooks={"request": [exact_endpoint]})}
+        return {"http_client": httpx.AsyncClient(
+            follow_redirects=False, event_hooks={"request": [exact_endpoint_async]},
+        )}
+    return {"http_client": httpx.Client(
+        follow_redirects=False, event_hooks={"request": [exact_endpoint]},
+    )}
 
 
 

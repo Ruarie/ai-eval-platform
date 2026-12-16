@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .accounts import (
     ApiModel,
@@ -160,7 +160,17 @@ class CaseRequirementLinkIn(ApiModel):
     """人工确认的批量关联；空数组表示解除该用例关联。"""
 
     baseline_id: str = Field(min_length=1, max_length=64)
+    expected_revision: int = Field(ge=0, strict=True)
+    reverify_only: bool = False
     links: list[CaseRequirementLinkItem] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_unique_cases(self) -> CaseRequirementLinkIn:
+        """同一用例一次只能出现一条替换记录，避免未 flush 的删除/插入叠加。"""
+        case_ids = [link.case_item_id for link in self.links]
+        if len(case_ids) != len(set(case_ids)):
+            raise ValueError("同一用例不能重复出现在关联列表")
+        return self
 
 class CaseAutoLinkIn(ApiModel):
     """自动关联候选请求；阈值只影响候选，不直接落库。"""
@@ -186,6 +196,8 @@ class CoverageRequirementOut(ApiModel):
     case_count: int = 0
     case_ids: list[str] = Field(default_factory=list)
     case_names: list[str] = Field(default_factory=list)
+    stale_case_ids: list[str] = Field(default_factory=list)
+    stale_case_names: list[str] = Field(default_factory=list)
 
 class CoverageModuleOut(ApiModel):
     """按模块聚合的覆盖率。"""
@@ -467,6 +479,7 @@ class CasegenMetricsOut(ApiModel):
     adoption_rate: float = 0.0
     ai_scored_runs: int = 0
     avg_ai_score: float | None = None
+    # 当前状态为 approved 的集合，含直接入库，不能视为人工评审通过数。
     review_approved: int = 0
     series: list[CasegenSeriesOut] = Field(default_factory=list)
     by_model: list[CasegenModelOut] = Field(default_factory=list)
@@ -480,6 +493,7 @@ class CaseCoverageOut(ApiModel):
     baseline_id: str
     baseline_name: str = ""
     baseline_version: int = 1
+    case_revision: int
     total: int
     covered: int
     coverage_percent: float

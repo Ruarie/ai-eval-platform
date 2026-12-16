@@ -7,10 +7,14 @@ import time
 from copy import deepcopy
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.errors import AppError, ErrorCode
-from app.models import AgentRun, AgentRunEvent
+from app.harness.memory.agent_events import SessionLog, canonical_scope, scopes_overlap
+from app.models import AgentRun, AgentRunEvent, WorkspaceExecutionGuard
+
+_GUARD_LOCK_SQL = "SELECT pg_advisory_xact_lock(721904)"
+_RESULT_STATUSES = {"succeeded", "failed", "denied", "cancelled", "not_started", "outcome_unknown"}
 
 
 class SubagentLog:
@@ -31,6 +35,11 @@ class SubagentLog:
         value = json.loads(json.dumps(data, ensure_ascii=False, allow_nan=False))
         logical_key = metadata.get("logical_key")
         with self.session_factory() as db:
+            # 与主 Agent 的 guard 注册/结算共用同一把事务咨询锁，避免父子执行
+            # 同时检查并插入重叠 scope；SQLite 单写事务本身已串行化。
+            guard_kind = kind in {"tool/dispatch", "tool/result"}
+            if guard_kind and db.get_bind().dialect.name == "postgresql":
+                db.execute(text(_GUARD_LOCK_SQL))
             run = db.execute(
                 select(AgentRun).where(AgentRun.id == self.run_id).with_for_update()
             ).scalar_one_or_none()
@@ -48,6 +57,10 @@ class SubagentLog:
                         raise AppError(ErrorCode.CONCURRENCY, "同一子运行事件身份对应不同数据")
                     return deepcopy(previous.envelope)
             seq = int(run.next_seq or 0)
+            if kind == "tool/dispatch":
+                self._guard_dispatch(db, value)
+            elif kind == "tool/result":
+                self._guard_result(db, value, seq)
             event = {
                 "schema_version": 2,
                 "event_version": 1,
@@ -80,6 +93,83 @@ class SubagentLog:
             )
             db.commit()
             return deepcopy(event)
+
+    def _guard_dispatch(self, db, data: dict[str, Any]) -> None:
+        """子运行派发与工作区 guard 同事务登记，与父执行及其他子运行互斥。"""
+        scope = data.get("scope_path")
+        if not scope:
+            return
+        scope = canonical_scope(scope)
+        access = data.get("access", "write")
+        if access not in {"read", "write"} or not all(
+            data.get(key) for key in ("execution_id", "attempt_id", "call_id")
+        ):
+            raise AppError(ErrorCode.VALIDATION, "派发缺少合法执行身份或访问模式")
+        rows = db.execute(
+            select(WorkspaceExecutionGuard).where(WorkspaceExecutionGuard.status != "released")
+        ).scalars()
+        for current in rows:
+            if scopes_overlap(scope, current.scope_path) and (
+                current.status == "quarantined" or access != "read" or current.access != "read"
+            ):
+                raise AppError(ErrorCode.CONCURRENCY, "工作区存在运行中或结果未知的冲突执行")
+        if not self.actor_id:
+            raise AppError(ErrorCode.VALIDATION, "执行缺少已认证成员身份")
+        evidence = {
+            key: data[key]
+            for key in (
+                "turn", "step", "call_seq", "runner_instance_id",
+                "request_fingerprint", "runner_request_payload",
+            )
+            if key in data
+        }
+        evidence.update(engine="subagent", run_id=self.run_id)
+        db.add(
+            WorkspaceExecutionGuard(
+                execution_id=data["execution_id"],
+                session_id=self.session_id,
+                scope_path=scope,
+                access=access,
+                status="active",
+                attempt_id=data["attempt_id"],
+                call_id=data["call_id"],
+                owner_id=self.actor_id,
+                evidence=evidence,
+            )
+        )
+
+    def _guard_result(self, db, data: dict[str, Any], seq: int) -> None:
+        """按派发调用身份结算子运行 guard；结果未知保持隔离待人工核对。"""
+        status = data.get("status")
+        if status not in _RESULT_STATUSES:
+            raise AppError(ErrorCode.VALIDATION, "非法工具结果状态")
+        if "is_error" in data and data["is_error"] != (status != "succeeded"):
+            raise AppError(ErrorCode.VALIDATION, "工具结果状态与 is_error 不一致")
+        rows = db.execute(
+            select(WorkspaceExecutionGuard).where(
+                WorkspaceExecutionGuard.session_id == self.session_id,
+                WorkspaceExecutionGuard.attempt_id == data.get("attempt_id"),
+                WorkspaceExecutionGuard.call_id == data.get("call_id"),
+            )
+        ).scalars()
+        for guard in rows:
+            if guard.evidence.get("engine") != "subagent" or guard.evidence.get("run_id") != self.run_id:
+                continue
+            if guard.evidence.get("turn") != data.get("turn"):
+                continue
+            if guard.evidence.get("call_seq") != data.get("call_seq"):
+                raise AppError(ErrorCode.VALIDATION, "结果缺少原始派发调用序号")
+            if guard.status == "released":
+                continue
+            if guard.evidence.get("runner_instance_id") and status != "outcome_unknown":
+                SessionLog._validate_evidence(guard, {**data.get("metadata", {}), "status": status})
+            guard.status = "quarantined" if status == "outcome_unknown" else "released"
+            guard.evidence = {
+                **guard.evidence,
+                "source_seq": seq,
+                "status": status,
+                "result_metadata": data.get("metadata", {}),
+            }
 
     def read(self) -> list[dict[str, Any]]:
         """按子运行序号返回独立历史。"""

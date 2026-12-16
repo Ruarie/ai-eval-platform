@@ -3,8 +3,10 @@
  * 依据：docs/AI测试与评估平台-PRD.md (PRD 5.8 路由表，禁止增减业务路由)
  */
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
-import { useAuthStore } from '../stores/auth'
-import { legacyTasksLocation } from '../utils/generationRecords'
+import { useAuthStore } from '../stores/auth.ts'
+import { legacyTasksLocation } from '../utils/generationRecords.ts'
+import { safeLoginReturn } from '../utils/loginReturn.ts'
+import { readStorage, removeStorage, writeStorage } from '../utils/storage.ts'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -45,7 +47,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'datasets', component: () => import('../views/Datasets.vue'), meta: { title: '历史数据集' } },
       { path: 'cases', component: () => import('../views/Cases.vue'), meta: { title: '用例' } },
       { path: 'case-assets', component: () => import('../views/CaseAssets.vue'), meta: { title: '用例资产' } },
-      { path: 'kb', component: () => import('../views/Kb.vue'), meta: { title: '历史知识库' } },
+      { path: 'kb', component: () => import('../views/Kb.vue'), meta: { title: '知识库' } },
       // F1（工作区与沙箱设计方案 G1）：用户工作区——PRD 5.8 增补随 F1 契约修订登记
       { path: 'workspaces', component: () => import('../views/UserWorkspaces.vue'), meta: { title: '我的工作区' } },
       { path: 'memories', component: () => import('../views/UserMemories.vue'), meta: { title: '我的记忆' } },
@@ -80,12 +82,16 @@ function isDynamicImportFailure(error: unknown): boolean {
 
 // 已打开页面可能仍引用上一版带哈希的分包；仅刷新一次以获取最新入口，防止网络异常时无限重载。
 router.onError((error, to) => {
-  if (!isDynamicImportFailure(error) || sessionStorage.getItem(DYNAMIC_IMPORT_RETRY_KEY) === to.fullPath) {
+  if (!isDynamicImportFailure(error) || readStorage('session', DYNAMIC_IMPORT_RETRY_KEY) === to.fullPath) {
     console.error('路由懒加载失败', error)
     return
   }
 
-  sessionStorage.setItem(DYNAMIC_IMPORT_RETRY_KEY, to.fullPath)
+  // 无法写入重试标记（如禁用 Web Storage）时不能刷新，否则每次失败都会无限重载。
+  if (!writeStorage('session', DYNAMIC_IMPORT_RETRY_KEY, to.fullPath)) {
+    console.error('路由懒加载失败', error)
+    return
+  }
   window.location.assign(to.fullPath)
 })
 
@@ -110,7 +116,8 @@ router.beforeEach(async (to) => {
 
   // 受保护路由：未登录跳 /login
   if (!auth.user) {
-    return '/login'
+    const target = safeLoginReturn(to.fullPath)
+    return target ? { path: '/login', query: { returnTo: target } } : '/login'
   }
 
   // 管理端页面仅 admin 可见；普通成员访问时回到对话页，不暴露管理导航。
@@ -123,7 +130,7 @@ router.beforeEach(async (to) => {
 
 // 路由已成功渲染，移除本次重试标记，后续真实的版本切换仍可自动恢复。
 router.afterEach((to) => {
-  sessionStorage.removeItem(DYNAMIC_IMPORT_RETRY_KEY)
+  removeStorage('session', DYNAMIC_IMPORT_RETRY_KEY)
   const title = (to.meta.title as string) || ''
   document.title = title ? `${title} · ${APP_NAME}` : APP_NAME
 })

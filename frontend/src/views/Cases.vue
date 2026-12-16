@@ -1,127 +1,44 @@
 <template>
   <div class="cases-workbench" @keydown="onWorkbenchKeydown">
+    <PendingAdoptionRecovery />
     <div class="cases-pagebar">
       <span>用例库 <span class="pagebar-hint">生成、审核与入库</span></span>
-      <button class="btn btn-secondary btn-md" aria-label="打开生成记录" :aria-expanded="recordsOpen" @click="setRecordsOpen(true)">
+      <button class="btn btn-compact btn-secondary btn-md" aria-label="打开生成记录" :aria-expanded="recordsOpen" @click="setRecordsOpen(true)">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></svg>
         生成记录
       </button>
     </div>
     <div class="nordic-layout" :class="{ 'tree-collapsed': caseTreeCollapsed }" :style="{ '--tree-w': treeWidth + 'px' }">
       <!-- ─── 左侧：用例集资源树侧边栏 ─── -->
-      <aside v-show="!caseTreeCollapsed" id="case-set-resources" class="nordic-sidebar">
-        <div class="sidebar-header">
-          <div class="sidebar-title-row">
-            <div class="sidebar-title">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="title-icon">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <polyline points="14 2 14 8 20 8" />
-                <line x1="16" y1="13" x2="8" y2="13" />
-                <line x1="16" y1="17" x2="8" y2="17" />
-                <polyline points="10 9 9 9 8 9" />
-              </svg>
-              <span>用例集资源</span>
-            </div>
-            <div class="sidebar-actions">
-              <button class="btn btn-ghost-subtle btn-xs" aria-label="导入 Excel 用例" @click="showImportExcel = true">
-                导入 Excel
-              </button>
-              <button class="btn btn-ghost-subtle btn-xs" title="通过 PRD 或接口需求自动推导用例集" aria-label="PRD 用例推导向导" @click="openAiGenDrawer">
-                + PRD 推导
-              </button>
-              <button class="btn btn-ghost-subtle btn-xs" title="新建空用例集" aria-label="新建空用例集" @click="createEmptyCaseSet">
-                + 新建
-              </button>
-            </div>
-          </div>
-
-          <!-- 搜索输入框 -->
-          <div class="search-box">
-            <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input v-model="treeSearch" class="search-input" placeholder="搜索用例集..." aria-label="搜索用例集" />
-            <button v-if="treeSearch" class="clear-search-btn" aria-label="清空搜索" @click="treeSearch = ''">✕</button>
-          </div>
-        </div>
-
-        <!-- 目录树内容区 -->
-        <div class="tree-content custom-scroll">
-          <div v-for="folder in filteredFolders" :key="folder.id" class="folder-group" :data-fid="folder.id">
-            <!-- 文件夹节点 -->
-            <div
-              class="tree-node folder-node"
-              :class="{ open: folder.open }"
-              @click="folder.open = !folder.open"
-              @contextmenu.prevent.stop="openCtxMenu($event, 'folder', folder.id)"
-            >
-              <span class="chevron-icon" :class="{ rotated: folder.open }">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="9 18 15 12 9 6" />
-                </svg>
-              </span>
-              <svg class="folder-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path v-if="folder.open" d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
-                <path v-else d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
-              </svg>
-              <span class="node-name">{{ folder.name }}</span>
-              <span class="node-badge">{{ folder.items.length }}</span>
-            </div>
-
-            <!-- 用例集子项目 -->
-            <div v-if="folder.open" class="folder-children">
-              <div
-                v-for="item in folder.items"
-                :key="item.id"
-                class="tree-node file-node"
-                :class="{ active: activeSetId === item.id }"
-                :title="`${item.name} · ${caseSetStatusLabel(item.status)}`"
-                @click="requestSelectCaseSet(item.id)"
-                @contextmenu.prevent.stop="openCtxMenu($event, 'file', item.id)"
-              >
-                <span class="file-icon case-set" :class="`status-${item.status}`">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="9 11 12 14 22 4" />
-                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-                  </svg>
-                </span>
-                <span class="node-name">{{ item.name }}</span>
-                <span class="version-badge" :class="`badge-${item.status}`">
-                  {{ caseSetStatusLabel(item.status) }}
-                </span>
-                <span v-if="item.status === 'generated'" class="pending-dot" title="AI 自动生成草稿，待确认"></span>
-              </div>
-            </div>
-          </div>
-
-          <div v-if="!filteredFolders.length" class="tree-empty">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="empty-icon">
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <p>{{ treeSearch.trim() ? `无匹配结果「${treeSearch.trim()}」` : '暂无用例集，点击上方「+ PRD 推导」或「+ 新建」' }}</p>
-          </div>
-        </div>
-
-        <!-- 调宽手柄 -->
-        <div
-          class="sidebar-resizer"
-          :class="{ active: treeResizing }"
-          title="拖拽调整侧栏宽度 · 双击复位为 280px"
-          @mousedown="startTreeResize"
-          @dblclick="resetTreeWidth"
-        >
-          <div class="resizer-bar"></div>
-        </div>
-      </aside>
+      <CaseFolderTree
+        ref="treeRef"
+        v-show="!caseTreeCollapsed"
+        v-model:search="treeSearch"
+        v-model:width="treeWidth"
+        :folders="folders"
+        :active-set-id="activeSetId"
+        :current-set="currentSet"
+        :directory-page="directoryPage"
+        :directory-pages="directoryPages"
+        :directory-total="directoryTotal"
+        :directory-loading="directoryLoading"
+        :directory-error="directoryError"
+        @change-page="changeDirectoryPage"
+        @retry="loadCaseSets(false)"
+        @toggle-folder="folder => { folder.open = !folder.open }"
+        @select-set="requestSelectCaseSet"
+        @context-menu="openCtxMenu"
+        @import-excel="showImportExcel = true"
+        @open-ai-gen="openAiGenDrawer"
+        @create-empty="createEmptyCaseSet"
+      />
 
       <!-- ─── 右侧：主用例工作台 ─── -->
       <main v-if="currentSet" class="nordic-main">
         <!-- 1. 顶栏：层级分明的操作区与检索 -->
         <div class="main-toolbar">
           <div class="toolbar-default">
-            <button class="btn btn-secondary btn-md btn-icon-only" :aria-label="caseTreeCollapsed ? '展开用例集资源' : '收起用例集资源'" :title="caseTreeCollapsed ? '展开用例集资源' : '收起用例集资源，留出更多阅读空间'" :aria-expanded="!caseTreeCollapsed" aria-controls="case-set-resources" @click="caseTreeCollapsed = !caseTreeCollapsed">
+            <button class="btn btn-compact btn-secondary btn-md btn-icon-only" :aria-label="caseTreeCollapsed ? '展开用例集资源' : '收起用例集资源'" :title="caseTreeCollapsed ? '展开用例集资源' : '收起用例集资源，留出更多阅读空间'" :aria-expanded="!caseTreeCollapsed" aria-controls="case-set-resources" @click="caseTreeCollapsed = !caseTreeCollapsed">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></svg>
             </button>
             <div class="toolbar-title-group">
@@ -158,17 +75,17 @@
               <template v-if="currentSet.status === 'generated'">
                 <!-- 中频操作组 -->
                 <div class="action-btn-group">
-                  <button class="btn btn-secondary btn-md" :disabled="!canEditCases" aria-label="新增测试用例" @click="addCase">
+                  <button class="btn btn-compact btn-secondary btn-md" :disabled="!canEditCases" aria-label="新增测试用例" @click="addCase">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                     新增用例
                   </button>
-                  <button class="btn btn-secondary btn-md" :disabled="!canEditCases" aria-label="新增扩展属性列" @click="openAddColModal">
+                  <button class="btn btn-compact btn-secondary btn-md" :disabled="!canEditCases" aria-label="新增扩展属性列" @click="openAddColModal">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                     新增列
                   </button>
                   <button
                     v-if="currentSet"
-                    class="btn btn-secondary btn-md"
+                    class="btn btn-compact btn-secondary btn-md"
                     aria-label="AI 评审当前用例集"
                     @click="reviewOpen = true"
                   >
@@ -176,7 +93,7 @@
                   </button>
                   <button
                     v-if="currentSet"
-                    class="btn btn-secondary btn-md"
+                    class="btn btn-compact btn-secondary btn-md"
                     aria-label="打开评审工作台"
                     @click="reviewFlowOpen = true"
                   >
@@ -184,25 +101,25 @@
                   </button>
                   <button
                     v-if="currentSet"
-                    class="btn btn-secondary btn-md"
+                    class="btn btn-compact btn-secondary btn-md"
                     aria-label="查看需求覆盖与缺口"
                     @click="coverageOpen = true"
                   >
                     需求覆盖
                   </button>
-                  <button class="btn btn-secondary btn-md" aria-label="打开 PRD 用例推导向导" @click="openAiGenDrawer">
+                  <button class="btn btn-compact btn-secondary btn-md" aria-label="打开 PRD 用例推导向导" @click="openAiGenDrawer">
                     PRD 推导向导
                   </button>
                 </div>
 
                 <!-- 保存修改按钮 -->
                 <button
-                  class="btn btn-save btn-md"
+                  class="btn btn-compact btn-save btn-md"
                   :class="{ dirty: hasUnsavedChanges, saved: justSaved }"
                   :disabled="!canEditCases || !hasUnsavedChanges || savingCases"
                   title="快捷键 Ctrl/⌘ + S"
                   aria-label="保存用例修改"
-                  @click="persistCases"
+                  @click="persistCases()"
                 >
                   <span v-if="justSaved" class="saved-icon">✓</span>
                   {{ savingCases ? '保存中…' : justSaved ? '已保存' : '保存修改' }}
@@ -210,7 +127,7 @@
                 </button>
 
                 <!-- 主操作 CTA：确认入库 -->
-                <button class="btn btn-primary btn-md primary-cta btn-success-solid" :disabled="!canEditCases" aria-label="确认入库用例集" @click="confirmCaseSet()">
+                <button class="btn btn-compact btn-primary btn-md primary-cta btn-success-solid" :disabled="!canEditCases" aria-label="确认入库用例集" @click="confirmCaseSet()">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <polyline points="20 6 9 17 4 12" />
                   </svg>
@@ -219,7 +136,7 @@
 
                 <!-- 更多操作下拉 -->
                 <n-dropdown :options="moreMenuOptions" trigger="click" @select="handleMoreMenuSelect">
-                  <button class="btn btn-ghost-subtle btn-md btn-icon-only" title="更多用例操作" aria-label="更多操作">
+                  <button class="btn btn-compact btn-ghost-subtle btn-md btn-icon-only" title="更多用例操作" aria-label="更多操作">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="1"></circle>
                       <circle cx="19" cy="12" r="1"></circle>
@@ -232,14 +149,14 @@
               <!-- 已确认或已废弃时仅提供只读操作 -->
               <template v-else>
                 <div class="action-btn-group">
-                  <button class="btn btn-secondary btn-md" @click="exportExcel">
+                  <button class="btn btn-compact btn-secondary btn-md" @click="exportExcel">
                     导出 Excel
                   </button>
                 </div>
 
                 <!-- 更多操作下拉 -->
                 <n-dropdown :options="moreMenuOptions" trigger="click" @select="handleMoreMenuSelect">
-                  <button class="btn btn-ghost-subtle btn-md btn-icon-only" title="更多用例操作" aria-label="更多操作">
+                  <button class="btn btn-compact btn-ghost-subtle btn-md btn-icon-only" title="更多用例操作" aria-label="更多操作">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="1"></circle>
                       <circle cx="19" cy="12" r="1"></circle>
@@ -316,7 +233,7 @@
 
         <div class="table-view-bar" aria-label="用例表格显示设置">
           <span>横向滚动查看全部字段 · 双击用例或点击详情查看完整内容</span>
-          <button class="btn btn-ghost-subtle btn-sm" :aria-pressed="expandCaseText" @click="expandCaseText = !expandCaseText">{{ expandCaseText ? '收起长文本' : '展开长文本' }}</button>
+          <button class="btn btn-compact btn-ghost-subtle btn-sm" :aria-pressed="expandCaseText" @click="expandCaseText = !expandCaseText">{{ expandCaseText ? '收起长文本' : '展开长文本' }}</button>
         </div>
 
         <!-- 3. 用例表格：分页网格 + 居中自定义多选框 -->
@@ -568,7 +485,7 @@
             <div class="empty-message">
               <template v-if="gridSearch.trim() || filterStrategy">
                 <p style="margin-bottom: 8px;">未找到符合条件的测试用例（当前检索：{{ gridSearch.trim() ? `「${gridSearch.trim()}」` : '' }}{{ filterStrategy ? ` [${filterStrategy}策略]` : '' }}）。</p>
-                <button class="btn btn-secondary btn-sm" @click="clearAllFilters">
+                <button class="btn btn-compact btn-secondary btn-sm" @click="clearAllFilters">
                   清空搜索与筛选条件
                 </button>
               </template>
@@ -577,57 +494,21 @@
           </div>
         </div>
 
-        <!-- 4. 底部固定分页工具栏 (Table Pagination Bar) -->
-        <div v-if="cases.length > 0" class="table-pagination-bar">
-          <div class="pagination-info">
-            <span class="pagination-total">
-              共 <strong class="mono">{{ displayedCases.length }}</strong> 条用例
-              <span class="pagination-pages mono">（第 {{ page }} / {{ totalPages }} 页）</span>
-            </span>
-            <span v-if="gridSearch.trim() || filterStrategy !== ''" class="pagination-filter-tag">
-              已从全部 {{ cases.length }} 条中过滤
-            </span>
-            <span v-if="selectedCaseIds.length > 0" class="pagination-selection-tag">
-              已勾选 {{ selectedCaseIds.length }} 条
-            </span>
-          </div>
-          <div class="pagination-controls">
-            <n-pagination
-              v-model:page="page"
-              v-model:page-size="pageSize"
-              :item-count="displayedCases.length"
-              :page-sizes="[10, 20, 50, 100]"
-              show-size-picker
-              show-quick-jumper
-            />
-          </div>
-        </div>
-
-        <!-- 5. 底部浮动批量操作栏 (Floating Action Dock) -->
-        <transition name="slide-up">
-          <div v-if="selectedCaseIds.length > 0" class="floating-batch-dock">
-            <div class="batch-dock-info">
-              <span class="batch-dock-badge">{{ selectedCaseIds.length }}</span>
-              <span class="batch-dock-text">已选择 / 筛选共 {{ displayedCases.length }} 条</span>
-            </div>
-            <div class="batch-dock-actions">
-              <button
-                v-if="selectedCaseIds.length < displayedCases.length"
-                class="btn btn-ghost btn-sm"
-                @click="checkAllDisplayedCases"
-              >
-                全选所有筛选用例 ({{ displayedCases.length }})
-              </button>
-              <button v-if="canEditCases" class="btn btn-danger btn-sm" @click="batchDeleteCases">
-                批量删除 ({{ selectedCaseIds.length }})
-              </button>
-              <span v-else class="small tertiary">该用例集仅供查看</span>
-              <button class="btn btn-ghost btn-sm" @click="uncheckAllCases">
-                取消选择
-              </button>
-            </div>
-          </div>
-        </transition>
+        <!-- 4/5. 底部分页栏与浮动批量栏 -->
+        <CaseTableFooter
+          v-model:page="page"
+          v-model:page-size="pageSize"
+          :visible="cases.length > 0"
+          :displayed-count="displayedCases.length"
+          :total-count="cases.length"
+          :total-pages="totalPages"
+          :has-filter="!!gridSearch.trim() || filterStrategy !== ''"
+          :selected-count="selectedCaseIds.length"
+          :can-edit-cases="canEditCases"
+          @check-all-displayed="checkAllDisplayedCases"
+          @batch-delete="batchDeleteCases"
+          @uncheck-all="uncheckAllCases"
+        />
       </main>
 
       <!-- 空态页面 (精致矢量引导态) -->
@@ -642,16 +523,17 @@
               <polyline points="10 9 9 9 8 9" />
             </svg>
           </div>
-          <h3>{{ pendingTaskId ? missingTaskTitle : '尚未选择或创建用例集' }}</h3>
-          <p v-if="pendingTaskId" class="empty-desc">{{ missingTaskDescription }}</p>
+          <h3>{{ pendingSetId ? missingSetTitle : pendingTaskId ? missingTaskTitle : '尚未选择或创建用例集' }}</h3>
+          <p v-if="pendingSetId" class="empty-desc">{{ missingSetDescription }}</p>
+          <p v-else-if="pendingTaskId" class="empty-desc">{{ missingTaskDescription }}</p>
           <p v-else class="empty-desc">您可以基于 PRD 或接口需求文档一键自动推导六大策略测试用例，或新建空集手动录入。</p>
           <div class="empty-buttons">
-            <button v-if="pendingTaskId" class="btn btn-secondary btn-md" @click="loadCaseSets">刷新用例集</button>
-            <button class="btn btn-primary btn-md primary-cta" @click="openAiGenDrawer">
+            <button v-if="pendingTaskId || pendingSetId" class="btn btn-compact btn-secondary btn-md" @click="loadCaseSets()">刷新用例集</button>
+            <button class="btn btn-compact btn-primary btn-md primary-cta" @click="openAiGenDrawer">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
               PRD 用例推导向导
             </button>
-            <button class="btn btn-secondary btn-md" @click="createEmptyCaseSet">
+            <button class="btn btn-compact btn-secondary btn-md" @click="createEmptyCaseSet">
               + 新建空用例集
             </button>
           </div>
@@ -676,6 +558,9 @@
       :set-name="currentSet?.name"
       :case-set-status="currentSet?.status"
       :cases="cases"
+      :set-revision="loadedRevision"
+      :has-unsaved-changes="hasUnsavedChanges"
+      :busy="savingCases || loadingCases || confirmingSet"
       @restored="onReviewRestored"
     />
     <RequirementCoverageDrawer
@@ -691,205 +576,39 @@
     />
 
     <!-- ─── 右侧滑出抽屉：PRD 用例推导向导 ─── -->
-    <n-drawer v-model:show="aiGen.show" :width="drawerWidth" placement="right" :mask-closable="!aiGen.applying && !aiGen.supplementing" :close-on-esc="!aiGen.supplementing">
-      <n-drawer-content title="PRD 用例智能推导向导" :closable="!aiGen.applying && !aiGen.supplementing">
-        <div class="drawer-step-bar">
-          <div class="step-badge" :class="{ active: aiGen.step === 1, done: aiGen.step === 2 }">
-            <span class="step-idx">1</span>
-            <span>PRD 需求与策略配置</span>
-          </div>
-          <span class="step-divider-line"></span>
-          <div class="step-badge" :class="{ active: aiGen.step === 2 }">
-            <span class="step-idx">2</span>
-            <span>候选用例审核与采纳</span>
-          </div>
-        </div>
-
-        <div v-show="aiGen.step === 1" class="drawer-body">
-          <div class="field">
-            <label class="field-label">需求来源</label>
-            <div class="candidate-targets">
-              <label class="candidate-target"><input v-model="aiGen.sourceMode" type="radio" value="text" :disabled="aiBusy" />粘贴需求文本</label>
-              <label class="candidate-target"><input v-model="aiGen.sourceMode" type="radio" value="file" :disabled="aiBusy" />上传需求文件</label>
-            </div>
-          </div>
-          <template v-if="aiGen.sourceMode === 'text'">
-          <div class="field">
-            <label class="field-label">PRD 需求预设模板</label>
-            <n-select v-model:value="aiGen.preset" :options="presetOptions" :disabled="aiBusy" placeholder="可选示例，非真实需求来源" @update:value="onPresetChange" />
-          </div>
-
-          <div class="field">
-            <label class="field-label">PRD 需求描述 / 业务规则 / 接口规范 <span class="req">*</span></label>
-            <n-input v-model:value="aiGen.prdText" class="mono" type="textarea" :disabled="aiBusy" :autosize="{ minRows: 4, maxRows: 8 }" placeholder="粘贴需求文档段落、状态转移逻辑或 OpenAPI 规范..." />
-          </div>
-          </template>
-          <div v-else class="field">
-            <label class="field-label">需求文件（文本、Word、PDF 或 Excel）</label>
-            <input ref="sourceFileInput" type="file" accept=".txt,.md,.csv,.json,.yaml,.yml,.xlsx,.docx,.pdf" class="source-file-input" aria-label="选择需求文件" :disabled="aiGen.sourceUploading || aiBusy" @change="uploadSourceFile" />
-            <button class="btn btn-secondary btn-md" :disabled="aiGen.sourceUploading || aiBusy" @click="sourceFileInput?.click()">{{ aiGen.sourceUploading ? `上传中 ${aiGen.sourceUploadPercent}%…` : '选择需求文件' }}</button>
-            <p v-if="aiGen.sourceUploading" class="field-hint" role="status">已上传 {{ aiGen.sourceUploadPercent }}%，等待服务端保存…</p>
-            <p class="field-hint">{{ aiGen.sourceFileName || '尚未选择文件；支持文本、Markdown、CSV、DOCX、带文字层 PDF 和 XLSX，不支持扫描件 OCR。' }}</p>
-          </div>
-
-          <div class="divider-title">六策略生成配比</div>
-          <div class="strategy-weight-grid">
-            <label v-for="strategy in STRATEGY_OPTIONS" :key="strategy.key" class="strategy-weight-field">
-              <span>{{ strategy.label }}</span>
-              <input v-model.number="aiGen.strategyWeights[strategy.key]" type="number" min="0" max="100" step="1" :disabled="aiBusy" :aria-label="`${strategy.label}策略百分比`" />
-              <span>%</span>
-            </label>
-          </div>
-          <p class="field-hint" :class="{ 'strategy-weight-error': !strategyWeightsValid }" aria-live="polite">合计 {{ strategyWeightTotal }}%，须为 100%；填 0 可关闭策略。</p>
-
-          <div class="divider-title">生成参数</div>
-          <div class="form-row-3">
-            <div class="field">
-              <label class="field-label">用例规模 (<b class="mono">{{ aiGen.count }}</b> 条)</label>
-              <n-slider v-model:value="aiGen.count" :min="1" :max="80" :step="1" :disabled="aiBusy" />
-            </div>
-            <p class="field-hint">生成结果仅为候选；审核并保存草稿后才能确认入库。</p>
-          </div>
-
-          <div class="divider-title">对比两个模型</div>
-          <p class="field-hint"><router-link to="/model-compare" target="_blank" rel="noopener">在新页打开完整用例对比工作台</router-link>，保留当前草稿和候选，查看八字段左右对照、原文规则及逐条合并。下面保留原有整组候选采纳入口。</p>
-          <div class="form-row">
-            <div class="field">
-              <label class="field-label">模型 A</label>
-              <n-select v-model:value="aiGen.compareLeft" :options="compareProfileOptions" :disabled="aiBusy || aiGen.sourceUploading" placeholder="选择协议档" />
-            </div>
-            <div class="field">
-              <label class="field-label">模型 B</label>
-              <n-select v-model:value="aiGen.compareRight" :options="compareProfileOptions" :disabled="aiBusy || aiGen.sourceUploading" placeholder="选择另一个协议档" />
-            </div>
-          </div>
-          <p class="field-hint">同一需求、同一策略配比并行生成。分数只说明这一轮候选的完整度和可执行性，不是长期排名。</p>
-          <p v-if="compareProfileOptions.length < 2" class="field-hint">至少需要两个已启用 agent 用途的协议档。</p>
-          <div v-if="aiGen.comparison" class="candidate-notices" role="status" aria-live="polite">
-            <p v-if="aiGen.comparison.sourceTruncated" class="candidate-notice check-warning">来源已裁剪到前 20000 字符，不能据此认为需求被完整覆盖。</p>
-            <p class="candidate-notice">{{ aiGen.comparison.comparison.summary }}</p>
-            <article v-for="(run, index) in aiGen.comparison.runs" :key="run.profile_id || index" class="candidate-card">
-              <div class="candidate-card-head">
-                <span class="bold">{{ run.profile_name || '未命名协议档' }}</span>
-                <span class="mono">{{ compareScoreText(index) }}</span>
-              </div>
-              <p v-if="run.error" class="candidate-notice check-error">{{ run.error.message }}</p>
-              <p v-else class="field-hint">{{ compareIssueText(index) }} · {{ run.elapsed_ms }} ms · {{ run.items.length }} 条</p>
-              <button v-if="run.ok" class="btn btn-secondary btn-md" type="button" :disabled="aiBusy" @click="adoptCompareRun(index)">采用这组候选</button>
-            </article>
-            <p v-if="aiGen.comparison.comparison.shared_points.length" class="field-hint">共有功能点：{{ aiGen.comparison.comparison.shared_points.join('、') }}</p>
-            <p v-if="aiGen.comparison.comparison.only_a.length" class="field-hint">仅模型 A：{{ aiGen.comparison.comparison.only_a.join('、') }}</p>
-            <p v-if="aiGen.comparison.comparison.only_b.length" class="field-hint">仅模型 B：{{ aiGen.comparison.comparison.only_b.join('、') }}</p>
-          </div>
-        </div>
-
-        <div v-show="aiGen.step === 2" class="drawer-body">
-          <!-- 候选阶段即展示自检与裁剪提示：不必保存入库后才发现缺项 -->
-          <div v-if="aiGen.checks.length || aiGen.sourceTruncated || aiDroppedTotal" class="candidate-notices" role="status" aria-live="polite">
-            <p v-if="aiGen.sourceTruncated" class="candidate-notice check-warning">
-              需求超过 20000 字符，仅前 20000 字符参与生成；未读取部分可在下方补选原文。
-            </p>
-            <p v-if="aiDroppedTotal" class="candidate-notice check-warning">
-              按所选策略整理：<template v-if="aiGen.droppedDuplicate">完全相同用例去重 {{ aiGen.droppedDuplicate }} 条，</template><template v-if="aiGen.droppedWording">仅措辞不同的近似重复整理 {{ aiGen.droppedWording }} 条，</template>策略不匹配丢弃 {{ aiGen.droppedUnknown }} 条，超出配额丢弃 {{ aiGen.droppedOverQuota }} 条。
-            </p>
-            <p v-for="check in aiGen.checks" :key="check.code" class="candidate-notice" :class="`check-${check.level}`">{{ check.message }}</p>
-          </div>
-          <CaseGenerationGaps
-            v-if="aiGen.step === 2 && aiGen.candidates.length"
-            :scope="aiGen.generationScope" :source-truncated="aiGen.sourceTruncated" :unread-text="unreadCandidateText"
-            :disabled="aiGen.applying || aiGen.generating || aiGen.comparing || aiGen.coverageLoading || !!aiGen.appliedToSetId"
-            :busy="aiGen.supplementing" :remaining="Math.max(0, 80 - aiGen.candidates.length)" :reset-key="aiGen.supplementReset"
-            @supplement="runCandidateSupplement"
-          />
-          <div v-if="aiGen.lastSupplement" class="candidate-notices" role="status" aria-live="polite">
-            <p class="candidate-notice">本次补生成返回 {{ aiGen.lastSupplement.count }} 条候选，尚未入库。</p>
-            <p v-for="(check, index) in aiGen.lastSupplement.checks" :key="index" class="candidate-notice" :class="`check-${check.level}`">{{ check.message }}</p>
-          </div>
-          <div class="field">
-            <div class="row-between">
-              <label class="field-label">需求覆盖检查</label>
-              <button
-                class="btn btn-secondary btn-sm"
-                type="button"
-                :disabled="aiGen.coverageLoading || aiBusy"
-                @click="runCoverageCheck"
-              >
-                {{ aiGen.coverageLoading ? '检查中…' : '检查需求覆盖' }}
-              </button>
-            </div>
-            <p class="field-hint">额外调用一次模型，找出需求中未被候选覆盖的功能点；不修改候选内容。</p>
-            <div v-if="aiGen.coverage" class="coverage-result" role="status" aria-live="polite">
-              <p v-if="!aiGen.coverage.uncovered.length" class="coverage-ok">
-                未发现明显未覆盖的功能点（已检查 {{ aiGen.coverage.caseCount }} 条候选）。
-              </p>
-              <template v-else>
-                <p class="coverage-title">可能未覆盖 {{ aiGen.coverage.uncovered.length }} 处：</p>
-                <ul class="coverage-list">
-                  <li v-for="(item, index) in aiGen.coverage.uncovered" :key="index">
-                    <strong>{{ item.requirement }}</strong>
-                    <span v-if="item.reason" class="coverage-reason">{{ item.reason }}</span>
-                  </li>
-                </ul>
-              </template>
-              <p v-if="aiGen.coverage.notes" class="coverage-notes">{{ aiGen.coverage.notes }}</p>
-            </div>
-          </div>
-          <div class="field">
-            <label class="field-label">采纳目标</label>
-            <div class="candidate-targets">
-              <label v-if="canEditCases && (!aiGen.supplementSetId || aiGen.supplementSetId === currentSet?.id)" class="candidate-target"><input v-model="aiGen.target" type="radio" value="current" :disabled="aiBusy || !!aiGen.appliedToSetId" />追加到当前草稿「{{ currentSet?.name }}」</label>
-              <label class="candidate-target"><input v-model="aiGen.target" type="radio" value="new" :disabled="aiBusy || !!aiGen.appliedToSetId" />新建草稿并保存候选</label>
-            </div>
-            <n-input v-if="aiGen.target === 'new'" v-model:value="aiGen.newSetName" :input-props="{ 'aria-label': '新草稿名称' }" placeholder="输入新草稿名称" />
-          </div>
-          <div class="row-between mb8">
-            <span class="bold" style="font-size: var(--font-size-md)">候选用例列表 (共 {{ aiGen.candidates.length }} 条)</span>
-            <button class="link-btn" :disabled="aiGen.applying || !!aiGen.appliedToSetId" @click="toggleAllCandidates">全选 / 全不选</button>
-          </div>
-          <div class="candidate-list custom-scroll">
-            <article v-for="(cand, ci) in aiGen.candidates" :key="ci" class="candidate-card">
-              <div class="candidate-card-head">
-                <label><input v-model="cand.selected" type="checkbox" :disabled="aiGen.applying || !!aiGen.appliedToSetId" :aria-label="`采纳候选 ${ci + 1}`" />候选 {{ ci + 1 }}</label>
-                <span v-if="candidateNeedsClarification(cand)" class="status-badge-amber">待澄清</span>
-                <button class="link-btn danger" :disabled="aiGen.applying || !!aiGen.appliedToSetId" @click="aiGen.candidates.splice(ci, 1)">移除</button>
-              </div>
-              <fieldset class="candidate-fields" :disabled="aiGen.applying || !!aiGen.appliedToSetId">
-                <div class="field"><label class="field-label">模块</label><n-input v-model:value="cand.module" :maxlength="100" :input-props="{ 'aria-label': `候选 ${ci + 1} 模块` }" /></div>
-                <div class="field"><label class="field-label">子模块</label><n-input v-model:value="cand.submodule" :maxlength="100" :input-props="{ 'aria-label': `候选 ${ci + 1} 子模块` }" /></div>
-                <div class="field candidate-wide"><label class="field-label">测试点描述</label><n-input v-model:value="cand.feature_point" type="textarea" :maxlength="100" :autosize="{ minRows: 2, maxRows: 4 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 测试点描述` }" /></div>
-                <div class="field candidate-wide"><label class="field-label">用例描述</label><n-input v-model:value="cand.name" type="textarea" :maxlength="200" :autosize="{ minRows: 2, maxRows: 4 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 用例描述` }" /></div>
-                <div class="field candidate-wide"><label class="field-label">前提条件</label><n-input v-model:value="cand.preconditions" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 前提条件` }" /></div>
-                <div class="field candidate-wide"><label class="field-label">操作步骤（每行一步）</label><n-input v-model:value="cand.stepsText" type="textarea" :autosize="{ minRows: 3, maxRows: 8 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 操作步骤` }" /></div>
-                <div class="field candidate-wide"><label class="field-label">预期结果</label><n-input v-model:value="cand.expected_result" type="textarea" :autosize="{ minRows: 2, maxRows: 5 }" :input-props="{ 'aria-label': `候选 ${ci + 1} 预期结果` }" /></div>
-                <div class="field candidate-wide"><label class="field-label">用例分类</label><n-select v-model:value="cand.priority" :disabled="aiGen.applying || !!aiGen.appliedToSetId" :options="caseClassificationOptions(cand.priority)" :aria-label="`候选 ${ci + 1} 用例分类`" /></div>
-                <details class="case-advanced candidate-wide">
-                  <summary>高级信息：测试策略</summary>
-                  <div class="field"><label class="field-label">测试策略（用于生成配比与质量检查）</label><n-select v-model:value="cand.strategy" :disabled="aiGen.applying || !!aiGen.appliedToSetId" :options="STRATEGIES.map(s => ({ label: s, value: s }))" :aria-label="`候选 ${ci + 1} 策略`" /></div>
-                </details>
-              </fieldset>
-            </article>
-          </div>
-        </div>
-
-        <template #footer>
-          <div class="drawer-footer-row">
-            <n-button v-if="aiGen.step === 2" :disabled="aiBusy || !!aiGen.appliedToSetId" @click="aiGen.step = 1">← 返回调整 PRD</n-button>
-            <span v-else></span>
-            <div class="row" style="gap: 8px">
-              <n-button v-if="aiGen.appliedToSetId && !aiGen.applying" :disabled="savingCases" @click="moveCandidatesToNewDraft">{{ aiGen.rehomePending ? '返回当前草稿' : '改存新草稿' }}</n-button>
-              <n-button :disabled="aiGen.applying || aiGen.supplementing" @click="aiGen.show = false">取消</n-button>
-              <n-button v-if="aiGen.step === 1" :loading="aiGen.comparing" :disabled="aiGen.sourceUploading || aiBusy || !strategyWeightsValid || !canCompareModels" @click="runAiCompare()">对比两个模型</n-button>
-              <n-button v-if="aiGen.step === 1" type="primary" :loading="aiGen.generating" :disabled="aiGen.sourceUploading || aiBusy || !strategyWeightsValid" @click="runAiGenerateCases()">
-                {{ aiGen.generating ? '正在推导用例中…' : '推导候选用例 →' }}
-              </n-button>
-              <n-button v-else type="primary" :loading="aiGen.applying" :disabled="aiSelectedCount === 0 || aiBusy || (!!aiGen.appliedToSetId && !aiGen.rehomePending && saveConflict)" @click="commitAiCandidates">
-                {{ aiGen.rehomePending ? `采纳并保存候选 (${aiSelectedCount} 条)` : aiGen.appliedToSetId ? (saveConflict ? '版本冲突，请先核对' : '重试保存候选') : `采纳并保存候选 (${aiSelectedCount} 条)` }}
-              </n-button>
-            </div>
-          </div>
-        </template>
-      </n-drawer-content>
-    </n-drawer>
+    <CaseGenerationWizard
+      v-model:state="aiGen"
+      :drawer-width="drawerWidth"
+      :strategies="STRATEGIES"
+      :strategy-options="STRATEGY_OPTIONS"
+      :preset-options="presetOptions"
+      :compare-profile-options="compareProfileOptions"
+      :busy="aiBusy"
+      :selected-count="aiSelectedCount"
+      :dropped-total="aiDroppedTotal"
+      :strategy-weight-total="strategyWeightTotal"
+      :strategy-weights-valid="strategyWeightsValid"
+      :can-compare-models="canCompareModels"
+      :can-edit-cases="canEditCases"
+      :current-set="currentSet"
+      :saving-cases="savingCases"
+      :save-conflict="saveConflict"
+      :uncertain-adoption="uncertainAdoption"
+      :unread-text="unreadCandidateText"
+      :dimension-labels="DIMENSION_LABELS"
+      :has-clarification-marker="hasClarificationMarker"
+      @preset-change="onPresetChange"
+      @upload-source-file="uploadSourceFile"
+      @adopt-compare-run="adoptCompareRun"
+      @run-supplement="runCandidateSupplement"
+      @run-coverage-check="runCoverageCheck"
+      @toggle-all-candidates="toggleAllCandidates"
+      @move-candidates-to-new-draft="moveCandidatesToNewDraft"
+      @run-compare="runAiCompare()"
+      @run-generate="runAiGenerateCases()"
+      @commit-candidates="commitAiCandidates"
+      @resolve-adoption="resolveAdoption"
+    />
 
     <!-- 弹窗与抽屉组件 (全居中显示) -->
     <n-dropdown
@@ -1015,42 +734,35 @@ import CaseReviewFlowDrawer from '../components/drawers/CaseReviewFlowDrawer.vue
 import RequirementCoverageDrawer from '../components/drawers/RequirementCoverageDrawer.vue'
 import ImportCasesExcelModal from '../components/modals/ImportCasesExcelModal.vue'
 import GenerationRecordsDrawer from '../components/drawers/GenerationRecordsDrawer.vue'
-import CaseGenerationGaps from '../components/cases/CaseGenerationGaps.vue'
+import CaseFolderTree from '../components/cases/CaseFolderTree.vue'
+import CaseGenerationWizard from '../components/cases/CaseGenerationWizard.vue'
+import CaseTableFooter from '../components/cases/CaseTableFooter.vue'
 import AgentGenerationScopePanel from '../components/cases/AgentGenerationScopePanel.vue'
+import PendingAdoptionRecovery from '../components/cases/PendingAdoptionRecovery.vue'
 import { getErrorMessage, getErrorStatus, getErrorFields } from '../utils/error'
+import { readStorage } from '../utils/storage'
+import { createRequestId } from '../utils/requestId'
+import { forgetAdoption, rememberAdoption } from '../utils/adoptionIntent'
 import { caseClassificationLabel, caseClassificationOptions, type CaseClassification } from '../utils/caseClassification'
 import { supplementSource, SUPPLEMENT_MAX_CASES, SUPPLEMENT_SOURCE_LIMIT } from '../utils/caseSupplement'
-
-/** 六策略仅用于测试设计与质量检查，业务分类沿用 priority 存储键。 */
-type CaseStrategy = '正向' | '反向' | '边界' | '状态迁移' | '场景' | '等价类'
-type CasePriority = CaseClassification
-
-/** 页面编辑字段与服务端原始行并存，保存时保留未直接展示的固定字段。 */
-interface ExtendedTestCase {
-  id: string
-  set_id?: string
-  code: string
-  name: string
-  module: string
-  submodule: string
-  feature_point: string
-  strategy: CaseStrategy
-  priority: CasePriority
-  preconditions: string
-  expected_result: string
-  steps?: string[]
-  target_dataset_id?: string
-  checked?: boolean
-  extras?: Record<string, unknown>
-  source?: TestCase
-}
+import {
+  CASE_STRATEGIES,
+  editableCase,
+  hasClarificationMarker,
+  normalizeCaseStrategy,
+  type CaseStrategy,
+  type ExtendedTestCase,
+} from '../utils/caseModel'
 
 /** 扩展列沿用服务端完整定义，包含排序和必填属性。 */
 type CustomColumn = ColumnSchemaItem
 
+/** 业务分类沿用 priority 契约键，与六策略分开。 */
+type CasePriority = CaseClassification
+
 type CtxMenuType = 'file' | 'folder' | 'row'
 
-const STRATEGIES: CaseStrategy[] = ['正向', '反向', '边界', '等价类', '状态迁移', '场景']
+const STRATEGIES: CaseStrategy[] = CASE_STRATEGIES
 const STRATEGY_OPTIONS = [
   { label: '正向', key: 'positive', weight: 40 },
   { label: '反向', key: 'negative', weight: 25 },
@@ -1087,6 +799,30 @@ function setRecordsOpen(show: boolean) {
 watch(() => route.query.view, value => { recordsOpen.value = value === 'records' })
 
 const treeSearch = ref('')
+const directoryPage = ref(1)
+const treeRef = ref<InstanceType<typeof CaseFolderTree> | null>(null)
+let restoringDirectory = false
+const directoryPageSize = 50
+const directoryTotal = ref(0)
+const directoryLoading = ref(false)
+const directoryError = ref(false)
+const directoryPages = computed(() => Math.max(1, Math.ceil(directoryTotal.value / directoryPageSize)))
+let directorySearchTimer: ReturnType<typeof setTimeout> | undefined
+watch(treeSearch, () => {
+  if (restoringDirectory) return
+  directoryPage.value = 1
+  ++caseSetListRequest
+  directoryLoading.value = false
+  clearTimeout(directorySearchTimer)
+  directorySearchTimer = setTimeout(() => {
+    directoryPage.value = 1
+    void loadCaseSets(false)
+  }, 250)
+}, { flush: 'sync' })
+function changeDirectoryPage(delta: number) {
+  directoryPage.value = Math.min(directoryPages.value, Math.max(1, directoryPage.value + delta))
+  void loadCaseSets(false)
+}
 const gridSearch = ref('')
 const caseTreeCollapsed = ref(false)
 const expandCaseText = ref(false)
@@ -1133,43 +869,13 @@ function handleMoreMenuSelect(key: string) {
   else if (key === 'export-xmind') exportXMind()
 }
 
-// ─── 侧边栏拖拽调宽 ───
+// ─── 侧边栏宽度：拖拽与复位逻辑已随目录树迁入 CaseFolderTree，这里只保留宽度状态 ───
 const TREE_W_KEY = 'ae_ft_w_cases_nordic'
-const treeWidth = ref(Math.min(500, Math.max(200, +(localStorage.getItem(TREE_W_KEY) || 280))))
-const treeResizing = ref(false)
-
-function applyTreeWidth(w: number) {
-  treeWidth.value = Math.min(500, Math.max(200, Math.round(w)))
-}
-
-let stopTreeResize: (() => void) | null = null
-function startTreeResize(e: MouseEvent) {
-  e.preventDefault()
-  stopTreeResize?.()
-  treeResizing.value = true
-  const startX = e.clientX
-  const startW = treeWidth.value
-  const move = (ev: MouseEvent) => applyTreeWidth(startW + ev.clientX - startX)
-  const up = () => {
-    treeResizing.value = false
-    localStorage.setItem(TREE_W_KEY, String(treeWidth.value))
-    window.removeEventListener('mousemove', move)
-    window.removeEventListener('mouseup', up)
-    stopTreeResize = null
-  }
-  stopTreeResize = up
-  window.addEventListener('mousemove', move)
-  window.addEventListener('mouseup', up)
-}
-
-function resetTreeWidth() {
-  applyTreeWidth(280)
-  localStorage.setItem(TREE_W_KEY, '280')
-  message.info('侧栏宽度已复位为 280px')
-}
+const treeWidth = ref(Math.min(500, Math.max(200, +(readStorage('local', TREE_W_KEY) || 280))))
 
 const drawerWidth = computed(() => (typeof window !== 'undefined' && window.innerWidth <= 720 ? '100%' : 640))
 
+/** 目录树文件夹节点；结构与 CaseFolderTree 的 CaseTreeFolder 一致，折叠状态由本组件持有。 */
 interface TreeFolder {
   id: string
   name: string
@@ -1190,7 +896,21 @@ async function onCasesImported(setId: string) {
   await loadCaseSets()
   requestSelectCaseSet(setId)
 }
-const missingTaskStatus = ref<TaskStatus | 'missing' | 'unavailable' | null>(null)
+const missingSetStatus = ref<'loading' | 'missing' | 'forbidden' | 'unavailable' | null>(null)
+const pendingSetId = computed(() => typeof route.query.set_id === 'string' ? route.query.set_id : '')
+const missingSetTitle = computed(() => {
+  if (missingSetStatus.value === 'missing') return '用例集不存在'
+  if (missingSetStatus.value === 'forbidden') return '无权查看此用例集'
+  if (missingSetStatus.value === 'unavailable') return '暂时无法读取用例集'
+  return '正在读取用例集'
+})
+const missingSetDescription = computed(() => {
+  if (missingSetStatus.value === 'missing') return '请检查链接，或该用例集已被删除。'
+  if (missingSetStatus.value === 'forbidden') return '请联系管理员核对访问权限。'
+  if (missingSetStatus.value === 'unavailable') return '网络或服务暂不可用，请稍后重试。'
+  return '正在核对链接，请稍候。'
+})
+const missingTaskStatus = ref<TaskStatus | 'missing' | 'forbidden' | 'unavailable' | null>(null)
 const pendingTaskId = computed(() => {
   const taskId = route.query.task_id
   return typeof taskId === 'string' && !caseSets.value.some(s => s.task_id === taskId) ? taskId : ''
@@ -1198,6 +918,7 @@ const pendingTaskId = computed(() => {
 const missingTaskTitle = computed(() => {
   if (missingTaskStatus.value === 'failed') return '测试用例生成失败'
   if (missingTaskStatus.value === 'cancelled') return '测试用例生成已取消'
+  if (missingTaskStatus.value === 'forbidden') return '无权查看此任务或用例集'
   if (missingTaskStatus.value === 'unavailable') return '暂时无法获取任务状态'
   if (missingTaskStatus.value === 'missing' || ['succeeded', 'awaiting_case_confirm'].includes(missingTaskStatus.value || '')) return '未找到关联用例集'
   return '测试用例生成中'
@@ -1206,15 +927,12 @@ const missingTaskDescription = computed(() => {
   const id = pendingTaskId.value
   if (missingTaskStatus.value === 'failed') return `任务 ${id} 已失败，请打开生成记录查看原因或重新生成。`
   if (missingTaskStatus.value === 'cancelled') return `任务 ${id} 已取消，不会再生成用例集。`
+  if (missingTaskStatus.value === 'forbidden') return `无权读取任务 ${id} 或关联用例集，请联系管理员。`
   if (missingTaskStatus.value === 'unavailable') return `暂时无法读取任务 ${id}，请稍后刷新。`
   if (missingTaskStatus.value === 'missing') return `未找到任务 ${id}，请检查任务链接。`
   if (['succeeded', 'awaiting_case_confirm'].includes(missingTaskStatus.value || '')) return `任务 ${id} 没有可访问的用例集。`
   return `任务 ${id} 尚未生成对应用例集，完成后刷新即可查看草稿。`
 })
-function caseSetStatusLabel(status: CaseSet['status']): string {
-  return status === 'confirmed' ? '已入库' : status === 'cancelled' ? '已废弃' : '草稿'
-}
-
 /** 确认期限已过时，接口会拒绝保存、确认和废弃；页面不能继续表现成可编辑草稿。 */
 function confirmationDeadlinePassed(set: { status?: string; expires_at?: string | null } | undefined): boolean {
   if (!set || set.status !== 'generated' || !set.expires_at) return false
@@ -1255,12 +973,7 @@ const strategyDistribution = computed(() => {
 })
 const isSixStrategyCovered = computed(() => STRATEGIES.every(s => (strategyDistribution.value[s] || 0) > 0))
 // 完整性提示覆盖步骤与显式待澄清；最终入库门禁始终由后端重新读取实际行决定。
-/** 草稿与候选共用显式待澄清识别，避免把业务状态词误判为占位。 */
-function hasClarificationMarker(value: string) {
-  // 仅识别完整占位词或显式「待澄清：」标记，不误判「验证待确认状态」等业务描述。
-  return /^(待澄清|待确认|待补全|待定|tbd|todo)$/i.test(value.trim())
-    || /^\s*(?:\d+[.)、]\s*)?(?:待澄清|待确认|待补全|待定|tbd|todo)\s*[:：]/im.test(value)
-}
+// hasClarificationMarker 已迁至 utils/caseModel.ts，与候选审核共用同一份识别规则。
 const pendingCompleteCount = computed(() => cases.value.filter(c => !c.name.trim() || !c.expected_result.trim()
   || !c.steps?.some(step => step.trim())
   || [c.name, c.expected_result, c.source?.test_type || '', ...(c.steps || [])].some(hasClarificationMarker)).length)
@@ -1503,15 +1216,6 @@ async function scrollToFocusedRow(idx: number) {
 
 watch(focusedCell, cell => { if (cell) void scrollToFocusedRow(cell.rowIdx) })
 
-const filteredFolders = computed(() => {
-  const keyword = treeSearch.value.trim().toLowerCase()
-  if (!keyword) return folders.value
-  return folders.value.map(folder => ({
-    ...folder,
-    items: folder.items.filter((item: CaseSet) => item.name.toLowerCase().includes(keyword)),
-  })).filter(folder => folder.items.length > 0)
-})
-
 // 自定义列
 const customColsMap = ref<Record<string, CustomColumn[]>>({})
 const customCols = computed<CustomColumn[]>(() => {
@@ -1657,6 +1361,11 @@ async function selectCaseSet(id: string) {
 }
 
 function requestSelectCaseSet(id: string, after?: () => void) {
+  if (uncertainAdoption.value) {
+    aiGen.value.show = true
+    message.warning('保存结果暂未确认，请先核对保存结果')
+    return
+  }
   if (caseEdit.value.show) {
     message.warning('请先保存或关闭当前用例编辑窗口')
     return
@@ -1765,24 +1474,65 @@ function casePayload(c: ExtendedTestCase): TestCaseInput {
   }
 }
 
-/** 保存使用提交时快照；并发调用共享结果，迟到响应仅更新相同视图。 */
-async function persistCases(): Promise<boolean> {
+const uncertainAdoption = ref(false)
+let pendingAppend: { setId: string; version: number; expectedRevision: number; rows: ExtendedTestCase[];
+  snapshot: string; columns: string; sourceJobId: string; intentId: string } | null = null
+let pendingCreate: { payload: { name: string; cases: TestCaseInput[]; source_job_id?: string; save_intent_id: string };
+  batch: number; count: number; rehome: boolean } | null = null
+
+/** 保存使用提交时快照；未知的采纳结果仅允许先查回执再重放。 */
+async function persistCases(recover = false): Promise<boolean> {
   if (saveRequest) return saveRequest
+  if (uncertainAdoption.value && !recover) {
+    message.warning('保存结果暂未确认，请先在候选窗口核对保存结果')
+    return false
+  }
   const set = currentSet.value
   if (!set || set.status !== 'generated' || loadedSetId.value !== set.id || loadedRevision.value === null || loadingCases.value) return false
-  const version = loadVersion
-  const expectedRevision = loadedRevision.value
-  const rows = cases.value.slice()
+  if (recover && (!pendingAppend || pendingAppend.setId !== set.id)) return false
+  const version = pendingAppend?.version ?? loadVersion
+  const expectedRevision = pendingAppend?.expectedRevision ?? loadedRevision.value
+  const rows = pendingAppend?.rows ?? cases.value.slice()
   const submittedIds = new Set(rows.map(row => row.id))
-  const snapshot = JSON.stringify(rows.map(casePayload))
-  const columns = JSON.stringify(customCols.value)
-  const sourceJobId = aiGen.value.appliedToSetId === set.id && aiGen.value.appliedCaseIds.length > 0
+  const snapshot = pendingAppend?.snapshot ?? JSON.stringify(rows.map(casePayload))
+  const columns = pendingAppend?.columns ?? JSON.stringify(customCols.value)
+  const adopting = aiGen.value.appliedToSetId === set.id && aiGen.value.appliedCaseIds.length > 0
     && aiGen.value.appliedCaseIds.every(id => submittedIds.has(id)) ? aiGen.value.sourceJobId : ''
+  const sourceJobId = pendingAppend?.sourceJobId ?? adopting
+  if (!pendingAppend && aiGen.value.appliedToSetId === set.id && aiGen.value.appliedCaseIds.length > 0) {
+    pendingAppend = { setId: set.id, version, expectedRevision, rows, snapshot, columns, sourceJobId, intentId: createRequestId() }
+  }
+  const intentId = pendingAppend?.intentId
+  if (intentId && !recover) {
+    try { rememberAdoption({ id: intentId, operation: 'append' }) }
+    catch (err) { pendingAppend = null; message.error(getErrorMessage(err)); return false }
+  }
   saveConflict.value = false
   savingCases.value = true
   saveRequest = (async () => {
     try {
-      const saved = await api.cases.saveCases(set.id, JSON.parse(snapshot), expectedRevision, JSON.parse(columns), sourceJobId || undefined)
+      const saved = await api.cases.saveCases(set.id, JSON.parse(snapshot), expectedRevision, JSON.parse(columns), sourceJobId || undefined, intentId)
+      if (recover && intentId) {
+        // 重放的回执是当时的快照；其他人可能已继续修改或结束草稿。
+        let latest: CaseSet
+        try { latest = await api.cases.getSet(set.id) }
+        catch {
+          message.warning('已收到保存回执，但无法读取最新草稿，请稍后再核对')
+          return false
+        }
+        if (latest.revision !== saved.revision || latest.status !== 'generated') {
+          try { forgetAdoption(intentId) } catch (err) { message.warning(getErrorMessage(err)) }
+          pendingAppend = null
+          uncertainAdoption.value = false
+          saveConflict.value = true
+          hasUnsavedChanges.value = true
+          message.warning('本次采纳已保存，但草稿随后已更新或结束；本地内容已保留，请备份后刷新核对')
+          return false
+        }
+      }
+      if (intentId) try { forgetAdoption(intentId) } catch (err) { message.warning(getErrorMessage(err)) }
+      pendingAppend = null
+      uncertainAdoption.value = false
       set.revision = saved.revision
       set.column_schema = JSON.parse(columns)
       if (saved.checks) set.checks = saved.checks
@@ -1813,6 +1563,15 @@ async function persistCases(): Promise<boolean> {
       message.success(unchanged ? '已保存用例集修改' : '已保存提交版本，后续修改仍待保存')
       return unchanged
     } catch (err: unknown) {
+      const status = getErrorStatus(err)
+      if (pendingAppend && (!status || status === 408 || status >= 500)) {
+        uncertainAdoption.value = true
+        message.warning('保存结果暂未确认，请先核对保存结果')
+        return false
+      }
+      if (intentId) try { forgetAdoption(intentId) } catch (forgetError) { message.warning(getErrorMessage(forgetError)) }
+      pendingAppend = null
+      uncertainAdoption.value = false
       if (getErrorStatus(err) === 409) {
         if (version === loadVersion && activeSetId.value === set.id) {
           saveConflict.value = true
@@ -1894,35 +1653,8 @@ function exportXMind() {
   void exportCaseSet('xmind')
 }
 
-/** 旧别名只在读取边界兼容，页面筛选和保存统一使用服务端规范名称。 */
-function normalizeCaseStrategy(strategy: TestCase['strategy']): CaseStrategy {
-  if (strategy === '等价') return '等价类'
-  if (strategy === '状态') return '状态迁移'
-  return strategy || '正向'
-}
-
-/** 服务端将扩展字段平铺；固定字段之外的值进入页面扩展列，不丢弃未知数据。 */
-function editableCase(c: TestCase, setId: string, index: number): ExtendedTestCase {
-  const fixed = new Set(['id', 'code', 'name', 'module', 'strategy', 'priority', 'precondition',
-    'steps', 'expected', 'submodule', 'feature_point', 'test_type', 'mapped', 'pending_complete'])
-  return {
-    id: c.id || `temp-${Date.now()}-${index}`,
-    set_id: setId,
-    code: c.code || `TC-${String(index + 1).padStart(3, '0')}`,
-    name: c.name || '',
-    module: c.module || '通用',
-    submodule: c.submodule || '',
-    feature_point: c.feature_point || '',
-    strategy: normalizeCaseStrategy(c.strategy),
-    priority: c.priority || 'HX',
-    preconditions: c.precondition || '',
-    expected_result: c.expected || '',
-    steps: Array.isArray(c.steps) ? c.steps.filter((step): step is string => typeof step === 'string') : typeof c.steps === 'string' ? c.steps.split('\n') : [],
-    target_dataset_id: typeof c.target_dataset_id === 'string' ? c.target_dataset_id : undefined,
-    extras: Object.fromEntries(Object.entries(c).filter(([key]) => !fixed.has(key))),
-    source: { ...c },
-  }
-}
+// normalizeCaseStrategy 与 editableCase 已迁至 utils/caseModel.ts：
+// 纯数据转换不依赖页面响应式状态，抽出后可单独测试，页面只保留状态与副作用。
 
 /** 只有最后一次选择可提交读取结果，失败或旧响应不得覆盖当前草稿。 */
 async function loadCases(setId: string) {
@@ -1951,48 +1683,86 @@ async function loadCases(setId: string) {
 }
 
 let caseSetListRequest = 0
-async function loadCaseSets() {
+async function loadCaseSets(refreshCurrent = true) {
   const request = ++caseSetListRequest
+  directoryLoading.value = true
+  directoryError.value = false
   missingTaskStatus.value = null
+  missingSetStatus.value = pendingSetId.value ? 'loading' : null
   try {
-    const list = await api.cases.listSets()
+    const response = await api.cases.listSets({ page: directoryPage.value, page_size: directoryPageSize, q: treeSearch.value.trim() || undefined })
     if (request !== caseSetListRequest) return
-    const activeDraft = hasUnsavedChanges.value ? caseSets.value.find(s => s.id === activeSetId.value) : undefined
-    if (activeDraft && !list.some(s => s.id === activeDraft.id)) {
-      list.unshift(activeDraft)
-      message.warning('当前草稿不在最新列表中；本地修改已保留，请核对后处理')
+    const list = response.items
+    directoryTotal.value = response.total
+    if (directoryPage.value > directoryPages.value) {
+      directoryPage.value = directoryPages.value
+      await loadCaseSets(refreshCurrent)
+      return
     }
-    caseSets.value = list
+    const entries = [...list]
+    const active = caseSets.value.find(s => s.id === activeSetId.value)
+    if (active && !entries.some(s => s.id === active.id)) entries.unshift(active)
+    caseSets.value = entries
     let root = folders.value.find(f => f.id === 'cases')
     if (!root) {
       root = { id: 'cases', name: '用例集目录', open: true, items: [] }
       folders.value = [root]
     }
     root.items = list
-    const requested = hasCaseSetQuery() ? requestedCaseSet(list) : undefined
+    let requested = hasCaseSetQuery() ? requestedCaseSet(entries) : undefined
+    const setId = route.query.set_id
+    if (!requested && typeof setId === 'string' && setId) {
+      try {
+        const detail = await api.cases.getSet(setId)
+        if (request !== caseSetListRequest || route.query.set_id !== setId) return
+        requested = detail
+        entries.unshift(detail)
+        missingSetStatus.value = null
+      } catch (err: unknown) {
+        if (request !== caseSetListRequest || route.query.set_id !== setId) return
+        const status = getErrorStatus(err)
+        missingSetStatus.value = status === 404 ? 'missing' : status === 403 ? 'forbidden' : 'unavailable'
+      }
+    }
+    const taskId = route.query.task_id
+    if (!requested && !setId && typeof taskId === 'string' && taskId) {
+      try {
+        const task = await api.tasks.get(taskId)
+        if (request !== caseSetListRequest || route.query.task_id !== taskId) return
+        missingTaskStatus.value = task.status || 'missing'
+        const linkedSetId = task.case_set_id || task.result?.case_set_id
+        if (linkedSetId) {
+          const detail = await api.cases.getSet(linkedSetId)
+          if (request !== caseSetListRequest || route.query.task_id !== taskId) return
+          // 任务与集合两端都需对应，避免陈旧结果指向别的集合。
+          if (detail.task_id === taskId) {
+            requested = detail
+            entries.unshift(detail)
+          } else missingTaskStatus.value = 'missing'
+        }
+      } catch (err: unknown) {
+        if (request !== caseSetListRequest || route.query.task_id !== taskId) return
+        const status = getErrorStatus(err)
+        missingTaskStatus.value = status === 404 ? 'missing' : status === 403 ? 'forbidden' : 'unavailable'
+      }
+    }
     if (hasCaseSetQuery() && !requested) {
       requestSelectCaseSet('')
-      const taskId = route.query.task_id
-      if (typeof taskId === 'string' && taskId) {
-        try {
-          const task = await api.tasks.get(taskId)
-          if (request === caseSetListRequest && route.query.task_id === taskId) missingTaskStatus.value = task.status || 'missing'
-        } catch (err: unknown) {
-          if (request === caseSetListRequest && route.query.task_id === taskId) missingTaskStatus.value = getErrorStatus(err) === 404 ? 'missing' : 'unavailable'
-        }
-      }
       return
     }
-    const selected = requested || list.find((s: CaseSet) => s.id === activeSetId.value) || list[0]
+    const selected = requested || entries.find((s: CaseSet) => s.id === activeSetId.value) || list[0]
     if (selected) {
       if (selected.id !== activeSetId.value) requestSelectCaseSet(selected.id)
-      else if (!hasUnsavedChanges.value) await selectCaseSet(selected.id)
+      else if (refreshCurrent && !hasUnsavedChanges.value) await selectCaseSet(selected.id)
     } else requestSelectCaseSet('')
   } catch (err: unknown) {
     if (request !== caseSetListRequest) return
-    if (!hasUnsavedChanges.value) caseSets.value = []
+    directoryError.value = true
     missingTaskStatus.value = 'unavailable'
+    if (pendingSetId.value) missingSetStatus.value = 'unavailable'
     message.error(getErrorMessage(err, '加载用例集失败'))
+  } finally {
+    if (request === caseSetListRequest) directoryLoading.value = false
   }
 }
 
@@ -2473,7 +2243,6 @@ const canCompareModels = computed(() => Boolean(
   && aiGen.value.compareRight
   && aiGen.value.compareLeft !== aiGen.value.compareRight,
 ))
-const sourceFileInput = ref<HTMLInputElement | null>(null)
 let candidateVersion = 0
 let supplementRun: AbortController | null = null
 let coverageViewVersion = 0
@@ -2503,6 +2272,7 @@ function setCandidateScope(input: GenerationInputSnapshot | null, scope?: CaseGe
 
 /** 从记录查看结果时走原有草稿切换保护；不存在的集合不留下虚假入口。 */
 async function openRecordedSet(id: string) {
+  if (uncertainAdoption.value) { aiGen.value.show = true; message.warning('请先核对保存结果'); return }
   if (savingCases.value || loadingCases.value || confirmingSet.value || aiBusy.value || caseEdit.value.show) {
     message.warning('请先完成当前编辑或保存操作')
     return
@@ -2526,6 +2296,7 @@ async function openRecordedSet(id: string) {
 
 /** 恢复使用作业的真实需求快照，只进入原候选向导，不改当前草稿或历史质量证据。 */
 function resumeRecordedJob(job: CaseAiJobDetail) {
+  if (uncertainAdoption.value) { aiGen.value.show = true; message.warning('请先核对保存结果'); return }
   if (aiBusy.value || aiGen.value.sourceUploading || savingCases.value || caseEdit.value.show) {
     message.warning('请先完成当前候选操作或编辑')
     return
@@ -2614,11 +2385,6 @@ async function uploadSourceFile(e: Event) {
     input.value = ''
   }
 }
-function candidateNeedsClarification(c: AiCaseCandidate): boolean {
-  return !c.name.trim() || !c.expected_result.trim() || !c.stepsText.trim()
-    || [c.name, c.expected_result, c.stepsText, c.source?.test_type || ''].some(hasClarificationMarker)
-}
-
 /** 将人工审核后的候选字段转为入库输入，保留后端未在页面展示的扩展字段。 */
 function candidatePayload(c: AiCaseCandidate): TestCaseInput {
   return {
@@ -2670,18 +2436,6 @@ function casesToCandidates(items: TestCase[]): AiCaseCandidate[] {
       source: item,
     }
   })
-}
-
-function compareScoreText(index: number): string {
-  const score = aiGen.value.comparison?.comparison.scores[index]
-  if (!score || score.score === null) return '未生成'
-  const parts = Object.entries(score.dimensions).map(([key, value]) => `${DIMENSION_LABELS[key] || key} ${Math.round(value * 100)}%`)
-  return `${score.score} 分 ${score.grade || ''} · ${parts.join(' / ')}`
-}
-
-function compareIssueText(index: number): string {
-  const issues = aiGen.value.comparison?.comparison.scores[index]?.issues || []
-  return issues.length ? issues.join('；') : '本轮结构检查没有明显缺项'
 }
 
 function sourcePayload(): GenerationInputSnapshot {
@@ -3027,9 +2781,59 @@ function finishCandidateRehome() {
   state.target = 'new'
 }
 
+/** 成功后才关闭候选；重复核对只定位同一草稿。 */
+function completeCandidateCreate(created: CaseSet, pending: NonNullable<typeof pendingCreate>) {
+  if (pending.rehome) finishCandidateRehome()
+  if (!caseSets.value.some(set => set.id === created.id)) caseSets.value.unshift(created)
+  const root = folders.value.find(folder => folder.id === 'cases')
+  if (root) root.items = caseSets.value
+  if (pending.batch === candidateVersion) {
+    aiGen.value.candidates = []
+    aiGen.value.sourceJobId = ''
+    aiGen.value.show = false
+  }
+  try { forgetAdoption(pending.payload.save_intent_id) } catch (err) { message.warning(getErrorMessage(err)) }
+  pendingCreate = null
+  uncertainAdoption.value = false
+  message.success(`已保存 ${pending.count} 条候选到新草稿「${created.name}」，审核后再确认入库`)
+  requestSelectCaseSet(created.id)
+}
+
+/** 404 仅说明回执暂不可见；使用原意图重发会等待或重放同一事务。 */
+async function resolveAdoption() {
+  if (!uncertainAdoption.value || aiGen.value.applying) return
+  const pending = pendingCreate || pendingAppend
+  if (!pending) return
+  aiGen.value.applying = true
+  try {
+    const intentId = pendingCreate?.payload.save_intent_id || pendingAppend!.intentId
+    let receipt: Awaited<ReturnType<typeof api.cases.getAdoptionIntent>> | null = null
+    try { receipt = await api.cases.getAdoptionIntent(intentId) }
+    catch (err: unknown) { if (getErrorStatus(err) !== 404) throw err }
+    if (pendingCreate) {
+      if (receipt && receipt.operation !== 'create') throw new Error('保存回执与当前操作不一致')
+      const created = receipt ? await api.cases.getSet(receipt.case_set_id)
+        : await api.cases.createSetFromCandidates(pendingCreate.payload)
+      completeCandidateCreate(created, pendingCreate)
+    } else if (pendingAppend) {
+      if (receipt && (receipt.operation !== 'append' || receipt.case_set_id !== pendingAppend.setId)) {
+        throw new Error('保存回执与当前草稿不一致')
+      }
+      if (await persistCases(true)) {
+        aiGen.value.show = false
+        message.success('已核对并恢复本次保存')
+      }
+    }
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '暂时无法核对保存结果，请稍后再试'))
+  } finally {
+    aiGen.value.applying = false
+  }
+}
+
 /** 新草稿原子创建，当前草稿采纳后保存；失败时保留候选以便核对与重试。 */
 async function commitAiCandidates() {
-  if (aiBusy.value) return
+  if (aiBusy.value || uncertainAdoption.value) return
   const selected = aiGen.value.candidates.filter(c => c.selected)
   if (!selected.length) return
   const batch = candidateVersion
@@ -3048,19 +2852,13 @@ async function commitAiCandidates() {
         }
         syncAppliedCandidateRows()
       }
-      const created = await api.cases.createSetFromCandidates({ name, cases: selected.map(candidatePayload),
-        ...(aiGen.value.sourceJobId ? { source_job_id: aiGen.value.sourceJobId } : {}) })
-      if (aiGen.value.rehomePending) finishCandidateRehome()
-      caseSets.value.unshift(created)
-      const root = folders.value.find(folder => folder.id === 'cases')
-      if (root) root.items = caseSets.value
-      if (batch === candidateVersion) {
-        aiGen.value.candidates = []
-        aiGen.value.sourceJobId = ''
-        aiGen.value.show = false
-      }
-      message.success(`已保存 ${selected.length} 条候选到新草稿「${name}」，审核后再确认入库`)
-      requestSelectCaseSet(created.id)
+      pendingCreate = { payload: { name, cases: selected.map(candidatePayload), save_intent_id: createRequestId(),
+        ...(aiGen.value.sourceJobId ? { source_job_id: aiGen.value.sourceJobId } : {}) },
+      batch, count: selected.length, rehome: aiGen.value.rehomePending }
+      try { rememberAdoption({ id: pendingCreate.payload.save_intent_id, operation: 'create' }) }
+      catch (err) { pendingCreate = null; message.error(getErrorMessage(err)); return }
+      const created = await api.cases.createSetFromCandidates(pendingCreate.payload)
+      completeCandidateCreate(created, pendingCreate)
       return
     }
     if (!canEditCases.value || !currentSet.value) {
@@ -3107,7 +2905,7 @@ async function commitAiCandidates() {
         message.info('候选已保存，后续本地修改仍待保存')
         return
       }
-      if (!saveConflict.value) message.warning('候选已保留在当前草稿，保存失败；可重试保存')
+      if (!saveConflict.value && !uncertainAdoption.value) message.warning('候选已保留在当前草稿，保存失败；可重试保存')
       return
     }
     aiGen.value.appliedToSetId = ''
@@ -3120,7 +2918,15 @@ async function commitAiCandidates() {
     }
     message.success(`已保存 ${selected.length} 条候选到当前草稿，审核后再确认入库`)
   } catch (err: unknown) {
-    message.error(getErrorMessage(err, '采纳候选失败，候选仍保留在审核列表'))
+    const status = getErrorStatus(err)
+    if (pendingCreate && (!status || status === 408 || status >= 500)) {
+      uncertainAdoption.value = true
+      message.warning('保存结果暂未确认，请先核对保存结果')
+    } else {
+      if (pendingCreate) try { forgetAdoption(pendingCreate.payload.save_intent_id) } catch (forgetError) { message.warning(getErrorMessage(forgetError)) }
+      pendingCreate = null
+      message.error(getErrorMessage(err, '采纳候选失败，候选仍保留在审核列表'))
+    }
   } finally {
     aiGen.value.applying = false
   }
@@ -3137,12 +2943,23 @@ function onGlobalKeydown(e: KeyboardEvent) {
 
 /** 浏览器刷新/关闭时提示未保存修改，避免整页刷新静默丢失编辑。 */
 function onBeforeUnload(event: BeforeUnloadEvent) {
-  if (!hasUnsavedChanges.value) return
+  if (!hasUnsavedChanges.value && !uncertainAdoption.value) return
   event.preventDefault()
   event.returnValue = ''
 }
 
 onBeforeRouteLeave(async () => {
+  // 筛选和滚动只保留在本条浏览器历史，返回时恢复；不会写入地址或账号设置。
+  try {
+    window.history.replaceState({ ...window.history.state, caseDirectory: {
+      search: treeSearch.value, page: directoryPage.value, scroll: treeRef.value?.getScrollTop() || 0,
+    } }, '')
+  } catch { /* 浏览器禁用历史写入时仍允许离开。 */ }
+  if (uncertainAdoption.value) {
+    aiGen.value.show = true
+    message.warning('保存结果暂未确认，请先核对保存结果')
+    return false
+  }
   if (!hasUnsavedChanges.value) return true
   if (savingCases.value) {
     message.warning('正在保存，请稍候再离开')
@@ -3168,19 +2985,28 @@ onBeforeRouteLeave(async () => {
 })
 
 onMounted(() => {
-  void loadCaseSets()
+  const saved = window.history.state?.caseDirectory
+  let scroll = 0
+  if (saved && typeof saved === 'object') {
+    restoringDirectory = true
+    if (typeof saved.search === 'string') treeSearch.value = saved.search
+    if (Number.isInteger(saved.page) && saved.page > 0 && saved.page <= 100000) directoryPage.value = saved.page
+    if (typeof saved.scroll === 'number' && Number.isFinite(saved.scroll)) scroll = Math.max(0, saved.scroll)
+    restoringDirectory = false
+  }
+  void loadCaseSets().then(() => nextTick(() => { treeRef.value?.setScrollTop(scroll) }))
   if (route.query.generate === '1') openAiGenDrawer()
   window.addEventListener('keydown', onGlobalKeydown)
   window.addEventListener('beforeunload', onBeforeUnload)
 })
 
 onUnmounted(() => {
+  clearTimeout(directorySearchTimer)
+  caseSetListRequest++
   loadVersion++
   supplementRun?.abort()
   window.removeEventListener('keydown', onGlobalKeydown)
   window.removeEventListener('beforeunload', onBeforeUnload)
-  // 拖拽中离开页面时 mouseup 不会到达：主动解绑，避免 window 监听泄漏。
-  stopTreeResize?.()
 })
 </script>
 

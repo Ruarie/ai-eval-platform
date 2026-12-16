@@ -1,0 +1,218 @@
+/* ─── PRD 用例智能推导向导抽屉（从 cases.css 拆出，随 CaseGenerationWizard.vue 一起 scoped） ─── */
+
+.drawer-step-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 22px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.step-badge {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--font-size-md);
+  color: var(--text-tertiary);
+}
+.step-badge.active {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.step-badge.done {
+  color: var(--accent-success);
+}
+.step-idx {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  display: grid;
+  place-items: center;
+  font-size: var(--font-size-xs);
+  font-family: var(--font-mono);
+}
+.step-badge.active .step-idx {
+  background: var(--accent-ai);
+  color: #ffffff;
+}
+.step-badge.done .step-idx {
+  background: var(--accent-success);
+  color: #ffffff;
+}
+.step-divider-line {
+  flex: 1;
+  height: 1px;
+  background: var(--border-subtle);
+}
+
+.drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.divider-title {
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  color: #71717A;
+  margin: 8px 0 3px;
+}
+
+.candidate-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.candidate-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-md);
+}
+.strategy-weight-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+}
+.strategy-weight-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--font-size-md);
+}
+.strategy-weight-field span:first-child { min-width: 58px; }
+.strategy-weight-field input {
+  width: 78px;
+  padding: 5px 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 5px;
+  background: var(--bg-main);
+  color: var(--text-primary);
+}
+.strategy-weight-error { color: var(--accent-error); }
+.source-file-input { display: none; }
+.candidate-list {
+  max-height: 420px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.candidate-card {
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-main);
+}
+.candidate-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.candidate-card-head label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+}
+.candidate-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.candidate-wide { grid-column: 1 / -1; }
+.case-advanced {
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.case-advanced summary { cursor: pointer; }
+.case-advanced > .field { margin-top: 12px; }
+
+/* 候选阶段提示：截断、裁剪与自检红字 */
+.candidate-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+}
+.candidate-notice {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.candidate-notice.check-error {
+  color: var(--accent-error);
+  font-weight: 600;
+}
+.candidate-notice.check-warning {
+  color: var(--accent-warning);
+}
+
+/* 需求覆盖自检结果 */
+.coverage-result {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+}
+.coverage-ok { margin: 0; color: var(--accent-success); }
+.coverage-title { margin: 0 0 6px; font-weight: 600; color: var(--accent-warning); }
+.coverage-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.coverage-list strong { color: var(--text-primary); font-weight: 600; }
+.coverage-reason { margin-left: 6px; color: var(--text-secondary); }
+.coverage-notes { margin: 8px 0 0; color: var(--text-tertiary); }
+
+.drawer-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+/* 候选列表滚动区沿用工作台细滚动条；scoped 后需在本组件内再声明一次 */
+.custom-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.custom-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.14);
+  border-radius: 3px;
+}
+.custom-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.24);
+}
+
+@media (max-width: 540px) {
+  .strategy-weight-grid { grid-template-columns: 1fr; }
+  .candidate-fields { grid-template-columns: 1fr; }
+  .candidate-wide { grid-column: auto; }
+  .drawer-footer-row {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .drawer-footer-row > .row {
+    flex-wrap: wrap;
+  }
+}

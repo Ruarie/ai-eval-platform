@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type Route } from '@playwright/test'
 
 const deepseekProfile = { id:'p',name:'DeepSeek 协议档',version:'v1',model:'deepseek-chat',protocol:'openai_chat',allowed_efforts:['off','low','medium','high','max'],default_effort:'medium' }
 const compatibleProfile = { id:'p2',name:'兼容协议档',version:'v2',model:'qwen-plus',protocol:'openai_chat',allowed_efforts:['off','low','high'],default_effort:'high' }
@@ -23,10 +23,13 @@ async function setup(page: Page, holdNewReplay = false) {
   page.on('console', message => { if (message.type() === 'error') console.log('浏览器错误：', message.text()) })
   const commands: any[] = [], sessionCreates: Record<string, unknown>[] = [], sockets = new Map<string, any>(), closed: string[] = []
   const requests: string[] = []
+  const tierPayloads: { sessionId: string; permission_tier: unknown }[] = []
   let cursor=0, submit=0
   let releaseUpload: (()=>void) | undefined
   let releaseReplay: (()=>void) | undefined
   let holdReplay = false
+  let holdTier = false
+  let heldTier: { route: Route; sessionId: string; permissionTier: unknown } | null = null
   await page.route('**/api/**', async route => {
     const path=new URL(route.request().url()).pathname
     if (!path.startsWith('/api/')) { await route.continue(); return }
@@ -43,6 +46,13 @@ async function setup(page: Page, holdNewReplay = false) {
     else if(path==='/api/workspaces' && route.request().method()==='GET') body={items:[{id:'ws-default',name:'默认工作区',deleted:false}],total:1}
     else if(path==='/api/workspaces' && route.request().method()==='POST') body={id:'ws-new',name:'新建工作区',deleted:false}
     else if(path==='/api/files' && route.request().method()==='POST') { await new Promise<void>(resolve=>{releaseUpload=resolve});body={id:'f',filename:'draft.txt',size:5,content_type:'text/plain'} }
+    else if(/^\/api\/sessions\/[^/]+\/permission-tier$/.test(path) && route.request().method()==='PUT') {
+      const sessionId=path.split('/')[3]
+      const permissionTier=route.request().postDataJSON().permission_tier
+      tierPayloads.push({sessionId,permission_tier:permissionTier})
+      if(holdTier) { holdTier=false; heldTier={route,sessionId,permissionTier}; return }
+      body={id:sessionId,permission_tier:permissionTier}
+    }
     await route.fulfill({json:body})
   })
   await page.routeWebSocket('**/ws/agent/v2?*', socket => {
@@ -137,7 +147,7 @@ async function setup(page: Page, holdNewReplay = false) {
   await expect(page.getByRole('textbox',{name:'消息'})).toBeVisible()
   // 空会话按当前产品约定隐藏“就绪”状态，运行信息入口仍应可见。
   await expect(page.locator('.loop-runtime-btn')).toBeVisible()
-  return {commands,sessionCreates,get submits(){return submit},get uploading(){return !!releaseUpload},release:()=>releaseUpload?.(),replay:()=>releaseReplay?.(),holdReplay:()=>{holdReplay=true},sockets,closed,requests}
+  return {commands,sessionCreates,get submits(){return submit},get uploading(){return !!releaseUpload},release:()=>releaseUpload?.(),replay:()=>releaseReplay?.(),holdReplay:()=>{holdReplay=true},holdNextTier:()=>{holdTier=true},isTierHeld:()=>heldTier!==null,releaseTier:async()=>{const pending=heldTier;if(!pending)throw new Error('档位请求未挂起');heldTier=null;await pending.route.fulfill({json:{id:pending.sessionId,permission_tier:pending.permissionTier}})},tierPayloads,sockets,closed,requests}
 }
 
 test('工作台初始化不再预加载旧栈偏好、模型和确认卡选项', async ({page}) => {
@@ -148,6 +158,23 @@ test('工作台初始化不再预加载旧栈偏好、模型和确认卡选项',
   expect(ctx.requests.filter(path => legacyPaths.includes(path))).toEqual([])
   expect(ctx.requests).toContain('/api/sessions')
   expect(ctx.requests).toContain('/api/sessions/s/agent-ui')
+})
+
+test('切换会话后旧权限档位响应不串写到新草稿', async ({page}) => {
+  const ctx = await setup(page)
+  ctx.holdNextTier()
+  await page.locator('.tier-trigger').click()
+  await page.locator('.tier-option').filter({hasText:'完全访问权限'}).click()
+  await expect.poll(ctx.isTierHeld).toBe(true)
+
+  await page.getByRole('button',{name:'+ 新建会话'}).click()
+  await expect(page.locator('.tier-trigger')).toContainText('继承全局默认')
+  await ctx.releaseTier()
+  await page.waitForTimeout(150)
+  await expect(page.locator('.tier-trigger')).toContainText('继承全局默认')
+  await expect(page.locator('.tier-trigger')).not.toContainText('完全访问权限')
+  await page.locator('.session-title-text').filter({hasText:'联调会话'}).click()
+  await expect(page.locator('.tier-trigger')).toContainText('完全访问权限')
 })
 
 test('Responses 摘要 Markdown、阶段分段与真实文件下载入口', async ({page}) => {

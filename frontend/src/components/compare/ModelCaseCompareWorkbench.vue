@@ -1,5 +1,6 @@
 <template>
   <main class="model-case-compare">
+    <PendingAdoptionRecovery />
     <header class="mc-heading">
       <div>
         <h1>同需求 · 双模型用例对比</h1>
@@ -458,7 +459,7 @@
           >新草稿名称<input
             v-model="draftName"
             maxlength="100"
-            :disabled="busy || Boolean(savedSet || savedAdoptionId)"
+            :disabled="busy || saveUncertain || Boolean(savedSet || savedAdoptionId)"
             aria-label="新草稿名称" /></label
         ><label class="mc-confirm"
           ><input
@@ -471,6 +472,8 @@
         <div class="mc-actions">
           <button class="btn btn-primary" :disabled="!canSave || busy" @click="saveDraft">
             {{ saving ? '保存草稿中…' : '保存选中用例为新草稿' }}</button
+          ><button v-if="saveUncertain" class="btn btn-secondary" :disabled="busy" @click="resolveDraftSave">核对保存结果</button
+          ><button v-if="savedSet || savedAdoptionId" class="btn btn-secondary" :disabled="busy" @click="saveAnotherDraft">另存新草稿</button
           ><router-link
             v-if="savedSet"
             class="btn btn-secondary"
@@ -482,7 +485,7 @@
           已保存 {{ savedSet.count }} 条为草稿，尚未入库。这轮已保存，选择已锁定，避免重复创建。
         </p>
         <p v-if="saveUncertain" class="mc-warning">
-          保存结果暂未确认，请先查看生成记录和用例页，避免重试创建重复草稿。<router-link
+          保存结果暂未确认，请先核对本次保存。<router-link
             to="/cases?view=records"
             >查看生成记录</router-link
           >
@@ -515,6 +518,8 @@ import type {
   Profile,
 } from '../../api/types'
 import { getErrorMessage } from '../../utils/error'
+import { createRequestId } from '../../utils/requestId'
+import { forgetAdoption, rememberAdoption } from '../../utils/adoptionIntent'
 import {
   comparisonFields,
   comparisonRows,
@@ -528,6 +533,7 @@ import {
   type CoverageJudgments,
 } from '../../utils/modelCaseCompare'
 import CompareCaseCard from './CompareCaseCard.vue'
+import PendingAdoptionRecovery from '../cases/PendingAdoptionRecovery.vue'
 import '../../styles/views/model-case-compare.css'
 
 const dialog = useDialog(),
@@ -593,6 +599,7 @@ let sourceController: AbortController | null = null,
   resultController: AbortController | null = null
 let navigationPending: Promise<boolean> | null = null
 let previousInput: ReturnType<typeof captureInput> | null = null
+let pendingSave: Parameters<typeof api.cases.createSetFromCandidates>[0] | null = null
 
 const busy = computed(
   () =>
@@ -652,6 +659,7 @@ const weightsValid = computed(
 )
 const canGenerate = computed(
   () =>
+    !saveUncertain.value &&
     !recoveredSourcePartial.value &&
     Boolean(modelA.value && modelB.value && modelA.value !== modelB.value) &&
     profiles.value.some((row) => row.id === modelA.value) &&
@@ -719,7 +727,7 @@ const effectiveJudgments = computed(
 )
 const counts = computed(() => coverageCounts(resultRules.value, effectiveJudgments.value))
 const selectionDisabled = computed(
-  () => busy.value || stale.value || Boolean(savedSet.value || savedAdoptionId.value),
+  () => busy.value || saveUncertain.value || stale.value || Boolean(savedSet.value || savedAdoptionId.value),
 )
 const canSave = computed(
   () =>
@@ -1281,28 +1289,73 @@ function clearSelection() {
   reviewed.value = false
 }
 
-/** 草稿保存单飞且不继承对比评分；不确定响应禁止盲重试创建重复草稿。 */
+/** 明确另存才创建新的保存意图。 */
+function saveAnotherDraft() {
+  if (busy.value || saveUncertain.value) return
+  savedSet.value = null
+  savedAdoptionId.value = ''
+  reviewed.value = false
+}
+
+/** 草稿保存单飞且不继承对比评分；未知结果保留原请求。 */
 async function saveDraft() {
   if (busy.value || !canSave.value || !result.value) return
   saving.value = true
   error.value = ''
+  let dispatched = false
   try {
     const cases = selectedDraftCases(result.value, selected.value)
-    const set = await api.cases.createSetFromCandidates({
+    pendingSave = {
       name: draftName.value.trim(),
       cases,
+      save_intent_id: createRequestId(),
       ...(result.value.jobId ? { source_job_id: result.value.jobId } : {}),
-    })
+    }
+    rememberAdoption({ id: pendingSave.save_intent_id!, operation: 'create' })
+    dispatched = true
+    const set = await api.cases.createSetFromCandidates(pendingSave)
     if (alive) {
+      try { forgetAdoption(pendingSave.save_intent_id!) } catch (err) { message.warning(getErrorMessage(err)) }
       savedSet.value = { id: set.id, name: set.name, count: set.cases.length }
       savedAdoptionId.value = set.id
+      pendingSave = null
       message.success('选中用例已保存为草稿，尚未入库')
     }
   } catch (err) {
     if (alive) {
       error.value = getErrorMessage(err, '保存失败，选中的候选保持不变')
-      saveUncertain.value = !(err instanceof ApiError) || !err.status || err.status >= 500
+      saveUncertain.value = dispatched && (!(err instanceof ApiError) || !err.status || err.status === 408 || err.status >= 500)
+      if (!saveUncertain.value) {
+        if (dispatched && pendingSave?.save_intent_id) try { forgetAdoption(pendingSave.save_intent_id) } catch (forgetError) { message.warning(getErrorMessage(forgetError)) }
+        pendingSave = null
+      }
     }
+  } finally {
+    if (alive) saving.value = false
+  }
+}
+
+/** 回执未出现也可能仍在提交；只重发冻结的同一意图。 */
+async function resolveDraftSave() {
+  if (busy.value || !saveUncertain.value || !pendingSave?.save_intent_id) return
+  saving.value = true
+  error.value = ''
+  try {
+    let receipt: Awaited<ReturnType<typeof api.cases.getAdoptionIntent>> | null = null
+    try { receipt = await api.cases.getAdoptionIntent(pendingSave.save_intent_id) }
+    catch (err) { if (!(err instanceof ApiError) || err.status !== 404) throw err }
+    if (receipt && receipt.operation !== 'create') throw new Error('保存回执与当前操作不一致')
+    const set = receipt ? await api.cases.getSet(receipt.case_set_id) : await api.cases.createSetFromCandidates(pendingSave)
+    if (alive) {
+      try { forgetAdoption(pendingSave.save_intent_id!) } catch (err) { message.warning(getErrorMessage(err)) }
+      savedSet.value = { id: set.id, name: set.name, count: set.cases?.length ?? set.generated_count }
+      savedAdoptionId.value = set.id
+      pendingSave = null
+      saveUncertain.value = false
+      message.success('已核对本次保存，草稿尚未入库')
+    }
+  } catch (err) {
+    if (alive) error.value = getErrorMessage(err, '暂时无法核对保存结果，请稍后重试')
   } finally {
     if (alive) saving.value = false
   }
@@ -1311,6 +1364,10 @@ async function saveDraft() {
 /** 导航保护共用一个确认承诺，保存结果未确认时不能卸载或重复操作。 */
 async function guardNavigation() {
   if (navigationPending) return navigationPending
+  if (saveUncertain.value) {
+    message.warning('保存结果暂未确认，请先核对保存结果')
+    return false
+  }
   if (saving.value || confirming.value) {
     message.warning('当前操作尚未完成，请等待确认或保存结果')
     return false

@@ -487,6 +487,24 @@ def test_split_sections_stops_at_higher_level_heading():
     assert "FR-201" in sections[1]["text"]
     assert titles[1].startswith("4.2")
 
+
+@pytest.mark.parametrize("level", ["##", "###"])
+def test_split_sections_keeps_same_level_nested_subsections(level):
+    """与父节同级的 4.x.y 子节不能截断父节，也不能让正文从所有批次消失。"""
+    source = (
+        f"{level} 4.1 登录\nFR-101 登录\n"
+        f"{level} 4.1.1 验证码\nFR-102 验证码\n"
+        f"{level} 4.1.2 锁定\nFR-103 锁定\n"
+        f"{level} 4.2 支付\nFR-201 支付\n"
+    )
+    sections = casegen.split_sections(source, max_sections=20)
+    login = next(section for section in sections if section["title"].startswith("4.1 "))
+    assert "FR-102" in login["text"] and "FR-103" in login["text"]
+    pay = next(section for section in sections if section["title"].startswith("4.2"))
+    assert "FR-201" in pay["text"]
+    assert "FR-102" not in pay["text"]
+    assert "FR-101" not in pay["text"]
+
 def test_module_label_strips_numbering_and_tags():
     """小节标题要收敛成可直接当 module 的名称。"""
     assert casegen.module_label("### 4.1 岗位与能力模型（FR-100）") == "岗位与能力模型"
@@ -843,6 +861,22 @@ def test_plan_generation_batches_handles_four_rules_three_parts():
     plan = casegen.plan_generation_batches(source, 45, max_per_batch=15)
     assert len(plan) == 3
     assert all(item["focus"] is not None for item in plan)
+
+
+def test_split_sections_single_parent_does_not_duplicate_nested_child():
+    """只有一个编号父节时回退到全部标题，子节正文仍只能出现在一个批次。"""
+    source = (
+        "## 4.1 登录\nFR-101 登录\n"
+        "### 4.1.1 验证码\nFR-102 验证码\n"
+        "### 4.1.2 锁定\nFR-103 锁定\n"
+    )
+    sections = casegen.split_sections(source, max_sections=20)
+    joined = "\n".join(item["text"] for item in sections)
+    assert joined.count("FR-101") == 1
+    assert joined.count("FR-102") == 1
+    assert joined.count("FR-103") == 1
+    assert len(sections) == 1
+    assert sections[0]["title"].startswith("4.1")
 
 
 def test_split_sections_keeps_preamble_before_first_heading():

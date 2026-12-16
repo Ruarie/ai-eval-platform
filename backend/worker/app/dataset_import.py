@@ -9,20 +9,27 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import http.client
 import io
 import ipaddress
 import json
 import secrets
 import socket
+import ssl
+import threading
 import time
 from datetime import timedelta
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 
-from shared.dataset_import import DATASET_IMPORT_RUNNING_STATUSES, SUPPORTED_DATASET_IMPORT_PARSERS
-from sqlalchemy import text
+from shared.dataset_import import (
+    DATASET_IMPORT_MAX_ARTIFACTS,
+    DATASET_IMPORT_RUNNING_STATUSES,
+    SUPPORTED_DATASET_IMPORT_PARSERS,
+)
+from sqlalchemy import text, update
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
@@ -42,6 +49,10 @@ IMPORT_MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
 # 制品下载总时长上限：opener.open 的 timeout 只约束单次 socket 操作，
 # 慢速滴流可绕过它让主循环线程永久阻塞。
 IMPORT_DOWNLOAD_TIMEOUT_S = 120
+# 域名解析单独设限，避免 socket.getaddrinfo 不受 socket timeout 约束。
+IMPORT_DNS_TIMEOUT_S = 10
+# 后台心跳间隔小于租约的三分之一，长下载/解析期间持续证明持有者存活。
+IMPORT_LEASE_HEARTBEAT_SECONDS = max(1, min(60, IMPORT_LEASE_SECONDS // 3))
 IMPORT_MAX_ROWS = 20_000
 # 兼容已有测试与调用方；注册表唯一事实源在 backend/shared/dataset_import.py。
 SUPPORTED_PARSERS = SUPPORTED_DATASET_IMPORT_PARSERS
@@ -178,18 +189,44 @@ def claim_next_dataset_import(
     return job.id, lease_token
 
 
-def _assert_safe_download_url(value: str, allowed_domains: set[str]) -> None:
-    """在请求前检查 HTTPS、固定允许域名和非私网解析，降低导入 SSRF 风险。"""
+def _resolve_addresses(hostname: str, timeout_s: float) -> list[Any]:
+    """限时解析域名；解析卡住时按 TIMEOUT 失败而不是无限占用 Worker。"""
+    result: dict[str, Any] = {}
+
+    def resolve() -> None:
+        try:
+            result["addresses"] = socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM)
+        except Exception as exc:
+            result["error"] = exc
+
+    thread = threading.Thread(target=resolve, daemon=True)
+    thread.start()
+    thread.join(max(0.001, timeout_s))
+    if thread.is_alive():
+        raise ImportFailure("TIMEOUT", "来源域名解析超时")
+    if "error" in result:
+        raise ImportFailure("UPSTREAM", "来源域名无法解析") from result["error"]
+    return list(result.get("addresses") or [])
+
+
+def _validate_download_url(value: str, allowed_domains: set[str]) -> str:
+    """校验下载地址语法与允许域名并返回主机名，不触发 DNS 解析。"""
     parsed = urlparse(value)
     hostname = parsed.hostname.lower() if parsed.hostname else None
     if parsed.scheme != "https" or not hostname or parsed.username or parsed.password:
         raise ImportFailure("VALIDATION", "来源制品地址不符合 HTTPS 安全要求")
     if hostname not in allowed_domains:
         raise ImportFailure("VALIDATION", "来源制品地址不在已批准域名清单")
-    try:
-        addresses = socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM)
-    except socket.gaierror as exc:
-        raise ImportFailure("UPSTREAM", "来源域名无法解析") from exc
+    return hostname
+
+
+def _resolve_safe_download_target(
+    value: str, allowed_domains: set[str], *, timeout_s: float = IMPORT_DNS_TIMEOUT_S
+) -> tuple[str, list[str]]:
+    """解析并返回固定连接地址，后续 TLS 连接只使用本次核验过的 IP（防 DNS rebinding）。"""
+    hostname = _validate_download_url(value, allowed_domains)
+    addresses = _resolve_addresses(hostname, timeout_s)
+    pinned: list[str] = []
     for item in addresses:
         address = ipaddress.ip_address(item[4][0])
         if (
@@ -199,31 +236,116 @@ def _assert_safe_download_url(value: str, allowed_domains: set[str]) -> None:
             or address.is_reserved
         ):
             raise ImportFailure("VALIDATION", "来源域名解析到不安全网络地址")
+        pinned.append(str(address))
+    if not pinned:
+        raise ImportFailure("UPSTREAM", "来源域名无法解析")
+    return hostname, pinned
+
+
+def _assert_safe_download_url(
+    value: str, allowed_domains: set[str], *, timeout_s: float = IMPORT_DNS_TIMEOUT_S
+) -> None:
+    """在请求前检查 HTTPS、固定允许域名和非私网解析，降低导入 SSRF 风险。"""
+    _resolve_safe_download_target(value, allowed_domains, timeout_s=timeout_s)
 
 
 class _SafeRedirectHandler(HTTPRedirectHandler):
     """逐跳校验重定向目标，防止批准域名将 Worker 引向未审核位置。"""
 
-    def __init__(self, allowed_domains: set[str]) -> None:
+    def __init__(self, allowed_domains: set[str], *, deadline: float | None = None) -> None:
         super().__init__()
         self.allowed_domains = allowed_domains
+        self.deadline = (
+            deadline if deadline is not None else time.monotonic() + IMPORT_DOWNLOAD_TIMEOUT_S
+        )
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
-        """仅构造通过同一安全校验的重定向请求。"""
-        _assert_safe_download_url(newurl, self.allowed_domains)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        """仅构造通过同一安全校验且未超过总时限的重定向请求。"""
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise ImportFailure("TIMEOUT", "下载来源制品超时")
+        hostname, addresses = _resolve_safe_download_target(
+            newurl, self.allowed_domains, timeout_s=min(IMPORT_DNS_TIMEOUT_S, remaining)
+        )
+        redirect = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirect is not None:
+            # 将本跳已核验的 IP 固定到新请求，连接阶段不再二次解析域名。
+            redirect._pinned_download_target = (hostname, addresses)  # type: ignore[attr-defined]
+        return redirect
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """连接已核验 IP 并仍按原主机名校验证书，避免域名二次解析漂移。"""
+
+    def __init__(self, host: str, *, addresses: list[str], **kwargs: Any) -> None:
+        super().__init__(host, **kwargs)
+        self._addresses = addresses
+
+    def connect(self) -> None:
+        """依次尝试已固定地址建立 TLS 连接；SNI 与证书校验沿用原主机名。"""
+        last_error: OSError | None = None
+        for address in self._addresses:
+            try:
+                self.sock = socket.create_connection(
+                    (address, self.port), self.timeout, self.source_address
+                )
+                break
+            except OSError as exc:
+                last_error = exc
+        else:
+            raise last_error or OSError("来源域名无法连接")
+        if self._tunnel_host:
+            self._tunnel()
+        server_hostname = self._tunnel_host or self.host
+        self.sock = self._context.wrap_socket(self.sock, server_hostname=server_hostname)
+
+
+class _SafeHTTPSHandler(HTTPSHandler):
+    """只连接核验过的地址；每跳仅解析一次 DNS，并受下载总时限约束。"""
+
+    def __init__(self, allowed_domains: set[str], *, deadline: float) -> None:
+        super().__init__(context=ssl.create_default_context())
+        self.allowed_domains = allowed_domains
+        self.deadline = deadline
+
+    def https_open(self, req):
+        """为本次请求固定解析结果，阻止 urllib 建连时再次解析域名。"""
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise ImportFailure("TIMEOUT", "下载来源制品超时")
+        hostname = _validate_download_url(req.full_url, self.allowed_domains)
+        pinned = getattr(req, "_pinned_download_target", None)
+        if isinstance(pinned, tuple) and pinned[0] == hostname:
+            addresses = list(pinned[1])
+        else:
+            _, addresses = _resolve_safe_download_target(
+                req.full_url, self.allowed_domains,
+                timeout_s=min(IMPORT_DNS_TIMEOUT_S, remaining),
+            )
+
+        def connection_class(host: str, **kwargs: Any) -> _PinnedHTTPSConnection:
+            return _PinnedHTTPSConnection(host, addresses=addresses, **kwargs)
+
+        return self.do_open(connection_class, req, context=self._context)
 
 
 def _download_artifact(url: str, allowed_domains: set[str]) -> bytes:
     """下载受限大小的单个制品，超限与网络异常按统一错误码归类。"""
-    _assert_safe_download_url(url, allowed_domains)
+    deadline = time.monotonic() + IMPORT_DOWNLOAD_TIMEOUT_S
+    _validate_download_url(url, allowed_domains)
     request = Request(
         url, headers={"User-Agent": "ai-eval-platform-dataset-import/1.0"}
     )
-    opener = build_opener(_SafeRedirectHandler(allowed_domains))
+    opener = build_opener(
+        ProxyHandler({}),
+        _SafeHTTPSHandler(allowed_domains, deadline=deadline),
+        _SafeRedirectHandler(allowed_domains, deadline=deadline),
+    )
     try:
-        with opener.open(request, timeout=30) as response:
-            deadline = time.monotonic() + IMPORT_DOWNLOAD_TIMEOUT_S
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ImportFailure("TIMEOUT", "下载来源制品超时")
+        with opener.open(request, timeout=min(30.0, remaining)) as response:
             chunks: list[bytes] = []
             total = 0
             # read1 有数据即返回，配合墙钟 deadline 防止慢速滴流绕过读超时。
@@ -248,6 +370,8 @@ def _download_artifact(url: str, allowed_domains: set[str]) -> bytes:
     except URLError as exc:
         if isinstance(exc.reason, TimeoutError):
             raise ImportFailure("TIMEOUT", "下载来源制品超时") from exc
+        raise ImportFailure("UPSTREAM", "无法获取来源制品") from exc
+    except OSError as exc:
         raise ImportFailure("UPSTREAM", "无法获取来源制品") from exc
     if len(content) > IMPORT_MAX_ARTIFACT_BYTES:
         raise ImportFailure("VALIDATION", "来源制品超过 50MB 上限")
@@ -396,6 +520,40 @@ def _update_lease(
     db.commit()
 
 
+def _heartbeat_lease(import_id: str, lease_token: str) -> bool:
+    """单次延长当前租约；只更新仍由该令牌持有的进行中作业。"""
+    db = SessionLocal()
+    try:
+        result = db.execute(
+            update(DatasetImport)
+            .where(
+                DatasetImport.id == import_id,
+                DatasetImport.lease_token == lease_token,
+                DatasetImport.status.in_(IN_PROGRESS_STATUSES),
+            )
+            .values(lease_expires_at=utcnow() + timedelta(seconds=IMPORT_LEASE_SECONDS))
+            .execution_options(synchronize_session=False)
+        )
+        db.commit()
+        return (result.rowcount or 0) > 0
+    except Exception as exc:
+        db.rollback()
+        print(
+            f"[worker] dataset import heartbeat failed import={import_id} type={type(exc).__name__}",
+            flush=True,
+        )
+        return True
+    finally:
+        db.close()
+
+
+def _lease_heartbeat_loop(import_id: str, lease_token: str, stop: threading.Event) -> None:
+    """下载/解析期间后台定时续租，租约失效后退出。"""
+    while not stop.wait(IMPORT_LEASE_HEARTBEAT_SECONDS):
+        if not _heartbeat_lease(import_id, lease_token):
+            return
+
+
 def _fail_dataset_import(
     import_id: str, lease_token: str, failure: ImportFailure
 ) -> None:
@@ -427,6 +585,8 @@ def _fail_dataset_import(
 def run_dataset_import(import_id: str, lease_token: str) -> None:
     """执行一次已领取导入：下载验真、解析筛选、写 staging，失败时安全收束。"""
     db = SessionLocal()
+    stop_heartbeat = threading.Event()
+    heartbeat_thread: threading.Thread | None = None
     try:
         job = (
             db.query(DatasetImport)
@@ -450,6 +610,11 @@ def run_dataset_import(import_id: str, lease_token: str) -> None:
         )
         if not isinstance(artifacts, list) or not artifacts:
             raise ImportFailure("VALIDATION", "冻结 manifest 缺少制品清单")
+        if len(artifacts) > DATASET_IMPORT_MAX_ARTIFACTS:
+            raise ImportFailure(
+                "VALIDATION",
+                f"冻结 manifest 制品数量超过上限（{DATASET_IMPORT_MAX_ARTIFACTS} 个）",
+            )
         catalog_entry = manifest.get("catalog_entry")
         allowed_domains = (
             set(catalog_entry.get("allowed_domains") or [])
@@ -459,9 +624,19 @@ def run_dataset_import(import_id: str, lease_token: str) -> None:
         if not allowed_domains:
             raise ImportFailure("VALIDATION", "冻结 manifest 缺少来源允许域名")
         _update_lease(db, job, lease_token, stage="downloading")
+        heartbeat_thread = threading.Thread(
+            target=_lease_heartbeat_loop,
+            args=(import_id, lease_token, stop_heartbeat),
+            daemon=True,
+        )
+        heartbeat_thread.start()
         parsed_rows: list[DatasetImportRow] = []
         artifact_records: list[tuple[str, str, int, str | None]] = []
         for artifact_index, artifact in enumerate(artifacts, start=1):
+            if artifact_index > 1:
+                # 每个制品下载最长 120s；多分片连续处理时逐件续租，避免健康作业
+                # 在 15 分钟租约到期后被其他 Worker 重新排队或判超时。
+                _update_lease(db, job, lease_token, stage="downloading")
             if not isinstance(artifact, dict) or not isinstance(
                 artifact.get("url"), str
             ):
@@ -500,6 +675,25 @@ def run_dataset_import(import_id: str, lease_token: str) -> None:
             raise ImportFailure("VALIDATION", "筛选条件未产生可导入行")
         _update_lease(db, job, lease_token, stage="validating")
         _update_lease(db, job, lease_token, stage="parsing")
+        # 解析完成后停止后台续租，最终写入阶段由主事务持锁核对租约后一次提交。
+        stop_heartbeat.set()
+        if heartbeat_thread is not None:
+            heartbeat_thread.join(timeout=2)
+        # 写 staging 前重新持行锁核对租约令牌，避免过期/被回收后的迟到结果覆盖新尝试。
+        locked = (
+            db.query(DatasetImport)
+            .populate_existing()
+            .filter(
+                DatasetImport.id == import_id,
+                DatasetImport.lease_token == lease_token,
+                DatasetImport.status.in_(IN_PROGRESS_STATUSES),
+            )
+            .with_for_update()
+            .first()
+        )
+        if locked is None:
+            raise ImportFailure("CONCURRENCY", "导入租约已失效")
+        job = locked
         db.query(DatasetImportRow).filter(DatasetImportRow.import_id == job.id).delete(
             synchronize_session=False
         )
@@ -545,4 +739,7 @@ def run_dataset_import(import_id: str, lease_token: str) -> None:
             flush=True,
         )
     finally:
+        stop_heartbeat.set()
+        if heartbeat_thread is not None and heartbeat_thread.is_alive():
+            heartbeat_thread.join(timeout=2)
         db.close()

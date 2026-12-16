@@ -815,7 +815,12 @@ def _consume_ws_ticket(db: Session, ticket: str | None) -> User:
         raise AppError(ErrorCode.UNAUTHORIZED, "WebSocket 短票无效", status_code=401)
     try:
         payload = decode_token(ticket)
+    except AppError:
+        # 业务错误保留原错误码，由调用方按错误码选择关闭码（AGENTS.md §5.2.1）。
+        raise
     except Exception as exc:
+        # 仅记录异常类型名：短票过期、签名不符等失败不写令牌原文（AGENTS.md §5.2.1）。
+        agent_trace(f"WS 短票校验失败 type={type(exc).__name__}")
         raise AppError(ErrorCode.UNAUTHORIZED, "WebSocket 短票无效", status_code=401) from exc
     if payload.get("type") != TOKEN_TYPE_WS or not payload.get("jti"):
         raise AppError(ErrorCode.UNAUTHORIZED, "WebSocket 短票无效", status_code=401)

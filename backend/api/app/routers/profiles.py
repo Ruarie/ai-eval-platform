@@ -12,6 +12,7 @@ from shared.profile_env import PLATFORM_MODEL_PROFILE_ID, platform_model_ready
 from sqlalchemy.orm import Session
 
 from ..adapters import DEFAULT_TIMEOUT_S, fetch_remote_models
+from ..agent.log import agent_trace
 from ..config import settings
 from ..db import get_db
 from ..deps import get_current_user
@@ -343,6 +344,8 @@ def list_profiles(
         db.rollback()
         for snapshot in reversed(snapshots):
             restore_snapshot(snapshot)
+        # 仅记录异常类型名，不记录可能含协议档地址或密钥的异常原文（AGENTS.md §5.2.1）。
+        agent_trace(f"协议档环境配置读写失败 type={type(exc).__name__}")
         raise AppError(ErrorCode.INTERNAL, "协议档环境配置读写失败") from exc
     return {
         "items": [
@@ -463,6 +466,8 @@ def get_profile(
         db.rollback()
         if snapshot:
             restore_snapshot(snapshot)
+        # 仅记录异常类型名，不记录可能含协议档地址或密钥的异常原文。
+        agent_trace(f"协议档环境配置读写失败 type={type(exc).__name__}")
         raise AppError(ErrorCode.INTERNAL, "协议档环境配置读写失败") from exc
     return _profile_out(profile, db=db, user=user)
 
@@ -545,10 +550,18 @@ def _create_profile(
         )
         db.commit()
         db.refresh(profile)
+    except AppError:
+        # 业务错误保留原错误码；回滚与环境文件恢复和下方一致（AGENTS.md §5.2.1）。
+        db.rollback()
+        if snapshot:
+            restore_snapshot(snapshot)
+        raise
     except Exception as exc:
         db.rollback()
         if snapshot:
             restore_snapshot(snapshot)
+        # 仅记录异常类型名：异常原文可能回显环境文件路径或凭据。
+        agent_trace(f"协议档环境配置写入失败 type={type(exc).__name__}")
         raise AppError(ErrorCode.INTERNAL, "协议档环境配置写入失败") from exc
     return _profile_out(profile, db=db, user=user)
 
@@ -693,10 +706,18 @@ def _update_profile(
         )
         db.commit()
         db.refresh(profile)
+    except AppError:
+        # 业务错误保留原错误码；回滚与环境文件恢复和下方一致（AGENTS.md §5.2.1）。
+        db.rollback()
+        if snapshot:
+            restore_snapshot(snapshot)
+        raise
     except Exception as exc:
         db.rollback()
         if snapshot:
             restore_snapshot(snapshot)
+        # 仅记录异常类型名：异常原文可能回显环境文件路径或凭据。
+        agent_trace(f"协议档环境配置写入失败 type={type(exc).__name__}")
         raise AppError(ErrorCode.INTERNAL, "协议档环境配置写入失败") from exc
     return _profile_out(profile, db=db, user=user)
 
@@ -767,10 +788,18 @@ def delete_profile(
             )
         )
         db.commit()
+    except AppError:
+        # 业务错误保留原错误码；回滚与环境文件恢复和下方一致（AGENTS.md §5.2.1）。
+        db.rollback()
+        if snapshot:
+            restore_snapshot(snapshot)
+        raise
     except Exception as exc:
         db.rollback()
         if snapshot:
             restore_snapshot(snapshot)
+        # 仅记录异常类型名，不记录可能含协议档地址或密钥的异常原文。
+        agent_trace(f"协议档环境配置删除失败 type={type(exc).__name__}")
         raise AppError(ErrorCode.INTERNAL, "协议档环境配置删除失败") from exc
     return {"ok": True}
 
@@ -793,11 +822,17 @@ def get_profile_models(
         raise AppError(ErrorCode.VALIDATION, "该协议档未配置目标服务的 Base URL")
     _validate_profile_url(base_url, profile.protocol, False)
     api_key = env_api_key
+
+    def validate_target(target: str) -> None:
+        """重定向目标沿用初始端点同一套 SSRF 与格式校验。"""
+        _validate_profile_url(target, profile.protocol, False)
+
     models = fetch_remote_models(
         protocol=profile.protocol,
         base_url=base_url,
         api_key=api_key,
         anthropic_version=profile.anthropic_version,
+        validate_url=validate_target,
     )
     return {"ok": True, "models": models, "total": len(models)}
 
@@ -836,11 +871,16 @@ def fetch_models(
     _validate_profile_url(base_url, protocol, False)
     # 不按 URL 扫描全库凭据：同一个网关下也可能存着其他成员的私有 Key。
 
+    def validate_target(target: str) -> None:
+        """重定向目标沿用初始端点同一套 SSRF 与格式校验。"""
+        _validate_profile_url(target, protocol, False)
+
     models = fetch_remote_models(
         protocol=protocol,
         base_url=base_url,
         api_key=api_key,
         anthropic_version=anthropic_version,
+        validate_url=validate_target,
     )
     return {"ok": True, "models": models, "total": len(models)}
 

@@ -306,7 +306,7 @@ class SessionLog:
                     raise AppError(ErrorCode.VALIDATION, "工具结果引用了错误的调用事实")
             guards = db.execute(select(WorkspaceExecutionGuard).where(WorkspaceExecutionGuard.session_id == self.session_id, WorkspaceExecutionGuard.attempt_id == value.get("attempt_id"), WorkspaceExecutionGuard.call_id == value.get("call_id"))).scalars()
             for guard in guards:
-                if guard.evidence.get("engine") == "legacy" or guard.evidence.get("turn") != value.get("turn"):
+                if guard.evidence.get("engine") in {"legacy", "subagent"} or guard.evidence.get("turn") != value.get("turn"):
                     continue
                 if guard.evidence.get("call_seq") != value.get("call_seq"):
                     raise AppError(ErrorCode.VALIDATION, "结果缺少原始派发调用序号")
@@ -813,15 +813,23 @@ class SessionLog:
             or evidence.get("termination_evidence") not in {"not_started", "process_exited"}
         ):
             raise AppError(ErrorCode.VALIDATION, "缺少同一执行的可信停止证据")
-        tombstone = (
-            evidence.get("termination_evidence") == "not_started"
-            and evidence.get("execution_started") is False
-            and evidence.get("request_fingerprint") is None
-        )
-        if evidence["termination_evidence"] == "not_started" and not tombstone:
-            raise AppError(ErrorCode.VALIDATION, "未启动收据缺少明确的未执行声明")
+        # 未启动收据有两种合法形态：取消先到的墓碑没有请求摘要；BUSY/启动失败
+        # 已登记原请求摘要，仍必须与 guard 中的派发摘要一致。
+        if evidence["termination_evidence"] == "not_started":
+            if evidence.get("execution_started") is not False:
+                raise AppError(ErrorCode.VALIDATION, "未启动收据缺少明确的未执行声明")
+            fingerprint = evidence.get("request_fingerprint")
+            if fingerprint is not None and (
+                not guard.evidence.get("request_fingerprint")
+                or guard.evidence["request_fingerprint"] != fingerprint
+            ):
+                raise AppError(ErrorCode.VALIDATION, "停止证据不属于原始执行")
         for key in ("runner_instance_id", "request_fingerprint"):
-            if key == "request_fingerprint" and tombstone:
+            if (
+                key == "request_fingerprint"
+                and evidence.get("request_fingerprint") is None
+                and evidence.get("termination_evidence") == "not_started"
+            ):
                 continue
             if guard.evidence.get(key) and guard.evidence[key] != evidence.get(key):
                 raise AppError(ErrorCode.VALIDATION, "停止证据不属于原始执行")

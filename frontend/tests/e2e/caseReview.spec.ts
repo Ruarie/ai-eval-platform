@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test'
 interface CaseReviewFixture {
   state: { show: boolean; setId: string; setRevision: number; caseCount: number;
     hasUnsavedChanges: boolean; busy: boolean; mounted: boolean; autoComplete: boolean }
-  calls: Array<{ id: string; revision: number; caseCount: number }>
+  calls: Array<{ id: string; revision: number; caseCount: number; sourceBaselineId?: string }>
   complete: (index: number, overrides?: Record<string, unknown>) => void
   fail: (index: number, message?: string) => void
 }
@@ -27,8 +27,28 @@ async function setup(page: Page) {
 
 async function open(page: Page, id = 'a', count = 1) {
   await page.getByRole('button', { name: `打开用例集 ${id.toUpperCase()} 评审` }).click()
+  await page.getByRole('button', { name: '开始评审', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.__caseReviewFixture.calls.length)).toBe(count)
 }
+
+test('打开不调用模型，可先选择本人可读的已确认需求基线', async ({ page }) => {
+  await setup(page)
+  await page.route('**/api/requirement-baselines', route => route.fulfill({ json: [
+    { id: 'baseline', name: '登录需求', status: 'confirmed', revision: 2, requirement_count: 3 },
+    { id: 'draft', name: '未校对草稿', status: 'draft', revision: 1, requirement_count: 1 },
+  ] }))
+  await page.getByRole('button', { name: '打开用例集 A 评审' }).click()
+  await page.getByRole('button', { name: '查找已确认基线' }).click()
+  const source = page.getByLabel('评审来源')
+  await expect(source.locator('option[value="baseline"]')).toHaveText('登录需求 · v2')
+  await expect(source.locator('option[value="draft"]')).toHaveCount(0)
+  expect(await page.evaluate(() => window.__caseReviewFixture.calls.length)).toBe(0)
+  await source.selectOption('baseline')
+  await page.getByRole('button', { name: '开始评审', exact: true }).click()
+  expect(await page.evaluate(() => window.__caseReviewFixture.calls[0]?.sourceBaselineId)).toBe('baseline')
+  await complete(page, 0, { source_kind: 'baseline' })
+  await expect(page.getByText('本次使用已确认需求基线')).toBeVisible()
+})
 
 async function complete(page: Page, index = 0, overrides: Record<string, unknown> = {}) {
   await page.evaluate(({ index, overrides }) => { window.__caseReviewFixture.complete(index, overrides) }, { index, overrides })

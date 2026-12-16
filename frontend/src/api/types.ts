@@ -552,7 +552,8 @@ export interface Task {
   config: TaskSpec
   progress?: TaskProgress
   report_id?: string | null
-  result?: { error_code?: string; error_message?: string; metric?: string; profile_count?: number; sample_total?: number } | null
+  case_set_id?: string | null
+  result?: { error_code?: string; error_message?: string; metric?: string; profile_count?: number; sample_total?: number; case_set_id?: string | null } | null
   parent_task_id?: string | null
   child_stress_task_id?: string | null
   with_stress?: boolean
@@ -962,6 +963,9 @@ export interface CaseReviewRequestItem {
   created_by_name: string
   created_at?: string
   decided_at?: string | null
+  revision: number | null
+  resolved_at?: string | null
+  resolution_note?: string | null
 }
 
 export interface CaseReviewComment {
@@ -997,15 +1001,25 @@ export interface CaseSetVersion {
 
 export interface CaseReviewWorkspace {
   case_set_id: string
+  revision: number
   review_state: 'draft' | 'reviewing' | 'approved' | 'changes_requested'
+  confirmation_method?: 'human_review' | 'direct' | 'unknown' | null
   review_assignee_id?: string | null
   review_assignee_name: string
   active_request: CaseReviewRequestItem | null
   latest_request?: CaseReviewRequestItem | null
+  outstanding_requests: CaseReviewRequestItem[]
   comments: CaseReviewComment[]
   ai_runs: CaseReviewRun[]
   versions: CaseSetVersion[]
 }
+
+// 比较评审时看到的正文与当前正文；历史快照缺失时明细不可用。
+export type CaseReviewRequestDiff =
+  | { available: false; base_revision: null; current_revision: number }
+  | ({ available: true; base_revision: number; current_revision: number;
+       column_schema_before: unknown[]; column_schema_after: unknown[] }
+     & Omit<CaseVersionDiff, 'base_version' | 'target_version'>)
 
 export interface CaseVersionDiff {
   base_version: number
@@ -1131,6 +1145,8 @@ export interface CoverageRequirement {
   case_count: number
   case_ids: string[]
   case_names: string[]
+  stale_case_ids?: string[]
+  stale_case_names?: string[]
 }
 
 export interface CoverageModule {
@@ -1144,6 +1160,7 @@ export interface CaseCoverage {
   baseline_id: string
   baseline_name: string
   baseline_version: number
+  case_revision?: number
   total: number
   covered: number
   coverage_percent: number

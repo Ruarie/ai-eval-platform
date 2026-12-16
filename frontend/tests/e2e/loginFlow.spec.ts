@@ -43,7 +43,8 @@ async function setupGuest(page: Page, loginStatus: 'success' | 'unauthorized' = 
 test('未登录访问受保护页面跳转登录页', async ({ page }) => {
   await setupGuest(page)
   await page.goto('/cases')
-  await expect(page).toHaveURL(/\/login$/)
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/login')
+  expect(new URL(page.url()).searchParams.get('returnTo')).toBe('/cases')
   await expect(page.locator('.login-submit-btn')).toBeVisible()
 })
 
@@ -174,6 +175,30 @@ test('登录页不请求外网字体', async ({ page }) => {
   expect(fontRequests).toEqual([])
 })
 
+
+test('账号申请和密码重置入口说明真实处理方式', async ({ page }) => {
+  await setupGuest(page)
+  await page.goto('/login')
+  await page.getByRole('button', { name: '如何申请账号' }).click()
+  await expect(page.getByText('新成员请联系所在项目组负责人或平台管理员申请账号。')).toBeVisible()
+  await expect(page.getByText('不开放公网自助注册')).toBeVisible()
+  await page.getByRole('button', { name: '好的' }).click()
+  await page.getByRole('button', { name: '忘记密码？' }).click()
+  await expect(page.getByText('如您已修改过个人密码并遗忘，请联系系统管理员或通过团队内部审批流申请重置。')).toBeVisible()
+})
+
+test('知识库侧栏名称和页面标题一致', async ({ page }) => {
+  await setupGuest(page, 'success')
+  await page.goto('/login')
+  await page.getByPlaceholder('请输入用户名').fill('someone')
+  await page.getByPlaceholder('请输入密码').fill('right-password')
+  await page.locator('.login-submit-btn').click()
+  await expect(page).toHaveURL(/\/agent$/)
+  await page.goto('/kb')
+  await expect(page.locator('.sidebar .nav-item', { hasText: '知识库' })).toBeVisible()
+  await expect(page.locator('.topbar-title')).toHaveText('知识库')
+})
+
 test('能力中心入口已下线，旧地址落到 404', async ({ page }) => {
   await setupGuest(page, 'success')
   await page.goto('/login')
@@ -194,4 +219,62 @@ test('能力中心入口已下线，旧地址落到 404', async ({ page }) => {
 
   await page.goto('/plaza')
   await expect(page.getByRole('heading', { name: '页面不存在' })).toBeVisible()
+})
+
+
+test('登录后返回经过白名单清理的用例链接，不保留票据', async ({ page }) => {
+  await setupGuest(page, 'success')
+  await page.goto('/cases?set_id=old-501&ticket=secret-ticket&share=secret-share')
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/login')
+  const loginUrl = new URL(page.url())
+  expect(loginUrl.searchParams.get('returnTo')).toBe('/cases?set_id=old-501')
+  expect(loginUrl.href).not.toContain('secret-ticket')
+  expect(loginUrl.href).not.toContain('secret-share')
+  await page.getByPlaceholder('请输入用户名').fill('someone')
+  await page.getByPlaceholder('请输入密码').fill('right-password')
+  await page.locator('.login-submit-btn').click()
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/cases')
+  expect(new URL(page.url()).searchParams.get('set_id')).toBe('old-501')
+})
+
+test('登录回跳拒绝外部地址', async ({ page }) => {
+  await setupGuest(page, 'success')
+  await page.goto('/login?returnTo=https%3A%2F%2Fevil.example%2F')
+  await page.getByPlaceholder('请输入用户名').fill('someone')
+  await page.getByPlaceholder('请输入密码').fill('right-password')
+  await page.locator('.login-submit-btn').click()
+  await expect(page).toHaveURL(/\/agent$/)
+})
+
+
+test('返回用例页时保留目录搜索和分页', async ({ page }) => {
+  await setupGuest(page, 'success')
+  await page.route(/\/api\/case-sets(?:\?.*)?$/, route => {
+    const url = new URL(route.request().url())
+    const pageNumber = Number(url.searchParams.get('page') || '1')
+    const set = { id: `set-${pageNumber}`, name: `历史集合${pageNumber}`, status: 'generated',
+      revision: 0, generated_count: 0, confirmed_count: 0, checks: [], cases: [] }
+    return route.fulfill({ json: { items: [set], total: 51 } })
+  })
+  await page.route(/\/api\/case-sets\/set-\d+$/, route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-1)
+    return route.fulfill({ json: { id, name: '历史集合', status: 'generated', revision: 0,
+      generated_count: 0, confirmed_count: 0, checks: [], cases: [] } })
+  })
+  await page.goto('/login')
+  await page.getByPlaceholder('请输入用户名').fill('someone')
+  await page.getByPlaceholder('请输入密码').fill('right-password')
+  await page.locator('.login-submit-btn').click()
+  await expect(page).toHaveURL(/\/agent$/)
+  await page.goto('/cases')
+  const search = page.getByRole('textbox', { name: '搜索用例集' })
+  await search.fill('历史')
+  await expect(page.getByText('共 51 个集合')).toBeVisible()
+  await page.getByRole('button', { name: '下一页集合' }).click()
+  await expect(page.getByText('2 / 2', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: '用例质量' }).click()
+  await expect(page).toHaveURL(/\/case-quality$/)
+  await page.goBack()
+  await expect(page.getByRole('textbox', { name: '搜索用例集' })).toHaveValue('历史')
+  await expect(page.getByText('2 / 2', { exact: true })).toBeVisible()
 })

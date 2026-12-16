@@ -1140,6 +1140,8 @@ class CaseRequirementLink(Base):
     # auto=自动匹配候选 / manual=人工确认
     source = Column(String, nullable=False, default="manual")
     confidence = Column(Float, nullable=False, default=1.0)
+    # 人工确认时置真；编辑后变为假，历史 NULL 不代表已核对当前正文。
+    verified_current = Column(Boolean, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
@@ -1170,6 +1172,14 @@ class CaseReviewRequest(Base):
     decided_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
     decided_at = Column(DateTime(timezone=True), nullable=True)
+    # 旧请求无法证明当时的正文修订，保留空值而不从当前集合倒推。
+    revision = Column(Integer, nullable=True)
+    snapshot = Column(JSONB, nullable=True)
+    # 要求修改独立保留，只有新内容通过复核或明确撤回后才标记解决。
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+    resolved_by = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    resolution_request_id = Column(String, nullable=True)
+    resolution_note = Column(Text, nullable=True)
 
 
 class CaseReviewComment(Base):
@@ -1247,6 +1257,23 @@ class CaseAiJob(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
     started_at = Column(DateTime(timezone=True), nullable=True)
     finished_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class CaseAdoptionReceipt(Base):
+    """单次采纳保存的不可变回执，与草稿在同一事务中提交。"""
+
+    __tablename__ = "case_adoption_receipts"
+    __table_args__ = (UniqueConstraint("user_id", "intent_id", name="uq_case_adoption_user_intent"),)
+
+    id = Column(String, primary_key=True, default=uuid_str)
+    user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    intent_id = Column(String(64), nullable=False)
+    operation = Column(String(16), nullable=False)
+    target_id = Column(String(64), nullable=True)
+    payload_sha256 = Column(String(64), nullable=False)
+    result_set_id = Column(String(64), nullable=True)
+    result = Column(JSONB, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
 class CaseSetVersion(Base):

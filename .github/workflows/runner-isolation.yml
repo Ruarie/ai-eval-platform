@@ -1,0 +1,17 @@
+name: Runner namespace validation
+
+# 独立运行，先核对目标 Linux 镜像与安全配置，再将其纳入常规发布门槛。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  namespaces:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Runner and run actual cancellation test
+        run: bash deploy/check-runner-isolation.sh

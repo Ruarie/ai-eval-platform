@@ -139,3 +139,23 @@ def test_can_disable_admin_when_another_admin_exists(users_case):
     resp = users_case.client.put("/api/users/u-admin/status", json={"disabled": True})
     assert resp.status_code == 200, resp.text
     assert resp.json()["disabled"] is True
+
+
+def test_members_with_equal_creation_time_are_stably_paginated(users_case):
+    """同一时间创建的成员跨页读取时不遗漏或重复，停用账号仍计入目录。"""
+    from datetime import UTC, datetime
+
+    with users_case.factory.begin() as db:
+        for index in range(201):
+            db.add(User(id=f"same-{index:03}", username=f"member-{index:03}",
+                        password_hash="x", disabled=index == 200,
+                        created_at=datetime(2025, 1, 1, tzinfo=UTC)))
+    ids = []
+    for offset in range(0, 250, 50):
+        response = users_case.client.get(f"/api/users?offset={offset}&limit=50")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == 202
+        ids.extend(item["id"] for item in data["items"])
+    assert len(ids) == len(set(ids)) == 202
+    assert [item for item in ids if item.startswith("same-")] == [f"same-{i:03}" for i in reversed(range(201))]

@@ -186,7 +186,7 @@ def test_map_chunks_caps_per_document_then_fills():
 
 
 def test_map_chunks_dedupes_overlapping_text():
-    """重叠窗口产生的相同文本只保留一次，避免重复占位挤掉其它文档。"""
+    """重复返回的相同文本只保留一次，避免重复占位挤掉其它文档。"""
     body = "退款 1-3 个工作日到账" * 12
     payload = _payload(
         {"chunk_id": "c1", "file_path": "kb-1__doc-a__a.txt", "content": body},
@@ -194,6 +194,21 @@ def test_map_chunks_dedupes_overlapping_text():
     )
 
     assert len(map_chunks(payload, "kb-1", 5)) == 1
+
+
+def test_map_chunks_keeps_distinct_chunks_with_shared_prefix():
+    """只共享开头模板、后半段不同的切块必须都保留，不能按 80 字符前缀误删。"""
+    prefix = "需求规格说明书 版本 V1.0 通用模板表头 " * 4
+    payload = _payload(
+        {"chunk_id": "c1", "file_path": "kb-1__doc-a__a.txt", "content": prefix + "退款规则"},
+        {"chunk_id": "c2", "file_path": "kb-1__doc-b__b.txt", "content": prefix + "登录规则"},
+    )
+
+    items = map_chunks(payload, "kb-1", 5)
+
+    assert [item["id"] for item in items] == ["c1", "c2"]
+    assert items[0]["text"].endswith("退款规则")
+    assert items[1]["text"].endswith("登录规则")
 
 
 def test_parse_doc_ids_handles_multiple_sources():

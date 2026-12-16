@@ -12,7 +12,9 @@ from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Query, Request
-from shared.dataset_import import SUPPORTED_DATASET_IMPORT_PARSERS
+from shared.dataset_import import DATASET_IMPORT_MAX_ARTIFACTS, SUPPORTED_DATASET_IMPORT_PARSERS
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..db import get_db
@@ -44,6 +46,8 @@ from ._common import write_audit
 
 router = APIRouter(prefix="/api", tags=["dataset-catalog"])
 _OPEN_IMPORT_STATUSES = {"queued", "downloading", "validating", "parsing", "review_ready"}
+# 同一来源下 manifest 哈希唯一（uq_catalog_release_manifest）；撞上该约束按入参错误处理。
+_DUPLICATE_MANIFEST_MESSAGE = "同一来源下已登记相同 manifest 的 release"
 
 
 def _canonical_hash(value: dict[str, Any]) -> str:
@@ -54,10 +58,16 @@ def _canonical_hash(value: dict[str, Any]) -> str:
 
 def _validate_https_url(value: str, *, field_name: str) -> str:
     """目录登记仅允许 HTTPS URL，拒绝凭据和非网络协议。"""
-    parsed = urlparse(value)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+    try:
+        parsed = urlparse(value)
+        host = parsed.hostname
+    except ValueError as exc:
+        # 残缺的 IPv6 方括号、NFKC 归一后变质的 netloc 会让 urlparse 抛 ValueError；
+        # 这属于入参问题，归一为 VALIDATION，不作为未处理的服务端异常返回。
+        raise AppError(ErrorCode.VALIDATION, f"{field_name} 必须是无凭据的 HTTPS 地址") from exc
+    if parsed.scheme != "https" or not host or parsed.username or parsed.password:
         raise AppError(ErrorCode.VALIDATION, f"{field_name} 必须是无凭据的 HTTPS 地址")
-    return parsed.hostname.lower()
+    return host.lower()
 
 
 def _review(
@@ -86,20 +96,41 @@ def _review(
     )
 
 
-def _entry_or_404(db: Session, entry_id: str) -> DatasetCatalogEntry:
-    """读取目录来源，不存在时使用统一 NOT_FOUND 错误。"""
-    entry = db.query(DatasetCatalogEntry).filter(DatasetCatalogEntry.id == entry_id).first()
+def _entry_or_404(
+    db: Session, entry_id: str, *, lock: bool = False
+) -> DatasetCatalogEntry:
+    """读取目录来源；``lock`` 时持行锁串行化状态迁移与修订。"""
+    query = db.query(DatasetCatalogEntry).filter(DatasetCatalogEntry.id == entry_id)
+    if lock:
+        query = query.populate_existing().with_for_update()
+    entry = query.first()
     if not entry:
         raise AppError(ErrorCode.NOT_FOUND, "目录来源不存在")
     return entry
 
 
-def _release_or_404(db: Session, release_id: str) -> DatasetCatalogRelease:
-    """读取固定 release，不存在时使用统一 NOT_FOUND 错误。"""
-    release = db.query(DatasetCatalogRelease).filter(DatasetCatalogRelease.id == release_id).first()
+def _release_or_404(
+    db: Session, release_id: str, *, lock: bool = False
+) -> DatasetCatalogRelease:
+    """读取固定 release；``lock`` 时持行锁后再复核状态与许可字段。"""
+    query = db.query(DatasetCatalogRelease).filter(DatasetCatalogRelease.id == release_id)
+    if lock:
+        query = query.populate_existing().with_for_update()
+    release = query.first()
     if not release:
         raise AppError(ErrorCode.NOT_FOUND, "目录 release 不存在")
     return release
+
+
+def _lock_import_target_name(db: Session, name: str) -> None:
+    """按目标名称取得事务级互斥，避免并发按名导入各自建出同名数据集。"""
+    if db.get_bind().dialect.name != "postgresql":
+        # SQLite 测试环境由单写者串行化；生产 PostgreSQL 使用事务级 advisory lock。
+        return
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:key)::bigint)"),
+        {"key": f"dataset-import-name:{name}"},
+    )
 
 
 def _entry_out(entry: DatasetCatalogEntry) -> dict[str, Any]:
@@ -117,9 +148,32 @@ def _entry_out(entry: DatasetCatalogEntry) -> dict[str, Any]:
     }
 
 
+def _release_metadata(release: DatasetCatalogRelease) -> dict[str, Any]:
+    """读取 release manifest 的 metadata；缺失或不是对象时按空对象处理。
+
+    写入前已校验 metadata 必须是对象，但校验存在之前写入的畸形数据仍可能留在库里。
+    读取端不能因此让整条响应或公开目录失败，这里统一把非对象的 metadata 当作未提供。
+    """
+    manifest = release.manifest
+    if not isinstance(manifest, dict):
+        return {}
+    metadata = manifest.get("metadata", {})
+    return metadata if isinstance(metadata, dict) else {}
+
+
+def _metadata_strings(metadata: dict[str, Any], key: str) -> list[str]:
+    """读取 metadata 中的字符串列表字段（scenarios、language）。
+
+    写入前已校验这两个字段是字符串列表；校验之前写入的历史数据可能不是列表，
+    读取端按空列表处理，避免带筛选条件的公开目录查询因此失败。
+    """
+    value = metadata.get(key, [])
+    return value if isinstance(value, list) else []
+
+
 def _release_out(release: DatasetCatalogRelease) -> dict[str, Any]:
     """返回 release 元数据；manifest 保持可审计但不含凭据字段。"""
-    metadata = release.manifest.get("metadata", {}) if isinstance(release.manifest, dict) else {}
+    metadata = _release_metadata(release)
     return {
         "id": release.id,
         "catalog_entry_id": release.catalog_entry_id,
@@ -160,6 +214,30 @@ def _validate_release_payload(entry: DatasetCatalogEntry, body: CatalogReleaseIn
     artifacts = body.manifest.get("artifacts")
     if not isinstance(artifacts, list) or not artifacts:
         raise AppError(ErrorCode.VALIDATION, "manifest 必须包含 artifacts 制品清单")
+    if len(artifacts) > DATASET_IMPORT_MAX_ARTIFACTS:
+        raise AppError(
+            ErrorCode.VALIDATION,
+            f"manifest 制品数量超过上限（{DATASET_IMPORT_MAX_ARTIFACTS} 个）",
+        )
+    # 对整个请求体试序列化，而不只看 manifest：license、filter_schema 等字段同样会落库并在响应里回显。
+    try:
+        json.dumps(body.model_dump(), allow_nan=False)
+    except ValueError:
+        # 只把 NaN / Infinity 归一为入参错误：它们不是合法的 JSON 数值，宽松的客户端能把它们
+        # 送进请求体，落库后响应无法序列化。其它序列化问题（例如 TypeError）不在此处理。
+        raise AppError(ErrorCode.VALIDATION, "请求体含 NaN 或 Infinity，不是合法的 JSON 数值") from None
+    metadata = body.manifest.get("metadata", {})
+    # metadata 可省略，但提供时必须是对象：响应与公开目录按对象读取它，
+    # 必须在写入之前拒绝，避免 release 已落库而响应失败。
+    if not isinstance(metadata, dict):
+        raise AppError(ErrorCode.VALIDATION, "manifest.metadata 必须是对象")
+    for field in ("scenarios", "language"):
+        # 这两个字段可省略；提供时（包括显式 null）必须是字符串列表，
+        # 公开目录按列表读取并用它们筛选，不是列表会让带筛选条件的查询失败。
+        if field in metadata and not (
+            isinstance(metadata[field], list) and all(isinstance(item, str) for item in metadata[field])
+        ):
+            raise AppError(ErrorCode.VALIDATION, f"manifest.metadata.{field} 必须是字符串列表")
     allowed = set(entry.allowed_domains or [])
     for artifact in artifacts:
         if not isinstance(artifact, dict) or not isinstance(artifact.get("url"), str):
@@ -208,6 +286,37 @@ def _validate_publish_rows(rows: list[DatasetImportRow]) -> None:
     if invalid_rows:
         summary = "；".join(invalid_rows[:8])
         raise AppError(ErrorCode.VALIDATION, f"选择的 staging 行未通过发布校验：{summary}")
+
+
+def _import_fingerprint(
+    release: DatasetCatalogRelease, body: DatasetImportCreate, dataset_id: str
+) -> str:
+    """按文档口径生成导入幂等指纹：manifest_hash + splits + filters + parser_version + dataset_id。"""
+    return _canonical_hash(
+        {
+            "manifest_hash": release.manifest_hash,
+            "splits": sorted(body.splits),
+            "filters": body.filters,
+            "parser_version": release.parser_version,
+            "dataset_id": dataset_id,
+        }
+    )
+
+
+def _find_reusable_import(
+    db: Session, release: DatasetCatalogRelease, body: DatasetImportCreate, dataset_ids: list[str]
+) -> DatasetImport | None:
+    """在给定数据集上按幂等指纹查找已有作业，供完全相同的请求带回原作业。"""
+    fingerprints = [_import_fingerprint(release, body, dataset_id) for dataset_id in dataset_ids]
+    if not fingerprints:
+        return None
+    return (
+        db.query(DatasetImport)
+        .filter(DatasetImport.request_fingerprint.in_(fingerprints))
+        # 按名称解析出多个同名数据集且各有匹配作业时，取最早登记的那一个。
+        .order_by(DatasetImport.created_at.asc())
+        .first()
+    )
 
 
 @router.post("/dataset-catalog-entries", status_code=201)
@@ -263,7 +372,7 @@ def update_catalog_entry(
     user: User = Depends(get_current_user),
 ):
     """仅允许提报成员在 draft 阶段修订来源身份，避免破坏已审核 release。"""
-    entry = _entry_or_404(db, entry_id)
+    entry = _entry_or_404(db, entry_id, lock=True)
     if entry.submitted_by != user.id or entry.status != "draft":
         raise AppError(ErrorCode.VALIDATION, "仅提报成员可修改 draft 来源")
     _validate_https_url(body.official_project_url, field_name="official_project_url")
@@ -305,7 +414,7 @@ def create_catalog_release(
     user: User = Depends(get_current_user),
 ):
     """登记带 SHA-256 的固定 release 草稿，禁止浮动 revision 和任意制品地址。"""
-    entry = _entry_or_404(db, entry_id)
+    entry = _entry_or_404(db, entry_id, lock=True)
     if entry.status == "archived":
         raise AppError(ErrorCode.VALIDATION, "已归档来源不能新增 release")
     manifest_hash = _validate_release_payload(entry, body)
@@ -326,7 +435,12 @@ def create_catalog_release(
         submitted_by=user.id,
     )
     db.add(release)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # 同一来源下重复登记相同 manifest：回滚后不留下 release、复核轨迹或审计。
+        db.rollback()
+        raise AppError(ErrorCode.VALIDATION, _DUPLICATE_MANIFEST_MESSAGE) from None
     _review(
         db,
         entry=entry,
@@ -359,10 +473,10 @@ def update_catalog_release(
     user: User = Depends(get_current_user),
 ):
     """草稿修订会重算 manifest 哈希；提交审核后必须新建 release。"""
-    release = _release_or_404(db, release_id)
+    release = _release_or_404(db, release_id, lock=True)
     if release.submitted_by != user.id or release.status != "draft":
         raise AppError(ErrorCode.VALIDATION, "仅提报成员可修改 draft release")
-    entry = _entry_or_404(db, release.catalog_entry_id)
+    entry = _entry_or_404(db, release.catalog_entry_id, lock=True)
     manifest_hash = _validate_release_payload(entry, body)
     release.display_version = body.display_version
     release.source_revision = body.source_revision
@@ -395,7 +509,13 @@ def update_catalog_release(
         release.id,
         {"manifest_hash": manifest_hash},
     )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # 修订后的 manifest 与同一来源下另一条 release 相同，同样按重复登记处理；
+        # 回滚后这条草稿、复核轨迹和审计都保持原样。
+        db.rollback()
+        raise AppError(ErrorCode.VALIDATION, _DUPLICATE_MANIFEST_MESSAGE) from None
     return _release_out(release)
 
 
@@ -408,10 +528,10 @@ def submit_release_review(
     user: User = Depends(get_current_user),
 ):
     """将自己的草稿提交复核，提交后不允许原地修改 manifest。"""
-    release = _release_or_404(db, release_id)
+    release = _release_or_404(db, release_id, lock=True)
     if release.submitted_by != user.id or release.status != "draft":
         raise AppError(ErrorCode.VALIDATION, "仅提报成员可提交处于 draft 的 release")
-    entry = _entry_or_404(db, release.catalog_entry_id)
+    entry = _entry_or_404(db, release.catalog_entry_id, lock=True)
     release.status = "reviewing"
     _review(
         db,
@@ -445,12 +565,12 @@ def approve_release(
     user: User = Depends(get_current_user),
 ):
     """非提报成员复核 release；许可证未允许时不得批准为可导入。"""
-    release = _release_or_404(db, release_id)
+    release = _release_or_404(db, release_id, lock=True)
     if release.status != "reviewing" or release.submitted_by == user.id:
         raise AppError(ErrorCode.VALIDATION, "release 必须由非提报成员在 reviewing 状态批准")
     if (release.license or {}).get("status") != "allowed" or release.support_status != "supported":
         raise AppError(ErrorCode.VALIDATION, "许可证或任务族尚未满足可导入条件")
-    entry = _entry_or_404(db, release.catalog_entry_id)
+    entry = _entry_or_404(db, release.catalog_entry_id, lock=True)
     release.status = "approved"
     release.approved_by = user.id
     release.approved_at = utcnow()
@@ -487,10 +607,10 @@ def block_release(
     user: User = Depends(get_current_user),
 ):
     """任一成员可紧急封禁 release，立即阻止新导入并保留复核审计。"""
-    release = _release_or_404(db, release_id)
+    release = _release_or_404(db, release_id, lock=True)
     if release.status not in {"approved", "reviewing"}:
         raise AppError(ErrorCode.VALIDATION, "当前 release 不可封禁")
-    entry = _entry_or_404(db, release.catalog_entry_id)
+    entry = _entry_or_404(db, release.catalog_entry_id, lock=True)
     previous = release.status
     release.status = "blocked"
     _review(
@@ -525,7 +645,7 @@ def resolve_release_block(
     user: User = Depends(get_current_user),
 ):
     """封禁解除必须由不同成员复核；恢复时再次执行许可证与能力门禁。"""
-    release = _release_or_404(db, release_id)
+    release = _release_or_404(db, release_id, lock=True)
     if release.status != "blocked":
         raise AppError(ErrorCode.VALIDATION, "仅 blocked release 可以处理封禁复核")
     latest_block = (
@@ -538,7 +658,7 @@ def resolve_release_block(
     )
     if not latest_block or user.id in {release.submitted_by, latest_block.actor_id}:
         raise AppError(ErrorCode.VALIDATION, "封禁复核必须由不同于提报和封禁成员的成员完成")
-    entry = _entry_or_404(db, release.catalog_entry_id)
+    entry = _entry_or_404(db, release.catalog_entry_id, lock=True)
     if body.decision == "approved":
         if (release.license or {}).get(
             "status"
@@ -598,12 +718,12 @@ def list_catalog(
         query = query.filter(DatasetCatalogEntry.name.ilike(f"%{q.strip()}%"))
     items: dict[str, dict[str, Any]] = {}
     for release, entry in query.order_by(DatasetCatalogEntry.name.asc()).all():
-        metadata = (
-            release.manifest.get("metadata", {}) if isinstance(release.manifest, dict) else {}
-        )
-        if scenario and scenario not in metadata.get("scenarios", []):
+        metadata = _release_metadata(release)
+        scenarios = _metadata_strings(metadata, "scenarios")
+        languages = _metadata_strings(metadata, "language")
+        if scenario and scenario not in scenarios:
             continue
-        if language and language not in metadata.get("language", []):
+        if language and language not in languages:
             continue
         if license_status and (release.license or {}).get("status") != license_status:
             continue
@@ -614,9 +734,9 @@ def list_catalog(
             {
                 "id": entry.id,
                 "name": entry.name,
-                "scenarios": metadata.get("scenarios", []),
+                "scenarios": scenarios,
                 "task_family": release.task_family,
-                "language": metadata.get("language", []),
+                "language": languages,
                 "license": release.license,
                 "license_status": (release.license or {}).get("status"),
                 "test_availability": metadata.get("test_availability"),
@@ -635,9 +755,13 @@ def create_import(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """按固定 release 创建幂等导入作业，绝不接收浏览器给出的下载地址。"""
-    release = _release_or_404(db, body.release_id)
-    entry = _entry_or_404(db, body.catalog_entry_id)
+    """按固定 release 创建幂等导入作业，绝不接收浏览器给出的下载地址。
+
+    完全相同的请求（同一数据集、同一 release manifest、split、筛选条件与 parser 版本）
+    带回原作业，而不是再建一个；只按名称导入时，同名数据集上已有的相同作业同样复用。
+    """
+    release = _release_or_404(db, body.release_id, lock=True)
+    entry = _entry_or_404(db, body.catalog_entry_id, lock=True)
     if (
         release.catalog_entry_id != entry.id
         or entry.status != "active"
@@ -659,9 +783,34 @@ def create_import(
             raise AppError(ErrorCode.NOT_FOUND, "目标数据集不存在")
         if body.target_name and body.target_name != dataset.name:
             raise AppError(ErrorCode.VALIDATION, "target_name 与 target_dataset_id 不一致")
+        # 指定已有数据集时，幂等指纹落在这一条数据集上。
+        target_dataset_ids = [dataset.id]
     else:
         if body.folder_id and not db.query(DatasetFolder).filter(DatasetFolder.id == body.folder_id).first():
             raise AppError(ErrorCode.VALIDATION, "目标目录不存在")
+        # 只按名称导入时数据集尚未创建：先按名称取得事务级互斥，再查重/建集，
+        # 避免两个相同请求并发时各自建出同名数据集和作业。
+        _lock_import_target_name(db, str(body.target_name or ""))
+        # 同名数据集上已有相同请求的作业也属于重发。
+        # 先按名称找到这些数据集去复用原作业，避免重复提交建出第二个同名数据集。
+        target_dataset_ids = [
+            row.id for row in db.query(Dataset.id).filter(Dataset.name == body.target_name).all()
+        ]
+    # 幂等复用先于「未完成导入」检查：完全相同的请求带回原作业（不论它是否已完成）；
+    # CONCURRENCY 只针对同一数据集上条件不同的新作业。
+    reused = _find_reusable_import(db, release, body, target_dataset_ids)
+    if reused:
+        return {
+            "id": reused.id,
+            "dataset_id": reused.dataset_id,
+            "status": reused.status,
+            "stage": reused.stage,
+            "attempt": reused.attempt,
+            "manifest_hash": reused.manifest_hash,
+            "reused": True,
+            "created_at": reused.created_at,
+        }
+    if not body.target_dataset_id:
         dataset = Dataset(
             name=body.target_name or "未命名导入数据集",
             folder_id=body.folder_id,
@@ -677,28 +826,7 @@ def create_import(
         .first()
     ):
         raise AppError(ErrorCode.CONCURRENCY, "目标数据集已有未完成导入作业")
-    fingerprint_payload = {
-        "manifest_hash": release.manifest_hash,
-        "splits": sorted(body.splits),
-        "filters": body.filters,
-        "parser_version": release.parser_version,
-        "dataset_id": dataset.id,
-    }
-    fingerprint = _canonical_hash(fingerprint_payload)
-    reused = (
-        db.query(DatasetImport).filter(DatasetImport.request_fingerprint == fingerprint).first()
-    )
-    if reused:
-        return {
-            "id": reused.id,
-            "dataset_id": reused.dataset_id,
-            "status": reused.status,
-            "stage": reused.stage,
-            "attempt": reused.attempt,
-            "manifest_hash": reused.manifest_hash,
-            "reused": True,
-            "created_at": reused.created_at,
-        }
+    fingerprint = _import_fingerprint(release, body, dataset.id)
     manifest = {
         "release_id": release.id,
         "release_manifest_hash": release.manifest_hash,
@@ -864,7 +992,9 @@ def publish_import(
         .order_by(DatasetImportRow.row_no)
         .all()
     )
-    if len(rows) != len(set(body.accepted_row_ids)):
+    # 与请求里的原始个数比较（不是去重后的个数）：查询结果每个 ID 至多一行，
+    # 个数不等即说明有无效、重复或已拒绝的行。
+    if len(rows) != len(body.accepted_row_ids):
         raise AppError(ErrorCode.VALIDATION, "存在无效、重复或已拒绝的 staging 行")
     _validate_publish_rows(rows)
     content_hash = _canonical_hash(

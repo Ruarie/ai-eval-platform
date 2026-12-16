@@ -58,6 +58,21 @@ test('历史报告列表读取真实分页接口并可进入详情', async ({ pa
   await expect(page.getByText('报告 ID: report-21', { exact: false })).toBeVisible()
 })
 
+test('报告 ID 编码后拼入路径，不能穿越到其他 API', async ({ page }) => {
+  await setup(page)
+  const requested: string[] = []
+  page.on('request', request => {
+    const pathname = new URL(request.url()).pathname
+    if (pathname.startsWith('/api/')) requested.push(pathname)
+  })
+  await page.evaluate(async () => {
+    const { api } = await import('/src/api/http.ts')
+    await api.reports.get('../admin')
+  })
+  expect(requested.some(pathname => pathname.startsWith('/api/admin'))).toBe(false)
+  expect(requested.some(pathname => pathname.startsWith('/api/reports/'))).toBe(true)
+})
+
 test('报告筛选按服务端实际类型与任务 ID 查询，历史只读与详情返回入口清晰', async ({ page }) => {
   await setup(page)
   await page.getByLabel('报告类型').selectOption('benchmark')

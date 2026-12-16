@@ -215,6 +215,7 @@ class CaseAiReviewIn(ApiModel):
 
     source_doc_id: str | None = Field(default=None, max_length=64)
     source_text: str | None = Field(default=None, max_length=1_000_000)
+    source_baseline_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 class CaseCoverageIn(ApiModel):
     """需求覆盖自检请求：来源文档 + 已生成用例摘要，返回未被覆盖的需求点。"""
@@ -240,6 +241,7 @@ class CaseSetFromCandidatesIn(ApiModel):
     cases: list[CaseIn] = Field(min_length=1, max_length=80)
     # 可选作业归因，只建立人工采纳后的记录入口，不作为质量通过证据。
     source_job_id: str | None = Field(default=None, min_length=1, max_length=64)
+    save_intent_id: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 class CasesPayload(ApiModel):
     """按修订号原子保存用例行与扩展列；单次请求内用例 id 不允许重复。"""
@@ -249,6 +251,7 @@ class CasesPayload(ApiModel):
     column_schema: list[ColumnSchemaItem] | None = None
     # 候选追加到已有草稿时，与行保存同事务关联生成记录。
     source_job_id: str | None = Field(default=None, min_length=1, max_length=64)
+    save_intent_id: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
     @model_validator(mode="after")
     def validate_unique_case_id(self) -> CasesPayload:

@@ -455,18 +455,33 @@ const newWorkspaceName = ref('')
 const creatingWorkspace = ref(false)
 
 const sessionTier = ref<string>('')
+let tierRequest = 0
+watch(() => props.sessionId, () => {
+  // 切换会话/新建草稿后，旧会话的档位响应必须作废，并立即恢复目标会话的档位显示。
+  tierRequest += 1
+  sessionTier.value = props.session?.permission_tier || ''
+})
 watch(() => props.session?.permission_tier, (value) => { sessionTier.value = value || '' }, { immediate: true })
 async function handleTierChange(value: string) {
+  const targetSessionId = props.sessionId
   const previous = sessionTier.value
   sessionTier.value = value || ''
-  if (!props.sessionId) return
+  if (!targetSessionId) return
+  const request = ++tierRequest
+  const isCurrent = () => request === tierRequest && props.sessionId === targetSessionId
   const tier = (value || null) as 'tier1' | 'tier2' | 'tier3' | null
   try {
-    const updated = await api.sessions.updatePermissionTier(props.sessionId, tier)
+    const updated = await api.sessions.updatePermissionTier(targetSessionId, tier)
+    if (!isCurrent()) {
+      // 请求已成功但用户已切换会话：只回写父级会话缓存，不改当前草稿的档位显示。
+      emit('session-tier', targetSessionId, updated.permission_tier || null)
+      return
+    }
     sessionTier.value = updated.permission_tier || ''
-    emit('session-tier', props.sessionId, updated.permission_tier || null)
+    emit('session-tier', targetSessionId, updated.permission_tier || null)
     message.success('本会话权限档位已更新')
   } catch (err: unknown) {
+    if (!isCurrent()) return
     // 保存失败时回到服务端仍生效的旧档位，不能只改本地显示。
     sessionTier.value = previous
     message.error(getErrorMessage(err, '权限档位更新失败'))
@@ -996,9 +1011,8 @@ async function hydrateAttachments() {
   }
 }
 </script>
-<style>
-.loop-control{background:transparent;color:inherit;border:1px solid transparent;border-radius:7px;padding:7px 9px;font-size:var(--font-size-sm);cursor:pointer}.loop-control:hover{background:#eaf3ee}.loop-primary{background:#174a3a!important;color:#fff!important}.loop-workspace button:focus-visible,.loop-workspace input:focus-visible,.loop-workspace summary:focus-visible{outline:2px solid #16977a;outline-offset:2px}
-</style>
+// 跨组件共享的 .loop-control / .loop-primary / 焦点环已迁至
+// styles/components/agent-loop.css（由 main.ts 全局引入），本组件不再保留全局样式块。
 <style scoped>
 .generated-files{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}.generated-files a{padding:6px 10px;border:1px solid #d5e5db;border-radius:8px;color:#175a40;text-decoration:none;overflow-wrap:anywhere}
 

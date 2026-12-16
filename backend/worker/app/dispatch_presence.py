@@ -85,13 +85,12 @@ class Presence:
 
     def beat(self) -> None:
         """把当前活动写回调度节点。数据库短暂失败只记日志，不打断主循环。"""
+        # 持锁完成读取与写入，避免较早心跳晚写入把刚设置的活动状态回退。
         with self._lock:
-            busy = self._busy
-            task_id = self._task_id
-        try:
-            write_presence(self._identity, node_name(), busy, task_id)
-        except Exception:
-            logger.warning("调度节点心跳写入失败 node=%s", self._identity)
+            try:
+                write_presence(self._identity, node_name(), self._busy, self._task_id)
+            except Exception:
+                logger.warning("调度节点心跳写入失败 node=%s", self._identity)
 
     def _loop(self) -> None:
         while not self._stopped.wait(PRESENCE_INTERVAL_SECONDS):
@@ -113,7 +112,13 @@ def take_idle_restart(worker_node_id: str) -> bool:
     先改回 idle，避免新进程起来后仍看到 restarting 而立刻再次退出。
     """
     with SessionLocal() as db:
-        row = db.query(DispatchWorker).filter(DispatchWorker.id == worker_node_id).first()
+        row = (
+            db.query(DispatchWorker)
+            .filter(DispatchWorker.id == worker_node_id)
+            .populate_existing()
+            .with_for_update()
+            .first()
+        )
         if row is None or row.state != "restarting":
             return False
         row.state = "idle"
@@ -128,7 +133,14 @@ def write_presence(worker_node_id: str, name: str, busy: bool, task_id: str | No
     desired = "busy" if busy else "idle"
     load = 100.0 if busy else 0.0
     with SessionLocal() as db:
-        row = db.query(DispatchWorker).filter(DispatchWorker.id == worker_node_id).first()
+        # 与管理员治理写入共用行锁，避免心跳覆盖并发提交的 draining/offline/restarting。
+        row = (
+            db.query(DispatchWorker)
+            .filter(DispatchWorker.id == worker_node_id)
+            .populate_existing()
+            .with_for_update()
+            .first()
+        )
         if row is None:
             db.add(
                 DispatchWorker(

@@ -11,16 +11,24 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from fastapi import Request as FastApiRequest
-from shared.case_review import diff_snapshots
+from shared.case_review import CASE_DIFF_FIELDS, diff_snapshots
 from shared.casegen import incomplete_case_fields
 from sqlalchemy.orm import Session
 
-from ..case_review_service import create_version, user_names
+from ..case_review_service import (
+    build_snapshot,
+    confirmation_method,
+    create_version,
+    latest_review_request,
+    outstanding_requests,
+    user_names,
+)
 from ..db import get_db
 from ..deps import get_current_user
 from ..errors import AppError, ErrorCode
@@ -43,6 +51,7 @@ from ..schemas import (
     CaseReviewRequestIn,
     CaseReviewRequestOut,
     CaseReviewRunOut,
+    CaseReviewWithdrawIn,
     CaseReviewWorkspaceOut,
     CaseSetVersionDetailOut,
     CaseSetVersionOut,
@@ -107,6 +116,9 @@ def _request_out(request: CaseReviewRequest, names: dict[str, str]) -> CaseRevie
         created_by_name=names.get(request.created_by or "", ""),
         created_at=request.created_at,
         decided_at=request.decided_at,
+        revision=request.revision,
+        resolved_at=request.resolved_at,
+        resolution_note=request.resolution_note,
     )
 
 
@@ -152,12 +164,7 @@ def _version_out(version: CaseSetVersion, names: dict[str, str]) -> CaseSetVersi
 
 def _workspace(db: Session, case_set: CaseSet) -> CaseReviewWorkspaceOut:
     """聚合评审工作台：当前请求、评论、AI 历史与版本列表。"""
-    latest = (
-        db.query(CaseReviewRequest)
-        .filter(CaseReviewRequest.case_set_id == case_set.id)
-        .order_by(CaseReviewRequest.created_at.desc())
-        .first()
-    )
+    latest = latest_review_request(db, case_set.id)
     active = (
         db.query(CaseReviewRequest)
         .filter(
@@ -167,6 +174,7 @@ def _workspace(db: Session, case_set: CaseSet) -> CaseReviewWorkspaceOut:
         .order_by(CaseReviewRequest.created_at.desc())
         .first()
     )
+    outstanding = outstanding_requests(db, case_set.id)
     comments = (
         db.query(CaseReviewComment)
         .filter(CaseReviewComment.case_set_id == case_set.id)
@@ -196,17 +204,27 @@ def _workspace(db: Session, case_set: CaseSet) -> CaseReviewWorkspaceOut:
             latest.created_by if latest else None,
             active.assignee_id if active else None,
             active.created_by if active else None,
+            *(item.assignee_id for item in outstanding),
+            *(item.created_by for item in outstanding),
             *(comment.author_id for comment in comments),
             *(version.created_by for version in versions),
         ],
     )
+    state = case_set.review_state or "draft"
+    # 历史通过记录缺少正文修订时只能展示为历史，不能声称当前草稿已通过。
+    if (case_set.status == "generated" and state == "approved"
+            and (not latest or latest.status != "approved" or latest.revision != case_set.revision)):
+        state = "draft"
     return CaseReviewWorkspaceOut(
         case_set_id=case_set.id,
-        review_state=case_set.review_state or "draft",
+        revision=case_set.revision,
+        review_state=state,
+        confirmation_method=confirmation_method(db, case_set, latest),
         review_assignee_id=case_set.review_assignee_id,
         review_assignee_name=names.get(case_set.review_assignee_id or "", ""),
         active_request=_request_out(active, names) if active else None,
         latest_request=_request_out(latest, names) if latest else None,
+        outstanding_requests=[_request_out(item, names) for item in outstanding],
         comments=[_comment_out(comment, names) for comment in comments],
         ai_runs=[_run_out(run) for run in runs],
         versions=[_version_out(version, names) for version in versions],
@@ -235,6 +253,8 @@ def create_review_request(
     case_set = _get_set(db, set_id, lock=True)
     if case_set.status != "generated":
         raise AppError(ErrorCode.VALIDATION, "只有草稿用例集可以发起评审")
+    if body.expected_revision != case_set.revision:
+        raise AppError(ErrorCode.CONCURRENCY, "用例已更新，请刷新正文后再发起评审")
     active = (
         db.query(CaseReviewRequest)
         .filter(
@@ -254,10 +274,13 @@ def create_review_request(
         note=(body.note or "").strip(),
         due_at=_parse_due(body.due_at),
         created_by=user.id,
+        revision=case_set.revision,
+        snapshot=build_snapshot(db, case_set),
     )
     db.add(review)
     db.flush()
-    case_set.review_state = "reviewing"
+    if not outstanding_requests(db, case_set.id) and case_set.review_state != "changes_requested":
+        case_set.review_state = "reviewing"
     case_set.review_assignee_id = assignee_id
     db.add(
         AuditLog(
@@ -265,7 +288,8 @@ def create_review_request(
             action="case_review_request",
             target_type="case_set",
             target_id=case_set.id,
-            detail={"request_id": review.id, "assignee_id": assignee_id, "due_at": str(review.due_at or "")},
+            detail={"request_id": review.id, "assignee_id": assignee_id,
+                    "due_at": str(review.due_at or ""), "revision": case_set.revision},
             ip=client_ip(request),
         )
     )
@@ -282,6 +306,31 @@ def create_review_request(
     db.commit()
     db.refresh(case_set)
     return _workspace(db, case_set)
+
+
+def _snapshot_case_content(cases: Any) -> list[str] | None:
+    """提取与顺序无关的业务内容签名；排序调整不算修改正文。"""
+    if not isinstance(cases, list):
+        return None
+    rows: list[str] = []
+    for case in cases:
+        if not isinstance(case, dict):
+            return None
+        payload = {field: case.get(field) for field in ("id", *CASE_DIFF_FIELDS)}
+        rows.append(json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str))
+    return sorted(rows)
+
+
+def _has_review_content_change(previous: dict[str, Any], current: dict[str, Any]) -> bool:
+    """判断旧修改意见之后是否真的改了正文或列定义；仅重排不应解除阻断。"""
+    if previous.get("column_schema") != current.get("column_schema"):
+        return True
+    before = _snapshot_case_content(previous.get("cases"))
+    after = _snapshot_case_content(current.get("cases"))
+    if before is not None and after is not None:
+        return before != after
+    # 旧/损坏快照无法规范化时退回原始比较，保守视为内容可能已变化。
+    return previous.get("cases") != current.get("cases")
 
 
 @router.post("/{set_id}/review-requests/{request_id}/decision", response_model=CaseReviewWorkspaceOut)
@@ -310,14 +359,35 @@ def decide_review_request(
         raise AppError(ErrorCode.NOT_FOUND, "评审请求不存在")
     if review.status != "pending":
         raise AppError(ErrorCode.CONCURRENCY, "评审已结束，请刷新后查看")
+    if (review.revision is None or body.expected_revision != review.revision
+            or case_set.revision != review.revision):
+        raise AppError(ErrorCode.CONCURRENCY, "评审内容已变化，请查看差异并重新发起评审")
     note = (body.note or "").strip()
     if body.decision == "changes_requested" and not note:
         raise AppError(ErrorCode.VALIDATION, "要求修改时必须填写原因")
+    outstanding = outstanding_requests(db, case_set.id)
+    if body.decision == "approved" and case_set.review_state == "changes_requested" and not outstanding:
+        raise AppError(ErrorCode.VALIDATION, "历史修改意见无法核实，请先核对评审记录")
+    if body.decision == "approved" and outstanding:
+        current = build_snapshot(db, case_set)
+        for objection in outstanding:
+            previous = objection.snapshot
+            # 单纯重新保存相同内容、仅调整排序或历史来源未知不能自动消除明确反对意见。
+            if (objection.revision is None or not isinstance(previous, dict)
+                    or case_set.revision <= objection.revision
+                    or not _has_review_content_change(previous, current)):
+                raise AppError(ErrorCode.VALIDATION, "仍有未解决的修改意见，请修改正文或明确撤回")
+        for objection in outstanding:
+            objection.resolved_at = utcnow()
+            objection.resolved_by = user.id
+            objection.resolution_request_id = review.id
+            objection.resolution_note = "新修订评审通过"
     review.status = body.decision
     review.decision_note = note
     review.decided_by = user.id
     review.decided_at = utcnow()
     case_set.review_state = "approved" if body.decision == "approved" else "changes_requested"
+    case_set.review_assignee_id = None
     if body.decision == "approved" and case_set.status == "generated":
         create_version(db, case_set, user_id=user.id, reason="review_approved")
     db.add(
@@ -326,7 +396,9 @@ def decide_review_request(
             action="case_review_decision",
             target_type="case_set",
             target_id=case_set.id,
-            detail={"request_id": review.id, "decision": body.decision},
+            detail={"request_id": review.id, "decision": body.decision,
+                    "revision": review.revision, "resolved_requests": [item.id for item in outstanding]
+                    if body.decision == "approved" else []},
             ip=client_ip(request),
         )
     )
@@ -341,6 +413,88 @@ def decide_review_request(
             link=f"/cases?set_id={case_set.id}",
             dedupe_key=f"review:{review.id}:decided",
         )
+    db.commit()
+    db.refresh(case_set)
+    return _workspace(db, case_set)
+
+
+@router.get("/{set_id}/review-requests/{request_id}/diff")
+def diff_review_request(
+    set_id: str,
+    request_id: str,
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+):
+    """比较请求快照和当前正文；历史缺失快照时明确返回未知。"""
+    case_set = _get_set(db, set_id, lock=True)
+    review = db.query(CaseReviewRequest).filter(
+        CaseReviewRequest.id == request_id, CaseReviewRequest.case_set_id == set_id
+    ).first()
+    if not review:
+        raise AppError(ErrorCode.NOT_FOUND, "评审请求不存在")
+    if not isinstance(review.snapshot, dict) or review.revision is None:
+        return {"available": False, "base_revision": None, "current_revision": case_set.revision}
+    current = build_snapshot(db, case_set)
+    base = review.snapshot
+    result = diff_snapshots(list(base.get("cases") or []), list(current.get("cases") or []))
+    return {
+        "available": True,
+        "base_revision": review.revision,
+        "current_revision": case_set.revision,
+        "column_schema_before": base.get("column_schema") or [],
+        "column_schema_after": current.get("column_schema") or [],
+        **result,
+    }
+
+
+@router.post("/{set_id}/review-requests/{request_id}/withdraw", response_model=CaseReviewWorkspaceOut)
+def withdraw_review_request(
+    set_id: str,
+    request_id: str,
+    body: CaseReviewWithdrawIn,
+    request: FastApiRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """明确关闭待审请求或撤回未解决意见，保留原结论与撤回理由。"""
+    case_set = _get_set(db, set_id, lock=True)
+    if case_set.status != "generated":
+        raise AppError(ErrorCode.VALIDATION, "只有草稿用例集可以撤回评审")
+    if body.expected_revision != case_set.revision:
+        raise AppError(ErrorCode.CONCURRENCY, "用例已更新，请刷新后再撤回")
+    reason = body.reason.strip()
+    if not reason:
+        raise AppError(ErrorCode.VALIDATION, "撤回时必须填写理由")
+    review = db.query(CaseReviewRequest).filter(
+        CaseReviewRequest.id == request_id, CaseReviewRequest.case_set_id == set_id
+    ).with_for_update().first()
+    if not review:
+        raise AppError(ErrorCode.NOT_FOUND, "评审请求不存在")
+    if review.status == "pending":
+        review.status = "cancelled"
+        review.decision_note = reason
+        review.decided_by = user.id
+        review.decided_at = utcnow()
+        case_set.review_assignee_id = None
+        if case_set.review_state != "changes_requested":
+            case_set.review_state = "draft"
+    elif review.status == "changes_requested" and review.resolved_at is None:
+        review.resolved_at = utcnow()
+        review.resolved_by = user.id
+        review.resolution_note = reason
+        remaining = [item for item in outstanding_requests(db, set_id) if item.id != review.id]
+        if not remaining:
+            active = db.query(CaseReviewRequest.id).filter(
+                CaseReviewRequest.case_set_id == set_id, CaseReviewRequest.status == "pending"
+            ).first()
+            case_set.review_state = "reviewing" if active else "draft"
+    else:
+        raise AppError(ErrorCode.CONCURRENCY, "评审请求或修改意见已处理，请刷新后查看")
+    db.add(AuditLog(
+        user_id=user.id, action="case_review_withdraw", target_type="case_set", target_id=set_id,
+        detail={"request_id": request_id, "reason": reason, "revision": case_set.revision},
+        ip=client_ip(request),
+    ))
     db.commit()
     db.refresh(case_set)
     return _workspace(db, case_set)
@@ -543,8 +697,13 @@ def restore_case_version(
         revision=0,
         folder_id=source_set.folder_id,
         column_schema=list(snapshot.get("column_schema") or []),
-        checks=list(snapshot.get("checks") or []),
-        requirement_baseline_id=source_set.requirement_baseline_id,
+        # 原评分只属于原集合的快照，不能被修订为 0 的新集合继承。
+        checks=[
+            check for check in (snapshot.get("checks") or [])
+            if isinstance(check, dict) and check.get("kind") != "ai_review"
+        ],
+        # 历史快照未存绑定字段时保留旧导航，但不会继承关系或评审来源。
+        requirement_baseline_id=snapshot.get("requirement_baseline_id", source_set.requirement_baseline_id),
         created_by=user.id,
     )
     db.add(new_set)

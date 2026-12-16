@@ -27,7 +27,7 @@
           <p>仅聚合用例生成任务（Task）及其关联集合，最多最近 1000 次运行；不统计需求数量或逐条候选来源。</p>
           <p>任务成功占比 = 成功任务 / 全部样本任务。排队、执行、待确认和取消均在分母内，不能据此给模型质量评级。</p>
           <p>入库/生成比 = 关联集合确认量 / 任务生成量，可能含人工增补，不是逐条 AI 采纳率；零分母不显示百分比，超过 100% 不裁剪。</p>
-          <p>AI 分取每个关联集合最近一次历史评审，未核对当前修订；人工评审状态另计。高分或人工通过均不代表已执行测试或业务正确。</p>
+          <p>AI 分取每个关联集合最近一次历史评审，未核对当前修订；另计当前状态为已通过的集合，含直接入库。两者均不代表已执行测试或业务正确。</p>
           <p>按任务创建日（UTC 日界）归组，确认量为关联集合当前累计值，不是当天实际入库活动。最近记录筛选只作用本次返回的最多 50 条。</p>
         </div>
       </details>
@@ -138,8 +138,8 @@
               <div class="review-score-value">{{ formatMetricScore(data.avg_ai_score) }}<span v-if="data.avg_ai_score != null"> / 100</span></div>
               <p class="panel-note">{{ formatCount(data.ai_scored_runs) }} 个关联用例集有评分</p>
             </div>
-            <div class="human-review"><span>人工评审通过用例集</span><strong>{{ formatCount(data.review_approved) }}</strong></div>
-            <p class="review-note">取每个集合最近一次历史 AI 评审，未核对当前修订。分数和人工通过均不代表已执行测试或业务正确。</p>
+            <div class="human-review"><span>当前状态为已通过的集合</span><strong>{{ formatCount(data.review_approved) }}</strong></div>
+            <p class="review-note">AI 分取每个集合最近一次历史评审，未核对当前修订。已通过状态含直接入库，不能用于推断人工评审通过数或独立复核率。</p>
           </section>
         </div>
 

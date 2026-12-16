@@ -54,7 +54,7 @@ def test_lock_is_taken_before_count_and_full_queue_claims_nothing(worker_db_fact
 
 
 def test_page_ai_is_claimed_before_testcase_when_a_slot_is_free(worker_db_factory):
-    """有名额时先领页面 AI。单 Worker 的这条顺序保持不变。"""
+    """首轮受限队列优先页面 AI，后续由轮转选择优先级。"""
     now = datetime.now(UTC)
     with worker_db_factory() as db:
         db.add(Setting(key="max_running_tasks", value=1))
@@ -93,3 +93,23 @@ def test_running_page_ai_counts_toward_the_same_limit(worker_db_factory):
         db.commit()
         assert main.claim_bounded_work(db, "worker") == (None, None)
         assert db.get(Task, "waiting").status == "queued"
+
+
+def test_rotation_makes_progress_with_continuous_imports_and_both_model_queues(worker_db_factory, monkeypatch):
+    """导入始终可领时，页面 AI 和 Agent 仍各自前进；受限队列满额后允许导入。"""
+    monkeypatch.setattr(main, "claim_next_dataset_import", lambda _db: ("import", "lease"))
+    rotation = main.ClaimRotation()
+    now = datetime.now(UTC)
+    with worker_db_factory() as db:
+        db.add(Setting(key="max_running_tasks", value=1))
+        db.add(CaseAiJob(id="job", user_id="owner", kind="review", status="queued", created_at=now))
+        db.add(_queued_task("task", created_at=now))
+        db.commit()
+        assert rotation.claim(db, "worker") == (None, None, ("import", "lease"))
+        assert rotation.claim(db, "worker") == (None, "job", None)
+        assert rotation.claim(db, "worker") == (None, None, ("import", "lease"))
+        assert rotation.claim(db, "worker") == (None, None, ("import", "lease"))
+        assert db.get(Task, "task").status == "queued"
+        db.get(CaseAiJob, "job").status = "succeeded"
+        db.commit()
+        assert rotation.claim(db, "worker") == ("task", None, None)

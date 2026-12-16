@@ -225,7 +225,14 @@ def update_worker(
     user: User = Depends(get_current_user),
 ):
     """修改节点状态 / 权重 / 能力标签；进入 draining 时追加一条调度事件。"""
-    worker = db.query(DispatchWorker).filter(DispatchWorker.id == worker_id).first()
+    # 与 Worker 心跳写入串行，避免治理状态在心跳读改写之间丢失。
+    worker = (
+        db.query(DispatchWorker)
+        .filter(DispatchWorker.id == worker_id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
     if not worker:
         raise AppError(ErrorCode.NOT_FOUND, "Worker 节点不存在")
     if body.state is not None:
@@ -312,7 +319,13 @@ def restart_worker(
 
     正在执行的任务会先跑完。平台不在 API 进程里杀容器。
     """
-    worker = db.query(DispatchWorker).filter(DispatchWorker.id == worker_id).first()
+    worker = (
+        db.query(DispatchWorker)
+        .filter(DispatchWorker.id == worker_id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
     if not worker:
         raise AppError(ErrorCode.NOT_FOUND, "节点不存在")
     worker.state = "restarting"

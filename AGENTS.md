@@ -1,7 +1,25 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
+> 版本：V2.93 ｜ 审查日期：2026-12-16（确认入库或废弃后，智能体任务卡仍打开对应用例集；确认期限已过的草稿与接口一致，不再允许编辑、确认或废弃；已废弃集合的只读说明不再写成已入库。质量 warning 仍不阻断入库；AI 评审是否过期按当前修订、显式整数 `case_count` 与在途评审门禁判定。契约见 API V2.102、PRD V1.100、设计 V1.37、Agent 文档 V1.7.25。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。）
+
+> 版本：V2.92 ｜ 审查日期：2026-12-16（线上版本测试与修复：通过只读 HTTP/静态产物/全量审计确认生产运行旧提交 ed0f4bd5；修复模型 SDK 重定向、数据集导入 DNS 固定、Nginx 50MB 上传/静态回退限制、登录深链白名单、上传超时、构建产物门禁、生产 API 文档关闭、CORS/初始化默认值与部署密钥文档；无新增 REST/WS 路径、字段或迁移，仍唯一 head `e596cd73d8ce`。线上浏览器直连被环境限制，登录后流程未执行；生产仍未部署，Deploy 因缺 `SSH_KNOWN_HOSTS` 失败。详见文末 V2.92。）
+
+> 版本：V2.91 ｜ 审查日期：2026-12-15（全项目深度审查修复：模型端点/外部请求 SSRF 与重定向 hardening、登录限流、交互卡可见性与用量隐私、评审重排与目录并发一致性、Worker 租约/预算/心跳、子 Agent 工作区 guard、数据集导入限时解析与后台续租、前端未保存与跨目标保护、生产产物去演示数据及部署安全回归；契约见 API V2.102、PRD V1.99。无新增 REST/WS 路径、字段或迁移，仍唯一 head `e596cd73d8ce`。残留：Dispatch 旧 mock 交互逻辑保留但演示数据已从生产产物剔除；数据集导入连接阶段仍依赖系统二次域名解析；Mermaid 传递的 KaTeX 低危告警待升级；详见文末 V2.91。）
+
+> 版本：V2.90 ｜ 审查日期：2026-12-15（生产审查修复：恢复稿重新核验来源且不继承评分，覆盖关联核对绑定正文，区分入库方式，手选已确认需求基线。部署增加就绪、Worker 心跳和迁移备份检查；若 PostgreSQL 未运行但仍有容器或 `pgdata` 持久卷则停止迁移部署。SSH 启用固定主机公钥，队列轮转。契约见 API V2.101、PRD V1.98、设计 V1.36；新增迁移 `e596cd73d8ce`，不回填历史证据。HTTPS 未切换，见安全部署方案。）
+
+> 版本：V2.89 ｜ 审查日期：2026-12-14（入口说明与成员选择：完成 B07，部分完成 B06，并防止追加采纳回执覆盖更新后的草稿；契约见 API V2.99、PRD V1.97、设计 V1.35。通知直达具体评审请求仍待实现。）
+>
+> 版本：V2.88 ｜ 审查日期：2026-12-14（集成 A01–A06 与 B03：目录分页及深链、看板口径、采纳意图回执和未知结果恢复；契约见 API V2.98、PRD V1.95、设计 V1.33。迁移先升级至 65ece8a9b8d3 再至 8b70d6c1a9f2；旧客户端不传意图仍沿用旧行为。）
+
 > **最高指示**：本文件是面向所有参与本项目的 **AI Agent 与开发者** 的最高行动指南。在编写或修改代码前，**必须严格遵守本文档所规定的架构边界、开发契约与行为红线**。
-> 版本：V2.84 ｜ 审查日期：2026-12-13（确认入库或废弃后，智能体任务卡仍打开对应用例集；确认期限已过的草稿与接口一致，不再允许编辑、确认或废弃；已废弃集合的只读说明不再写成已入库。质量 warning 仍不阻断入库，AI 评审过期仍只跟修订号。契约见 PRD V1.91、设计 V1.31、Agent 文档 V1.7.25。API V2.93 不变，无新路径、数据库迁移或运行时 Skill/MCP 改动。）
+> 版本：V2.87 ｜ 审查日期：2026-12-14（废弃、删除、任务取消与到期统一关闭待审评审并更新原提醒，保留历史结论；提供显式只读历史盘点。契约见 API V2.97、PRD V1.94。）
+>
+> 版本：V2.86 ｜ 审查日期：2026-12-14（AI 评审对同修订在途去重，结果、历史和作业终态原子提交，租约或集合失效时丢弃迟到评分；本人可查安全耗时及实际用量。契约见 API V2.96、PRD V1.93。）
+>
+> 版本：V2.85 ｜ 审查日期：2026-12-14（人工评审绑定正文修订和请求快照，保留未解决修改意见，支持差异与留理由撤回；确认不能跳过待审请求。契约见 API V2.95、PRD V1.92、设计 V1.32。）
+>
+> 版本：V2.84 ｜ 审查日期：2026-12-14（修复需求变更影响统计：全量有效关联去重计数，保留多条变更原因，准确标记集合和明细截断；页面提示未关联风险。契约见 API V2.94、PRD V1.91、设计 V1.31。无新 REST/WS 路径、字段或迁移。隔离验证见文末。）
 >
 > 版本：V2.83 ｜ 审查日期：2026-12-13（全模块代码审查修复批次：`/api/admin/workspace-guards` 与媒体 MCP 配置收口管理员；评审要求修改阻断确认并关闭未完成评审请求；>80 条用例拒绝 AI 评审；协议档拒绝链路本地/元数据地址；bash 私有挂载树只暴露当前 scope；模型调用/远程执行/数据集下载增加总时限与响应上限；失败日志脱敏命令与正文；数据集来源字段不再覆盖稳定行 ID；补确认/停用/评审/沙箱/解析回归测试。契约见 API V2.93。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。本机无 Python/Docker，后端测试未运行，详见 V2.83 节。）
 >
@@ -172,7 +190,7 @@
 | 服务名称 | 容器标识 | 端口 | 访问方式 / 说明 |
 | :--- | :--- | :--- | :--- |
 | **Web 前端** | `web` | `80` | `http://47.119.132.83/`（Nginx 反代 `/api` 与 `/ws`） |
-| **API 服务** | `api` | `8000` | `http://47.119.132.83:8000/docs`（FastAPI + Swagger + 短 MCP） |
+| **API 服务** | `api` | `8000` | 默认仅绑定回环 `127.0.0.1:8000`（FastAPI + Swagger + 短 MCP）；生产默认关闭 `/docs`、`/redoc`、`/openapi.json`，仅经 SSH 隧道按需设置 `API_DOCS_ENABLED=true` 查看；生产公网不应暴露 `:8000`，确需直连必须显式设置 `API_BIND_HOST=0.0.0.0` 并配合防火墙或访问控制 |
 | **Worker 引擎** | `worker` | - | 容器内部网络通信，只领取测试用例生成任务 |
 | **数据库** | `postgres` | `5432` | PostgreSQL 16 关系数据库（pgvector 镜像，含向量扩展；持久卷 `pgdata`） |
 | **缓存/记忆** | `redis` | - | 容器内部网络通信；Harness 记忆层短期回合状态与幂等键（持久卷 `redisdata`） |
@@ -404,6 +422,7 @@ push main       ──► 按路径运行应用 CI；成功后才触发 Deploy �
 - `SSH_PORT`：`22`（**必须是 22**，切勿误填 Web 的 80/8000）
 - `SSH_USER`：`root`（服务器无 `deploy` 用户，仓库/密钥/部署均以 root 运行）
 - `SSH_PRIVATE_KEY`：服务器 root 的完整私钥（`/root/.ssh/id_ed25519`，含首尾标记）
+- `SSH_KNOWN_HOSTS`：已在管理通道核验的目标主机 OpenSSH `known_hosts` 行（22 端口主机字段为部署地址；非 22 端口为 `[部署地址]:端口`；获取方式与轮换要求见《生产审查整改与安全部署方案》）；缺少时 Deploy 会在连接服务器前失败，不得用部署时即时扫描结果替代核验
 
 ### 4.2 部署与构建失败排查 SOP
 1. **CI 失败**：本地进入 `backend/api/` 执行 `ruff check --fix .` 与 `pytest`；进入 `frontend/` 执行 `npm run build`。
@@ -421,7 +440,7 @@ push main       ──► 按路径运行应用 CI；成功后才触发 Deploy �
    bash /opt/ai-eval-platform/deploy/deploy.sh
    ```
    `deploy.sh` 在拿到部署互斥锁后会自动清理过期 `*.lock`。
-6. **紧急回滚**：本地 `git revert HEAD && git push origin main`（CI 重建并部署回滚后的镜像）；或在服务器 `/opt/ai-eval-platform` 执行 `git reset --hard <commit_id> && bash deploy/deploy.sh`（走本地构建路径；`reset --hard` 会丢弃工作区未提交改动，执行前确认无人在改）。
+6. **紧急回滚**：首选 `git revert HEAD && git push origin main`（CI 重建并部署回滚后的镜像，`main` 继续前进，备用巡检不会回退）。仅临时恢复服务器时，在 `/opt/ai-eval-platform` 先将 `.deploy-mode` 设为 `actions` 停止备用巡检，再执行 `git reset --hard <commit_id> && DEPLOY_COMMIT=$(git rev-parse HEAD) DEPLOY_SCRIPT_RELOADED=1 bash deploy/deploy.sh`（`DEPLOY_COMMIT` 精确指向当前 HEAD 且 `DEPLOY_SCRIPT_RELOADED=1` 跳过旧提交脚本的再次同步/重载，兼容不支持 `DEPLOY_CURRENT_HEAD` 的旧提交；`reset --hard` 会丢弃工作区未提交改动，执行前确认无人在改）。
 
 ### 4.3 服务器侧备用巡检（GitHub Actions 不可用时的回退链路）
 
@@ -496,6 +515,9 @@ except AppError as exc:
 2. **通信与重连**：API 使用相对路径 `/api/*`；WS 使用相对路径 `/ws/agent?ticket=${ticket}`，支持断线按 `last_event_id` 自动补发事件流。关闭码 `4401` 重新领票，`4404` 视为会话不存在。
 3. **确认卡默认值** 与 API.md §5 / PRD 5.2.2 同一份，禁止前端另备 sample_size=20 等第二套默认；后端侧默认值唯一来源在 `backend/api/app/agent/defaults.py`，前后端各存一份，改默认值必须双端同步（H2 批次 2 起混合引擎开启时 Workflow W5 恢复确认卡产出，默认关闭时不产出；双端同步约定持续有效）。
 4. ContextMeter 只读 `GET /api/sessions/{id}/messages` 的 `context_meter`；骨架化后斜杠命令已整体移除，前端不再请求 `/api/slash-commands`。
+5. **改页面前先查公共件**：`components/common/` 已有 `StatusBadge`（任务状态徽章）、`EmptyState`（图标+标题+描述+操作槽的空态）、`KindTag`（任务类型标签）、`ProviderLogo`（供应商图标）。需要同类表现时优先复用，不要在页面里另写一套。注意各页面自建的状态徽章语义不同（用例集用 `confirmed/cancelled/generated`，任务用 `queued/running/succeeded`），不属同一套，不得为「统一」而强行合并。
+6. **纯数据转换放 `utils/`**：不依赖 Vue 响应式的字段映射、归一化与判定（如 `utils/caseModel.ts`）抽成独立模块并配 `node:test` 单测，页面只保留状态与副作用。跨组件共享的类放 `styles/components/`，不要写在组件文件的非 scoped `<style>` 块里。
+7. **被测模块的运行时相对导入带 `.ts` 扩展名**：单测加载器只转译 `.ts`、不解析无扩展名导入，缺扩展名会让该模块无法被单测加载。注意这条沿导入链传递——`api/http.ts` 自身合规后，仍会因 `utils/sshPasswordVault`、`api/mockData` 等下游模块缺扩展名而加载失败；新增运行时导入时（含多行 `import { … } from '…'`）一律带扩展名。
 
 ---
 
@@ -885,8 +907,98 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 
 第三批验证：前端 typecheck/build、单测 260/260、lint 0 error（64 条存量 warning）通过；Python 经 pyright 解析无语法/未定义错误；`bash -n` 与 `git diff --check` 通过。后端 pytest/ruff 仍未运行。
 
-## V2.84 入库后的用例入口与确认期限（2026-12-13）
+## V2.84 需求变更影响统计修复（2026-12-14）
+
+- `backend/api/app/requirement_change_service.py`：对旧基线下全部未软删除集合的有效关联去重计数；同一用例的多个需求原因分别返回，集合与原因分别在 100、1000 条之外才标记截断。差异明细超过 500 条时仍计算全部变更，统计与明细在同一 SQL 快照读取。
+- `frontend/src/components/drawers/RequirementCoverageDrawer.vue`：提示未关联和新增需求需要人工核对，标明返回明细截断、各类差异只显示 20 条以及页面只显示前 50 条原因。
+- `backend/api/tests/test_requirements_route.py`、`test_requirements_impact_pg.py`、`frontend/tests/e2e/casesAudit.spec.ts`：覆盖第 101 个集合、99/100/101 集合、999/1000/1001 条原因、重复关联、删除、新增、软删、异常关联及第 501 条差异。PostgreSQL 专项需显式设置 `REQUIREMENTS_IMPACT_TEST_DATABASE_URL`，只接受库名以 `test_` 开头的已迁移隔离库，测试记录在事务中回滚。
+- API V2.94、PRD V1.91、设计 V1.31：同步统计和页面口径。无新路径、字段、数据库迁移或运行时 Skill/MCP 改动。
+
+隔离验证：Python 3.12 SQLite 路由 13/13；已完整迁移的 PostgreSQL 16.16 临时库专项 10/10（含双连接并发软删）；API/shared Ruff 通过。前端 typecheck、build、单测 260/260，lint 0 error/64 条存量 warning；用例工作台浏览器回归 74/74，最后调整差异明细提示后该场景再通过 1/1。未访问生产或真实模型，未提交、推送或部署。
+
+## V2.85 人工评审修订与未解决意见（2026-12-14）
+
+- `backend/shared/models.py`、迁移 `65ece8a9b8d3`：请求记录发起时正文修订与用例/列定义快照，独立保留意见解决时间、人员、关联请求和原因。旧记录缺少修订时不推断为当前版本通过。
+- `backend/api/app/routers/case_reviews.py`、`case_review_service.py`：发起和决策均核对客户端已读修订与请求修订；正文更新使旧通过失效并关闭旧请求，要求修改在新内容通过或明确撤回前持续有效；新增请求差异及留理由撤回接口并写审计。
+- `backend/api/app/routers/cases.py`：保存、导入和改列定义使旧评审失效；仅改名不失效。直接确认仍允许未发起评审的草稿，已发起请求需先完成或明确关闭，未解决意见持续阻断确认。
+- `frontend/src/components/drawers/CaseReviewFlowDrawer.vue`：显示当前/请求修订、未解决意见和差异；未保存正文、版本冲突或操作中禁止对应写入，表单关闭前确认，切集和关闭后的迟到响应丢弃。
+- API V2.95、PRD V1.92、设计 V1.32：记录接口与历史未知。
+
+隔离验证：Python 3.12 用例与评审相关测试 163/163（含 PostgreSQL 16 双连接等待改稿锁）；迁移在隔离库升级、回退、再升级成功，唯一 head 检查通过；API 涉及文件 Ruff 通过。前端 typecheck/build、单测 260/260、用例工作台浏览器 77/77；涉及文件 ESLint 0 error、21 条存量代码警告（另有 1 条测试文件忽略提示）。未访问生产或真实模型，未提交、推送或部署。
+
+## V2.86 AI 评审结果一致性（2026-12-14）
+
+- `backend/api/app/routers/cases.py`、`backend/worker/app/case_ai.py`：在途去重、确认门禁、租约复验和原子落库；失败诊断只投影白名单。
+- `frontend/src/api/http.ts` 和 API、Worker、浏览器测试：覆盖跨成员状态、并发入队、回收、终态、变更、重复消费和回滚。
+- 隔离验证：API 相关 127 通过，PostgreSQL 并发入队 3 通过；Worker 全量 125 通过（含 PostgreSQL 六个评审事务场景）；前端 typecheck/build、单测 260 和用例工作台浏览器 75 通过，lint 0 error/64 条存量 warning。未访问生产或真实模型，未提交、推送或部署。
+
+## V2.87 评审终态一致性（2026-12-14）
+
+- `backend/shared/case_review_terminal.py`、API 与 Worker：按集合→任务→评审锁序关闭待审请求，保留历史决定，清除负责人并更新原通知。
+- `tools/review_orphan_inventory.py`：显式 `CASE_REVIEW_INVENTORY_DATABASE_URL`，只读事务逐条输出孤立请求的状态、时间和关联任务；不输出正文或修改数据。历史修复须另行审批、备份、演练及核数。
+- API 相关 109 通过、Worker 全量 114 通过（均含 PostgreSQL）；额外复跑只读盘点命令通过。Ruff 与前端 typecheck 通过。覆盖各终态、重复扫描、独立进程以及终态先于评审决策。未访问生产或历史业务数据，未提交、推送或部署。
+
+## V2.88 A01–A06 集成与采纳回执（2026-12-14）
+
+- A01–A06 合并到集成工作树：人工与 AI 评审修订一致性、终态清理、影响统计、旧链接恢复及看板口径。
+- `backend/api/app/services/adoption_intents.py`、`case_adoption_receipts` 迁移及采纳路径：成员、操作、目标和内容绑定的保存意图；同一事务完成回执与草稿写入，冲突拒绝。旧客户端省略标识不提供去重保证。
+- `frontend/src/utils/adoptionIntent.ts`、`PendingAdoptionRecovery.vue` 与采纳入口：结果未知先核对或重放原意图；浏览器仅在当前标签页保存随机标识，关闭标签页后无法依此恢复。回执含原响应快照，须纳入数据保留策略。
+- 隔离验证：API 相关测试 208 通过、Worker 127 通过；前端单测 262、采纳浏览器回归 52、工作台/登录/看板浏览器回归 123 通过，typecheck、build 与相关 Ruff 通过。隔离 PostgreSQL 的迁移回退与再升级通过，唯一 head 为 `8b70d6c1a9f2`。未访问生产或真实模型，未提交、推送或部署。
+
+## V2.89 入口说明与评审成员选择（2026-12-14）
+
+- `frontend/src/views/Login.vue`、`router/index.ts` 与 `README.md`：账号申请及重置说明、知识库标题和入口状态清单；`frontend/tests/navigationContract.test.mjs` 自动核对侧栏、路由标题、权限和清单。
+- `backend/api/app/routers/users.py`：成员按创建时间及 ID 稳定分页。`frontend/src/api/http.ts` 和 `CaseReviewFlowDrawer.vue`：读取各页、搜索、停用过滤、失败重试和迟到响应保护；数量标明最近记录。超过 10000 名成员时提示上限，不显示不完整目录。
+- `frontend/src/views/Cases.vue`：追加采纳的未知结果重放后读取最新草稿；修订不一致或草稿已结束时保留本地内容、提示冲突，无法读取最新状态时继续等待核对。
+- 隔离验证：成员 API 5 通过、相关 Ruff 通过；前端单测 263、登录浏览器 15、用例工作台与生成记录浏览器 113 通过，typecheck、build 和涉及文件 ESLint 通过（0 error、12 条存量 warning）。未访问生产或真实模型，未提交、推送或部署。
+- B07 已完成；B06 的通知直达具体请求和已结束请求展示仍待实现。B01、B02、B04、B05 及 C、D 阶段仍待推进。真实脱敏试点与恢复演练须以实际证据验收。
+
+### V2.89 用户授权发布前复验（2026-12-14）
+
+上述未发布说明为开发验收时的快照。用户随后要求提交、推送并部署；发布按功能分支 PR、当前提交检查、主干 CI、Deploy 和线上版本核验执行。集成最新主干拆分出的目录树与生成向导组件，保留目录分页、搜索、滚动恢复及采纳结果未知时的核对行为；同步修正登录返回路径校验的 lint 和旧浏览器测试定位。
+
+隔离 Linux 与 PostgreSQL 环境：API 全量 3156 passed / 16 skipped，Worker 全量 127 passed；迁移从空库升级、回退至 `f1a2b3c4d5e6` 再升级至 `8b70d6c1a9f2` 成功，迁移唯一 head 和 API/shared、Worker Ruff 通过。前端全站浏览器回归 494/494，单测 264/264，typecheck 与 build 通过，lint 0 error / 64 条存量 warning。真实脱敏试点与恢复演练尚未进行。
+
+主干 CI 的 Worker 作业随后暴露测试库名不匹配：并发评审测试要求 `test_` 前缀，而工作流设置为 `worker`。`.github/workflows/ci.yml` 将数据库、健康检查和连接地址统一为 `test_worker`，不放宽测试安全校验。隔离 PostgreSQL 同名库复跑 Worker 127/127；隔离 Linux 部署脚本测试 77 项（2 skipped）、Shell 语法及工作流配置一致性检查通过。修复仍需经过 PR、主干 CI、Deploy 和线上核验。
+
+## V2.91 全项目深度审查修复（2026-12-15）
+
+按全项目深度审查（8 路并行查找 + 逐条对抗复核，共 40 项发现：39 项确认、1 项待定、0 项驳回）完成全部发现的修复与回归补充（待定的预算设置缓存问题已用 `populate_existing()` 修复；后续继续补齐子 Agent guard、数据集导入后台心跳/解析超时；随后对本轮改动做独立对抗复核，修复前端 5 项、部署 4 项、后端 5 项并补充回归）。无新增 REST/WS 路径、字段或数据库迁移，迁移链唯一 head 仍为 `e596cd73d8ce`（53 个迁移）；不改生产配置、凭据或业务数据。
+
+- **身份与权限**：`backend/api/app/routers/auth.py` 登录失败字典满额时不再用新目标淘汰已锁定身份；全部锁定时按最近失败时间与写入顺序淘汰较新的诱饵（LIFO 保护早期锁定目标），避免以诱饵账号重置限流；`backend/api/app/routers/sessions.py` 仅向交互卡属主或管理员展示 `pending_confirm` 及其属主；`backend/api/app/routers/usage.py` 只统计调用者可见的会话记录。
+- **模型端点与外部请求安全**：新增 `backend/shared/safe_http.py`（禁止重定向、拒绝链路本地/未指定/组播地址）；`backend/api/app/adapters_models.py` 模型列表请求限制 5MiB 响应、30s 总时限并拒绝跨源重定向，`routers/profiles.py` 在保存与探测时复验目标地址；`backend/api/app/external_chat.py` 与 `backend/worker/app/protocol.py` 拒绝链路本地地址且不跟随重定向。
+- **评审、需求与目录一致性**：`backend/api/app/routers/case_reviews.py` 仅用例内容变化才关闭旧意见，调整用例顺序不再绕过未解决意见；`schemas/agent.py` 拒绝重复 `case_item_id`，`routers/requirements.py` 批量关联先删除全部旧关联再写入；`routers/dataset_catalog.py` 目录条目/版本/导入目标在行锁与 PostgreSQL 咨询锁内更新，限制单次导入最多 50 个制品；`routers/kb.py` 金标问答查找与替换加知识库行锁，删除知识库也先取得同一行锁再删子表，避免反向锁序死锁。
+- **Worker 租约与预算**：`backend/worker/app/case_ai.py` 统一 SQLite 朴素时间比较，过期租约拒绝成功落库并允许失败收尾；`task_budget.py` 同一会话重新读取管理设置；`dataset_import.py` 多制品逐件续租、后台心跳覆盖单个慢制品下载/解析、域名解析 10s 限时与下载总时限、最终写入前复核租约并拒绝超过 50 个制品；`dispatch_presence.py` 心跳写入加锁，`routers/dispatch.py` 更新/重启节点使用行锁。
+- **子 Agent 工作区隔离**：`backend/api/app/agent/subagent_log.py` 复用 `WorkspaceExecutionGuard` 规则，在子运行 `tool/dispatch` 同事务登记 scope/access，与父 Agent 及其他子运行共享 PostgreSQL 咨询锁并检测路径重叠；`tool/result` 同事务释放或按 `outcome_unknown` 隔离；`harness/memory/agent_events.py` 主日志不再结算子 Agent guard；补充子运行 guard 创建/释放、父子互斥与隔离回归。
+- **Agent 工具与内容解析**：`backend/api/app/harness/execution/loop_bridge.py` 交互类工具不再被通用超时截断，非法超时状态记为 `failed`；`harness/memory/agent_events.py` 接受带请求指纹的 `not_started` 回执且 `process_exited` 必须匹配原请求指纹；`backend/shared/casegen.py` 分节忽略下级标题并过滤已包含于父节的编号子标题，防止重复批次；`shared/requirements.py` 需求编号/优先级与自动关联使用首尾 ASCII 边界（拒绝 `FR-101A`、`P0A`）；`api/app/case_excel.py` 按 `CaseIn` 上限裁剪导入字段；`lightrag/adapter/contract.py` 按完整文本去重；`media_mcp` 校验任务 ID 并编码路径，禁止目录穿越。
+- **前端可靠性、安全与产物**：新增 `frontend/src/utils/storage.ts` 统一安全读写浏览器存储；`api/http.ts` 报告路径 `encodeURIComponent`、严格解析覆盖率响应、保留请求拦截器抛出的 `ApiError` 原始 code/status、Mock 未覆盖接口明确拒绝、Mock 登出状态安全存储；`router/index.ts` 动态分包重试仅在重试标记写入成功时刷新；`caseModel.ts` 增加严格覆盖结果校验；工作区/数据集页增加离开路由与刷新前未保存确认，数据集保存失败后仍可明确放弃草稿离开，快捷键不拦截搜索框；`DatasetAiGenDrawer` 与 `AgentWorkspace` 用请求代数丢弃迟到响应，旧会话档位成功时仍回写父级会话缓存；`UploadDatasetModal` 失败重试复用同一待建数据集，明确 4xx 拒绝取消时清理、网络/5xx 结果未知时保留；`Dispatch.vue` 仅在 Mock 模式提供演示队列；生产产物移除演示账号/密码，新增 `frontend/scripts/check-bundle.mjs` 与 `npm run check:bundle` 并在 CI 检查。
+- **部署**：`deploy/classify_changes.py` 修正任意位置 Dockerfile/dockerignore 匹配；`deploy/drain-agents.sh` 查询失败 fail-closed、跳过未部署的停止/暂停服务并快速失败已部署崩溃/暂停容器；`deploy/deploy.sh` 支持 `DEPLOY_CURRENT_HEAD=1` 精确回滚校验（重载前清除标记避免与导出的 `DEPLOY_COMMIT` 冲突）、Nginx 配置变化时重建 https 容器并执行 `nginx -t`、GHCR 镜像前缀解析剥离 tag/digest；备用部署文档与通知改用 `DEPLOY_COMMIT=$(git rev-parse HEAD) DEPLOY_SCRIPT_RELOADED=1` 兼容不支持新标志的旧提交，并转义通知中的命令替换。
+- **契约与文档**：更新 `docs/AI测试与评估平台-API.md` V2.102、`PRD.md` V1.99、`代码质量报告.md`、`备用自动部署方案.md`、`README.md` 与本指南；无新增接口字段或迁移。
+
+隔离验证：API 全量 3235 passed / 17 failed / 130 skipped（基线同环境 3211 passed / 17 failed / 130 skipped；17 项均为 Windows 既有环境限制：15 项附件/文档测试缺少 `os.O_DIRECTORY`/符号链接语义，2 项技能模板换行断言，本轮新增回归全部通过）；Worker 全量 130 passed / 8 skipped；Runner 44 passed / 2 skipped；LightRAG 47 passed；media MCP 12 passed；部署单测 96 项 OK；API/shared、Worker/shared、LightRAG、media MCP Ruff 全部通过。前端 typecheck、build 通过，单测 395/395，lint 0 error / 64 条存量 warning，`check:bundle` 通过；复核修复后重新验证 `datasetsAudit` 24/24、`agentLoop` 33/33、`kbLiveErrors` 2/2；此前全站浏览器回归 521/521（13.1 分钟）与 `reportIntegration` 12/12 保持通过。迁移唯一 head 与 `git diff --check` 通过。测试使用临时 SQLite、独立数据目录与回环故障端口，未访问生产或真实模型，未提交、推送或部署。
+
+残留边界：数据集导入已限制前置域名解析、下载总时限并加入后台心跳，但底层 urllib 连接仍会再次解析域名，极端系统解析器阻塞仍可能延迟超时；Dispatch 的 Mock 交互逻辑仍保留但演示数据已从生产产物剔除；`npm audit --omit=dev` 仍有 2 项低危 KaTeX 传递告警（经 Mermaid，修复需 Mermaid 12 / Node ≥22，当前 CI 为 Node 20）；本机 Windows 全量 API 的 17 项既有失败需在 Linux CI/目标环境复验；真实模型质量、PostgreSQL 并发与生产部署未在本轮验证。
+
+## V2.92 线上版本测试与修复（2026-12-16）
+
+对 `http://47.119.132.83/login?returnTo=/agent` 所运行的生产版本做只读测试与源码/产物对照：浏览器直连被本机环境以 `ERR_BLOCKED_BY_CLIENT` 阻止（未绕过协议/代理/隧道），登录后业务流程缺少线下测试账号凭据未执行；通过 HTTP 探测、76 个静态 JS 分包扫描、99 条 GET 接口未认证访问审计、OpenAPI 检查、WebSocket 握手、真实对抗日志及静态源码对比完成测试。线上 `/api/health` 返回提交 `ed0f4bd5`（构建 `2026-12-14T12:50:33Z`），仍运行旧前端与旧安全规则；最新 main `166e9c7e` 因仓库缺少 `SSH_KNOWN_HOSTS` 在 Deploy 前置检查失败，未部署（最近工作流 run `49569334950`，只在建镜像阶段成功，未连接服务器）。
+
+独立审计确认 55 项线上/主分支问题（其中 30+ 项已由 main 166e9c7e 修复但未部署）。本次在 `fix/live-qa-findings` 分支修复仍存在于 main 的可复现缺陷：
+
+- **模型调用 SSRF**：`backend/api/app/adapters_clients.py`、`responses_adapter.py`、`llm/providers/{common,openai,anthropic,responses}.py` 全部 SDK HTTP 客户端显式 `follow_redirects=False`（含 full URL hook 与普通端点），`llm/embeddings.py` 明确关闭重定向；新增同步/异步回归测试。
+- **数据集导入 DNS 固定**：`backend/worker/app/dataset_import.py` 新增 `_PinnedHTTPSConnection` / `_SafeHTTPSHandler`，每次载荷/重定向只解析一次并连接已核验 IP，TLS SNI 与证书仍按原主机名校验，禁用环境代理并保持总下载时限；补充重定向固定 IP 与 TLS 主机名回归。
+- **上传/静态入口**：`frontend/nginx.conf` 将 `client_max_body_size` 从 20m 提升到 55m 覆盖 50MB 数据集上传 + multipart 开销（更小模块仍由后端上限拒绝）；新增 `frontend/public/robots.txt` 与根级 `/robots.txt`、`/favicon.ico`、`/.well-known/` 缺失返回 404，避免 SPA 回退 200 HTML；`frontend/src/api/http.ts` 为 files/datasets/kb/gold-qa 上传增加 300s 超时；部署契约测试补齐。
+- **登录深链**：`frontend/src/utils/loginReturn.ts` 保留 `/reports/:id`（含 share/筛选/页码白名单）、`/reports` 筛选、`/admin/*`、`/admin/profiles?tab=`、`/mcp` 等安全回跳；补单元测试。
+- **构建产物门禁**：`frontend/scripts/check-bundle.mjs` 递归扫描 dist 全部文本文件（含懒加载分包、CSS、HTML、JSON、.map），断言扫描到 JS，扩充演示凭据/调度 mock 节点队列标识并禁止源映射；`npm run build` 直接执行该检查（Docker/本地构建无法绕过）；CI 增加 `npm audit --omit=dev --audit-level=high` 防止高危生产依赖回归。
+- **生产安全配置**：`backend/api/app/main.py` 通过 `_docs_urls` 在 `APP_ENV=production/prod` 默认关闭 `/docs`、`/redoc`、`/openapi.json`（显式 `API_DOCS_ENABLED=true` 可经 SSH 隧道/本地按需开启），`config.py` 默认 `cors_origins` 为空；`docker-compose.yml` 转发 `CORS_ORIGINS`/`API_DOCS_ENABLED`；`deploy/server-setup.sh` 新环境写入 `API_BIND_HOST=127.0.0.1`/`API_DOCS_ENABLED=false`，存量缺键补写回环绑定并对非回环地址告警，Secrets 清单更新为 5 项含 `SSH_KNOWN_HOSTS`；`AGENTS.md` §4.1 补齐 secret 清单。
+- **文档**：`README.md` 更新 API 文档生产默认关闭与 SSH 隧道说明；`AGENTS.md` 同步 API 服务访问说明；部署初始化提示补齐第 5 个 Secret `SSH_KNOWN_HOSTS`。
+
+本轮验证：API 全量 3239 passed / 17 failed / 130 skipped（17 项为此前一致 Windows 既有环境限制）；Worker 全量 132 passed / 8 skipped；部署单测 98 项 OK；API/shared、Worker/shared Ruff 通过；前端 typecheck、build（含新 check-bundle）、单测 396/396、lint 0 error / 64 条存量 warning、登录流程浏览器回归 15/15；`deploy/server-setup.sh` Shell 语法通过。测试使用隔离临时数据/SQLite/回环故障端口，未访问生产写接口，未使用或输出任何凭据。用户随后授权提交、推送并合入 `main`，发布按 PR CI、主干 CI、Deploy 与线上版本核验执行；生产部署仍受缺失 `SSH_KNOWN_HOSTS` 限制。
+
+残留与边界：生产仍运行旧提交 `ed0f4bd5`，最新 main 与本次修复未上线；Deploy 缺 `SSH_KNOWN_HOSTS` Secret，线上 8443 HTTPS 从本机握手被重置，80 为明文 HTTP 且 `COOKIE_SECURE=false`（需可信证书/域名与运维切换）；`http://47.119.132.83:8000` 公网暴露 Swagger/OpenAPI 与健康元数据（需生产 `.env`/防火墙收口）；CSP 仍为最小策略、KaTeX/Mermaid 仍有 2 项 low 依赖告警、受信私网来源的 X-Forwarded-For 伪造面与部分 Dispatch 死 mock 文案保留；线上浏览器 UI 与登录后全流程因本地环境限制/无测试账号凭据未执行，不据此声称线上全流程通过。
+
+## V2.93 入库后的用例入口与确认期限（2026-12-16）
 
 - `frontend/src/agent/loop/taskPresentation.ts`：用例任务在待确认、已确认和已废弃时都打开用例页。有集合 ID 时用集合深链，否则用任务深链。失败仍打开生成记录。
 - `frontend/src/views/Cases.vue`：`expires_at` 已过的草稿不再显示可编辑，确认和废弃入口关闭，文案为确认已超时。已废弃只读不再写成已入库。同文件保留 V2.83 的未保存离开保护，以及需求覆盖检查的候选指纹和请求序号。
-- 前端单测和浏览器回归覆盖这三条。质量 warning 继续只提示、不阻断入库；AI 评审过期仍只比较当前修订。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。本分支原先记为 V2.82 / PRD V1.90，合并时顺延为 V2.84 / PRD V1.91，避免覆盖主干已占用的并发预算（V2.82）和审查修复（V2.83）。
+- 前端单测和浏览器回归覆盖这三条。质量 warning 继续只提示、不阻断入库；AI 评审是否过期按当前修订、显式整数 `case_count` 与在途评审门禁判定。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。合并时版本顺延为 V2.93 / PRD V1.100 / 设计 V1.37 / Agent 文档 V1.7.25，避免覆盖主干已占用的 V2.84–V2.92。
