@@ -252,6 +252,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Audit production dependencies (high and above)
+        # 线上曾运行在 DOMPurify 3.4.18 / Vue 3.5.41 等高危依赖上；禁止再合入 high+ 生产依赖。
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Lint (eslint)
         run: npm run lint
 
