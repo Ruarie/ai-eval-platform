@@ -11,6 +11,7 @@ import { kbCatalog, kbChunks, kbDocuments, kbGoldQas, kbGraph, kbQueryResult } f
 import { createCasesMock } from './mock/cases.ts'
 import { createDatasetsMock } from './mock/datasets.ts'
 import { createKbMock } from './mock/kb.ts'
+import { createAdminMock } from './mock/admin.ts'
 import {
   clearAllSshPasswords,
   purgeLegacySshPasswordStorage,
@@ -133,8 +134,9 @@ import {
 // Mock 数据只允许在开发构建或显式开启的演示构建中使用：
 // 生产构建若保留运行时开关，任意成员加一个 ?data=mock 就会看到伪造的用例与报告。
 // __MOCK_ENABLED__ 由 vite.config.js 在构建期注入为字面量：生产构建为 false 时，
-// 下面 155 处 `if (getDataMode() === 'mock')` 分支与 mockData 都会被 Rollup 静态剔除，
+// 下面全部 `if (getDataMode() === 'mock')` 分支与 mockData 都会被 Rollup 静态剔除，
 // 不再把演示数据打进首屏入口。
+// 部分命名空间的 mock 实现已抽到 src/api/mock/，抽离后同样随分支一并剔除。
 const MOCK_ALLOWED = __MOCK_ENABLED__
 
 // 数据模式判定：默认 live，可通过 URL ?data=mock 或 localStorage ae_data_mode 切换。
@@ -210,22 +212,7 @@ http.interceptors.request.use(config => {
   return config
 })
 
-// Mock 配置在当前页面生命周期内保持一致；刷新目录或重开编辑器不应丢失刚保存的内容。
-const mockExpertPrompts = new Map<string, AgentExpertPromptDocument>()
-let mockExpertPromptRevision = 0
-
-/** Mock 与真实接口一样严格寻址，返回副本避免草稿直接修改已保存对象。 */
-function readMockExpertPrompt(expertId: string): AgentExpertPromptDocument {
-  if (expertId !== 'testcase-agent') {
-    throw new ApiError(expertId === 'general' ? '该专家没有专属提示词，无需配置' : '专家不存在',
-      expertId === 'general' ? ErrorCode.VALIDATION : ErrorCode.NOT_FOUND, expertId === 'general' ? 400 : 404)
-  }
-  const saved = mockExpertPrompts.get(expertId)
-  if (saved) return { ...saved }
-  const content = '# 测试用例设计专家\n\n优先覆盖关键路径、隐藏风险与模块耦合。'
-  return { expert_id: expertId, name: '测试用例设计专家', content, builtin_content: content, revision: '0000000000000000', overridden: false }
-}
-
+// Mock 专家提示词状态已随实现移入 mock/admin.ts；生产模块不再携带演示状态。
 // 会话过期（Cookie 失效/账号停用/改密）后统一回登录页，避免页面卡死、WS 无限重连。
 const SESSION_EXEMPT_URLS = new Set(['/api/auth/login', '/api/auth/logout', '/api/auth/me', '/api/auth/change-password'])
 let sessionExpiredRedirecting = false
@@ -302,19 +289,24 @@ const mockStore = {
  */
 const casesMock = createCasesMock({ store: mockStore, ApiError })
 
+/**
+ * 读取本地登录用户名，供 mock 实现作为 owner。
+ *
+ * 沙箱 iframe 或禁用存储的 WebView 访问 localStorage 会抛 SecurityError，
+ * 这里收敛为 null，让 mock 回落默认 owner 而不是抛错。
+ */
+function readMockUser(): string | null {
+  try { return localStorage.getItem('ae_user') } catch { return null }
+}
+
 /** datasets 的 mock 实现实例；依赖与 cases 同理通过参数传入。 */
-const datasetsMock = createDatasetsMock({
-  store: mockStore,
-  ApiError,
-  readUser: () => { try { return localStorage.getItem('ae_user') } catch { return null } },
-})
+const datasetsMock = createDatasetsMock({ store: mockStore, ApiError, readUser: readMockUser })
 
 /** kb 的 mock 实现实例；依赖与 cases 同理通过参数传入。 */
-const kbMock = createKbMock({
-  store: mockStore,
-  ApiError,
-  readUser: () => { try { return localStorage.getItem('ae_user') } catch { return null } },
-})
+const kbMock = createKbMock({ store: mockStore, ApiError, readUser: readMockUser })
+
+/** admin 的 mock 实现实例；专家提示词状态随实现一起移入 mock/admin.ts。 */
+const adminMock = createAdminMock({ store: mockStore, ApiError })
 
 /**
  * 获取报告详情。默认返回 JSON 对象；传 fmt='md' 时走服务端导出（GET /api/reports/{id}?fmt=md），
@@ -1656,114 +1648,72 @@ export const api = {
   // 10. 管理员设置
   admin: {
     async getSettings(): Promise<AdminSettings> {
-      if (getDataMode() === 'mock') return mockStore.settings
+      if (getDataMode() === 'mock') return adminMock.getSettings()
       try {
         const { data } = await http.get('/api/admin/settings')
         return data
       } catch (e) {
-        if (getDataMode() === 'mock') return mockStore.settings
+        // live 请求失败后在 mock 模式下回退本地设置；实时模式继续抛出。
+        if (getDataMode() === 'mock') return adminMock.getSettings()
         throw e
       }
     },
     async updateSettings(payload: Partial<AdminSettings>): Promise<AdminSettings> {
-      if (getDataMode() === 'mock') {
-        mockStore.settings = { ...mockStore.settings, ...payload }
-        return mockStore.settings
-      }
+      if (getDataMode() === 'mock') return adminMock.updateSettings(payload)
       const { data } = await http.put('/api/admin/settings', payload)
       return data
     },
     /** 平台合规审计。账号页时间线只取最近一页，不在浏览器补造示例事件。 */
     async listAuditLogs(params: { from?: string; to?: string; offset?: number; limit?: number } = {}): Promise<AuditLogPage> {
-      if (getDataMode() === 'mock') return { items: [], total: 0 }
+      if (getDataMode() === 'mock') return adminMock.listAuditLogs(params)
       const { data } = await http.get('/api/admin/audit-logs', { params })
       return data
     },
     /** 读取技能目录；服务端只读取每个文件的固定头部。 */
     async listAgentSkills(): Promise<AgentSkillMetadata[]> {
-      if (getDataMode() === 'mock') {
-        return [
-          { id: 'skill-testcase', name: '用例生成', kind: 'testcase', version: '2.0', enabled: true, summary: '核实需求来源与测试分支，生成可执行、可审核的用例草稿' },
-        ]
-      }
+      if (getDataMode() === 'mock') return adminMock.listAgentSkills()
       const { data } = await http.get('/api/admin/skills')
       return Array.isArray(data) ? data : data.items || []
     },
     /** 预览已存在的单个 SKILL.md；由服务端先验证文件存在和规格。 */
     async getAgentSkill(skillId: string): Promise<AgentSkillDocument> {
-      if (getDataMode() === 'mock') {
-        const metadata = (await this.listAgentSkills()).find((item) => item.id === skillId)
-        if (!metadata) throw new ApiError('技能文件不存在', ErrorCode.NOT_FOUND, 404)
-        return {
-          id: skillId,
-          revision: `mock-${skillId}`.slice(0, 16),
-          metadata,
-          content: `---\nid: ${metadata.id}\nname: ${metadata.name}\nkind: ${metadata.kind}\nversion: ${metadata.version}\nenabled: ${metadata.enabled}\nsummary: ${metadata.summary}\n---\n## 工作流\n1. 此为本地预览模式的技能工作流示例。\n`,
-        }
-      }
+      if (getDataMode() === 'mock') return adminMock.getAgentSkill(skillId)
       const { data } = await http.get(`/api/admin/skills/${encodeURIComponent(skillId)}`)
       return data
     },
     /** 保存单个技能文件，必须回传读取时取得的修订指纹。 */
     async updateAgentSkill(skillId: string, payload: { content: string; expected_revision: string }): Promise<AgentSkillDocument> {
-      if (getDataMode() === 'mock') {
-        const document = await this.getAgentSkill(skillId)
-        return { ...document, content: payload.content, revision: `mock-${Date.now()}`.slice(0, 16) }
-      }
+      if (getDataMode() === 'mock') return adminMock.updateAgentSkill(skillId, payload)
       const { data } = await http.put(`/api/admin/skills/${encodeURIComponent(skillId)}`, payload)
       return data
     },
     /** 读取技能页可配置专家目录；列表不携带提示词正文。 */
     async listAgentExpertPrompts(): Promise<AgentExpertPromptMetadata[]> {
-      if (getDataMode() === 'mock') {
-        return [
-          { id: 'general', name: '通用助手', description: '平台默认助手：对话、工作区文件、用例生成任务入队与查询。', badge: '通用', prompt_available: false, overridden: false },
-          { id: 'testcase-agent', name: '测试用例设计专家', description: '根据需求发起测试用例生成任务，在「用例」页审核生成的草稿。', badge: '用例设计', prompt_available: true, overridden: readMockExpertPrompt('testcase-agent').overridden },
-        ]
-      }
+      if (getDataMode() === 'mock') return adminMock.listAgentExpertPrompts()
       const { data } = await http.get('/api/admin/experts')
       return Array.isArray(data) ? data : data.items || []
     },
     /** 预览指定专家的有效提示词与内置基线。 */
     async getAgentExpertPrompt(expertId: string): Promise<AgentExpertPromptDocument> {
-      if (getDataMode() === 'mock') {
-        return readMockExpertPrompt(expertId)
-      }
+      if (getDataMode() === 'mock') return adminMock.getAgentExpertPrompt(expertId)
       const { data } = await http.get(`/api/admin/experts/${encodeURIComponent(expertId)}/prompt`)
       return data
     },
     /** 保存专家有效提示词；回传读取时取得的修订指纹以避免覆盖他人配置。 */
     async updateAgentExpertPrompt(expertId: string, payload: { content: string; expected_revision: string }): Promise<AgentExpertPromptDocument> {
-      if (getDataMode() === 'mock') {
-        const document = readMockExpertPrompt(expertId)
-        if (payload.expected_revision !== document.revision) throw new ApiError('专家提示词已更新，请刷新后再保存', ErrorCode.CONCURRENCY, 409)
-        const content = payload.content.replace(/\r\n/g, '\n').trim()
-        if (!content || content.length > 30000) throw new ApiError('专家提示词需为 1–30000 个字符', ErrorCode.VALIDATION, 400)
-        const result = { ...document, content, revision: (++mockExpertPromptRevision).toString(16).padStart(16, '0'), overridden: content !== document.builtin_content }
-        mockExpertPrompts.set(expertId, result)
-        return { ...result }
-      }
+      if (getDataMode() === 'mock') return adminMock.updateAgentExpertPrompt(expertId, payload)
       const { data } = await http.put(`/api/admin/experts/${encodeURIComponent(expertId)}/prompt`, payload)
       return data
     },
     /** 查看某个 Agent 协议档的核心提示词和可编辑补充层。 */
     async getAgentPrompt(profileId: string): Promise<AgentPromptConfig> {
-      if (getDataMode() === 'mock') {
-        return {
-          profile_id: profileId,
-          base_prompt: '你是 AI 测试与评估平台的评测助手。\n\n【安全边界】\n- 核心规则由平台固定生成。',
-          overlay: '',
-        }
-      }
+      if (getDataMode() === 'mock') return adminMock.getAgentPrompt(profileId)
       const { data } = await http.get(`/api/admin/agent-prompts/${encodeURIComponent(profileId)}`)
       return data
     },
     /** 保存某个 Agent 协议档的补充提示词，空文本会清除该覆盖层。 */
     async updateAgentPrompt(profileId: string, payload: { overlay: string }): Promise<AgentPromptConfig> {
-      if (getDataMode() === 'mock') {
-        const config = await this.getAgentPrompt(profileId)
-        return { ...config, overlay: payload.overlay }
-      }
+      if (getDataMode() === 'mock') return adminMock.updateAgentPrompt(profileId, payload)
       const { data } = await http.put(`/api/admin/agent-prompts/${encodeURIComponent(profileId)}`, payload)
       return data
     },
