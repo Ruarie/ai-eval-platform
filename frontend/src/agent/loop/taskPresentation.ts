@@ -126,8 +126,11 @@ export function taskNavigation(tool: ToolRun, task: LoopRecord | null | undefine
   const caseSetId = typeof relatedTask?.case_set_id === 'string' ? relatedTask.case_set_id.trim()
     : canonicalTaskToolName(tool.name) === 'task.status' && typeof result.case_set_id === 'string' ? result.case_set_id.trim() : ''
   if (caseSetId) return { path: '/cases', query: { set_id: caseSetId } }
-  // 已进入待确认说明集合已持久化；用既有任务深链由用例页再次解析并核验。
-  if (relatedTask?.status === 'awaiting_case_confirm') return { path: '/cases', query: { task_id: taskId } }
+  // 待确认、确认入库和废弃都说明用例集已经落库，或取消页可以解释还没有集合。
+  // 失败没有可打开的集合，仍去生成记录查看错误原因。
+  if (relatedTask && ['awaiting_case_confirm', 'succeeded', 'cancelled'].includes(String(relatedTask.status || ''))) {
+    return { path: '/cases', query: { task_id: taskId } }
+  }
   return { path: '/cases', query: { view: 'records', record_task_id: taskId } }
 }
 

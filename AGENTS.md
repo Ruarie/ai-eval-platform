@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
+> 版本：V2.93 ｜ 审查日期：2026-12-16（确认入库或废弃后，智能体任务卡仍打开对应用例集；确认期限已过的草稿与接口一致，不再允许编辑、确认或废弃；已废弃集合的只读说明不再写成已入库。质量 warning 仍不阻断入库；AI 评审是否过期按当前修订、显式整数 `case_count` 与在途评审门禁判定。契约见 API V2.102、PRD V1.100、设计 V1.37、Agent 文档 V1.7.25。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。）
+
 > 版本：V2.92 ｜ 审查日期：2026-12-16（线上版本测试与修复：通过只读 HTTP/静态产物/全量审计确认生产运行旧提交 ed0f4bd5；修复模型 SDK 重定向、数据集导入 DNS 固定、Nginx 50MB 上传/静态回退限制、登录深链白名单、上传超时、构建产物门禁、生产 API 文档关闭、CORS/初始化默认值与部署密钥文档；无新增 REST/WS 路径、字段或迁移，仍唯一 head `e596cd73d8ce`。线上浏览器直连被环境限制，登录后流程未执行；生产仍未部署，Deploy 因缺 `SSH_KNOWN_HOSTS` 失败。详见文末 V2.92。）
 
 > 版本：V2.91 ｜ 审查日期：2026-12-15（全项目深度审查修复：模型端点/外部请求 SSRF 与重定向 hardening、登录限流、交互卡可见性与用量隐私、评审重排与目录并发一致性、Worker 租约/预算/心跳、子 Agent 工作区 guard、数据集导入限时解析与后台续租、前端未保存与跨目标保护、生产产物去演示数据及部署安全回归；契约见 API V2.102、PRD V1.99。无新增 REST/WS 路径、字段或迁移，仍唯一 head `e596cd73d8ce`。残留：Dispatch 旧 mock 交互逻辑保留但演示数据已从生产产物剔除；数据集导入连接阶段仍依赖系统二次域名解析；Mermaid 传递的 KaTeX 低危告警待升级；详见文末 V2.91。）
@@ -994,3 +996,9 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 本轮验证：API 全量 3239 passed / 17 failed / 130 skipped（17 项为此前一致 Windows 既有环境限制）；Worker 全量 132 passed / 8 skipped；部署单测 98 项 OK；API/shared、Worker/shared Ruff 通过；前端 typecheck、build（含新 check-bundle）、单测 396/396、lint 0 error / 64 条存量 warning、登录流程浏览器回归 15/15；`deploy/server-setup.sh` Shell 语法通过。测试使用隔离临时数据/SQLite/回环故障端口，未访问生产写接口，未使用或输出任何凭据。用户随后授权提交、推送并合入 `main`，发布按 PR CI、主干 CI、Deploy 与线上版本核验执行；生产部署仍受缺失 `SSH_KNOWN_HOSTS` 限制。
 
 残留与边界：生产仍运行旧提交 `ed0f4bd5`，最新 main 与本次修复未上线；Deploy 缺 `SSH_KNOWN_HOSTS` Secret，线上 8443 HTTPS 从本机握手被重置，80 为明文 HTTP 且 `COOKIE_SECURE=false`（需可信证书/域名与运维切换）；`http://47.119.132.83:8000` 公网暴露 Swagger/OpenAPI 与健康元数据（需生产 `.env`/防火墙收口）；CSP 仍为最小策略、KaTeX/Mermaid 仍有 2 项 low 依赖告警、受信私网来源的 X-Forwarded-For 伪造面与部分 Dispatch 死 mock 文案保留；线上浏览器 UI 与登录后全流程因本地环境限制/无测试账号凭据未执行，不据此声称线上全流程通过。
+
+## V2.93 入库后的用例入口与确认期限（2026-12-16）
+
+- `frontend/src/agent/loop/taskPresentation.ts`：用例任务在待确认、已确认和已废弃时都打开用例页。有集合 ID 时用集合深链，否则用任务深链。失败仍打开生成记录。
+- `frontend/src/views/Cases.vue`：`expires_at` 已过的草稿不再显示可编辑，确认和废弃入口关闭，文案为确认已超时。已废弃只读不再写成已入库。同文件保留 V2.83 的未保存离开保护，以及需求覆盖检查的候选指纹和请求序号。
+- 前端单测和浏览器回归覆盖这三条。质量 warning 继续只提示、不阻断入库；AI 评审是否过期按当前修订、显式整数 `case_count` 与在途评审门禁判定。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。合并时版本顺延为 V2.93 / PRD V1.100 / 设计 V1.37 / Agent 文档 V1.7.25，避免覆盖主干已占用的 V2.84–V2.92。
