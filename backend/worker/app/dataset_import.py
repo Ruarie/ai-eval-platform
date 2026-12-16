@@ -9,18 +9,20 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import http.client
 import io
 import ipaddress
 import json
 import secrets
 import socket
+import ssl
 import threading
 import time
 from datetime import timedelta
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 
 from shared.dataset_import import (
     DATASET_IMPORT_MAX_ARTIFACTS,
@@ -207,17 +209,24 @@ def _resolve_addresses(hostname: str, timeout_s: float) -> list[Any]:
     return list(result.get("addresses") or [])
 
 
-def _assert_safe_download_url(
-    value: str, allowed_domains: set[str], *, timeout_s: float = IMPORT_DNS_TIMEOUT_S
-) -> None:
-    """在请求前检查 HTTPS、固定允许域名和非私网解析，降低导入 SSRF 风险。"""
+def _validate_download_url(value: str, allowed_domains: set[str]) -> str:
+    """校验下载地址语法与允许域名并返回主机名，不触发 DNS 解析。"""
     parsed = urlparse(value)
     hostname = parsed.hostname.lower() if parsed.hostname else None
     if parsed.scheme != "https" or not hostname or parsed.username or parsed.password:
         raise ImportFailure("VALIDATION", "来源制品地址不符合 HTTPS 安全要求")
     if hostname not in allowed_domains:
         raise ImportFailure("VALIDATION", "来源制品地址不在已批准域名清单")
+    return hostname
+
+
+def _resolve_safe_download_target(
+    value: str, allowed_domains: set[str], *, timeout_s: float = IMPORT_DNS_TIMEOUT_S
+) -> tuple[str, list[str]]:
+    """解析并返回固定连接地址，后续 TLS 连接只使用本次核验过的 IP（防 DNS rebinding）。"""
+    hostname = _validate_download_url(value, allowed_domains)
     addresses = _resolve_addresses(hostname, timeout_s)
+    pinned: list[str] = []
     for item in addresses:
         address = ipaddress.ip_address(item[4][0])
         if (
@@ -227,6 +236,17 @@ def _assert_safe_download_url(
             or address.is_reserved
         ):
             raise ImportFailure("VALIDATION", "来源域名解析到不安全网络地址")
+        pinned.append(str(address))
+    if not pinned:
+        raise ImportFailure("UPSTREAM", "来源域名无法解析")
+    return hostname, pinned
+
+
+def _assert_safe_download_url(
+    value: str, allowed_domains: set[str], *, timeout_s: float = IMPORT_DNS_TIMEOUT_S
+) -> None:
+    """在请求前检查 HTTPS、固定允许域名和非私网解析，降低导入 SSRF 风险。"""
+    _resolve_safe_download_target(value, allowed_domains, timeout_s=timeout_s)
 
 
 class _SafeRedirectHandler(HTTPRedirectHandler):
@@ -244,22 +264,83 @@ class _SafeRedirectHandler(HTTPRedirectHandler):
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
             raise ImportFailure("TIMEOUT", "下载来源制品超时")
-        _assert_safe_download_url(
+        hostname, addresses = _resolve_safe_download_target(
             newurl, self.allowed_domains, timeout_s=min(IMPORT_DNS_TIMEOUT_S, remaining)
         )
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        redirect = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirect is not None:
+            # 将本跳已核验的 IP 固定到新请求，连接阶段不再二次解析域名。
+            redirect._pinned_download_target = (hostname, addresses)  # type: ignore[attr-defined]
+        return redirect
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """连接已核验 IP 并仍按原主机名校验证书，避免域名二次解析漂移。"""
+
+    def __init__(self, host: str, *, addresses: list[str], **kwargs: Any) -> None:
+        super().__init__(host, **kwargs)
+        self._addresses = addresses
+
+    def connect(self) -> None:
+        """依次尝试已固定地址建立 TLS 连接；SNI 与证书校验沿用原主机名。"""
+        last_error: OSError | None = None
+        for address in self._addresses:
+            try:
+                self.sock = socket.create_connection(
+                    (address, self.port), self.timeout, self.source_address
+                )
+                break
+            except OSError as exc:
+                last_error = exc
+        else:
+            raise last_error or OSError("来源域名无法连接")
+        if self._tunnel_host:
+            self._tunnel()
+        server_hostname = self._tunnel_host or self.host
+        self.sock = self._context.wrap_socket(self.sock, server_hostname=server_hostname)
+
+
+class _SafeHTTPSHandler(HTTPSHandler):
+    """只连接核验过的地址；每跳仅解析一次 DNS，并受下载总时限约束。"""
+
+    def __init__(self, allowed_domains: set[str], *, deadline: float) -> None:
+        super().__init__(context=ssl.create_default_context())
+        self.allowed_domains = allowed_domains
+        self.deadline = deadline
+
+    def https_open(self, req):
+        """为本次请求固定解析结果，阻止 urllib 建连时再次解析域名。"""
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise ImportFailure("TIMEOUT", "下载来源制品超时")
+        hostname = _validate_download_url(req.full_url, self.allowed_domains)
+        pinned = getattr(req, "_pinned_download_target", None)
+        if isinstance(pinned, tuple) and pinned[0] == hostname:
+            addresses = list(pinned[1])
+        else:
+            _, addresses = _resolve_safe_download_target(
+                req.full_url, self.allowed_domains,
+                timeout_s=min(IMPORT_DNS_TIMEOUT_S, remaining),
+            )
+
+        def connection_class(host: str, **kwargs: Any) -> _PinnedHTTPSConnection:
+            return _PinnedHTTPSConnection(host, addresses=addresses, **kwargs)
+
+        return self.do_open(connection_class, req, context=self._context)
 
 
 def _download_artifact(url: str, allowed_domains: set[str]) -> bytes:
     """下载受限大小的单个制品，超限与网络异常按统一错误码归类。"""
     deadline = time.monotonic() + IMPORT_DOWNLOAD_TIMEOUT_S
-    _assert_safe_download_url(
-        url, allowed_domains, timeout_s=min(IMPORT_DNS_TIMEOUT_S, IMPORT_DOWNLOAD_TIMEOUT_S)
-    )
+    _validate_download_url(url, allowed_domains)
     request = Request(
         url, headers={"User-Agent": "ai-eval-platform-dataset-import/1.0"}
     )
-    opener = build_opener(_SafeRedirectHandler(allowed_domains, deadline=deadline))
+    opener = build_opener(
+        ProxyHandler({}),
+        _SafeHTTPSHandler(allowed_domains, deadline=deadline),
+        _SafeRedirectHandler(allowed_domains, deadline=deadline),
+    )
     try:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -289,6 +370,8 @@ def _download_artifact(url: str, allowed_domains: set[str]) -> bytes:
     except URLError as exc:
         if isinstance(exc.reason, TimeoutError):
             raise ImportFailure("TIMEOUT", "下载来源制品超时") from exc
+        raise ImportFailure("UPSTREAM", "无法获取来源制品") from exc
+    except OSError as exc:
         raise ImportFailure("UPSTREAM", "无法获取来源制品") from exc
     if len(content) > IMPORT_MAX_ARTIFACT_BYTES:
         raise ImportFailure("VALIDATION", "来源制品超过 50MB 上限")

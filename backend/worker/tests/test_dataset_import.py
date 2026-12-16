@@ -240,3 +240,53 @@ def test_redirect_handler_rejects_link_local_and_expired(monkeypatch):
     with pytest.raises(ImportFailure, match="下载来源制品超时") as exc_info:
         expired.redirect_request(None, None, 302, "", {}, "https://data.example/next")
     assert exc_info.value.code == "TIMEOUT"
+
+
+def test_redirect_handler_pins_validated_addresses(monkeypatch):
+    """重定向跳只解析一次并固定 IP，后续请求无需再次解析域名。"""
+    calls = []
+
+    def fake_resolve(hostname, _timeout):
+        """记录解析调用并返回固定测试地址。"""
+        calls.append(hostname)
+        return [(dataset_import.socket.AF_INET, dataset_import.socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+
+    monkeypatch.setattr(dataset_import, "_resolve_addresses", fake_resolve)
+    handler = dataset_import._SafeRedirectHandler({"data.example"})
+    request = dataset_import.Request("https://data.example/start")
+    redirect = handler.redirect_request(
+        request, None, 302, "Found",
+        {"Location": "https://data.example/next"}, "https://data.example/next",
+    )
+    assert calls == ["data.example"]
+    assert redirect._pinned_download_target == ("data.example", ["93.184.216.34"])
+
+
+def test_pinned_https_connection_uses_resolved_ip_and_original_sni(monkeypatch):
+    """固定连接直接使用已核验 IP，TLS SNI/证书校验仍使用原主机名。"""
+    events = []
+
+    class FakeSocket:
+        """最小 socket 替身，记录 TLS 包装。"""
+
+        def close(self):
+            """关闭替身无副作用。"""
+
+    class FakeContext:
+        """记录 server_hostname 的 TLS 上下文替身。"""
+
+        def wrap_socket(self, sock, server_hostname=None):
+            events.append(("tls", server_hostname))
+            return sock
+
+    def fake_create_connection(address, timeout=None, source_address=None):
+        events.append(("connect", address, timeout, source_address))
+        return FakeSocket()
+
+    monkeypatch.setattr(dataset_import.socket, "create_connection", fake_create_connection)
+    connection = dataset_import._PinnedHTTPSConnection(
+        "data.example", addresses=["93.184.216.34"], context=FakeContext(), timeout=5,
+    )
+    connection.connect()
+    assert events[0] == ("connect", ("93.184.216.34", 443), 5, None)
+    assert events[1] == ("tls", "data.example")
