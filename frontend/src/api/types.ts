@@ -36,16 +36,20 @@ export const ERROR_MESSAGES: Record<ErrorCode | string, string> = {
   [ErrorCode.RATE_LIMITED]: '操作过于频繁，请稍后再试',
 }
 
-// 用户角色（PRD V1.102 / 三端角色需求文档）：member=成员(User)、owner=团队负责人、admin=管理员
-export type Role = 'member' | 'owner' | 'admin'
+// 用户角色（API V2.104 / 三端角色需求文档）：member=成员(User)、owner=团队负责人、admin=管理员；
+// 服务端对未知历史角色统一输出 unknown，前端只读展示且不按 member 处理。
+export type Role = 'member' | 'owner' | 'admin' | 'unknown'
 
 export interface AuthUser {
   id: string
   username: string
   display_name?: string | null
+  email?: string | null
   role: Role
   disabled: boolean
   must_change_password?: boolean
+  last_login_at?: string | null
+  last_login_ip?: string | null
   created_at?: string
   /** /api/auth/me 返回；off/audit 保持旧业务交互，enforce 启用角色门控。 */
   role_enforcement_mode?: 'off' | 'audit' | 'enforce'
@@ -930,6 +934,13 @@ export interface AgentGenerationScope {
   batches: Array<{ status: 'completed' | 'partial' | 'failed' | 'not_run'; candidate_count: number }>
 }
 
+export interface CaseSetAccess {
+  can_edit: boolean
+  can_confirm: boolean
+  can_cancel: boolean
+  can_delete: boolean
+}
+
 export interface CaseSet {
   id: string
   task_id?: string | null
@@ -944,6 +955,11 @@ export interface CaseSet {
   requirement_baseline_id?: string | null
   review_state?: 'draft' | 'reviewing' | 'approved' | 'changes_requested'
   review_assignee_id?: string | null
+  /** 创建人（历史无归属行可能为空，仅 Owner/Admin 可写）。 */
+  created_by?: string | null
+  created_by_name?: string
+  /** 服务端计算的能力位；前端不自行以角色+状态拼权限。 */
+  access?: CaseSetAccess
   column_schema?: ColumnSchemaItem[]
   checks: TestCaseCheck[]
   cases?: TestCase[]
@@ -964,6 +980,7 @@ export interface CaseReviewRequestItem {
   created_by?: string | null
   created_by_name: string
   created_at?: string
+  decided_by?: string | null
   decided_at?: string | null
   revision: number | null
   resolved_at?: string | null
@@ -1228,8 +1245,12 @@ export interface UsageRecent {
   total_tokens: number
 }
 
+export type UsageScope = 'self' | 'team' | 'all' | 'none'
+
 export interface UsageSummary {
   days: number
+  /** 服务端裁剪后的用量范围：self 本人 / team 团队 / all 全部 / none 未知角色。 */
+  scope?: UsageScope
   generated_at?: string | null
   calls: number
   sessions: number
@@ -1245,6 +1266,99 @@ export interface UsageSummary {
   by_model: UsageModel[]
   by_user: UsageUser[]
   recent: UsageRecent[]
+}
+
+// ─── 团队负责人工作台（/api/owner/*） ─────────────────────────────
+export interface OwnerCasegenWindow {
+  generated: number
+  confirmed: number
+  adoption_rate: number
+  truncated: boolean
+}
+
+export interface OwnerUsageWindow {
+  calls: number
+  prompt_tokens: number
+  completion_tokens: number
+  total_tokens: number
+  truncated: boolean
+}
+
+export interface OwnerOverview {
+  generated_at: string
+  pending_case_sets: number
+  expired_case_sets: number
+  pending_reviews: number
+  unassigned_reviews: number
+  outstanding_reviews: number
+  casegen: { '7d': OwnerCasegenWindow; '30d': OwnerCasegenWindow }
+  usage: { '7d': OwnerUsageWindow; '30d': OwnerUsageWindow }
+  members: { active: number; disabled: number; total: number }
+  truncated: boolean
+}
+
+export interface OwnerGateReason {
+  code: string
+  message: string
+}
+
+export interface OwnerPendingCaseSet {
+  id: string
+  name: string
+  created_by?: string | null
+  created_by_name: string
+  updated_at?: string | null
+  case_count: number
+  revision: number
+  status: string
+  expires_at?: string | null
+  expired: boolean
+  task_id?: string | null
+  ai_review: {
+    state: 'valid' | 'stale' | 'missing' | 'in_progress'
+    score: number | null
+    revision: number | null
+    scored_at: string | null
+  }
+  human_review_state: string
+  outstanding_requests: number
+  pending_review_requests: number
+  gate: { blocked: boolean; reasons: OwnerGateReason[] }
+}
+
+export interface OwnerPendingPage {
+  items: OwnerPendingCaseSet[]
+  total: number
+  offset: number
+  limit: number
+  truncated: boolean
+  generated_at?: string | null
+}
+
+export interface OwnerReviewRequestItem {
+  id: string
+  case_set_id: string
+  case_set_name: string
+  created_by?: string | null
+  created_by_name: string
+  assignee_id?: string | null
+  assignee_name?: string | null
+  status: string
+  revision?: number | null
+  due_at?: string | null
+  created_at?: string | null
+  decided_by?: string | null
+  decided_by_name?: string | null
+  decided_at?: string | null
+  resolved_at?: string | null
+}
+
+export interface OwnerReviewRequestPage {
+  items: OwnerReviewRequestItem[]
+  total: number
+  offset: number
+  limit: number
+  truncated: boolean
 }
 
 // ─── 历史轨迹（N-09） ─────────────────────────────────────────────

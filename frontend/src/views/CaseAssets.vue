@@ -32,7 +32,7 @@
         <div><h2>资产检索</h2><p>筛选由服务端执行；填写条件后点击查询。</p></div>
         <div class="page-actions">
           <button class="btn btn-secondary" @click="openSimilar()">文本查重</button>
-          <button class="btn btn-secondary" :disabled="backfilling" @click="backfill">{{ backfilling ? '回填中…' : '回填历史用例' }}</button>
+          <button v-if="canWriteAssets" class="btn btn-secondary" :disabled="backfilling" @click="backfill">{{ backfilling ? '回填中…' : '回填历史用例' }}</button>
         </div>
       </div>
       <form class="filter-grid" @submit.prevent="applyFilters">
@@ -104,13 +104,17 @@
             <dt>预期结果</dt><dd class="pre-wrap">{{ selected.expected || '—' }}</dd>
             <dt>来源用例集</dt><dd><router-link v-if="selected.source_case_set_id" :to="sourceLocation(selected.source_case_set_id)" target="_blank" rel="noopener" class="link">{{ selected.source_set_name || selected.source_case_set_id }} ↗</router-link><span v-else>来源不可用</span></dd>
           </dl>
-          <div class="tag-editor">
+          <div v-if="canWriteAssets" class="tag-editor">
             <div class="section-head"><div><h3>资产标签</h3><p>最多 10 个，每个最多 20 字。保存会整体替换标签，可能覆盖其他成员同时修改的内容。</p></div></div>
             <n-dynamic-tags v-model:value="tagsDraft" :max="10" :disabled="tagSaving" :input-props="{ placeholder: '输入标签（回车添加）', maxlength: 20 }">
               <template #trigger="{ activate, disabled }"><button class="btn btn-secondary" :disabled="disabled" @click="activate">添加标签</button></template>
             </n-dynamic-tags>
             <div class="detail-actions"><span v-if="tagsDirty">有未保存的标签</span><button class="btn btn-secondary" :disabled="tagSaving || !tagsDirty" @click="saveTags">{{ tagSaving ? '保存中…' : '保存标签' }}</button></div>
             <p v-if="tagError" class="inline-error" role="alert">{{ tagError }}</p>
+          </div>
+          <div v-else class="tag-editor">
+            <div class="section-head"><div><h3>资产标签</h3><p>仅团队负责人或管理员可维护标签；当前为只读视图。</p></div></div>
+            <p><span v-for="tag in selected.tags" :key="tag" class="asset-tag">{{ tag }}</span><span v-if="!selected.tags.length">暂无标签</span></p>
           </div>
           <div class="detail-actions"><button class="btn btn-secondary" @click="openSimilar(selected)">用这条查重</button><button class="btn btn-secondary" @click="copyAsset">复制用例文本</button></div>
         </template>
@@ -148,6 +152,7 @@ import { getErrorMessage } from '../utils/error'
 import { formatTimestamp } from '../utils/format'
 import { useTopbar } from '../composables/useTopbar'
 import { useScrollReveal } from '../composables/useScrollTimeline'
+import { useViewer } from '../composables/useViewer'
 
 const { inAppShell } = useTopbar('用例资产库')
 const pageRef = ref<HTMLElement | null>(null)
@@ -157,6 +162,9 @@ type Filters = { q: string; module: string; strategy: string; priority: string; 
 const emptyFilters = (): Filters => ({ q: '', module: '', strategy: '', priority: '', tag: '' })
 const message = useMessage()
 const dialog = useDialog()
+const viewer = useViewer()
+/** 灰度 enforce 下资产标签/回填仅 Owner/Admin 可写；检索与查重全员只读。 */
+const canWriteAssets = computed(() => !viewer.enforced.value || viewer.isOwnerOrAdmin())
 const filters = reactive<Filters>(emptyFilters())
 const applied = ref<Filters>(emptyFilters())
 const assets = ref<CaseAsset[]>([])
@@ -251,6 +259,7 @@ function requestDetailVisibility(show: boolean): void {
 
 async function saveTags(): Promise<void> {
   if (!selected.value || tagSaving.value || !tagsDirty.value) return
+  if (!canWriteAssets.value) { message.warning('仅团队负责人或管理员可修改资产标签'); return }
   if (tagsDraft.value.length > 10) { tagError.value = '最多保存 10 个标签。'; return }
   if (tagsDraft.value.some(tag => tag.trim().length > 20)) { tagError.value = '每个标签最多 20 字，请修改后保存。'; return }
   const id = selected.value.id; const epoch = detailEpoch; const tags = [...tagsDraft.value]
@@ -289,6 +298,7 @@ async function runSimilar(): Promise<void> {
 }
 
 function backfill(): void {
+  if (!canWriteAssets.value) { message.warning('仅团队负责人或管理员可回填历史用例'); return }
   if (backfilling.value) return
   dialog.warning({ title: '回填历史确认用例', content: '扫描最近 100 个已确认用例集并补齐资产；重复回填不会覆盖已有标签。', positiveText: '开始回填', negativeText: '取消', onPositiveClick: async () => {
     if (backfilling.value) return

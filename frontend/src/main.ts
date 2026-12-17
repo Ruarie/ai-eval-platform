@@ -3,6 +3,9 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
 import { useThemeStore } from './stores/theme'
+import { useAuthStore } from './stores/auth'
+import { setRoleDeniedHandler } from './api/http'
+import { roleHome } from './utils/roleAccess'
 import './styles/tokens.css'
 import './styles/base.css'
 import './styles/components/skeleton.css'
@@ -64,5 +67,26 @@ app.use(router)
 
 // 应用明暗主题（M0：data-theme 切换，禁止 Vue 响应式改写 CSS 变量）
 useThemeStore(pinia).apply()
+
+// 角色拒绝 403：仅对 details.scope=role 单飞刷新一次身份；角色或灰度变化时
+// 清空当前页并按新角色落地，未变化则保留当前页由调用方提示无权限。
+let roleRefresh: Promise<void> | null = null
+setRoleDeniedHandler(() => {
+  if (roleRefresh) return roleRefresh
+  roleRefresh = (async () => {
+    const auth = useAuthStore(pinia)
+    const beforeRole = auth.user?.role
+    const beforeMode = auth.user?.role_enforcement_mode
+    await auth.fetchMe()
+    const afterRole = auth.user?.role
+    const afterMode = auth.user?.role_enforcement_mode
+    if (!auth.user || afterRole !== beforeRole || afterMode !== beforeMode) {
+      window.location.assign(roleHome(afterRole))
+    }
+  })().finally(() => {
+    roleRefresh = null
+  })
+  return roleRefresh
+})
 
 app.mount('#app')

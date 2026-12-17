@@ -22,7 +22,7 @@
     localStorage.setItem('data-theme', query.get('theme') === 'dark' ? 'dark' : 'light')
     localStorage.setItem('ae_data_mode', 'live')
     const user = { id: 'quality-fixture-user', username: '隔离验收成员', display_name: '隔离验收成员',
-      role: 'member', disabled: false, must_change_password: false, email: null,
+      role: 'member', role_enforcement_mode: 'audit', disabled: false, must_change_password: false, email: null,
       created_at: '2026-12-04T00:00:00Z', last_login_at: null, last_login_ip: null }
     const state = reactive({ autoComplete: query.get('auto') !== '0', mounted: true })
     const calls = []

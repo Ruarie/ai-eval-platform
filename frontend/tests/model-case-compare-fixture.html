@@ -22,7 +22,7 @@
     localStorage.setItem('data-theme', query.get('theme') === 'dark' ? 'dark' : 'light')
     localStorage.setItem('ae_data_mode', 'live')
     const user = { id: 'compare-fixture-owner', username: '隔离验收成员', display_name: '隔离验收成员',
-      role: 'member', disabled: false, must_change_password: false, email: null,
+      role: 'member', role_enforcement_mode: 'audit', disabled: false, must_change_password: false, email: null,
       created_at: '2026-12-04T00:00:00Z', last_login_at: null }
     const profiles = [
       { id: 'a', name: '内置模型（隔离样例）', model: 'demo-platform', protocol: 'openai_chat', usages: ['agent'], visibility: 'platform' },

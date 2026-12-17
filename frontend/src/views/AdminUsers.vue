@@ -93,9 +93,21 @@
                 </div>
               </td>
               <td>
-                <span class="tag-soft" :class="u.role === 'admin' ? 'role-admin' : ''">
-                  {{ u.role === 'admin' ? '管理员' : u.role === 'owner' ? '团队负责人' : '成员' }}
-                </span>
+                <span class="tag-soft" :class="u.role === 'admin' ? 'role-admin' : ''">{{ roleLabel(u.role) }}</span>
+                <select
+                  v-if="u.id !== currentUserId"
+                  class="select role-select"
+                  :value="u.role === 'unknown' ? '' : u.role"
+                  :disabled="roleSavingId === u.id"
+                  :aria-label="`变更角色：${u.username}`"
+                  @change="onRoleSelect(u, $event)"
+                >
+                  <option v-if="u.role === 'unknown'" value="" disabled>未知角色</option>
+                  <option value="member">成员</option>
+                  <option value="owner">团队负责人</option>
+                  <option value="admin">管理员</option>
+                </select>
+                <span v-else class="small tertiary role-self">当前账号</span>
               </td>
               <td>
                 <!-- U8 状态徽标：正常 succeeded / 停用 cancelled，均带呼吸点 -->
@@ -190,6 +202,7 @@
     <!-- 弹窗 -->
     <UserModal
       v-model:show="showUserModal"
+      allow-role
       @success="loadPage"
     />
 
@@ -210,6 +223,8 @@ import UserModal from '../components/modals/UserModal.vue'
 import ResetPasswordModal from '../components/modals/ResetPasswordModal.vue'
 import { formatDate } from '../utils/format'
 import { getErrorMessage } from '../utils/error'
+import { roleLabel } from '../utils/roleAccess'
+import { useViewer } from '../composables/useViewer'
 import { useScrollReveal } from '../composables/useScrollTimeline'
 
 const pageRef = ref<HTMLElement | null>(null)
@@ -217,6 +232,9 @@ useScrollReveal(pageRef, '.kpi, .panel')
 
 const message = useMessage()
 const dialog = useDialog()
+const viewer = useViewer()
+const currentUserId = computed(() => viewer.user.value?.id || '')
+const roleSavingId = ref('')
 
 const users = ref<AuthUser[]>([])
 const loading = ref(false)
@@ -300,6 +318,7 @@ const ACTION_LABELS: Record<string, string> = {
   user_create: '开通账号',
   user_update: '更新资料',
   user_status_change: '变更账号状态',
+  role_change: '变更账号角色',
   password_reset: '重置密码',
   key_change: '更新协议档密钥',
   profile_update: '更新协议档',
@@ -391,6 +410,36 @@ function loadPage() {
 function openResetPassword(user: AuthUser) {
   selectedUser.value = user
   showResetModal.value = true
+}
+
+function onRoleSelect(user: AuthUser, event: Event) {
+  const select = event.target as HTMLSelectElement
+  const previous = user.role === 'unknown' ? '' : user.role
+  const next = select.value as 'member' | 'owner' | 'admin'
+  if (!next || next === user.role) return
+  const nextLabel = roleLabel(next)
+  dialog.warning({
+    title: `变更「${user.username}」的角色为${nextLabel}？`,
+    content: '角色变更后，该成员当前所有登录会话、旧短票与实时连接会立即失效，需重新登录后按新角色生效；操作将写入 role_change 审计。',
+    positiveText: '确认变更',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      roleSavingId.value = user.id
+      try {
+        await api.users.changeRole(user.id, next)
+        message.success(`已将「${user.username}」变更为${nextLabel}`)
+        await loadUsers()
+        void loadAudits()
+      } catch (err: unknown) {
+        select.value = previous
+        message.error(getErrorMessage(err, '角色变更失败'))
+      } finally {
+        roleSavingId.value = ''
+      }
+    },
+    onClose: () => { select.value = previous },
+    onMaskClick: () => { select.value = previous },
+  })
 }
 
 function handleToggleStatus(user: AuthUser) {
@@ -493,6 +542,8 @@ onMounted(loadPage)
   min-width: 62px;
   text-align: center;
 }
+.role-select { margin-left: 8px; max-width: 124px; font-size: var(--font-size-sm); }
+.role-self { margin-left: 6px; }
 .role-admin {
   color: var(--c-profiles);
   border: 1px solid var(--c-profiles);

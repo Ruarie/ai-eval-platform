@@ -32,6 +32,10 @@ async function setup(page: Page, options: { baseline?: boolean; agentScope?: Rec
   const rows: Record<string, Record<string, unknown>[]> = { a: [row()], b: [row('row-b', 'B用例')], c: [row('row-c', 'C用例')] }
   await page.route(/^http:\/\/127\.0\.0\.1:\d+\/api\//, async route => {
     const url = new URL(route.request().url())
+    if (url.pathname === '/api/auth/me') {
+      return route.fulfill({ json: { id: 'fixture-admin', username: 'fixture-admin', display_name: 'fixture-admin', role: 'admin', role_enforcement_mode: 'enforce', disabled: false } })
+    }
+    if (url.pathname === '/api/notifications/unread-count') return route.fulfill({ json: { unread: 0 } })
     const id = url.pathname.split('/')[3]
     if (url.pathname.endsWith('/ai-review')) {
       const set = sets.find(item => item.id === id)!

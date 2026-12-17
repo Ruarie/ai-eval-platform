@@ -179,6 +179,8 @@ import { getErrorMessage } from '../utils/error'
 import { markLoggingOut } from '../utils/logoutState'
 import { provideTopbarContext } from '../composables/useTopbar'
 import { useShellScrollChrome } from '../composables/useScrollTimeline'
+import { roleHasAccess, roleLabel as formatRoleLabel } from '../utils/roleAccess'
+import type { Role } from '../api/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -386,6 +388,9 @@ const IconUsers = duotoneIcon(
   ],
 )
 
+const OWNER_ROLES: Role[] = ['owner', 'admin']
+const ADMIN_ROLES: Role[] = ['admin']
+
 const navGroups = [
   {
     title: '工作台',
@@ -395,7 +400,6 @@ const navGroups = [
       { path: '/model-compare', label: '模型对比', icon: IconCompare },
       { path: '/case-quality', label: '用例质量', icon: IconQuality },
       { path: '/usage', label: '用量中心', icon: IconUsage },
-      { path: '/dispatch', label: '调度中心', icon: IconDispatch },
     ],
   },
   {
@@ -416,13 +420,21 @@ const navGroups = [
     ],
   },
   {
+    title: '团队管理',
+    items: [
+      { path: '/owner', label: '团队概览', icon: IconOverview, roles: OWNER_ROLES },
+      { path: '/owner/members', label: '成员管理', icon: IconUsers, roles: OWNER_ROLES },
+      { path: '/dispatch', label: '调度中心', icon: IconDispatch, roles: OWNER_ROLES },
+    ],
+  },
+  {
     title: '管理',
     items: [
-      { path: '/admin', label: '平台概览', icon: IconOverview, adminOnly: true },
-      { path: '/admin/audit', label: '审计日志', icon: IconAudit, adminOnly: true },
-      { path: '/mcp', label: 'MCP 中心', icon: IconMcp, adminOnly: true },
-      { path: '/admin/profiles', label: '模型管理', icon: IconProfiles, adminOnly: true },
-      { path: '/admin/users', label: '账号', icon: IconUsers, adminOnly: true },
+      { path: '/admin', label: '平台概览', icon: IconOverview, roles: ADMIN_ROLES },
+      { path: '/admin/audit', label: '审计日志', icon: IconAudit, roles: ADMIN_ROLES },
+      { path: '/mcp', label: 'MCP 中心', icon: IconMcp, roles: ADMIN_ROLES },
+      { path: '/admin/profiles', label: '模型管理', icon: IconProfiles, roles: ADMIN_ROLES },
+      { path: '/admin/users', label: '账号', icon: IconUsers, roles: ADMIN_ROLES },
     ],
   },
 ]
@@ -431,14 +443,14 @@ const visibleNavGroups = computed(() =>
   navGroups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => !('adminOnly' in item && item.adminOnly) || auth.user?.role === 'admin'),
+      items: group.items.filter((item) => roleHasAccess(auth.user?.role, 'roles' in item ? (item.roles as Role[]) : undefined)),
     }))
     .filter((group) => group.items.length > 0),
 )
 
 function isRouteActive(itemPath: string): boolean {
   if (itemPath === '/agent') return route.path === '/agent' || route.path.startsWith('/agent/')
-  if (itemPath === '/admin') return route.path === '/admin'
+  if (itemPath === '/admin' || itemPath === '/owner') return route.path === itemPath
   return route.path === itemPath || route.path.startsWith(itemPath + '/')
 }
 
@@ -453,14 +465,7 @@ const isFlushView = computed(() =>
 
 const userInitial = computed(() => (auth.user?.username || 'A').charAt(0).toUpperCase())
 
-const roleLabel = computed(() => {
-  const labels: Record<string, string> = {
-    admin: '管理员',
-    owner: '团队负责人',
-    member: '成员',
-  }
-  return labels[auth.user?.role || 'member'] || '成员'
-})
+const roleLabel = computed(() => formatRoleLabel(auth.user?.role))
 
 function toggleMobileNavigation() {
   mobileNavOpen.value = !mobileNavOpen.value

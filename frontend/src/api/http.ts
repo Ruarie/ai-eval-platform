@@ -24,6 +24,10 @@ import {
   ERROR_MESSAGES,
   type AuditLogPage,
   type AuthUser,
+  type OwnerOverview,
+  type OwnerPendingPage,
+  type OwnerReviewRequestPage,
+  type Role,
   type UserActivitySummary,
   type Profile,
   type ProfileCheckOut,
@@ -237,6 +241,12 @@ function handleSessionExpired(url: string) {
   window.location.assign(target ? `/login?${new URLSearchParams({ returnTo: target })}` : '/login')
 }
 
+let roleDeniedHandler: (() => Promise<void>) | null = null
+/** 主应用注册角色拒绝处理器：仅对带 details.scope=role 的 403 刷新当前身份。 */
+export function setRoleDeniedHandler(handler: (() => Promise<void>) | null) {
+  roleDeniedHandler = handler
+}
+
 http.interceptors.response.use(
   (res) => res,
   (err: any) => {
@@ -255,7 +265,17 @@ http.interceptors.response.use(
         ? `请检查：${detail}`
         : raw
 
-      return Promise.reject(new ApiError(message, code, status, data.fields, data))
+      const errorDetails = data.details && typeof data.details === 'object' ? data.details : undefined
+      if (
+        status === 403
+        && code === ErrorCode.DENIED
+        && errorDetails?.scope === 'role'
+        && roleDeniedHandler
+      ) {
+        // 角色/灰度变化时只刷新一次身份并清空当前页，由处理器按新角色重新落地。
+        void roleDeniedHandler().catch(() => {})
+      }
+      return Promise.reject(new ApiError(message, code, status, data.fields, errorDetails))
     }
     // 无响应分支：axios 请求超时转成中文超时提示，不伪造 HTTP status，
     // 让调用方继续走「结果未知/待核对」分支；主动取消与普通网络错误保持原样。
@@ -503,12 +523,14 @@ export const api = {
       }
       throw new Error('成员超过可读取上限，请联系管理员')
     },
-    async create(payload: { username: string; password?: string; display_name?: string }): Promise<AuthUser> {
+    async create(payload: { username: string; password?: string; display_name?: string; email?: string; role?: Role }): Promise<AuthUser> {
       if (getDataMode() === 'mock') {
         const u: AuthUser = {
           id: 'u-' + Date.now(),
           username: payload.username,
-          role: 'member',
+          display_name: payload.display_name,
+          email: payload.email || null,
+          role: payload.role || 'member',
           disabled: false,
           created_at: new Date().toISOString(),
         }
@@ -516,6 +538,17 @@ export const api = {
         return u
       }
       const { data } = await http.post('/api/users', payload)
+      return data
+    },
+    /** 管理端任命/撤销角色：目标旧会话由服务端立即失效。 */
+    async changeRole(id: string, role: Role): Promise<AuthUser> {
+      if (getDataMode() === 'mock') {
+        const u = mockStore.users.find((x) => x.id === id)
+        if (!u) throw new ApiError('成员不存在', ErrorCode.NOT_FOUND, 404)
+        u.role = role
+        return u
+      }
+      const { data } = await http.put(`/api/users/${id}/role`, { role })
       return data
     },
     async resetPassword(id: string, password: string, currentPassword?: string): Promise<void> {
@@ -533,6 +566,18 @@ export const api = {
         return
       }
       await http.put(`/api/users/${id}/status`, { disabled })
+    },
+    /** 修改成员显示名/邮箱（Admin 任意账号；Owner 仅 member）。 */
+    async update(id: string, payload: { display_name?: string | null; email?: string | null }): Promise<AuthUser> {
+      if (getDataMode() === 'mock') {
+        const u = mockStore.users.find((x) => x.id === id)
+        if (!u) throw new ApiError('成员不存在', ErrorCode.NOT_FOUND, 404)
+        if (payload.display_name !== undefined) u.display_name = payload.display_name
+        if (payload.email !== undefined) u.email = payload.email
+        return u
+      }
+      const { data } = await http.put(`/api/users/${id}`, payload)
+      return data
     },
     /** 近 24 小时成员活跃与逐小时成功登录次数。 */
     async activitySummary(): Promise<UserActivitySummary> {
@@ -1249,6 +1294,7 @@ export const api = {
       if (getDataMode() === 'mock') {
         return {
           days,
+          scope: 'self',
           generated_at: new Date().toISOString(),
           calls: 0,
           sessions: 0,
@@ -1256,6 +1302,7 @@ export const api = {
           prompt_tokens: 0,
           completion_tokens: 0,
           total_tokens: 0,
+          truncated: false,
           series: [],
           by_model: [],
           by_user: [],
@@ -1263,6 +1310,44 @@ export const api = {
         }
       }
       const { data } = await http.get('/api/usage/summary', { params: { days } })
+      return data
+    },
+  },
+
+  // 6.10 团队负责人工作台（只读；权限由服务端校验）
+  owner: {
+    async overview(): Promise<OwnerOverview> {
+      if (getDataMode() === 'mock') {
+        const zero = { generated: 0, confirmed: 0, adoption_rate: 0, truncated: false }
+        const usage = { calls: 0, prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, truncated: false }
+        return {
+          generated_at: new Date().toISOString(),
+          pending_case_sets: 0,
+          expired_case_sets: 0,
+          pending_reviews: 0,
+          unassigned_reviews: 0,
+          outstanding_reviews: 0,
+          casegen: { '7d': { ...zero }, '30d': { ...zero } },
+          usage: { '7d': { ...usage }, '30d': { ...usage } },
+          members: { active: mockStore.users.filter(u => !u.disabled).length, disabled: mockStore.users.filter(u => u.disabled).length, total: mockStore.users.length },
+          truncated: false,
+        }
+      }
+      const { data } = await http.get('/api/owner/overview')
+      return data
+    },
+    async pendingCaseSets(params?: { offset?: number; limit?: number; created_by?: string; review_state?: string; q?: string; include_expired?: boolean }): Promise<OwnerPendingPage> {
+      if (getDataMode() === 'mock') {
+        return { items: [], total: 0, offset: params?.offset || 0, limit: params?.limit || 50, truncated: false }
+      }
+      const { data } = await http.get('/api/owner/pending-case-sets', { params })
+      return data
+    },
+    async reviewRequests(params?: { status?: string; unassigned?: boolean; offset?: number; limit?: number }): Promise<OwnerReviewRequestPage> {
+      if (getDataMode() === 'mock') {
+        return { items: [], total: 0, offset: params?.offset || 0, limit: params?.limit || 50, truncated: false }
+      }
+      const { data } = await http.get('/api/owner/review-requests', { params })
       return data
     },
   },
