@@ -148,6 +148,7 @@ def test_trace_turns_summary_and_detail(trace_case):
     assert turns.status_code == 200, turns.text
     body = turns.json()
     assert [item["turn"] for item in body] == [2, 1]
+    assert client.get("/api/sessions/session-1/trace/turns?limit=1").json() == body[:1]
     first = body[1]
     assert first["status"] == "completed"
     assert first["tool_calls"] == 1
@@ -301,6 +302,43 @@ def _assert_projection(db, session_id):
     assert traces._safe_event(events[0]).error_code == "UPSTREAM"
     tool = traces._safe_event(events[-1])
     assert tool.name == "read" and tool.status == "succeeded" and tool.duration_ms == 18
+
+    # 异常记录仍占窗口，不能从窗口外补入旧回合，也不能让合法记录整页失败。
+    for seq, value in enumerate((None, ["旧格式"], 42, {"data": {"turn": "²"}}), start=6):
+        db.add(AgentEvent(session_id=session_id, seq=seq, type="turn/start", envelope=value))
+    db.flush()
+    rows = db.execute(traces._metadata_query(db, session_id, traces._SUMMARY_FIELDS)).all()
+    assert [row.seq for row in rows] == [9, 8, 7, 6]
+    assert traces._load_events(db, session_id, turn_limit=1) == []
+
+
+def test_trace_turn_limit_keeps_all_interleaved_events(trace_case, monkeypatch):
+    """先截事件窗口再选数字最大的回合。交错的事件不能按到达次序简化成取尾部。"""
+    monkeypatch.setattr(traces, "MAX_EVENTS", 6)
+    with trace_case.factory.begin() as db:
+        db.add(Session(id="mixed", user_id="member", title="交错回合", engine_version="agent_loop_v2"))
+        facts = [
+            ("turn/start", {"turn": 99}),
+            ("turn/start", {"turn": "010"}),
+            ("assistant/message", {"turn": 9, "usage": {"total_tokens": 30}}),
+            ("assistant/message", {"turn": None, "usage": {"total_tokens": 7}}),
+            ("turn/start", {"turn": False}),
+            ("turn/end", {"turn": 10, "reason": "completed"}),
+            ("turn/end", {"turn": 9, "reason": "failed"}),
+        ]
+        for seq, (kind, data) in enumerate(facts, start=1):
+            envelope = {"data": data, "correlation": {"turn": "10"}, "ts": seq}
+            db.add(AgentEvent(session_id="mixed", seq=seq, type=kind, envelope=envelope))
+        db.flush()
+        first = traces._load_events(db, "mixed", turn_limit=1)
+        assert [item["seq"] for item in first] == [2, 4, 6]
+        assert first == traces._load_events(db, "mixed", detail_turn=10)
+        summary, = traces._summaries(first)
+        assert (summary.turn, summary.status, summary.total_tokens) == (10, "completed", 7)
+        assert (summary.started_at, summary.finished_at, summary.event_count) == (2, 6, 3)
+        both = traces._summaries(traces._load_events(db, "mixed", turn_limit=2))
+        assert [item.turn for item in both] == [10, 9]
+        assert both[0] == summary
 
 
 def test_trace_projection_keeps_latest_window_and_order(trace_case, monkeypatch):
