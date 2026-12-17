@@ -36,7 +36,7 @@
       </div>
     </div>
 
-    <div class="directory-pagination" aria-label="用例集目录分页">
+    <div v-if="directoryPages > 1 || directoryPage > 1" class="directory-pagination" aria-label="用例集目录分页">
       <span>共 {{ directoryTotal }} 个集合</span>
       <button class="btn btn-compact btn-secondary btn-xs" aria-label="上一页集合" :disabled="directoryLoading || directoryPage <= 1" @click="emit('change-page', -1)">上一页</button>
       <span>{{ directoryPage }} / {{ directoryPages }}</span>
@@ -225,3 +225,4 @@ onUnmounted(() => {
 </script>
 
 <style scoped src="../../styles/views/case-folder-tree.css"></style>
+<style scoped src="../../styles/components/grid-directory.css"></style>

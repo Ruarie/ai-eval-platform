@@ -2,7 +2,7 @@
   <div class="datasets-workbench" @keydown="onWorkbenchKeydown">
     <div class="nordic-layout" :style="{ '--tree-w': treeWidth + 'px' }">
       <!-- ─── 左侧：资源目录树侧边栏 ─── -->
-<DatasetTreeSidebar
+      <DatasetTreeSidebar
         :folders="filteredFolders"
         :active-id="activeDatasetId"
         :search="treeSearch"
@@ -24,7 +24,7 @@
           <div class="toolbar-default">
             <div class="toolbar-title-group">
               <div class="title-row">
-                <span class="main-dataset-title">{{ currentItem.name }}</span>
+                <span class="main-dataset-title" :title="currentItem.name">{{ currentItem.name }}</span>
                 <span class="version-tag">v{{ currentItem.version }}</span>
                 <span class="asset-type-badge" :class="isGoldQaActive ? 'type-gold' : 'type-dataset'">
                   {{ isGoldQaActive ? '黄金 QA' : '基准数据集' }}
@@ -33,57 +33,22 @@
                   {{ currentDataset.pending_complete_count }} 行待补全
                 </span>
               </div>
-              <div class="breadcrumb-row">
-                <span>{{ isGoldQaActive ? '知识库资产' : '数据集资源' }}</span>
-                <span class="sep">/</span>
-                <span class="cur">{{ currentItem.name }}</span>
-              </div>
             </div>
 
-            <!-- 表格内即时搜索过滤框 (Instant Grid Filter) -->
-            <div v-if="!isGoldQaActive" class="table-search-box">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="table-search-icon">
-                <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-              <input v-model="gridSearch" class="table-search-input" placeholder="在当前表中极速筛选 (⌘F)..." aria-label="在当前表中极速筛选" />
-              <span v-if="gridSearch" class="grid-search-count mono">{{ displayedRows.length }}/{{ sampleRows.length }}</span>
-              <button v-if="gridSearch" class="clear-search-btn" aria-label="清空表内搜索" @click="gridSearch = ''">✕</button>
-            </div>
-
-            <div class="grow"></div>
-
-            <!-- 右侧操作组（操作金字塔：高频主操作 -> 中频操作 -> 保存 -> 更多收纳） -->
+            <!-- 与当前集合相关的保存与发布操作始终成组。 -->
             <div v-if="!isGoldQaActive" class="toolbar-action-group">
-              <!-- 中频操作组 -->
-              <div class="action-btn-group">
-                <button class="btn btn-compact btn-secondary btn-md" aria-label="新增表格行" @click="addRow">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                  新增行
-                </button>
-                <button class="btn btn-compact btn-secondary btn-md" aria-label="新增自定义扩展列" @click="openAddColModal">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                  新增列
-                </button>
-                <button class="btn btn-compact btn-secondary btn-md" aria-label="对比已发布版本" @click="openVersionDiff">
-                  版本对比
-                </button>
-                <button class="btn btn-compact btn-secondary btn-md" aria-label="打开数据自动合成抽屉" @click="openAiGenDrawer">
-                  数据合成向导
-                </button>
-              </div>
-
               <!-- 保存修改按钮 -->
               <button
                 class="btn btn-compact btn-save btn-md"
                 :class="{ dirty: hasUnsavedChanges, saved: justSaved }"
                 :disabled="!hasUnsavedChanges || savingRows || (showUploadModal && datasetForUpload?.id === activeDatasetId)"
-                title="快捷键 Ctrl/⌘ + S"
+                :title="'快捷键 ' + modifierKey + ' + S'"
                 aria-label="保存当前修改"
                 @click="persistRows"
               >
                 <span v-if="justSaved" class="saved-icon">✓</span>
                 {{ savingRows ? '保存中…' : justSaved ? '已保存' : '保存修改' }}
-                <kbd class="shortcut-key">⌘S</kbd>
+                <kbd class="shortcut-key">{{ modifierKey }} S</kbd>
               </button>
 
               <!-- 更多低频操作收纳至下拉 -->
@@ -96,6 +61,33 @@
                   </svg>
                 </button>
               </n-dropdown>
+            </div>
+          </div>
+          <div v-if="!isGoldQaActive" class="toolbar-tools">
+            <div class="action-btn-group">
+              <button class="btn btn-compact btn-secondary btn-md" aria-label="新增表格行" @click="addRow">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                新增行
+              </button>
+              <button class="btn btn-compact btn-secondary btn-md" aria-label="新增自定义扩展列" @click="openAddColModal">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                新增列
+              </button>
+              <button class="btn btn-compact btn-secondary btn-md" aria-label="对比已发布版本" @click="openVersionDiff">
+                版本对比
+              </button>
+              <button class="btn btn-compact btn-secondary btn-md" aria-label="打开数据自动合成抽屉" @click="openAiGenDrawer">
+                数据合成向导
+              </button>
+            </div>
+            <!-- 表格内即时搜索过滤框 (Instant Grid Filter) -->
+            <div class="table-search-box">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="table-search-icon">
+                <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <input v-model="gridSearch" class="table-search-input" placeholder="筛选当前样本" aria-label="在当前表中极速筛选" />
+              <span v-if="gridSearch" class="grid-search-count mono">{{ displayedRows.length }}/{{ sampleRows.length }}</span>
+              <button v-if="gridSearch" class="clear-search-btn" aria-label="清空表内搜索" @click="gridSearch = ''">✕</button>
             </div>
           </div>
         </div>
@@ -120,11 +112,7 @@
             <thead>
               <tr>
                 <th class="th-chk" style="width: 48px" title="全选当前页所有行" @click.stop="toggleCurrentPageRowsDirect">
-                  <div class="clean-chk-box" :class="{ checked: isCurrentPageAllChecked }" role="checkbox" :aria-checked="isCurrentPageAllChecked">
-                    <svg v-if="isCurrentPageAllChecked" class="chk-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                  </div>
+                  <GridCheckbox :checked="isCurrentPageAllChecked" :partial="pagedRows.some(row => row.checked)" label="全选当前页所有行" />
                 </th>
                 <th style="width: 64px">#</th>
                 <th style="min-width: 260px">测试问句 (Question) <span class="req-star">*</span></th>
@@ -243,7 +231,7 @@
     <!-- 数据自动合成向导 -->
     <DatasetAiGenDrawer
       v-model:show="aiGenShow"
-      :width="drawerWidth"
+      width="min(640px, 100vw)"
       :dataset-id="currentDataset?.id || null"
       :seed-rows="sampleRows"
       :normalize-row="(row) => toEditableRow(row as any)"
@@ -390,6 +378,8 @@
 </template>
 
 <script setup lang="ts">
+import { modifierKey } from '../utils/keyboard'
+import GridCheckbox from '../components/common/GridCheckbox.vue'
 import { copyText } from '../utils/clipboard'
 import { ref, computed, reactive, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
@@ -524,8 +514,6 @@ function resetTreeWidth() {
   writeStorage('local', TREE_W_KEY, '280')
   message.info('侧栏宽度已复位为 280px')
 }
-
-const drawerWidth = computed(() => (typeof window !== 'undefined' && window.innerWidth <= 720 ? '100%' : 640))
 
 // ─── 黄金 QA 资产 ───
 const goldQas = ref<GoldQA[]>([])
@@ -1900,6 +1888,7 @@ onUnmounted(() => {
 
 </script>
 
+<style scoped src="../styles/components/grid-toolbar.css"></style>
 <style scoped>
 /* ─── 数据集工作台核心布局 ─── */
 .datasets-workbench {
@@ -1964,6 +1953,7 @@ onUnmounted(() => {
 /* ─── 侧边栏 ─── */
 .nordic-main {
   display: flex;
+  overflow-y: auto;
   flex-direction: column;
   height: 100%;
   min-width: 0;
@@ -1972,59 +1962,12 @@ onUnmounted(() => {
   position: relative;
 }
 
-/* 顶栏 */
-.main-toolbar {
-  padding: 10px 18px;
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--glass-bg-strong);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  min-height: 54px;
-  display: flex;
-  align-items: center;
-}
-
-.toolbar-default {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  gap: 12px;
-  /* 与用例工作台同口径：工具项多时整行折行，避免 flex 把标题列压到几十像素宽后逐字换行。 */
-  flex-wrap: wrap;
-  row-gap: 8px;
-}
-
-.toolbar-title-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  /* 标题列不参与收缩：宁可让右侧操作组折到下一行，也不把标题挤成竖排。 */
-  flex: 0 0 auto;
-  min-width: 0;
-  max-width: 100%;
-}
-.title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.main-dataset-title {
-  font-size: var(--font-size-chat);
-  font-weight: 600;
-  color: var(--text-primary);
-  /* 超长数据集名以省略号收尾，不换行、不参与压缩。 */
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
 .version-tag {
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   font-weight: 500;
   padding: 1px 8px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
@@ -2049,163 +1992,10 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-.breadcrumb-row {
-  font-size: var(--font-size-sm);
-  color: var(--text-tertiary);
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.breadcrumb-row .cur {
-  color: var(--text-secondary);
-}
-
-/* 极速表内筛选框 */
-.table-search-box {
-  position: relative;
-  display: flex;
-  align-items: center;
-  margin-left: 8px;
-}
-.table-search-icon {
-  position: absolute;
-  left: 8px;
-  color: var(--text-tertiary);
-  pointer-events: none;
-}
-.table-search-input {
-  width: 200px;
-  height: 30px;
-  padding-left: 28px;
-  padding-right: 50px;
-  font-size: var(--font-size-base);
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-subtle);
-  background: var(--glass-bg);
-  color: var(--text-primary);
-  outline: none;
-  transition: width 0.16s var(--ease-out), border-color 0.15s ease, background-color 0.15s ease;
-}
-.table-search-input:focus {
-  width: 250px;
-  background: var(--bg-surface);
-  border-color: var(--accent-ai);
-  box-shadow: var(--focus-ring);
-}
-.grid-search-count {
-  position: absolute;
-  right: 18px;
-  font-size: var(--font-size-xs);
-  color: var(--text-tertiary);
-}
-
-.toolbar-action-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.action-btn-group {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-/* 按钮通用（C1 液态胶囊柔圆） */
-.btn-md {
-  min-height: 30px;
-  padding: 4px 12px;
-  border-radius: var(--radius-pill);
-}
-.btn-sm {
-  min-height: 26px;
-  padding: 3px 10px;
-  font-size: var(--font-size-sm);
-  border-radius: var(--radius-pill);
-}
-.btn-primary {
-  background: var(--btn-primary-bg);
-  color: var(--btn-primary-fg);
-  border: 1px solid var(--btn-primary-bg);
-}
-.btn-primary:hover {
-  background: var(--btn-primary-hover);
-  border-color: var(--btn-primary-hover);
-}
-.btn-secondary {
-  background: var(--glass-bg);
-  color: var(--text-primary);
-  border: 1px solid var(--border-subtle);
-}
-.btn-secondary:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-strong);
-}
-.btn-ghost {
-  background: transparent;
-  color: var(--text-secondary);
-  border: 1px solid transparent;
-}
-.btn-ghost:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-.btn-danger {
-  background: #8F3A31;
-  color: #FFFFFF;
-  border: 1px solid #8F3A31;
-}
-.btn-danger:hover {
-  opacity: 0.92;
-}
-.btn-icon-only {
-  padding: 5px;
-  border-radius: var(--radius-pill);
-  color: var(--text-secondary);
-}
-.btn-icon-only:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.btn-save {
-  background: var(--glass-bg);
-  color: var(--text-secondary);
-  border: 1px solid var(--border-subtle);
-}
-.btn-save.dirty {
-  background: #8A5820;
-  color: #FFFFFF;
-  border-color: #8A5820;
-}
-.btn-save.saved {
-  background: #2F584A !important;
-  color: #FFFFFF !important;
-  border-color: #2F584A !important;
-}
-.saved-icon {
-  font-weight: 700;
-}
-.shortcut-key {
-  font-size: var(--font-size-xs);
-  font-family: var(--font-mono);
-  padding: 0 4px;
-  border-radius: 2px;
-  background: rgba(0, 0, 0, 0.08);
-  color: inherit;
-}
-.btn-save.dirty .shortcut-key {
-  background: rgba(255, 255, 255, 0.25);
-}
-
-/* ─── 指标与胶囊筛选条 ─── */
-
-
-
-
-
 /* ─── 表格与固定列 ─── */
+.nordic-main > :not(.table-container) { flex-shrink: 0; }
 .table-container {
-  flex: 1;
+  flex: 1 0 200px;
   min-width: 0;
   overflow: auto;
   outline: none;
@@ -2254,7 +2044,6 @@ onUnmounted(() => {
   font-size: var(--font-size-md);
 }
 
-/* ─── 底部固定分页工具栏 (Table Pagination Bar) ─── */
 /* ─── 空态页面 ─── */
 .empty-main {
   display: grid;
@@ -2296,124 +2085,11 @@ onUnmounted(() => {
   margin-top: 8px;
 }
 
-/* ─── 抽屉内样式 ─── */
-.drawer-step-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 20px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-.step-badge {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: var(--font-size-md);
-  color: var(--text-tertiary);
-}
-.step-badge.active {
-  color: var(--accent-ai);
-  font-weight: 600;
-}
-.step-badge.done {
-  color: var(--accent-success);
-}
-.step-idx {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  display: grid;
-  place-items: center;
-  font-size: var(--font-size-xs);
-  font-family: var(--font-mono);
-}
-.step-badge.active .step-idx {
-  background: var(--accent-ai);
-  color: #FFFFFF;
-  border-color: var(--accent-ai);
-}
-.step-badge.done .step-idx {
-  background: var(--accent-success);
-  color: #FFFFFF;
-  border-color: var(--accent-success);
-}
-.step-divider-line {
-  flex: 1;
-  height: 1px;
-  background: var(--border-subtle);
-}
-
-.drawer-body {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.tab-pill-group {
-  display: flex;
-  gap: 6px;
-  background: var(--bg-elevated);
-  padding: 4px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-subtle);
-}
-.tab-pill {
-  flex: 1;
-  padding: 6px 12px;
-  font-size: var(--font-size-md);
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  border-radius: var(--radius-pill);
-  cursor: pointer;
-  transition: background-color 0.14s var(--ease-out), color 0.14s var(--ease-out);
-}
-.tab-pill.active {
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-weight: 600;
-  box-shadow: var(--shadow-sm);
-}
-
 .divider-title {
   font-size: var(--font-size-md);
   font-weight: 600;
   color: var(--text-secondary);
   margin: 8px 0 3px;
-}
-
-.preview-box {
-  max-height: 420px;
-  overflow-y: auto;
-  border: 1px solid var(--border-subtle);
-  border-radius: 6px;
-}
-.preview-table td {
-  padding: 8px 10px;
-}
-.inline-input-clean {
-  width: 100%;
-  padding: 3px 6px;
-  border: 1px solid transparent;
-  background: transparent;
-  font-size: var(--font-size-base);
-  color: var(--text-primary);
-}
-.inline-input-clean:focus {
-  border-color: var(--accent-ai);
-  background: var(--bg-main);
-  border-radius: 4px;
-  outline: none;
-}
-
-.drawer-footer-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
 }
 
 /* ─── 滚动条 ─── */
@@ -2425,33 +2101,36 @@ onUnmounted(() => {
   background: transparent;
 }
 .custom-scroll::-webkit-scrollbar-thumb {
-  background: rgba(150, 150, 150, 0.2);
+  background: var(--scroll-thumb);
   border-radius: 3px;
 }
 .custom-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(150, 150, 150, 0.35);
+  background: var(--text-tertiary);
 }
 
 /* ─── 响应式 ─── */
 @media (max-width: 900px) {
+  /* /datasets 已纳入 flush 布局（外层 .content overflow:hidden）：窄屏由工作台自身滚动，
+     与 cases.css 的移动端修复保持同构，避免底部表格与分页操作被裁切且无法滚动。 */
   .datasets-workbench {
-    height: auto;
-    min-height: calc(100dvh - var(--topbar-h) - 20px);
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
   }
   .nordic-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    flex: 0 0 auto;
     height: auto;
-  }
-  .nordic-sidebar {
-    max-height: 240px;
-    border-right: 0;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-  .sidebar-resizer {
-    display: none;
+    overflow: visible;
   }
   .nordic-main {
+    height: auto;
+    overflow: visible;
     min-height: 600px;
   }
+  .table-container { min-height: 320px; max-height: 70dvh; }
 }
 </style>

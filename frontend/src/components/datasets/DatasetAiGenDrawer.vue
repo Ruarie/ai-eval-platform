@@ -2,28 +2,28 @@
       <n-drawer :show="show" :width="width" placement="right" @update:show="emit('update:show', $event)">
         <n-drawer-content title="数据集自动合成向导" closable>
           <div class="drawer-step-bar">
-            <div class="step-badge" :class="{ active: aiGen.step === 1, done: aiGen.step === 2 }">
+            <div class="step-badge" :aria-current="aiGen.step === 1 ? 'step' : undefined" :class="{ active: aiGen.step === 1, done: aiGen.step === 2 }">
               <span class="step-idx">1</span>
-              <span>合成模式与参数配置</span>
+              <span>合成配置</span>
             </div>
             <span class="step-divider-line"></span>
-            <div class="step-badge" :class="{ active: aiGen.step === 2 }">
+            <div class="step-badge" :aria-current="aiGen.step === 2 ? 'step' : undefined" :class="{ active: aiGen.step === 2 }">
               <span class="step-idx">2</span>
-              <span>候选样本审核与导入</span>
+              <span>审核与导入</span>
             </div>
           </div>
 
           <div v-show="aiGen.step === 1" class="drawer-body">
             <div class="field">
               <label class="field-label">合成模式</label>
-              <div class="tab-pill-group">
-                <button class="tab-pill" :class="{ active: aiGen.mode === 'scene' }" @click="aiGen.mode = 'scene'">业务场景定向合成</button>
-                <button class="tab-pill" :class="{ active: aiGen.mode === 'seed' }" @click="aiGen.mode = 'seed'">已有样本扩写</button>
-                <button class="tab-pill" :class="{ active: aiGen.mode === 'doc' }" @click="aiGen.mode = 'doc'">需求文档/OpenAPI 提取</button>
+              <div class="tab-pill-group" role="group" aria-label="合成模式">
+                <button class="tab-pill" type="button" title="业务场景定向合成" :aria-pressed="aiGen.mode === 'scene'" @click="aiGen.mode = 'scene'">场景合成</button>
+                <button class="tab-pill" type="button" title="已有样本扩写" :aria-pressed="aiGen.mode === 'seed'" @click="aiGen.mode = 'seed'">样本扩写</button>
+                <button class="tab-pill" type="button" title="需求文档/OpenAPI 提取" :aria-pressed="aiGen.mode === 'doc'" @click="aiGen.mode = 'doc'">文档提取</button>
               </div>
             </div>
 
-            <div v-show="aiGen.mode === 'scene'">
+            <div v-show="aiGen.mode === 'scene'" class="mode-fields">
               <div class="field">
                 <label class="field-label">业务场景预设</label>
                 <n-select v-model:value="aiGen.preset" :options="presetOptions" @update:value="onPresetChange" />
@@ -34,7 +34,7 @@
               </div>
             </div>
 
-            <div v-show="aiGen.mode === 'seed'">
+            <div v-show="aiGen.mode === 'seed'" class="mode-fields">
               <div class="field">
                 <label class="field-label">选择种子样本</label>
                 <n-select v-model:value="aiGen.seedSample" :options="seedOptions" placeholder="选择一条已有样本作为扩展基准" />
@@ -51,7 +51,7 @@
               </div>
             </div>
 
-            <div v-show="aiGen.mode === 'doc'">
+            <div v-show="aiGen.mode === 'doc'" class="mode-fields">
               <div class="field">
                 <label class="field-label">需求文档 / OpenAPI 接口定义</label>
                 <n-input v-model:value="aiGen.docText" class="mono" type="textarea" :autosize="{ minRows: 4, maxRows: 8 }" placeholder="粘贴接口定义或需求文本，系统将自动抽取测试问答对及上下文..." />
@@ -103,16 +103,12 @@
               <span class="bold" style="font-size: var(--font-size-md)">候选项列表 (共 {{ aiGen.candidates.length }} 条，可就地微调)</span>
               <button class="link-btn" @click="toggleAllCandidates">全选 / 全不选</button>
             </div>
-            <div class="preview-box custom-scroll">
+            <div class="preview-box custom-scroll" tabindex="0" role="region" aria-label="候选样本表格">
               <table class="nordic-table preview-table">
                 <thead>
                   <tr>
                     <th class="th-chk" style="width: 40px" title="全选 / 全不选" @click.stop="toggleAllCandidates">
-                      <div class="clean-chk-box" :class="{ checked: aiAllSelected }">
-                        <svg v-if="aiAllSelected" class="chk-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                      </div>
+                      <GridCheckbox :checked="aiAllSelected" :partial="aiSelectedCount > 0" label="全选候选样本" />
                     </th>
                     <th style="min-width: 180px">测试问句</th>
                     <th style="min-width: 200px">标准参考答案</th>
@@ -123,15 +119,11 @@
                 <tbody>
                   <tr v-for="(cand, ci) in aiGen.candidates" :key="ci">
                     <td class="td-chk" @click.stop="cand.selected = !cand.selected">
-                      <div class="clean-chk-box" :class="{ checked: cand.selected }">
-                        <svg v-if="cand.selected" class="chk-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                      </div>
+                      <GridCheckbox :checked="cand.selected" :label="`勾选候选样本 ${ci + 1}`" />
                     </td>
-                    <td><input v-model="cand.q" class="inline-input-clean" /></td>
-                    <td><input v-model="cand.r" class="inline-input-clean" /></td>
-                    <td><span class="diff-badge diff-中等">{{ cand.difficulty }}</span></td>
+                    <td><input v-model="cand.q" :aria-label="`第 ${ci + 1} 条测试问句`" class="inline-input-clean" /></td>
+                    <td><input v-model="cand.r" :aria-label="`第 ${ci + 1} 条参考答案`" class="inline-input-clean" /></td>
+                    <td><span class="diff-badge">{{ cand.difficulty }}</span></td>
                     <td><button class="link-btn danger" @click="aiGen.candidates.splice(ci, 1)">移除</button></td>
                   </tr>
                 </tbody>
@@ -159,6 +151,7 @@
 </template>
 
 <script setup lang="ts">
+import GridCheckbox from '../common/GridCheckbox.vue'
 /** 数据集自动合成向导：场景/种子/文档三种模式生成候选，确认后交给页面追加。 */
 import { computed, ref, watch } from 'vue'
 import { useMessage } from 'naive-ui'
@@ -332,3 +325,66 @@ function commitCandidates() {
   emit('update:show', false)
 }
 </script>
+
+<style scoped src="../../styles/components/generation-drawer.css"></style>
+<style scoped>
+.tab-pill-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  background: var(--bg-elevated);
+  padding: 4px;
+  border-radius: var(--radius-md);
+}
+.tab-pill {
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  min-height: 38px;
+  font-size: var(--font-size-md);
+  padding-inline: 3px;
+  cursor: pointer;
+}
+.tab-pill:hover { color: var(--accent-ai); }
+.tab-pill[aria-pressed="true"] {
+  background: var(--bg-surface);
+  color: var(--accent-ai);
+  border-color: var(--primary-border);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+.mode-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.preview-box {
+  max-height: min(420px, 58dvh);
+  overflow: auto;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+.preview-table { width: 100%; border-collapse: separate; border-spacing: 0; }
+.preview-table th, .preview-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  white-space: nowrap;
+}
+.preview-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-elevated);
+  font-size: var(--font-size-md);
+}
+.preview-table tr:last-child td { border-bottom: 0; }
+.preview-table tbody tr:focus-within { background: var(--primary-weak); }
+.inline-input-clean {
+  width: 100%;
+  min-width: 8em;
+  padding: 6px 8px;
+  background: var(--bg-surface);
+  font-size: var(--font-size-base);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+}
+.inline-input-clean:focus { border-color: var(--accent-ai); }
+</style>

@@ -1,0 +1,54 @@
+/* 两个向导都通过传送挂载，在内容组件内加载，避免父页面的样式作用域失效。 */
+.drawer-step-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.step-badge {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--font-size-md);
+  color: var(--text-tertiary);
+}
+.step-badge.active { color: var(--accent-ai); font-weight: 600; }
+.step-badge.done { color: var(--accent-success); }
+.step-idx {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+.step-badge.active .step-idx { background: var(--btn-primary-bg); color: var(--btn-primary-fg); }
+.step-badge.done .step-idx { background: var(--t-success); color: var(--c-success); }
+.step-divider-line { flex: 1; height: 1px; background: var(--border-strong); }
+.drawer-body { display: flex; flex-direction: column; min-width: 0; gap: 16px; }
+.drawer-body .field { margin-bottom: 0; min-width: 0; }
+.drawer-body .row-between { flex-wrap: wrap; }
+.drawer-body .form-row-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.divider-title { font-size: var(--font-size-base); font-weight: 600; color: var(--text-primary); }
+.drawer-footer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+}
+.drawer-footer-row > .row { margin-left: auto; justify-content: flex-end; flex-wrap: wrap; }
+.drawer-footer-row > span:empty { display: none; }
+
+@media (max-width: 580px) {
+  .drawer-body .form-row-3 { grid-template-columns: 1fr; }
+  .drawer-step-bar { gap: 8px; }
+  .step-badge { gap: 5px; }
+  .drawer-footer-row :deep(.n-button) { padding-inline: 10px; min-height: 38px; }
+}

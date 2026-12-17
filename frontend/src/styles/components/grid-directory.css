@@ -1,0 +1,24 @@
+/* 手机上只限制目录列表本身的高度，搜索、错误提示与真实分页不挤占可选项。 */
+@media (max-width: 900px) {
+  .nordic-sidebar {
+    height: auto;
+    min-width: 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .sidebar-header { padding: 6px 12px 9px; }
+  .sidebar-title-row { justify-content: space-between; flex-wrap: wrap; gap: 2px 6px; margin-bottom: 5px; }
+  .sidebar-title { flex: 1 0 auto; }
+  .sidebar-actions { gap: 2px; }
+  .sidebar-actions .btn { min-height: 34px; padding-inline: 6px; }
+  .search-input { height: 36px; }
+  .tree-content {
+    flex: none;
+    max-height: 124px;
+    padding: 4px 8px;
+    scrollbar-width: thin;
+  }
+  .tree-node { min-height: 38px; padding-block: 5px; }
+  .folder-children { padding-left: 12px; }
+  .sidebar-resizer { display: none; }
+}

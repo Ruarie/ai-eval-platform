@@ -2,14 +2,14 @@
   <n-drawer v-model:show="state.show" :width="drawerWidth" placement="right" :mask-closable="!state.applying && !state.supplementing" :close-on-esc="!state.supplementing">
     <n-drawer-content title="PRD 用例智能推导向导" :closable="!state.applying && !state.supplementing">
       <div class="drawer-step-bar">
-        <div class="step-badge" :class="{ active: state.step === 1, done: state.step === 2 }">
+        <div class="step-badge" :aria-current="state.step === 1 ? 'step' : undefined" :class="{ active: state.step === 1, done: state.step === 2 }">
           <span class="step-idx">1</span>
-          <span>PRD 需求与策略配置</span>
+          <span>需求与策略</span>
         </div>
         <span class="step-divider-line"></span>
-        <div class="step-badge" :class="{ active: state.step === 2 }">
+        <div class="step-badge" :aria-current="state.step === 2 ? 'step' : undefined" :class="{ active: state.step === 2 }">
           <span class="step-idx">2</span>
-          <span>候选用例审核与采纳</span>
+          <span>审核与采纳</span>
         </div>
       </div>
 
@@ -336,4 +336,5 @@ function compareIssueText(index: number): string {
 defineExpose({ sourceFileInput })
 </script>
 
+<style scoped src="../../styles/components/generation-drawer.css"></style>
 <style scoped src="../../styles/views/case-generation-wizard.css"></style>

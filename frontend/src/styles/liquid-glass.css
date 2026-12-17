@@ -100,10 +100,10 @@
   border-color: color-mix(in srgb, var(--accent-ai) 32%, transparent);
 }
 
-/* ── 滚动时间轴顶栏形态（由 useScrollTimeline 控制 --scroll-glass） */
+/* ── 滚动时间轴顶栏形态（滚动超过 8px 时添加阴影） */
 .topbar.is-scrolled {
   background: var(--glass-strong);
-  box-shadow: 0 8px 24px -18px rgba(31, 29, 26, 0.16), inset 0 -1px 0 var(--border-subtle);
+  box-shadow: 0 8px 24px -18px var(--border-strong), inset 0 -1px 0 var(--border-subtle);
 }
 
 [data-theme='dark'] .topbar.is-scrolled {

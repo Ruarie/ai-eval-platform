@@ -145,20 +145,20 @@ void props
   color: var(--text-primary);
 }
 .filter-pill.active {
-  background: var(--text-primary);
-  color: var(--bg-main);
-  border-color: var(--text-primary);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
+  border-color: var(--btn-primary-bg);
   font-weight: 600;
 }
 .filter-pill.pill-clean.active {
   background: var(--accent-success);
   border-color: var(--accent-success);
-  color: #FFFFFF;
+  color: var(--bg-main);
 }
 .filter-pill.pill-amber.active {
   background: var(--accent-warning);
   border-color: var(--accent-warning);
-  color: #FFFFFF;
+  color: var(--bg-main);
 }
 .pill-num {
   font-family: var(--font-mono);
@@ -193,7 +193,8 @@ void props
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
   white-space: nowrap;
 }
 .metric-label {
@@ -202,7 +203,8 @@ void props
   white-space: nowrap;
 }
 .metric-select {
-  height: 26px;
+  min-width: 0;
+  height: 32px;
   font-size: var(--font-size-base);
   padding: 1px 6px;
   border-radius: 4px;
@@ -220,7 +222,7 @@ void props
 }
 .step-badge.active .step-idx {
   background: var(--accent-ai);
-  color: #FFFFFF;
+  color: var(--bg-main);
   border-color: var(--accent-ai);
 }
 .tab-pill.active {
@@ -228,5 +230,11 @@ void props
   color: var(--text-primary);
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+@media (max-width: 900px) {
+  .metrics-strip { padding: 8px 12px; gap: 6px; }
+  .keyboard-flow-hint, .strip-divider { display: none; }
+  .filter-pills-bar { flex-wrap: wrap; }
+  .filter-pill { min-height: 32px; }
 }
 </style>

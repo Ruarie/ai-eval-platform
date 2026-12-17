@@ -163,6 +163,12 @@ test('RAG 报告缺少 K 与部分指标时不补造默认值，手机详情不�
   await expect(page.getByText('报告标记存在退化，但未记录具体模式和幅度。', { exact: false })).toBeVisible()
   await expect(page.getByText('NaN', { exact: false })).toHaveCount(0)
   await expect(page.getByText('Naive (传统分块)')).toHaveCount(0)
+  // RAG 检索模式对比柱状条样式必须存在（base.css 重构曾误删 .rc-bar-* 规则）；
+  // 首项指标可能为 null（宽度 0），断言所有柱条中至少一条真实可见。
+  const ragBars = page.locator('.rc-bar-track > i')
+  await expect(ragBars.first()).toHaveCSS('display', 'block')
+  await expect(ragBars.first()).toHaveCSS('height', '8px')
+  await expect.poll(async () => Math.max(...await ragBars.evaluateAll(els => els.map(el => Math.round(el.getBoundingClientRect().width))))).toBeGreaterThan(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   expect(await page.locator('.panel:has(.ds-table)').evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
 })
@@ -208,7 +214,7 @@ test('完整雷达图使用主指标名称、16px 标签并随主题更新', asy
   await page.setViewportSize({ width: 390, height: 844 })
   await expect.poll(async () => (await chartOptions(page, '.radar-metrics-chart')).radar.radius).toBe('50%')
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
-  await expect.poll(async () => (await chartOptions(page, '.radar-metrics-chart')).radar.axisName.color).toBe('#b5afa6')
+  await expect.poll(async () => (await chartOptions(page, '.radar-metrics-chart')).radar.axisName.color).toBe('#c0cee2')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
@@ -226,7 +232,7 @@ test('压测曲线不把缺失错误率当作零，超过 2% 的数据不被固�
   expect(light.legend.fontSize).toBe(16)
   expect(light.xAxis.axisLabel.fontSize).toBe(16)
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
-  await expect.poll(async () => (await chartOptions(page, '.stress-series-chart')).legend.color).toBe('#b5afa6')
+  await expect.poll(async () => (await chartOptions(page, '.stress-series-chart')).legend.color).toBe('#c0cee2')
 })
 
 test('切换报告后取消旧 Markdown 导出，当前报告下载名与内容一致', async ({ page }) => {

@@ -48,3 +48,9 @@ defineProps<{
   histAssigned: number[]
 }>()
 </script>
+
+<style scoped>
+/* Mock/演示模式的 KPI 趋势带：原全局 base.css 的 .spark 规则随视觉重构迁入。 */
+.spark { flex: 1; min-width: 110px; height: 36px; display: block; width: 100%; }
+.spark polyline { fill: none; stroke: var(--accent-info); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+</style>

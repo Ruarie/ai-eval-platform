@@ -16,21 +16,11 @@
     <div class="loop-content">
       <div class="loop-center">
         <section v-if="tab==='chat'" ref="chatShell" class="loop-chat-shell" :class="{ 'is-resizing': isResizing, 'is-empty': !rows.length, 'has-interaction': !!activeInteractionDrawer }" :style="chatShellStyle" aria-label="对话内容区域">
-          <!-- 空状态：输入框上方水平居中展示 Logo + 名字及产品标语 -->
+          <!-- 先解释可以输入什么，示例按钮只填入草稿。 -->
           <div v-if="!rows.length" class="loop-empty-hero">
-            <div class="hero-brand">
-              <div class="hero-logo-mark" aria-hidden="true">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-                  <path d="M12 3L4 20H8.5L10.2 15.5H13.8L15.5 20H20L12 3ZM11.1 11.8L12 7.2L12.9 11.8H11.1Z" fill="currentColor" />
-                </svg>
-              </div>
-              <div class="hero-brand-name-wrap">
-                <span class="hero-brand-name">AI Eval</span>
-                <span class="hero-brand-badge">AGENT LOOP</span>
-              </div>
-            </div>
-            <h2 class="hero-tagline">从一个目标开始，让每一步都有依据。</h2>
-            <p class="hero-subline">在工作区处理文件、查找资料，或生成测试用例。</p>
+            <BrandMark />
+            <h2 class="hero-tagline">从一个目标开始</h2>
+            <p class="hero-subline"><span>描述功能或上传需求文档，</span><span>生成可审核的测试用例草稿。</span></p>
           </div>
 
           <!-- 对话消息滚动区：有消息时正常滚动展示；空状态隐藏以保持居中 -->
@@ -291,13 +281,21 @@
           <div v-if="!rows.length" class="loop-empty-prompts">
             <button
               v-for="prompt in prompts"
-              :key="prompt"
+              :key="prompt.title"
               class="empty-prompt-card"
               type="button"
-              @click="fill(prompt)"
+              :title="(draft.content.trim() ? '追加到草稿 · ' : '填入草稿 · ') + prompt.text"
+              :disabled="draft.submitting || !!draft.pending"
+              @click="fill(prompt.text)"
             >
-              <span class="prompt-text">{{ prompt }}</span>
-              <span class="prompt-arrow">↗</span>
+              <span class="prompt-icon" :class="prompt.kind" aria-hidden="true">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path :d="prompt.icon" />
+                </svg>
+              </span>
+              <span class="prompt-title">{{ prompt.title }}</span>
+              <svg class="prompt-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13" /></svg>
+              <span class="prompt-text">{{ prompt.description }}</span>
             </button>
           </div>
           <div class="loop-width-edge loop-width-edge-left" @pointerenter="previewContentResize('left', $event)" @pointermove="moveContentResizePreview('left', $event)" @pointerleave="hideContentResizePreview('left')">
@@ -407,6 +405,7 @@ import MarkdownView from '../MarkdownView.vue'
 import { artifactLinks, responseParts, writtenFiles } from '../../../agent/loop/responsePresentation'
 import AttachmentPreview from '../AttachmentPreview.vue'
 import CollaborationPanel from './CollaborationPanel.vue'
+import BrandMark from '../../common/BrandMark.vue'
 import AgentComposer from './AgentComposer.vue'
 import InteractionDrawer from './InteractionDrawer.vue'
 import TaskStateDrawer from './TaskStateDrawer.vue'
@@ -677,7 +676,11 @@ function taskForTool(tool: ToolRun): LoopRecord | null {
 const quarantined = computed(() => Object.values(state.value?.executions || {}).filter(e => e.event === 'execution.quarantined'))
 /** finishLabels / phaseLabels / status 文案与 workspaceDerived 同源（模板与状态条共用）。 */
 const status = computed(() => phaseStatusText(state.value))
-const prompts = ['查看工作区文件，说明可以如何处理', '根据需求文档生成测试用例草稿', '查询资料并给出可核对的来源']
+const prompts = [
+  { kind: 'cases', title: '生成测试用例', description: '将需求文档转成用例草稿', text: '根据需求文档生成测试用例草稿', icon: 'M9 3h6v4H9z M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3 M8.5 14l2.5 2.5 5-5' },
+  { kind: 'files', title: '查看工作区', description: '梳理文件内容和处理建议', text: '查看工作区文件，说明可以如何处理', icon: 'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 10h18' },
+  { kind: 'search', title: '查找资料', description: '查找答案并列出参考来源', text: '查询资料并给出可核对的来源', icon: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0z M15 15l6 6 M7 9h6 M7 12h3' },
+]
 const chatShellStyle = computed(() => chatWidth.value ? { width: `${chatWidth.value}px` } : undefined)
 const maximumChatWidth = computed(() => Math.max(minimumChatWidth, (chatShell.value?.parentElement?.clientWidth || minimumChatWidth + 48) - 48))
 const renderedChatWidth = computed(() => chatWidth.value || chatShell.value?.getBoundingClientRect().width || minimumChatWidth)
@@ -782,7 +785,17 @@ try {
 } catch { /* 本地存储不可用时使用默认宽度。 */ }
 onBeforeUnmount(() => { uiRefresh.cancel(); attachmentHydration.reset(); props.store.focus(''); clearInterval(refreshTimer); window.removeEventListener('focus', refreshUiOnFocus); finishContentResize() })
 function interactions(row: LoopRecord) { return Object.values(state.value?.interactions || {}).filter(i => identity({session_id:props.sessionId,correlation:i.correlation},true) === row.key) }
-function fill(text: string) { draft.value.content = text; composer.value?.focus() }
+/** 示例只写入当前输入框。保留已有需求，连点不会重复追加。 */
+function fill(text: string) {
+  const current = draft.value
+  if (current.submitting || current.pending) return
+  const before = current.content
+  if (!before.trim()) current.content = text
+  else if (!before.split('\n').some(line => line.trim() === text)) {
+    current.content = before + (before.endsWith('\n') ? '' : '\n') + text
+  }
+  composer.value?.focus()
+}
 function trackScroll() { const el=scroller.value; if(el) atBottom.value=el.scrollHeight-el.scrollTop-el.clientHeight<100 }
 function scrollBottom() { const el=scroller.value; if(el) el.scrollTop=el.scrollHeight; atBottom.value=true }
 /** 将固定高度的边缘阴影线定位到鼠标所在的纵向位置。 */
@@ -1036,7 +1049,7 @@ function hydrateAttachments() {
 // 跨组件共享的 .loop-control / .loop-primary / 焦点环已迁至
 // styles/components/agent-loop.css（由 main.ts 全局引入），本组件不再保留全局样式块。
 <style scoped>
-/* P3 Linen Stone + G1 Liquid Specular Glass — AgentLoop Workspace */
+/* 对话与轨迹工作区 */
 .generated-files {
   display: flex;
   flex-wrap: wrap;
@@ -1064,10 +1077,10 @@ function hydrateAttachments() {
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  background: var(--bg-canvas);
+  background: var(--bg-main);
 }
 
-/* 对话/轨迹次级导航条：克制微青石下划线；深色态保持透明以符合对比度与布局契约 */
+/* 对话与轨迹共享清晰的下划线选中态。 */
 .loop-tabs {
   --line: var(--border-subtle);
   --text: var(--text-primary);
@@ -1079,9 +1092,7 @@ function hydrateAttachments() {
   gap: 20px;
   border-bottom: 1px solid var(--line);
   padding: 0 24px;
-  background: color-mix(in srgb, var(--bg-surface) 76%, transparent);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  background: var(--bg-surface);
 }
 [data-theme='dark'] .loop-tabs {
   --line: var(--border-subtle);
@@ -1089,8 +1100,6 @@ function hydrateAttachments() {
   --subtle: var(--text-secondary);
   --accent: var(--accent-ai);
   background: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
 .loop-tabs .workspace-tab {
   position: relative;
@@ -1169,10 +1178,10 @@ function hydrateAttachments() {
   animation: pulse 1.5s ease-in-out infinite;
 }
 .loop-runtime-btn {
-  padding: 4px 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  background: var(--glass-bg);
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
   cursor: pointer;
@@ -1209,7 +1218,7 @@ function hydrateAttachments() {
   min-height: 0;
   width: min(900px, calc(100% - 48px));
   max-width: calc(100% - 48px);
-  min-width: 520px;
+  min-width: 0;
   margin: 0 auto;
 }
 .loop-conversation {
@@ -1512,120 +1521,84 @@ function hydrateAttachments() {
   cursor: pointer;
 }
 
-/* 空状态：素纸暖岩 + K1 液态玻璃引导卡 */
+/* 短屏、放大字体和展开工作区选择器时，从顶部滚动，避免居中裁掉第一项。 */
 .loop-chat-shell.is-empty {
-  justify-content: center;
-  padding: 28px 0 44px;
+  justify-content: safe center;
+  padding: 24px 4px 44px;
   overflow-y: auto;
+  container-type: inline-size;
 }
-.loop-chat-shell.is-empty .loop-conversation.is-empty {
-  display: none;
+.loop-center:has(.loop-chat-shell.is-empty) {
+  background: radial-gradient(ellipse 72% 46% at 50% 37%, color-mix(in srgb, var(--primary-weak) 55%, transparent), transparent);
 }
+.loop-chat-shell.is-empty .loop-conversation.is-empty { display: none; }
+.loop-chat-shell.is-empty .loop-composer-wrap { padding: 10px 0 16px; }
 .loop-empty-hero {
+  --mark-size: 52px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  flex: none;
   text-align: center;
-  width: 100%;
-  margin-bottom: 24px;
-  padding: 0 12px;
-}
-.hero-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-.hero-logo-mark {
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
-  background: var(--btn-primary-bg);
-  color: var(--btn-primary-fg);
-  display: grid;
-  place-items: center;
-  box-shadow: var(--shadow-md);
-}
-.hero-brand-name-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.hero-brand-name {
-  font-family: var(--font-display, inherit);
-  font-size: 26px;
-  font-weight: 700;
-  color: var(--text-primary);
-  letter-spacing: -0.025em;
-}
-.hero-brand-badge {
-  font-size: var(--font-size-xs);
-  font-weight: 650;
-  padding: 3px 10px;
-  border-radius: var(--radius-pill);
-  background: var(--primary-weak);
-  border: 1px solid var(--primary-border);
-  color: var(--accent-ai);
-  letter-spacing: 0.08em;
+  margin-bottom: 16px;
 }
 .hero-tagline {
-  font-size: 22px;
+  margin: 14px 0 6px;
+  font-size: clamp(1.5rem, 4cqi, 1.875rem);
   font-weight: 650;
-  color: var(--text-primary);
-  margin: 0 0 6px;
   line-height: 1.4;
-  letter-spacing: -0.02em;
 }
 .hero-subline {
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-base);
   color: var(--text-secondary);
-  margin: 0;
 }
+.hero-subline span { display: inline-block; }
 .loop-empty-prompts {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex: none;
   gap: 12px;
-  width: 100%;
-  margin-top: 14px;
-  box-sizing: border-box;
 }
 .empty-prompt-card {
-  position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
-  justify-content: space-between;
-  padding: 14px 16px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 14px;
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
-  backdrop-filter: blur(16px) saturate(150%);
-  color: var(--text-secondary);
-  font-size: var(--font-size-md);
-  line-height: 1.5;
-  text-align: left;
-  cursor: pointer;
-  box-shadow: var(--shadow-glass);
-  transition: transform var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out), background-color var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
-}
-.empty-prompt-card:hover {
-  border-color: var(--primary-border);
-  background: var(--glass-bg-strong);
+  gap: 8px 10px;
+  padding: 15px 16px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
   color: var(--text-primary);
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-md);
+  text-align: left;
+  box-shadow: var(--shadow-sm);
+  transition: border-color var(--t-fast), box-shadow var(--t-fast);
 }
-.prompt-arrow {
-  color: var(--text-tertiary);
-  font-size: var(--font-size-base);
-  margin-left: 8px;
-  flex-shrink: 0;
-  transition: transform var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out);
+.prompt-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  color: var(--c-cases);
+  background: var(--t-cases);
 }
-.empty-prompt-card:hover .prompt-arrow {
-  color: var(--accent-ai);
-  transform: translate(2px, -2px);
+.prompt-icon.files { color: var(--c-datasets); background: var(--t-datasets); }
+.prompt-icon.search { color: var(--c-reports); background: var(--t-reports); }
+.prompt-title { font-weight: 600; font-size: var(--font-size-base); }
+.prompt-text { grid-column: 1 / -1; font-size: var(--font-size-sm); color: var(--text-secondary); }
+.prompt-arrow { color: var(--text-tertiary); }
+.empty-prompt-card:hover { border-color: var(--primary-border); box-shadow: var(--shadow-md); }
+.empty-prompt-card:hover .prompt-arrow { color: var(--accent-ai); }
+
+@container (max-width: 624px) {
+  .loop-empty-prompts { grid-template-columns: 1fr; gap: 8px; }
+  .empty-prompt-card { padding: 10px 12px; grid-template-columns: auto auto 1fr auto; }
+  .prompt-text { grid-column: 3; grid-row: 1; text-align: right; }
+  .loop-empty-hero { --mark-size: 44px; margin-bottom: 8px; }
+}
+@container (max-width: 420px) {
+  .empty-prompt-card { grid-template-columns: auto 1fr auto; }
+  .prompt-text { display: none; }
 }
 
 /* 拖拽式隐藏边缘调宽手柄 */
@@ -2054,12 +2027,8 @@ function hydrateAttachments() {
   }
 }
 
-@media (max-width: 1024px) {
-  .loop-chat-shell {
-    min-width: 0;
-    width: min(900px, 100%);
-    max-width: 100%;
-  }
+@media (min-width: 769px) and (max-width: 1024px) {
+  .loop-chat-shell { width: calc(100% - 32px); max-width: calc(100% - 32px); }
 }
 @media (max-width: 768px) {
   .loop-runtime {
@@ -2073,18 +2042,14 @@ function hydrateAttachments() {
     padding: 0 12px;
     gap: 12px;
   }
-  .loop-tabs button {
-    padding: 0 4px;
-  }
+  .loop-tabs .workspace-tab { padding: 0 4px; }
   .loop-status {
     font-size: var(--font-size-xs);
   }
   .loop-message header {
     flex-wrap: wrap;
   }
-  .loop-empty-prompts {
-    grid-template-columns: 1fr;
-  }
+  .loop-chat-shell.is-empty { padding: 18px 12px 24px; }
   .loop-chat-shell {
     width: 100% !important;
     max-width: none;

@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
+> 版本：V2.95 ｜ 审查日期：2026-12-17（前端工作台整理，恢复薄荷绿与深空蓝语义色，统一品牌、分档导航、登录、会话、用例与数据集操作区、生成抽屉及触屏入口。滚动效果改用原生浏览器能力。设计 V1.38，PRD V1.100、API V2.102 和 Agent 文档 V1.7.25 不变。无后端、数据库、运行时 Skill/MCP、REST 或 WS 增量。隔离验证见文末。）
+
 > 版本：V2.94 ｜ 审查日期：2026-12-16（创始人审计修复：沙箱子 userns、WS 会话失效与旧 WS 即时关闭、模型探活权限/并发闸门、上传闸门与严格 CSV、SQL 日志脱敏、生产不播种演示、Worker 停用账号复查、评审通知关闭、用例生成批次不超 max_count、grep/外部响应时限、容器日志轮转与 CI 契约。无新 REST/WS 路径、字段或数据库迁移；仅本地 Windows 验证，Linux 沙箱真测待 CI。）
 
 > 版本：V2.93 ｜ 审查日期：2026-12-16（确认入库或废弃后，智能体任务卡仍打开对应用例集；确认期限已过的草稿与接口一致，不再允许编辑、确认或废弃；已废弃集合的只读说明不再写成已入库。质量 warning 仍不阻断入库；AI 评审是否过期按当前修订、显式整数 `case_count` 与在途评审门禁判定。契约见 API V2.102、PRD V1.100、设计 V1.37、Agent 文档 V1.7.25。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。）
@@ -1016,3 +1018,17 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 - **部署/CI**：Compose 日志轮转 10m×3、lightrag 停机宽限 45s；工作流增加 `timeout-minutes`、CI 库 `test_agentloop_ci` 与 6 个 PG 测试变量、runner/worker 锁定 pytest/ruff、agent-eval 锁定 `requests==2.34.2`；`classify_changes.py` 补触发路径。
 
 隔离验证：API 3400 passed/17 既有 Windows 失败/131 skipped；Worker 147/8 skipped；Runner 48/4 skipped；LightRAG 47；media 12；部署单测 118 项通过；迁移唯一 head `e596cd73d8ce`；前端 typecheck/build、437 单测通过、lint 0 error/59 warning；全站 E2E 542/542 通过（12.1 分钟）。未在本机验证：Linux userns 真测、Docker、PostgreSQL 并发用例、真实模型与生产。残留：`worker-jobs-budget-4`、`perf-cost-4` 未完成；userns 降权对非 root 属主挂载/低端口/raw socket 的影响、单进程上传闸门多副本计数待 CI 确认。
+
+## V2.95 前端工作台整理与回归（2026-12-17）
+
+### 修改代码文件与作用清单
+
+本次以 12 月 16 日前端修复提交 `cdd545d1` 为基线。逐项文件清单见[设计规范 V1.38 末节](docs/AI测试与评估平台-设计规范.md#v138-工作台层次与窄屏操作2026-12-17)，尺寸和配色速查见 [DESIGN.md](DESIGN.md)。
+
+- `frontend/src/styles/`、`naive-theme.ts`、`App.vue`、`main.ts` 和 `layouts/MainLayout.vue` 统一明暗主题、中文控件、导航与工作台尺寸。公共标记、勾选框、快捷键和搜索组件提供键盘与触屏操作。搜索用按钮打开时归还按钮焦点，快捷键打开时还原原控件焦点。
+- `frontend/src/views/{Login,Agent,UserWorkspaces,AdminOverview}.vue` 和智能体子组件整理登录、会话、空态、工作区、管理概览。示例只填充当前草稿，已有输入和用户发送决定均保留。
+- `frontend/src/views/{Cases,Datasets}.vue` 及对应子组件共用目录、操作区、生成抽屉和页脚布局。用例目录翻页会带上当前搜索词并取消待触发的延迟搜索，避免回到第一页。保持原有权限、校验、评审和入库规则。
+- `frontend/src/composables/useScrollTimeline.ts` 和 `frontend/package{,-lock}.json` 移除 GSAP，改用浏览器原生观察器和动画帧。首屏内容直接展示。
+- `frontend/tests/e2e/{adminConsole,casesAudit,casesToolbarLayout,layoutResponsiveFixes,loginFlow,reportIntegration}.spec.ts` 补充窄屏、明暗主题、抽屉、键盘焦点、搜索后立即翻页、示例输入与真实点击回归。
+
+**本地验证**　Windows 隔离环境按锁文件全新安装，类型检查、生产构建及产物检查通过。单测 437/437，Chromium 全站 557/557，ESLint 0 错误、59 条既有警告。额外使用本机 Firefox 和 WebKit 对布局、用例工具栏、登录和管理台各跑 41 项，合计 82/82。临时副本仅适配测试运行器导入和本地拦截端口。构建仍提示 Mermaid 与 ECharts 分包大于 500 kB。仅使用前端测试夹具，未连接真实业务后端、生产或真实模型，未执行后端测试或发布。

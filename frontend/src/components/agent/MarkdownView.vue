@@ -86,71 +86,45 @@ function initMermaid(api: MermaidApi, force = false): void {
   const targetTheme = isDark ? 'dark' : 'light'
   if (!force && currentMermaidTheme === targetTheme) return
 
-  if (isDark) {
-    api.initialize({
-      startOnLoad: false,
-      theme: 'dark',
-      themeVariables: {
-        darkMode: true,
-        background: 'transparent',
-        primaryColor: '#26231F',
-        primaryTextColor: '#F1EEE8',
-        primaryBorderColor: '#8EB3A5',
-        lineColor: '#8EB3A5',
-        secondaryColor: '#1E1C19',
-        tertiaryColor: '#171513',
-        secondaryTextColor: '#B8B1A7',
-        tertiaryTextColor: '#9B948B',
-        fontSize: '13.5px',
-        fontFamily: '"Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif',
-        nodeBorder: '#8EB3A5',
-        mainBkg: '#1B1917',
-        nodeTextColor: '#F1EEE8',
-        actorBkg: '#1B1917',
-        actorBorder: '#8EB3A5',
-        actorTextColor: '#F1EEE8',
-        signalColor: '#8EB3A5',
-        signalTextColor: '#F1EEE8',
-        clusterBkg: '#171513',
-        clusterBorder: '#485E56',
-        edgeLabelBackground: '#1B1917',
-      },
-      securityLevel: 'strict',
-      fontFamily: '"Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif',
-    })
-  } else {
-    api.initialize({
-      startOnLoad: false,
-      theme: 'base',
-      themeVariables: {
-        darkMode: false,
-        background: 'transparent',
-        primaryColor: '#EDE9E1',
-        primaryTextColor: '#22201D',
-        primaryBorderColor: '#485E56',
-        lineColor: '#485E56',
-        secondaryColor: '#F6F4F0',
-        tertiaryColor: '#FCFBF8',
-        secondaryTextColor: '#524E47',
-        tertiaryTextColor: '#6E685F',
-        fontSize: '13.5px',
-        fontFamily: '"Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif',
-        nodeBorder: '#485E56',
-        mainBkg: '#FCFBF8',
-        nodeTextColor: '#22201D',
-        actorBkg: '#FCFBF8',
-        actorBorder: '#485E56',
-        actorTextColor: '#22201D',
-        signalColor: '#485E56',
-        signalTextColor: '#22201D',
-        clusterBkg: '#F6F4F0',
-        clusterBorder: '#B9C9C2',
-        edgeLabelBackground: '#FCFBF8',
-      },
-      securityLevel: 'strict',
-      fontFamily: '"Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif',
-    })
-  }
+  // Mermaid 需要解析后的色值，跟随页面令牌更新，避免图表保留上个主题的背景。
+  const style = getComputedStyle(document.documentElement)
+  const token = (name: string) => style.getPropertyValue(name).trim()
+  const accent = token('--accent-ai')
+  const ink = token('--text-primary')
+  const surface = token('--bg-main')
+  const canvas = token('--bg-canvas')
+  const fontFamily = token('--font-body')
+  api.initialize({
+    startOnLoad: false,
+    theme: isDark ? 'dark' : 'base',
+    securityLevel: 'strict',
+    fontFamily,
+    themeVariables: {
+      darkMode: isDark,
+      background: 'transparent',
+      primaryColor: token('--bg-elevated'),
+      primaryTextColor: ink,
+      primaryBorderColor: accent,
+      lineColor: accent,
+      secondaryColor: canvas,
+      tertiaryColor: surface,
+      secondaryTextColor: token('--text-secondary'),
+      tertiaryTextColor: token('--text-tertiary'),
+      fontSize: '16px',
+      fontFamily,
+      nodeBorder: accent,
+      mainBkg: surface,
+      nodeTextColor: ink,
+      actorBkg: surface,
+      actorBorder: accent,
+      actorTextColor: ink,
+      signalColor: accent,
+      signalTextColor: ink,
+      clusterBkg: canvas,
+      clusterBorder: accent,
+      edgeLabelBackground: surface,
+    },
+  })
   currentMermaidTheme = targetTheme
 }
 
@@ -744,7 +718,7 @@ function handleContainerClick(e: MouseEvent): void {
 </script>
 
 <style scoped>
-/* P3 Linen Stone + G1 Liquid Glass + T1 Clean Table — 全令牌自动适配明暗主题 */
+/* 正文、引用与表格跟随明暗主题。 */
 .markdown-view {
   font-size: var(--font-size-chat);
   line-height: 1.8;

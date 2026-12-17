@@ -34,7 +34,7 @@ const agentUi = {
 }
 
 /** 页面与 WS 都使用契约夹具：只验证布局，不把夹具当供应商闭环。 */
-async function mockApis(page: Page) {
+async function mockApis(page: Page, datasetRows = 1) {
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }))
   await page.route('https://fonts.gstatic.com/**', route => route.fulfill({ body: '' }))
   await page.route(/^http:\/\/127\.0\.0\.1:5273\/api\//, route => {
@@ -46,8 +46,12 @@ async function mockApis(page: Page) {
     else if (path === '/api/sessions') body = [{ id: 's1', title: '联调会话', owner_id: 'u-1', visibility: 'private', can_manage: true, can_delete: true, engine_version: 'agent_loop_v2', workspace_id: 'ws-1', workspace_name: '默认工作区', created_at: '2026-09-09T00:00:00Z' }]
     else if (path.endsWith('/agent-ui')) body = agentUi
     else if (path === '/api/notifications/unread-count') body = { unread: 0 }
-    else if (path === '/api/datasets') body = { items: [dataset] }
-    else if (path === '/api/datasets/ds-1') body = { ...dataset, rows: [{ row_no: 1, question: '如何修改登录密码？', reference: '在右上角修改。', context: null }] }
+    else if (path === '/api/datasets') body = { items: [{ ...dataset, row_count: datasetRows }] }
+    else if (path === '/api/datasets/ds-1') body = { ...dataset, row_count: datasetRows }
+    else if (path === '/api/datasets/ds-1/rows') body = {
+      version: dataset.version,
+      items: Array.from({ length: datasetRows }, (_, i) => ({ row_no: i + 1, question: `如何修改登录密码？${i + 1}`, reference: '在右上角修改。', context: null })),
+    }
     else if (path === '/api/profiles') body = []
     else if (path === '/api/workspaces') body = []
     else if (path === '/api/kb') body = { items: [] }
@@ -119,4 +123,201 @@ test.describe('窄屏与主题布局契约', () => {
     const modelBox = await model.boundingBox()
     expect(modelBox!.width).toBeGreaterThan(60)        // 被截成「de…」时只有 60px 出头
   })
+})
+
+test('390px 数据集页面在 flush 布局内可纵向滚动到底部', async ({ page }) => {
+  await mockApis(page, 24)
+  await page.setViewportSize({ width: 390, height: 700 })
+  await page.goto('/datasets')
+  await expect(page.locator('.main-dataset-title')).toBeVisible()
+  await expect(page.locator('.table-pagination-bar')).toContainText('24')
+  const workbench = page.locator('.datasets-workbench')
+  await expect(workbench).toBeVisible()
+  const metrics = await workbench.evaluate(el => ({
+    overflowY: getComputedStyle(el).overflowY,
+    scrollHeight: el.scrollHeight,
+    clientHeight: el.clientHeight,
+  }))
+  expect(['auto', 'scroll']).toContain(metrics.overflowY)
+  expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight)
+  await workbench.evaluate(el => { el.scrollTop = el.scrollHeight })
+  expect(await workbench.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  // 外层 flush 容器不应承担滚动或把可用高度撑出页面。
+  const overflow = await page.locator('.content').evaluate(el => el.scrollHeight - el.clientHeight)
+  expect(overflow).toBeLessThanOrEqual(1)
+})
+
+test('中屏导航可临时展开并用 Esc 收起，退出入口与桌面偏好始终保留', async ({ page }) => {
+  await mockApis(page)
+  await page.setViewportSize({ width: 1024, height: 720 })
+  await page.goto('/agent')
+  const toggle = page.locator('.sidebar-fold')
+  const sidebar = page.locator('#app-sidebar')
+  const content = page.locator('.main')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(sidebar.getByRole('button', { name: '退出登录' })).toBeInViewport()
+  const width = await content.evaluate(el => el.clientWidth)
+  await toggle.press('Enter')
+  await expect(sidebar.locator('.nav-item.active .nav-label')).toBeVisible()
+  await expect(content).toHaveAttribute('inert', '')
+  expect(await content.evaluate(el => el.clientWidth)).toBe(width)
+  await page.keyboard.press('Escape')
+  await expect(toggle).toBeFocused()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(content).not.toHaveAttribute('inert')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await toggle.click()
+  await page.reload()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(sidebar.getByRole('link', { name: '用例', exact: true })).toBeVisible()
+  await expect(sidebar.getByRole('button', { name: '退出登录' })).toBeInViewport()
+})
+
+test('手机菜单收起后移出键盘顺序，关闭恢复焦点，换页不遮挡正文', async ({ page }) => {
+  await mockApis(page)
+  await page.setViewportSize({ width: 390, height: 720 })
+  await page.goto('/agent')
+  const trigger = page.getByRole('button', { name: '打开导航菜单' })
+  const sidebar = page.locator('#app-sidebar')
+  await expect(sidebar).toBeHidden()
+  await trigger.click()
+  await expect(sidebar.locator('.sidebar-fold')).toBeFocused()
+  await expect(sidebar.getByRole('button', { name: '修改密码' })).toBeInViewport()
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await expect(sidebar).toHaveAttribute('inert', '')
+  await trigger.click()
+  await sidebar.locator('a[href="/datasets"]').click()
+  await expect(page.locator('.main-dataset-title')).toBeVisible()
+  await expect(sidebar).toBeHidden()
+  await expect(page.locator('.mobile-nav-backdrop')).toHaveCount(0)
+  await expect(page.locator('.main')).not.toHaveAttribute('inert')
+})
+
+test('手机数据集工具栏和分页适应可用宽度，聚焦搜索不导致控件跳动', async ({ page }) => {
+  await mockApis(page, 24)
+  await page.setViewportSize({ width: 390, height: 700 })
+  await page.goto('/datasets')
+  const input = page.locator('.table-search-input')
+  await expect(input).toBeVisible()
+  const before = await input.evaluate(el => el.clientWidth)
+  await input.focus()
+  expect(await input.evaluate(el => el.clientWidth)).toBe(before)
+  for (const selector of ['.main-toolbar', '.toolbar-tools', '.table-pagination-bar', '.datasets-workbench']) {
+    const region = page.locator(selector)
+    await expect(region).toBeVisible()
+    expect(await region.evaluate(el => el.scrollWidth - el.clientWidth), selector).toBeLessThanOrEqual(1)
+  }
+  await page.locator('.table-pagination-bar').scrollIntoViewIfNeeded()
+  await expect(page.locator('.table-pagination-bar')).toBeInViewport()
+  // 回到表头仍能直接点中合成按钮，不能被相邻的待补全标签遮挡。
+  await page.getByRole('button', { name: '自动合成新数据集' }).click()
+  await expect(page.locator('.n-drawer')).toBeInViewport()
+})
+
+test('数据集全选框可用键盘切换，局部选中有单独的可访问状态', async ({ page }) => {
+  await mockApis(page, 3)
+  await page.addInitScript(() => localStorage.setItem('data-theme', 'dark'))
+  await page.goto('/datasets')
+  const all = page.getByRole('checkbox', { name: '全选当前页所有行' })
+  const rows = page.locator('tbody .data-row [role="checkbox"]')
+  await expect(rows).toHaveCount(3)
+  await expect(all).toBeVisible()
+  await expect(all).toHaveCSS('border-top-color', 'rgb(134, 155, 181)')
+  await rows.first().press('Space')
+  await expect(all).toHaveAttribute('aria-checked', 'mixed')
+  await all.press('Space')
+  await expect(all).toBeChecked()
+  await expect(page.locator('tbody .data-row .clean-chk-box.checked')).toHaveCount(3)
+  await all.press('Enter')
+  await expect(all).not.toBeChecked()
+  await expect(page.locator('.floating-batch-dock')).toHaveCount(0)
+})
+
+test('智能体示例保留输入的需求，连点不重复追加或向后台发送', async ({ page }) => {
+  await mockApis(page)
+  const writes: string[] = []
+  page.on('request', req => {
+    if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/sessions') writes.push(req.url())
+  })
+  await page.goto('/agent')
+  const composer = page.getByRole('textbox', { name: '消息', exact: true })
+  const start = '仅测试会员订单，金额上限 500 元。'
+  await composer.fill(start)
+  const prompt = page.getByRole('button', { name: /生成测试用例/ })
+  await prompt.click()
+  await prompt.click()
+  await expect(composer).toHaveValue(start + '\n根据需求文档生成测试用例草稿')
+  await expect(composer).toBeFocused()
+  expect(writes).toEqual([])
+})
+
+test('手机会话抽屉支持 Esc 和新建后收起，会话复选框不误开会话', async ({ page }) => {
+  await mockApis(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/agent')
+  const trigger = page.getByRole('button', { name: '折叠/展开会话列表' })
+  await trigger.click()
+  const close = page.getByRole('button', { name: '关闭会话列表' })
+  await expect(close).toBeFocused()
+  await expect(page.locator('.chat-main')).toHaveAttribute('inert', '')
+  const checkbox = page.getByRole('checkbox', { name: '选择会话：联调会话' })
+  await checkbox.press('Space')
+  await expect(checkbox).toBeChecked()
+  await expect(page.locator('.chat-head-title')).toHaveText('新会话')
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await trigger.click()
+  await page.getByRole('button', { name: '+ 新建会话' }).click()
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByRole('textbox', { name: '消息', exact: true })).toBeVisible()
+})
+
+test('数据集合成抽屉跟随窗口宽度，深色下三种模式可区分且输入框边界可见', async ({ page }) => {
+  await mockApis(page)
+  await page.addInitScript(() => localStorage.setItem('data-theme', 'dark'))
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/datasets')
+  await page.getByRole('button', { name: '自动合成新数据集' }).click()
+  const drawer = page.locator('.n-drawer')
+  await expect(drawer).toHaveCSS('width', '640px')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(drawer).toHaveCSS('width', '390px')
+  await expect(drawer.locator('.drawer-step-bar [aria-current="step"]')).toContainText('合成配置')
+  const tabs = drawer.getByRole('group', { name: '合成模式' })
+  await expect(tabs).toHaveCSS('display', 'grid')
+  await expect(tabs.getByRole('button', { name: '场景合成' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(drawer.locator('.n-base-selection__border').first()).toHaveCSS('border-top-color', 'rgb(82, 105, 129)')
+  await tabs.getByRole('button', { name: '文档提取' }).click()
+  await expect(tabs.locator('[aria-pressed="true"]')).toHaveText('文档提取')
+  await expect(drawer.locator('.mode-fields:visible .n-input__border')).toHaveCSS('border-top-color', 'rgb(82, 105, 129)')
+  await expect(drawer.getByRole('button', { name: '生成候选样本 →' })).toBeInViewport({ ratio: 1 })
+  expect(await drawer.locator('.n-drawer-body-content-wrapper').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+})
+
+test('手机全局搜索可直接关闭并归还焦点', async ({ page }) => {
+  await mockApis(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/agent')
+  const search = page.getByRole('button', { name: '全局搜索', exact: true })
+  await search.click()
+  await expect(page.getByRole('textbox', { name: '全局搜索关键词' })).toBeFocused()
+  await page.getByRole('button', { name: '关闭全局搜索' }).click()
+  await expect(page.getByRole('dialog', { name: '全局搜索' })).toHaveCount(0)
+  await expect(search).toBeFocused()
+
+  // 部分触屏浏览器点击按钮时不会先把焦点交给它。
+  const composer = page.getByRole('textbox', { name: '消息', exact: true })
+  await composer.focus()
+  await search.dispatchEvent('click')
+  await expect(page.getByRole('textbox', { name: '全局搜索关键词' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(search).toBeFocused()
+
+  await composer.focus()
+  await page.keyboard.press('Control+k')
+  await expect(page.getByRole('textbox', { name: '全局搜索关键词' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(composer).toBeFocused()
 })

@@ -317,7 +317,7 @@ async function copy() { const text = JSON.stringify(safePacket(range.value ? row
 .trace-detail-head{padding:15px 18px 12px}.trace-detail-eyebrow{font:var(--font-size-xs)/1.4 var(--trace-font-mono)}.trace-detail-title{font:600 var(--font-size-chat)/1.4 var(--trace-font-mono)}.trace-detail-state{padding:4px 8px;font-size:var(--font-size-xs)}.trace-copy-button{min-height:27px;padding:0 9px;font-size:var(--font-size-xs)}.trace-detail-tabs{padding:0 14px}.trace-detail-tab{min-height:42px;padding:0 9px;font-size:var(--font-size-sm)}.trace-detail-body{padding:18px 20px 30px}.trace-purpose{font-size:var(--font-size-base)}.trace-kv{grid-template-columns:112px minmax(0,1fr);gap:9px 13px;font-size:var(--font-size-base)}.trace-kv dd{font-family:var(--trace-font-mono);font-size:var(--font-size-md);line-height:1.6}.trace-overview-label,.trace-section-title{font-size:var(--font-size-sm)}.trace-preview-empty,.trace-detail-body>p,.trace-workspace>p{font-size:var(--font-size-md)}.trace-result-state{font:var(--font-size-xs)/1.45 var(--trace-font-mono)}.trace-inline-summary{font-size:var(--font-size-md)}.trace-notice{padding:10px 11px;font-size:var(--font-size-sm)}.trace-chain-label{font-size:var(--font-size-sm)}.trace-chain-link{padding:4px 8px;font:var(--font-size-xs)/1.4 var(--trace-font-mono)}
 .trace-field-table,.trace-schema-table{font-size:var(--font-size-sm)}.trace-field-table td,.trace-schema-table td{padding-top:9px;padding-bottom:9px}.trace-field-table td:first-child,.trace-schema-table td:first-child,.trace-field-table code,.trace-schema-table code{font-family:var(--trace-font-mono);font-size:var(--font-size-sm)}.trace-json{padding:13px 14px;font:var(--font-size-base)/1.7 var(--trace-font-mono)}.trace-schema-card{padding:13px}.trace-schema-card-head{gap:5px;margin-bottom:10px}.trace-schema-card-head strong{font:600 var(--font-size-base)/1.55 var(--trace-font-mono)}.trace-schema-card-head p{font-size:var(--font-size-base)}.trace-json-tree{padding:12px 14px;font:var(--font-size-base)/1.72 var(--trace-font-mono)}.trace-json-tree :deep(.json-tree){font:var(--font-size-base)/1.72 var(--trace-font-mono)}.trace-help{padding:7px 16px;font:var(--font-size-xs)/1.55 var(--trace-font-mono)}.trace-pagination{padding:12px;font-size:var(--font-size-sm)}.trace-pagination button{padding:5px 9px}
 .trace-json-tree :deep(summary){padding:2px 0;color:var(--text-secondary)}.trace-json-tree :deep(.json-children){padding-left:12px;border-left:1px solid var(--border-subtle)}.trace-json-tree :deep(.json-leaf){padding:2px 0;color:var(--text-secondary)}.trace-json-tree :deep(.json-leaf b){color:var(--accent-ai);font-weight:500}
-/* P3 Linen Stone 主题适配与去紫靛统一 */
+/* 轨迹选项卡与状态跟随明暗主题。 */
 .trace-workspace { --canvas: var(--bg-canvas); --surface-hover: var(--bg-hover); --line: var(--border-subtle); --text: var(--text-primary); --muted: var(--text-secondary); --subtle: var(--text-tertiary); --accent: var(--accent-ai); }
 .trace-view, .trace-toolbar, .trace-list-panel, .trace-detail, .trace-row { background: var(--bg-surface); color: var(--text-primary); }
 .trace-waterfall-panel { background: var(--bg-elevated); border-bottom-color: var(--border-subtle); }
@@ -345,4 +345,18 @@ async function copy() { const text = JSON.stringify(safePacket(range.value ? row
 .trace-chain-link:hover, .trace-chain-link.current { border-color: var(--primary-border); background: var(--primary-weak); color: var(--accent-ai); }
 .trace-purpose, .trace-inline-summary, .trace-field-table td, .trace-schema-table td { color: var(--text-secondary); border-top-color: var(--border-subtle); }
 .trace-selection-range { border-color: var(--accent-ai); background: var(--primary-weak); box-shadow: none; }
+/* 时间轴选区内非当前行不能沿用旧浅色底；深色下需与正文令牌保持 4.5:1 以上对比。 */
+.trace-row.timeline-inside:not(.selected) { background: var(--bg-elevated); }
+.trace-turn-marker { border-left-color: var(--accent-ai); color: var(--accent-ai); }
+.trace-json-tree :deep(.json-tree) { color: var(--text-primary); }
+.trace-json-tree :deep(.json-toggle) { color: var(--text-secondary); }
+.trace-json-tree :deep(.json-toggle:hover), .trace-json-tree :deep(.json-toggle:focus-visible) { background: var(--bg-hover); color: var(--accent-ai); }
+.trace-json-tree :deep(.json-key) { color: var(--accent-ai); }
+.trace-json-tree :deep(.json-punctuation) { color: var(--text-secondary); }
+.trace-json-tree :deep(.json-value.is-string) { color: var(--accent-warning); }
+.trace-json-tree :deep(.json-value.is-number) { color: var(--accent-success); }
+.trace-json-tree :deep(.json-value.is-boolean) { color: var(--accent-info); }
+.trace-json-tree :deep(.json-value.is-null) { color: var(--text-tertiary); }
+.trace-json-tree :deep(.json-collapsed) { color: var(--text-tertiary); }
+.trace-json-tree :deep(.json-copy) { background: var(--bg-tertiary); color: var(--text-secondary); }
 </style>

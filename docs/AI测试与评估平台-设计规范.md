@@ -2,12 +2,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V1.37 |
+| 文档版本 | V1.38 |
 | 对应 PRD | V1.100（唯一产品权威） |
 | 对应开发计划 | V1.5 |
 | 撰写日期 | 2026-08-17 |
-| 审查日期 | 2026-12-16 |
-| 本轮修订 | 2026-12-16：确认或废弃后的任务卡仍提供「查看用例集」。确认期限已过显示「确认已超时」并关闭编辑。已废弃只读与已入库只读分开写。2026-12-14：人工评审显示请求修订、待解决意见和内容差异；目录显示服务端筛选与分页，旧链接和登录回跳指向真实目标。候选保存结果未知时保留当前内容并提供回执核对；刷新后只保留不含正文的标识供查询。 |
+| 审查日期 | 2026-12-17 |
+| 本轮修订 | 2026-12-17 对齐薄荷绿与深空蓝、分档导航、登录和智能体、用例与数据集共用操作区。详见文末 V1.38 和 [前端设计](../DESIGN.md)。2026-12-16：确认或废弃后的任务卡仍提供「查看用例集」。确认期限已过显示「确认已超时」并关闭编辑。已废弃只读与已入库只读分开写。2026-12-14：人工评审显示请求修订、待解决意见和内容差异；目录显示服务端筛选与分页，旧链接和登录回跳指向真实目标。候选保存结果未知时保留当前内容并提供回执核对；刷新后只保留不含正文的标识供查询。 |
 | 图片预览修订 | 2026-09-14：生成图片与图片附件复用工作区图片查看器；支持 1%–500% 缩放、滚轮、拖动、原始像素 1:1、按容器适配及旋转，关闭后重开自动适配。 |
 | 最近修订 | 2026-08-30：协议档新增 xAI Grok 快捷配置、供应商自动归类与本地内联图标；2026-08-26：ToolCard 在 ToolCall 后立即显示执行加载态，ToolResult 的安全投影按帧渐显，并加入卡片弹出与展开动画；动效遵从系统减少动态效果设置。2026-08-26：ToolCard 原生工具收起态统一显示 ToolCall，不回显文件路径、命令和写入内容；展开区继续展示详细参数与行号内容；2026-08-26：ToolCard 原生工具改用英文工具名，展开区统一使用 ToolCall/输出分区，文件、命令和代码/文档结果使用行号展示；2026-08-23：Agent 对话助手消息增加供应商 Logo、模型名、协议档名和时间；2026-08-23：Agent 输入框模型选择器增加供应商 Logo；2026-08-23：协议档供应商卡片改用本地品牌标识并补充 Gemini 归类；2026-08-23：对齐 LangGraph 单轮 Agent、WS 基础事件和 Harness 冻结边界；2026-08-21：协议档增加 Embedding / Reranker 独立 URL、模型 ID、Key 配置，仍按 profile 环境文件隔离持久化 |
 | 技术栈（PRD） | Vue3 + Naive UI、Python FastAPI、PostgreSQL、WebSocket、Docker Compose、go-stress-testing |
@@ -31,10 +31,10 @@
 
 ### 0.1 视觉参考允许带走的
 
-- 设计令牌、明暗 `data-theme`、body 薄荷绿波谷渐变、侧栏毛玻璃与深色右侧大圆角  
-- 260px ↔ 72px 侧栏、主区 18px 圆角悬浮  
-- `/agent` 对话列最大 760px、气泡尖角、思考卡、工具卡 pending→done、进度条吸附输入区上方  
-- 字号阶梯、等宽数字、聚焦环、黑底白字发送/确认钮  
+- 明暗 `data-theme`、薄荷绿与深空蓝，浅色和深色分别配对背景与文字。
+- 桌面导航 224px，折叠为 72px。主区 18px 圆角，窄屏去外边距。
+- `/agent` 对话与输入区域默认最大 900px，支持手动调宽并适配容器。
+- 使用系统字阶、等宽数字、焦点环和有明暗配对的主按钮。
 - 工具卡「输入 / 输出 / 结果」折叠形态（用来展示本产品的 `tool_call` / `tool_result`）
 
 ### 0.2 视觉参考禁止带进本项目的（PRD 4.2 / 非本产品）
@@ -253,7 +253,7 @@ host 白名单；默认 QPS≤500、时长≤30min；单价 /1k tokens；`max_ru
 本会话已有非终态任务（含压测子任务）时，确认按钮禁用并说明占槽。
 
 标题：确认基准评测 / 确认 RAG 评测 / 确认生成用例 / 确认压测。  
-主按钮「确认并开始」用参考文档的黑底白字；次按钮「取消」→ `{ ok: false }`。
+主按钮「确认并开始」使用成对的主按钮背景和文字色；次按钮「取消」→ `{ ok: false }`。
 
 校验错误留在卡内：`VALIDATION` `WHITELIST` `NEED_APPROVAL` `CONCURRENCY` `BUDGET_EXCEEDED`。
 
@@ -324,46 +324,24 @@ host 白名单；默认 QPS≤500、时长≤30min；单价 /1k tokens；`max_ru
 
 文件：`frontend/src/styles/tokens.css`。主题：`document.documentElement.setAttribute('data-theme', 'light'|'dark')`，禁止用 Vue 响应式改写 CSS 变量。
 
-### 8.1 浅色 / 深色（从参考文档 1:1 拷贝键名）
+### 8.1 工作区明暗配色
 
-浅色：`--bg-main #FFFFFF`，`--bg-elevated #F4F8F8`，`--text-primary #111827`，`--accent-ai #6366F1`，成功/警告/错误/信息 `#10B981 / #F59E0B / #EF4444 / #3B82F6`。  
-深色：`--bg-main #020617`，`--accent-ai #818CF8`。完整表见参考 `DESIGN-SPEC.md` / `VUE-PROTOTYPE-DESIGN.md` §2，实现时整段迁移，不要手改色值。
+| 元素 | 浅色 | 深色 |
+| --- | --- | --- |
+| 页面与卡片 | `#f4f8fa` / `#ffffff` | `#0c1422` / `#131f31` |
+| 正文与说明 | `#152338` / `#42566c` | `#eef5ff` / `#c0cee2` |
+| 链接与焦点 | `#086950` | `#62e3bf` |
+| 主按钮背景与文字 | `#08755e` / `#ffffff` | `#62e3bf` / `#092d29` |
 
-body 薄荷绿波谷渐变 + 径向光晕 + 9s 饱和度呼吸；侧栏与 body 同一段渐变。深色侧栏右侧 `border-radius: 0 24px 24px 0`。`prefers-reduced-motion` 下关闭装饰动画。
+导航使用主题渐变，正文和表格使用实色底。保留内部滚动条，数字使用 `.mono` 或 `.num`。滚动进度只跟踪主内容区，首屏面板直接可见。启用减少动态效果时关闭装饰性动画。
 
-全局隐藏滚动条；工具卡代码块保留 6px 条。数字加 `.mono` / `.num`。
+### 8.2 模块色与状态
 
-### 8.2 本产品模块色（替换参考文档的 smoke/api/ui）
+模块图标和徽章按用途配对使用 `--t-*` 与 `--c-*`，如 `cases`、`datasets`、`kb`、`reports`。成功、失败、需修改和只读状态均提供可见文字。焦点使用 `--focus-ring`，主操作使用 `--btn-primary-bg` 与 `--btn-primary-fg`。
 
-`--t-*` 淡底 / `--c-*` 深字。禁止在新代码使用 smoke、api、ui、perf、compat、mobile、load。
+### 8.3 骨架尺寸
 
-| 页面 | 淡底 | 深字 | 浅色建议 |
-| --- | --- | --- | --- |
-| `/agent` | `--t-agent` | `--c-agent` | `#DDD6FE` / `#7C3AED` |
-| `/tasks` | `--t-tasks` | `--c-tasks` | `#E0E7FF` / `#4F46E5` |
-| `/reports/:id` | `--t-reports` | `--c-reports` | `#EDE9FE` / `#6D28D9` |
-| `/datasets` | `--t-datasets` | `--c-datasets` | `#DBEAFE` / `#1D4ED8` |
-| `/cases` | `--t-cases` | `--c-cases` | `#D1FAE5` / `#047857` |
-| `/kb` | `--t-kb` | `--c-kb` | `#CFFAFE` / `#0E7490` |
-| `/admin/profiles` | `--t-profiles` | `--c-profiles` | `#FEF3C7` / `#B45309` |
-| `/admin/stress` | `--t-stress` | `--c-stress` | `#FCE7F3` / `#BE185D` |
-| `/admin/users` | `--t-users` | `--c-users` | `#F3F4F6` / `#4B5563` |
-
-kind 色：`benchmark`→datasets，`rag`→kb，`testcase`→cases，`stress`→stress。
-
-### 8.3 骨架尺寸（参考原型，可整段抄 CSS）
-
-```
-.app: 260px 1fr；折叠 72px；过渡 .28s cubic-bezier(.4,0,.2,1)
-.main: margin 10px 10px 10px 14px；圆角 18px
-.topbar: 高 64px；页标题 20px/600
-nav-item: 高 44px，圆角 16px
-/agent 内容区 padding 0
-对话列 max-width 760px
-```
-
-聚焦环：`border-color: var(--accent-ai); box-shadow: 0 0 0 3px rgba(99,102,241,.15)`。  
-发送/确认主按钮：浅色黑底白字，深色反相（参考签名色，不要改成靛蓝）。工作台普通主按钮可用 `--accent-ai`。
+顶栏高 56px，标题默认 20px，导航项高 44px。桌面侧栏展开 224px，折叠 72px。769–1200px 宽度下使用图标栏，临时展开时不压缩工作台。768px 及以下由顶栏按钮打开抽屉。智能体、用例、历史数据集和工作区各自管理内部滚动。
 
 Agent 导航状态点（可选）：任务 `running` 蓝呼吸 / `succeeded` 绿 / `failed` 红 / `cancelled` 或断线 橙。语义对齐本产品任务状态，不要用原型的「生成中」冒充评测 running。
 
@@ -385,16 +363,16 @@ Agent 导航状态点（可选）：任务 `running` 蓝呼吸 / `succeeded` 绿
 
 ### 8.4 Naive UI 主题
 
-`NConfigProvider` 包住整站（含 `/agent` 里的表单）。从 CSS 变量生成 overrides：
+`NConfigProvider` 包住整站（含 `/agent` 里的表单）。明暗主题覆盖值与 CSS 令牌同步维护。
 
 | Naive 键 | 令牌 |
 | --- | --- |
 | `primaryColor` | `--accent-ai` |
 | `successColor` / `warningColor` / `errorColor` / `infoColor` | `--accent-*` |
 | `textColorBase` / `2` / `3` | `--text-primary/secondary/tertiary` |
-| `bodyColor` / `cardColor` | `--bg-main` / `--bg-elevated` |
-| `borderColor` | `--border-subtle` |
-| `borderRadius` | 10px（卡片 16px 单独覆盖） |
+| `bodyColor` / `cardColor` | `--bg-canvas` / `--bg-card` |
+| `borderColor` | `--border-default` |
+| `borderRadius` | 8px（卡片 12px 单独覆盖） |
 | `fontFamily` / `fontFamilyMono` | 与 `--font-body` / `--font-mono` 相同的系统回退栈 |
 | `fontSize` / `fontSizeMedium` | `--font-size-base`（16px） |
 | `fontSizeMini` / `fontSizeTiny` | `--font-size-sm`（14px） |
@@ -403,7 +381,7 @@ Agent 导航状态点（可选）：任务 `running` 蓝呼吸 / `succeeded` 绿
 
 表头 15–16px、正文 16px；`n-data-table` 使用主题字阶，原生工作台表格同步对齐。长表在工作台内部横向滚动，行悬停仍用 `--row-hover`。明暗两套主题共用同一字号配置。不要引入 Tailwind / UnoCSS / Element Plus。
 
-图表用 Chart.js，颜色取令牌；压测三曲线（QPS/RT/错误率）须能与 Grafana 用同一 `task_id` 对上（M4）。不要 ECharts。
+现有历史报告的 ECharts 图表在主题或容器变化时更新，缺失值与真实零值分开展示。
 
 ---
 
@@ -469,10 +447,10 @@ REST 只实现 PRD 5.9 列出的路径，不发明 `/api/chat/completions` 等�
 
 ### 视觉（相对参考文档）
 
-- [ ] 明暗令牌、侧栏渐变、主区悬浮、760px 对话列  
+- [ ] 明暗令牌、响应式导航、可调宽对话列和内部滚动
 - [ ] 思考卡 / 工具卡 / 确认卡形态可认出参考原型，但无 Ask/Plan/Bypass  
 - [ ] 无 TestPilot 字样、无 T logo、无旧模块胶囊  
-- [ ] Naive 主色 = `--accent-ai`；确认主按钮黑白签名色  
+- [ ] Naive UI 与原生主按钮的明暗色对保持一致
 - [ ] `prefers-reduced-motion` 关闭呼吸/glow  
 
 ---
@@ -578,12 +556,12 @@ PRD：会话列表 + 对话 + 确认卡 + 进度。观感参考 `VUE-PROTOTYPE-D
 
 ```
 AgentView
-├── SessionList          左 264px（可折叠到 0）
+├── SessionList          左 260px（可折叠到 0）
 │     ├── 新建会话
-│     └── 会话项（标题、相对时间、非终态徽章）
+│     └── 会话项（标题、日期、团队与工作区标记）
 └── ChatMain
       ├── ChatHead       56px：会话标题 · 只读模型名 · 生成中 pill
-      ├── ChatStream     消息列 max-width 760px
+      ├── ChatStream     消息列默认最大 900px
       │     ├── UserBubble
       │     ├── AssistantText        最终/中间自然语言
       │     ├── ThoughtCard          event=thought
@@ -595,7 +573,7 @@ AgentView
       └── Composer                   textarea + 附件 + 发送
 ```
 
-无欢迎页大标题「TestPilot」、无模式选择、无模型下拉、无外部 MCP 齿轮。空会话：一句「说明要评什么（模型 / RAG / 生成用例），我会澄清后给你确认卡。」+ 可选 4 个预填芯片。
+空会话用「从一个目标开始」引导用户描述需求或上传文档。提供生成测试用例、查看工作区、查找资料三个草稿示例。模型、思考和工具选项遵循当前协议档授权。
 
 ### 15.2 对话流里有什么、没有什么
 
@@ -1081,3 +1059,30 @@ PRD V1.79、API V2.83；实际隔离验证见双模型对比验证报告。未�
 - `frontend/src/agent/loop/taskPresentation.ts`：终态用例任务继续打开用例页。
 - `frontend/src/views/Cases.vue`：确认期限和只读说明。
 - `frontend/tests/agentLoop.test.mjs`、`frontend/tests/e2e/agentLoop.spec.ts`、`frontend/tests/e2e/casesAudit.spec.ts`：链接、超时和废弃文案回归。
+
+## V1.38 工作台层次与窄屏操作（2026-12-17）
+
+**全局**　登录与工作台共用薄荷绿色的勾选标记。深色使用深蓝底、浅色正文和薄荷绿主操作。表格、会话与输入框保持清晰底色，浮层保留阴影。折叠导航后仍能退出。中屏展开覆盖在内容上，收起后不改变桌面设置。手机导航与会话菜单可用 Esc 关闭，并将焦点交还原按钮。
+
+**智能体**　会话标题、时间与工作区信息分层。空会话优先展示输入框，三个示例供用户填入草稿。已有内容按原样保留，示例另起一行。重复点击同一句不会连续插入，提交中和结果待同步时停用示例。用户自行发送消息。会话勾选与打开会话的键盘操作互相独立。
+
+**用例与历史数据集**　集合状态、保存和确认操作相邻。新增、评审和筛选随容器宽度排列。搜索框聚焦保持宽度。用例集目录只有一页时隐藏翻页控件，多页筛选继续走服务端。输入关键词后立即翻页时，使用当前关键词和目标页发起一次查询，取消仍在等待的延迟搜索。窄屏仅限制目录列表高度，工作台可滚动至分页和批量操作。勾选框区分未选、部分选中与全选，行选择和 Shift 连选仍交给原表格。编辑、审核与入库条件沿用 V1.37。
+
+**向导与搜索**　用例推导和数据合成抽屉在窗口变窄时同步缩至屏宽，最大宽度 640px。步骤条标出当前步骤，合成模式可见选中状态。手机上测试策略分两列，正文在抽屉内滚动。深色下的输入框和选择框以更深底色和可见边框区分可编辑范围。全局搜索支持触屏关闭。点击打开后将焦点归还按钮，快捷键打开后将焦点归还原控件。
+
+**登录、工作区与管理**　健康探测的文字与状态色一致，短窗口能滚到提交按钮。工作区文件标题和操作分开排布。概览的任务条按数量比例绘制，零值不着色。最近操作只在表格内横滚。
+
+### 修改代码文件与作用清单
+
+以下路径相对 `frontend/`。
+
+- `src/styles/{tokens,base,liquid-glass}.css`、`src/naive-theme.ts`、`src/{App.vue,main.ts}` 统一主题、组件与中文界面。
+- `src/layouts/MainLayout.vue`、`src/components/common/BrandMark.vue`、`src/utils/keyboard.ts` 和 `src/components/search/GlobalSearch.vue` 提供响应式导航、品牌标记、平台快捷键提示和搜索关闭操作。
+- `src/composables/useScrollTimeline.ts`、`package.json`、`package-lock.json` 改用浏览器原生滚动和可见性观察，移除 GSAP 依赖。
+- `src/views/{Login,Agent,UserWorkspaces,AdminOverview}.vue` 调整登录、会话、工作区文件选择和管理概览。
+- `src/components/agent/MarkdownView.vue`、`src/components/agent/loop/{AgentWorkspace,AgentComposer,TraceWorkspace}.vue`、`src/styles/components/agent-loop.css` 对齐智能体界面、图示主题与示例交互。
+- `src/views/{Cases,Datasets}.vue`、`src/components/common/GridCheckbox.vue`、`src/styles/components/{grid-directory,grid-toolbar,grid-footer}.css` 共用目录、工具栏、勾选与页脚样式。用例目录翻页取消未触发的延迟查询。
+- `src/components/cases/{CaseFolderTree,CaseGenerationWizard,CaseTableFooter}.vue`、`src/styles/views/{cases,case-folder-tree,case-generation-wizard}.css` 调整目录分页、自检信息、表格及向导对比度。原 `src/styles/views/case-table-footer.css` 并入共用页脚。
+- `src/components/datasets/{DatasetAiGenDrawer,DatasetListFooter,DatasetMetricsStrip,DatasetRow,DatasetTreeSidebar}.vue` 统一数据集勾选、目录、合成模式、筛选与分页布局。
+- `src/styles/components/generation-drawer.css` 为两种生成抽屉提供步骤条、选项、窄屏布局和底部操作样式。
+- `tests/e2e/{adminConsole,casesAudit,casesToolbarLayout,layoutResponsiveFixes,loginFlow,reportIntegration}.spec.ts` 验证界面尺寸、颜色、滚动、输入保护与键盘操作。
