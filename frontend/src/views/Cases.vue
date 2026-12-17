@@ -716,7 +716,7 @@ import { ref, computed, reactive, onMounted, onUnmounted, watch, nextTick } from
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { useMessage, useDialog, type DropdownOption } from 'naive-ui'
 import { api } from '../api/http'
-import type { CaseSet, TestCase, TestCaseInput, TestCaseCheck, CaseAiJobDetail, CaseCompareResult, CaseCoverageResult, CaseGenerateInput, CaseGenerationScope, ColumnSchemaItem, Profile, TaskStatus } from '../api/types'
+import type { CaseSet, TestCase, TestCaseInput, TestCaseCheck, CaseAiJobDetail, CaseCompareResult, CaseCoverageResult, CaseGenerationScope, ColumnSchemaItem, Profile, TaskStatus } from '../api/types'
 import { highlightText, renderIcon } from '../utils/render'
 import CaseReviewDrawer from '../components/drawers/CaseReviewDrawer.vue'
 import CaseReviewFlowDrawer from '../components/drawers/CaseReviewFlowDrawer.vue'
@@ -733,25 +733,32 @@ import { readStorage } from '../utils/storage'
 import { isLoggingOut } from '../utils/logoutState'
 import { createRequestId } from '../utils/requestId'
 import { forgetAdoption, rememberAdoption } from '../utils/adoptionIntent'
-import { caseClassificationLabel, caseClassificationOptions, type CaseClassification } from '../utils/caseClassification'
+import { caseClassificationLabel, caseClassificationOptions } from '../utils/caseClassification'
 import { supplementSource, SUPPLEMENT_MAX_CASES, SUPPLEMENT_SOURCE_LIMIT } from '../utils/caseSupplement'
 import {
   CASE_STRATEGIES,
   editableCase,
   hasClarificationMarker,
-  normalizeCaseStrategy,
   type CaseStrategy,
   type ExtendedTestCase,
 } from '../utils/caseModel'
+import {
+  candidatePayload,
+  casePayload,
+  casesToCandidates,
+  confirmationDeadlinePassed,
+  filterCaseRows,
+  selectedCandidateFingerprint,
+  type AiCaseCandidate,
+  type CasePriority,
+  type GenerationInputSnapshot,
+} from '../utils/caseWorkbench'
 import { useTopbar } from '../composables/useTopbar'
 
 const { inAppShell, topbarTarget } = useTopbar('用例库')
 
 /** 扩展列沿用服务端完整定义，包含排序和必填属性。 */
 type CustomColumn = ColumnSchemaItem
-
-/** 业务分类沿用 priority 契约键，与六策略分开。 */
-type CasePriority = CaseClassification
 
 type CtxMenuType = 'file' | 'folder' | 'row'
 
@@ -928,13 +935,6 @@ const missingTaskDescription = computed(() => {
 const nowMs = ref(Date.now())
 const expiryTimer = window.setInterval(() => { nowMs.value = Date.now() }, 1000)
 
-/** 确认期限已过时，接口会拒绝保存、确认和废弃；页面不能继续表现成可编辑草稿。 */
-function confirmationDeadlinePassed(set: { status?: string; expires_at?: string | null } | undefined, now = Date.now()): boolean {
-  if (!set || set.status !== 'generated' || !set.expires_at) return false
-  const deadline = new Date(set.expires_at).getTime()
-  return Number.isFinite(deadline) && deadline <= now
-}
-
 const confirmationExpired = computed(() => confirmationDeadlinePassed(currentSet.value, nowMs.value))
 // 跨过确认期限的瞬间关闭仍打开的单元格编辑器，避免继续输入无法保存的内容。
 watch(confirmationExpired, (expired) => {
@@ -1010,29 +1010,7 @@ function onAiReviewed(setId: string, review: Awaited<ReturnType<typeof api.cases
 const page = ref(1)
 const pageSize = ref(20)
 
-const displayedCases = computed(() => {
-  let list = cases.value
-  if (filterStrategy.value) {
-    list = list.filter(c => c.strategy === filterStrategy.value)
-  }
-  const q = gridSearch.value.trim().toLowerCase()
-  if (q) {
-    list = list.filter(c =>
-      c.code.toLowerCase().includes(q) ||
-      c.name.toLowerCase().includes(q) ||
-      c.module.toLowerCase().includes(q) ||
-      c.submodule.toLowerCase().includes(q) ||
-      c.feature_point.toLowerCase().includes(q) ||
-      c.strategy.toLowerCase().includes(q) ||
-      c.priority.toLowerCase().includes(q) ||
-      c.preconditions.toLowerCase().includes(q) ||
-      (c.steps || []).some(step => step.toLowerCase().includes(q)) ||
-      c.expected_result.toLowerCase().includes(q) ||
-      (c.extras && Object.values(c.extras).some(v => String(v).toLowerCase().includes(q))),
-    )
-  }
-  return list
-})
+const displayedCases = computed(() => filterCaseRows(cases.value, gridSearch.value, filterStrategy.value))
 
 // 监听搜索或策略筛选变化，自动重置页码为 1
 watch([gridSearch, filterStrategy], () => {
@@ -1456,26 +1434,6 @@ function deleteCase(idx: number) {
     page.value = maxPage
   }
   message.info('已删除用例行，保存后生效')
-}
-
-/** 固定字段使用契约名称；扩展键与未展示的固定字段完整保留。 */
-function casePayload(c: ExtendedTestCase): TestCaseInput {
-  return {
-    ...c.source,
-    ...c.extras,
-    id: c.id.startsWith('temp-') ? undefined : c.id,
-    code: c.code,
-    name: c.name,
-    module: c.module,
-    submodule: c.submodule,
-    feature_point: c.feature_point,
-    strategy: c.strategy,
-    priority: c.priority,
-    precondition: c.preconditions,
-    steps: c.steps?.join('\n') || '',
-    expected: c.expected_result,
-    ...(c.target_dataset_id ? { target_dataset_id: c.target_dataset_id } : {}),
-  }
 }
 
 const uncertainAdoption = ref(false)
@@ -2166,25 +2124,6 @@ const PRD_PRESETS = [
   { name: '全额退款与售后逆向', desc: '未发货订单申请全额退款原路退回；已发货订单需商家收货质检无误后 1-3 工作日释放资金。' },
 ]
 
-/** 候选使用本轮实际提交的来源与策略，不从后续编辑表单倒推。 */
-type GenerationInputSnapshot = CaseGenerateInput & { source_doc_id?: string }
-
-/** 候选审核与用例表共用八个业务字段，原始扩展数据另外保留。 */
-interface AiCaseCandidate {
-  selected: boolean
-  code: string
-  name: string
-  module: string
-  submodule: string
-  feature_point: string
-  strategy: CaseStrategy
-  priority: CasePriority
-  preconditions: string
-  stepsText: string
-  expected_result: string
-  source?: TestCase
-}
-
 const aiGen = ref({
   show: false,
   step: 1 as 1 | 2,
@@ -2406,24 +2345,6 @@ async function uploadSourceFile(e: Event) {
     input.value = ''
   }
 }
-/** 将人工审核后的候选字段转为入库输入，保留后端未在页面展示的扩展字段。 */
-function candidatePayload(c: AiCaseCandidate): TestCaseInput {
-  return {
-    ...c.source,
-    id: undefined,
-    code: c.code,
-    name: c.name.trim(),
-    module: c.module.trim(),
-    submodule: c.submodule.trim(),
-    feature_point: c.feature_point.trim(),
-    strategy: c.strategy,
-    priority: c.priority,
-    precondition: c.preconditions.trim(),
-    steps: c.stepsText.trim(),
-    expected: c.expected_result.trim(),
-  }
-}
-
 /** 协议档列表只取 agent 用途，对比必须落在能调用生成的档上。 */
 async function loadCompareProfiles() {
   try {
@@ -2432,31 +2353,6 @@ async function loadCompareProfiles() {
   } catch {
     compareProfiles.value = []
   }
-}
-
-function casesToCandidates(items: TestCase[]): AiCaseCandidate[] {
-  return items.map((item, index) => {
-    const raw = item as TestCase & {
-      preconditions?: string
-      expected_result?: string
-      reference?: string
-      question?: string
-    }
-    return {
-      selected: true,
-      code: item.code || `TC-${String(index + 1).padStart(3, '0')}`,
-      name: item.name || raw.question || '',
-      module: item.module || '通用',
-      submodule: item.submodule || '',
-      feature_point: item.feature_point || '',
-      strategy: normalizeCaseStrategy(item.strategy),
-      priority: (item.priority as CasePriority) || 'HX',
-      preconditions: raw.preconditions || item.precondition || '',
-      stepsText: Array.isArray(item.steps) ? (item.steps as unknown as string[]).join('\n') : typeof item.steps === 'string' ? item.steps : '',
-      expected_result: raw.expected_result || item.expected || raw.reference || '',
-      source: item,
-    }
-  })
 }
 
 function sourcePayload(): GenerationInputSnapshot {
@@ -2719,9 +2615,7 @@ async function runCoverageCheck() {
   const seq = ++coverageSeq
   const input = state.candidateInput || sourcePayload()
   // 覆盖结果必须对应当前勾选批次；检查期间候选被替换/改选时丢弃旧响应。
-  const fingerprint = selected
-    .map(candidate => [candidate.name.trim(), candidate.strategy, candidate.module, candidate.feature_point].join('|'))
-    .join('\n')
+  const fingerprint = selectedCandidateFingerprint(state.candidates)
   try {
     const result = await api.cases.checkCoverage({
       source_text: input.source_text,
@@ -2733,17 +2627,10 @@ async function runCoverageCheck() {
         feature_point: candidate.feature_point,
       })),
     })
-    const current = state.candidates
-      .filter(candidate => candidate.selected && candidate.name.trim())
-      .map(candidate => [candidate.name.trim(), candidate.strategy, candidate.module, candidate.feature_point].join('|'))
-      .join('\n')
-    if (fingerprint !== current) return
+    if (fingerprint !== selectedCandidateFingerprint(state.candidates)) return
     state.coverage = result
   } catch (err: unknown) {
-    if (seq !== coverageSeq || fingerprint !== state.candidates
-      .filter(candidate => candidate.selected && candidate.name.trim())
-      .map(candidate => [candidate.name.trim(), candidate.strategy, candidate.module, candidate.feature_point].join('|'))
-      .join('\n')) return
+    if (seq !== coverageSeq || fingerprint !== selectedCandidateFingerprint(state.candidates)) return
     message.error(getErrorMessage(err, '需求覆盖检查失败'))
   } finally {
     if (seq === coverageSeq) state.coverageLoading = false
