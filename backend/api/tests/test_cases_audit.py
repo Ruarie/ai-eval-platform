@@ -60,9 +60,14 @@ from app.schemas import (
     CaseCoverageIn,
     CaseMapIn,
     CaseRequirementLinkIn,
+    CaseReviewCommentIn,
+    CaseReviewDecisionIn,
+    CaseReviewRequestIn,
+    CaseReviewWithdrawIn,
     CaseSetFromCandidatesIn,
     CaseSetUpdate,
     CasesPayload,
+    CaseVersionCreateIn,
     DatasetUpdate,
 )
 
@@ -1570,3 +1575,97 @@ def test_directory_pages_and_search_include_501st_set(cases_db):
     found = routes.list_case_sets(db, _actor(), page=1, page_size=50, q="历史集合000")
     assert [row.id for row in found["items"]] == ["old-000"]
     assert routes.get_case_set("old-000", db, _actor()).id == "old-000"
+
+
+@pytest.mark.parametrize("action", ["request", "approve", "changes", "withdraw", "comment", "version"])
+def test_expired_draft_rejects_review_writes_before_cleanup(cases_db, monkeypatch, action):
+    """确认截止时刻即拒绝人工写入，尚未扫描的请求保持原状，历史仍可查看。"""
+    db = cases_db
+    _add_case(db)
+    draft = db.get(CaseSet, "set")
+    deadline = utcnow() + timedelta(minutes=1)
+    draft.expires_at = deadline
+    draft.generated_count = 1
+    db.commit()
+    owner = db.get(User, "owner")
+    reviewer = db.get(User, "other")
+    body = CaseReviewRequestIn(expected_revision=0, assignee_id=reviewer.id)
+    if action in ("approve", "changes", "withdraw"):
+        result = case_reviews.create_review_request("set", body, _request(), db, owner)
+        request_id = result.active_request.id
+    before = db.query(Notification).count()
+    audits = db.query(AuditLog).count()
+    monkeypatch.setattr(case_reviews, "utcnow", lambda: deadline)
+    with pytest.raises(AppError) as raised:
+        if action == "request":
+            case_reviews.create_review_request("set", body, _request(), db, owner)
+        elif action in ("approve", "changes"):
+            decision = CaseReviewDecisionIn(
+                decision="approved" if action == "approve" else "changes_requested",
+                note="意见", expected_revision=0,
+            )
+            case_reviews.decide_review_request("set", request_id, decision, _request(), db, reviewer)
+        elif action == "withdraw":
+            cancel = CaseReviewWithdrawIn(reason="结束", expected_revision=0)
+            case_reviews.withdraw_review_request("set", request_id, cancel, _request(), db, owner)
+        elif action == "comment":
+            case_reviews.add_review_comment("set", CaseReviewCommentIn(body="评论"), _request(), db, reviewer)
+        else:
+            case_reviews.create_case_version("set", CaseVersionCreateIn(), _request(), db, owner)
+    assert raised.value.code == ErrorCode.VALIDATION
+    assert "超时" in raised.value.message
+    assert not db.dirty and not db.new
+    db.rollback()
+    assert db.query(Notification).count() == before
+    assert db.query(AuditLog).count() == audits
+    assert not db.query(CaseSetVersion).count() and not db.query(CaseReviewComment).count()
+    workspace = case_reviews.get_review_workspace("set", db, owner)
+    if action in ("approve", "changes", "withdraw"):
+        assert workspace.active_request.id == request_id
+        assert db.get(CaseReviewRequest, request_id).status == "pending"
+    else:
+        assert workspace.active_request is None
+
+
+def test_confirmed_set_keeps_historical_comments_after_old_deadline(cases_db):
+    """确认后的评论沿用现有规则，草稿期限不影响已入库版本。"""
+    draft = cases_db.get(CaseSet, "set")
+    draft.status = "confirmed"
+    draft.expires_at = utcnow() - timedelta(minutes=1)
+    cases_db.commit()
+    case_reviews.add_review_comment(
+        "set", CaseReviewCommentIn(body="历史反馈"), _request(), cases_db, _actor(),
+    )
+    assert cases_db.query(CaseReviewComment).count() == 1
+
+
+def test_version_lists_skip_snapshots_but_detail_still_loads_them(cases_db):
+    """工作台与版本目录均只读摘要，各自保留 50/100 条上限，详情仍可返回原快照。"""
+    db = cases_db
+    for version in range(1, 103):
+        db.add(CaseSetVersion(
+            case_set_id="set", version=version, created_by="owner", case_count=1,
+            reason="手动存版", snapshot={"cases": [{"name": f"用例{version}"}]},
+        ))
+    db.commit()
+    db.expunge_all()
+    queries = []
+
+    def capture(_conn, _cursor, sql, *_args):
+        """同时捕获主查询与可能触发的二次懒加载。"""
+        if "case_set_versions" in sql.lower():
+            queries.append(sql.lower())
+
+    engine = db.get_bind()
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        versions = case_reviews.list_case_versions("set", db, _actor())
+        workspace = case_reviews.get_review_workspace("set", db, _actor())
+        assert [item.version for item in versions] == list(range(102, 2, -1))
+        assert workspace.versions == versions[:50]
+        assert versions[0].reason == "手动存版" and versions[0].case_count == 1
+        assert len(queries) == 2 and all("snapshot" not in sql for sql in queries)
+        detail = case_reviews.get_case_version("set", 102, db, _actor())
+        assert "snapshot" in queries[-1] and detail.snapshot == {"cases": [{"name": "用例102"}]}
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)

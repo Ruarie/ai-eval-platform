@@ -168,6 +168,11 @@ def _usage_available(result: Any) -> bool:
                for pair in (("prompt_tokens", "completion_tokens"), ("input_tokens", "output_tokens")))
 
 
+def measured_usage(result: Any) -> dict[str, int] | None:
+    """单次请求的实测用量。整批是否完整由批次汇总单独判断，不能抹掉已知调用。"""
+    return _usage_of(result) if _usage_available(result) else None
+
+
 def _run_one_batch(
     batch: dict,
     weights: dict[str, int],
@@ -175,7 +180,7 @@ def _run_one_batch(
     deadline_at: float,
     batch_timeout_s: float,
 ) -> BatchResult:
-    """在线程里执行一批：调模型、截断时抬预算重试一次、解析。不访问数据库。"""
+    """在线程里执行一批，调用器可按次核算，生成器本身不持有数据库会话。"""
     outcome = BatchResult(title=batch["title"], target=batch["target"])
     system, user_prompt = build_prompts(
         batch["text"], batch["target"], weights=weights,

@@ -29,6 +29,7 @@ from pathlib import Path
 from shared.case_preview import (
     BATCH_PARALLELISM,
     BATCH_TIMEOUT_S,
+    PreviewError,
     describe_failure,
     generation_batch_summary,
     partial_notice,
@@ -70,7 +71,7 @@ from .models import (
 )
 from .profile_env import profile_connection, read_profile_env
 from .protocol import call_protocol
-from .task_budget import budget_exceeded, format_usd, record_model_usage
+from .task_budget import TaskBudget, format_usd
 from .task_state import claim_running_task_for_terminal_write, is_cancelled, is_lease_lost
 
 logger = logging.getLogger("worker.testcase")
@@ -82,16 +83,17 @@ TOTAL_GENERATION_BUDGET_S = 300.0
 CONFIRM_WINDOW_H = 72  # 确认窗口：72h 未确认由扫描器取消
 
 
-def _fail(db: Session, task: Task, code: str, message: str, *, notify: bool = True) -> None:
+def _fail(
+    db: Session, task_id: str, worker_id: str | None, code: str, message: str, *, notify: bool = True,
+) -> None:
     """任务失败收尾：落终态、写错误时间线并推送 WS error 事件。
 
     ``notify=False`` 用于发起账号行已不存在等场景，避免写入通知时触发用户外键失败，
     从而回滚任务终态。
     """
-    task_id = task.id
     task = claim_running_task_for_terminal_write(db, task_id)
-    if not task:
-        logger.info("testcase task %s skipped failure because it is no longer running", task_id)
+    if not task or task.claimed_by_worker_id != worker_id or is_lease_lost(task_id):
+        logger.info("testcase task %s skipped failure because execution is no longer owned", task_id)
         return
     task.status = "failed"
     task.finished_at = utcnow()
@@ -196,41 +198,43 @@ def run_testcase(task_id: str) -> None:
     """testcase 任务真实执行入口：生成用例集并转入 awaiting_case_confirm。"""
     db = SessionLocal()
     task: Task | None = None
+    worker_id: str | None = None
     try:
         task = db.query(Task).filter(Task.id == task_id).first()
         if not task:
             logger.error("testcase task %s not found, skip execution", task_id)
             return
+        worker_id = task.claimed_by_worker_id
         user = db.get(User, task.created_by)
         if user is None or user.disabled:
             # 消费前复查发起账号：管理员停用成员后，已排队任务不得继续调用模型。
             # 用户行缺失时不能写失败通知，避免用户外键失败回滚任务终态。
             _fail(
-                db, task, "NOT_FOUND", "任务发起账号不可用，任务未执行",
+                db, task_id, worker_id, "NOT_FOUND", "任务发起账号不可用，任务未执行",
                 notify=user is not None,
             )
             return
         config = task.config or {}
         case_source = config.get("case_source") or {}
         if not case_source:
-            _fail(db, task, "VALIDATION", "任务快照缺少 case_source，无法生成用例")
+            _fail(db, task_id, worker_id, "VALIDATION", "任务快照缺少 case_source，无法生成用例")
             return
 
         # ─── 读取来源文档 ───
         try:
             source_text = _read_source(db, case_source, task.created_by)
         except FileNotFoundError as exc:
-            _fail(db, task, "VALIDATION", str(exc))
+            _fail(db, task_id, worker_id, "VALIDATION", str(exc))
             return
         except ValueError as exc:
-            _fail(db, task, "VALIDATION", str(exc))
+            _fail(db, task_id, worker_id, "VALIDATION", str(exc))
             return
         except Exception as exc:
-            _fail(db, task, "VALIDATION", "来源文档内容不可读，请改用文本输入")
+            _fail(db, task_id, worker_id, "VALIDATION", "来源文档内容不可读，请改用文本输入")
             logger.exception("testcase task %s source read error: %s", task_id, exc)
             return
         if not source_text.strip():
-            _fail(db, task, "VALIDATION", "来源文档内容为空，无法生成用例")
+            _fail(db, task_id, worker_id, "VALIDATION", "来源文档内容为空，无法生成用例")
             return
         source_text, source_truncated = clip_source(source_text)
         if source_truncated:
@@ -250,7 +254,7 @@ def run_testcase(task_id: str) -> None:
                 raise ValueError("max_count 须为 1–80 的整数")
             weights = validate_strategy_weights(config.get("strategy_weights"))
         except ValueError as exc:
-            _fail(db, task, "VALIDATION", f"用例生成参数无效：{exc}")
+            _fail(db, task_id, worker_id, "VALIDATION", f"用例生成参数无效：{exc}")
             return
 
         # ─── 解析 Agent 协议档并调用 LLM 生成（六策略配比） ───
@@ -267,14 +271,14 @@ def run_testcase(task_id: str) -> None:
         profile_id = requested_id or (row.value if row else None)
         profile, _profile_switched = _pick_generation_profile(db, profile_id, task.created_by)
         if not profile:
-            _fail(db, task, "VALIDATION", "未配置 Agent 协议档或未填写 API Key，无法生成用例")
+            _fail(db, task_id, worker_id, "VALIDATION", "未配置 Agent 协议档或未填写 API Key，无法生成用例")
             return
         # 任务使用个人模型时保持其独立凭据边界，不能借用平台全局 Key。
         base_url, model, api_key = profile_connection(
             profile, allow_global_alias=getattr(profile, "visibility", None) != "personal",
         )
         if not api_key:
-            _fail(db, task, "VALIDATION", "未配置 Agent 协议档或未填写 API Key，无法生成用例")
+            _fail(db, task_id, worker_id, "VALIDATION", "未配置 Agent 协议档或未填写 API Key，无法生成用例")
             return
         # 任务快照 profile_ids 不受协议档删除引用保护：后续 commit 与终止写入的
         # expire_all 会使 ORM 实例过期，归因与调用参数必须在首次提交前固化为普通值，
@@ -305,12 +309,16 @@ def run_testcase(task_id: str) -> None:
             "testcase task %s plan: batches=%d chars=%d targets=%s",
             task_id, len(plan), len(source_text), [item["target"] for item in plan][:12],
         )
-        # 批次在线程池里调用模型：ORM 属性已在上方固化为普通值，线程内不得触碰会话。
+        # 线程只接收普通值和会话工厂，不得触碰执行器主线程的 ORM 实例或会话。
         session_id = task.session_id
+        budget = TaskBudget(SessionLocal, task_id, generation_profile_id or "unknown", worker_id)
 
         def invoke(system_prompt: str, user_prompt: str, **kwargs):
-            """各批使用同一模型模板快照，线程内只访问普通值。"""
-            return call_protocol(
+            """每次调用先检查预算，返回后立即记账，包含生成器内部的截断重试。"""
+            if is_lease_lost(task_id):
+                raise PreviewError("CONCURRENCY", "任务租约失效")
+            budget.before_call()
+            response = call_protocol(
                 protocol=protocol_name,
                 base_url=base_url,
                 full_url=full_url,
@@ -323,17 +331,16 @@ def run_testcase(task_id: str) -> None:
                 reasoning_probe=reasoning_probe,
                 **kwargs,
             )
+            budget.record(response)
+            return response
 
         budget_s = TOTAL_GENERATION_BUDGET_S
         lease_lost = False
-        budget_hit = False
-        budget_limit = 0.0
-        ledger_profile_id = generation_profile_id or "unknown"
 
         def should_stop() -> bool:
             """批次间检查取消、租约和美元预算；只在主线程调用，可以安全使用会话。"""
             nonlocal lease_lost
-            if budget_hit:
+            if budget.stopped():
                 return True
             if is_lease_lost(task_id):
                 # 租约丢失说明任务已被其它节点接管：继续调用只会白烧 token，
@@ -343,18 +350,9 @@ def run_testcase(task_id: str) -> None:
             return is_cancelled(db, task_id)
 
         def on_batch(outcome, result) -> None:
-            nonlocal budget_hit, budget_limit
-            recorded = record_model_usage(
-                db, task_id, ledger_profile_id, result.usage, available=result.usage_available,
-            )
-            if recorded is not None:
-                cost, budget_limit = recorded
-                if budget_exceeded(cost, budget_limit):
-                    budget_hit = True
-                    logger.info(
-                        "testcase task %s budget exceeded cost=%s limit=%s",
-                        task_id, format_usd(cost), format_usd(budget_limit),
-                    )
+            """只发布进度，整批汇总不能再次入账。"""
+            if budget.stopped():
+                return
             if result.code:
                 logger.warning("testcase batch %s failed: %s", result.title, result.code)
                 return
@@ -375,24 +373,28 @@ def run_testcase(task_id: str) -> None:
                 task_id=task_id,
             )
 
-        outcome = run_generation_batches(
-            source_text, max_count, weights, invoke,
-            deadline_at=time.monotonic() + budget_s,
-            batch_timeout_s=BATCH_TIMEOUT_S,
-            parallelism=BATCH_PARALLELISM,
-            should_stop=should_stop,
-            on_batch=on_batch,
-            batches=plan,
-        )
-        if budget_hit:
+        try:
+            outcome = run_generation_batches(
+                source_text, max_count, weights, invoke,
+                deadline_at=time.monotonic() + budget_s,
+                batch_timeout_s=BATCH_TIMEOUT_S,
+                parallelism=BATCH_PARALLELISM,
+                should_stop=should_stop,
+                on_batch=on_batch,
+                batches=plan,
+            )
+        finally:
+            stopped = budget.close()
+        budget_limit = budget.exceeded_limit
+        if budget_limit is not None:
             # 已生成的候选还没落库。超限整单停止，不把半成品当成可审核草稿。
-            if not lease_lost and not is_cancelled(db, task_id):
+            if not is_lease_lost(task_id) and not is_cancelled(db, task_id):
                 _fail(
-                    db, task, "BUDGET_EXCEEDED",
+                    db, task_id, worker_id, "BUDGET_EXCEEDED",
                     f"累计估算费用已超过任务预算上限 {format_usd(budget_limit)} 美元，已停止生成",
                 )
             return
-        if outcome.stopped:
+        if outcome.stopped or stopped or is_lease_lost(task_id):
             logger.info(
                 "testcase task %s stopped (%s) after %d/%d batches (collected=%d)",
                 task_id, "lease lost" if lease_lost else "cancelled",
@@ -402,7 +404,7 @@ def run_testcase(task_id: str) -> None:
 
         if not outcome.cases:
             code, message = describe_failure(outcome, budget_s)
-            _fail(db, task, code, message)
+            _fail(db, task_id, worker_id, code, message)
             return
         notice = partial_notice(outcome)
         if notice:
@@ -430,7 +432,7 @@ def run_testcase(task_id: str) -> None:
             cases, max_count, weights=weights, source_text=source_text,
         )
         if not cases:
-            _fail(db, task, "UPSTREAM", "模型输出经配比校正后无有效用例")
+            _fail(db, task_id, worker_id, "UPSTREAM", "模型输出经配比校正后无有效用例")
             return
         if (dropped["dropped_duplicate"] or dropped["dropped_wording_duplicate"]
                 or dropped["dropped_unknown_strategy"] or dropped["dropped_over_quota"]
@@ -456,7 +458,7 @@ def run_testcase(task_id: str) -> None:
         # ─── 落库用例集 + 自检红字 + 任务转 awaiting_case_confirm ───
         # 模型调用期间可能收到取消；落库前重新锁定任务，不能覆盖 cancelled 终态。
         task = claim_running_task_for_terminal_write(db, task.id)
-        if not task:
+        if not task or task.claimed_by_worker_id != worker_id or is_lease_lost(task_id):
             logger.info("testcase task %s skipped persistence because it is no longer running", task_id)
             return
         expires_at = utcnow() + timedelta(hours=CONFIRM_WINDOW_H)
@@ -534,6 +536,6 @@ def run_testcase(task_id: str) -> None:
         db.rollback()
         logger.exception("testcase task %s execution error", task_id)
         if task is not None:
-            _fail(db, task, "INTERNAL", f"执行失败({type(exc).__name__})，详情见服务端日志")
+            _fail(db, task_id, worker_id, "INTERNAL", f"执行失败({type(exc).__name__})，详情见服务端日志")
     finally:
         db.close()

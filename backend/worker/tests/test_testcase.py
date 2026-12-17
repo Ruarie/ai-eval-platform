@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from io import BytesIO
+from threading import Event, Lock
 from types import SimpleNamespace
 from unittest.mock import Mock
 from zipfile import ZipFile
@@ -160,9 +161,14 @@ def test_generation_persists_only_while_task_still_owns_execution(
     ))
     monkeypatch.setattr(testcase, "read_profile_env", lambda _id: SimpleNamespace(full_url=False))
 
-    def complete_model(**_kwargs):
-        """在模型返回边界模拟另一事务的取消或租约回收，不发网络请求。"""
-        if interruption:
+    # 三个批次并发时只模拟一次外部操作。其余调用可能在续租失效时提前结束。
+    interrupt_lock, committed = Lock(), Event()
+
+    def interrupt_once():
+        """提交取消或完成一次超时回收，成功后再允许读取终态。"""
+        with interrupt_lock:
+            if committed.is_set():
+                return
             with worker_db_factory() as db:
                 task = db.get(Task, "task")
                 if interruption == "cancelled":
@@ -172,10 +178,19 @@ def test_generation_persists_only_while_task_still_owns_execution(
                 db.commit()
                 if interruption == "expired":
                     assert task_state.recover_expired_task_leases(db) == 1
+            committed.set()
+
+    def complete_model(**_kwargs):
+        """在模型返回边界模拟另一事务的取消或租约回收，不发网络请求。"""
+        if interruption:
+            interrupt_once()
         return SimpleNamespace(text='[{"id":"model-id","name":"登录成功","strategy":"正向","priority":"HX","steps":"1.填写账号；2.提交登录","expected":"进入工作台"}]')
 
     monkeypatch.setattr(testcase, "call_protocol", complete_model)
     testcase.run_testcase("task")
+    if interruption:
+        # 主循环发现已过期即可返回，外部事务可能还在提交 failed 状态。
+        assert committed.wait(timeout=10)
     with worker_db_factory() as db:
         task = db.get(Task, "task")
         if interruption:

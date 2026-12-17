@@ -190,3 +190,56 @@ def test_review_retains_actual_usage_for_each_model_attempt(worker_db_factory, m
         }
         assert diagnostics["attempts"][1]["usage"] is None
         assert diagnostics["total_usage"] is None
+
+
+@pytest.mark.parametrize("stage", ["expired", "boundary", "during", "retry", "updated", "valid", "unlimited"])
+def test_review_checks_confirmation_clock_independently_of_job_lease(
+    worker_db_factory, monkeypatch, stage,
+):
+    """用可控时钟覆盖入队后到期、首调跨过期限、截断重试及写回前期限变化。"""
+    prepare(worker_db_factory)
+    now = utcnow()
+    deadline = now + timedelta(seconds=30)
+    with worker_db_factory.begin() as db:
+        draft = db.get(CaseSet, "set")
+        original_checks = draft.checks
+        draft.expires_at = {
+            "expired": now - timedelta(seconds=1), "boundary": now, "unlimited": None,
+        }.get(stage, deadline)
+    monkeypatch.setattr(case_ai, "utcnow", lambda: now)
+    calls = []
+
+    def model(*_args, **_kwargs):
+        """只推进草稿时钟，模拟调用期间过期，保留已产生的真实格式用量。"""
+        nonlocal now
+        calls.append(1)
+        if stage in ("during", "retry"):
+            now = deadline
+        elif stage == "updated":
+            with worker_db_factory.begin() as writer:
+                writer.get(CaseSet, "set").expires_at = now - timedelta(seconds=1)
+        return SimpleNamespace(
+            text=json.dumps({"score": 87, "verdict": "pass", "summary": "测试", "issues": []}),
+            finish_reason="length" if stage == "retry" else "stop",
+            raw={"usage": {"prompt_tokens": 9, "completion_tokens": 2}},
+        )
+
+    monkeypatch.setattr(case_ai, "_caller", lambda _profile: model)
+    case_ai.run_case_ai_job("job")
+    assert len(calls) == (0 if stage in ("expired", "boundary") else 1)
+    with worker_db_factory() as db:
+        job = db.get(CaseAiJob, "job")
+        if stage in ("valid", "unlimited"):
+            assert job.status == "succeeded"
+            assert db.query(CaseReviewRun).count() == 1
+            return
+        assert job.status == "failed" and job.error_code == "TIMEOUT"
+        assert "确认" in job.error_message
+        assert db.query(CaseReviewRun).count() == 0
+        assert db.get(CaseSet, "set").checks == original_checks
+        diagnostics = job.result["diagnostics"]
+        assert len(diagnostics["attempts"]) == len(calls)
+        if calls:
+            assert diagnostics["total_usage"]["total_tokens"] == 11
+        else:
+            assert diagnostics["total_usage"] is None

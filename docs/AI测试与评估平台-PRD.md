@@ -6,11 +6,11 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V1.101 |
-| 本轮审查日期 | 2026-12-16（创始人审计修复批次：预览种子仅开发/测试、成员目录脱敏、确认期限响应式到期与登出放行、Worker 停用账号复查；治理待决策项如实标注为未解决） |
+| 文档版本 | V1.102 |
+| 本轮审查日期 | 2026-12-17 |
 | 文档状态 | V1.31 已实现三类准备专家与受控草稿；V1.30 的完整计划/报告连接仍待实现，后台恢复与专家通讯仍待 P2/P3 |
 | 撰写日期 | 2026-08-17 |
-| 本轮修订 | 2026-12-16（V1.101）：创始人审计修复批次——预览种子仅开发/测试环境播种；成员目录非管理员脱敏；确认期限页面响应式到期与登出放行离开守卫；Worker 停用账号不消费排队作业；拒绝自审等治理事项未解决并如实列入「已知风险与待决策」。2026-12-16（V1.100）：用例任务确认入库或废弃后仍打开对应用例集；确认期限已过与已废弃只读文案对齐，AI 评审过期按当前修订、显式整数用例条数与在途评审门禁判定。2026-12-15：全面审查修复安全、数据一致性、Worker 租约与前端可靠性缺陷；不改变测试用例生成产品边界、人工确认入库与质量门禁。 |
+| 本轮修订 | 智能体用例任务按次核算预算，草稿评审按时截止，历史版本按需读取，轨迹统计去重。 |
 | 最近修订 | 2026-12-07：用例生成在原结构自检上增加质量提示。同一分支仅措辞不同的条目会整理掉；标题与预期矛盾、原文没有的节点、必填缺项和「只约束某一类」的例外缺口以警告显示，不单独阻断入库。 |
 | 最近修订 | 2026-08-31：V1.17 增加危险 bash 的 LangGraph 人在回路：风险命令必须弹出确认卡，原发起成员确认后才进入 bwrap 沙箱；拒绝不执行。思考卡只呈现过程摘要，禁止显示会与工具真实结果冲突的原始推理。2026-08-30：V1.16 增加受控 Agent 技能文件与协议档专属补充提示词管理；技能正文遵循渐进式披露，核心安全提示词不可覆盖。2026-08-28：V1.15 统一基准目录治理、独立导入队列、staging 并发发布、成员同权双人复核与 M3 里程碑；冻结任务必须锁定数据集/黄金集版本。2026-08-28：V1.14 新增基准数据集目录、异步导入、staging 表格和发布门禁；下载/解析仅由 Worker 执行，未审核行不得评测。2026-08-24：补充 Agent 多附件交互：支持图片（PNG/JPG/JPEG/WEBP/GIF）、Markdown/TXT/HTML/JSON/YAML、PDF、Word（DOC/DOCX）、Excel（XLS/XLSX）、CSV/JSONL 与音频；输入区支持文件选择和拖拽上传，图片显示缩略图，PDF/文本支持预览，Office 文件显示类型卡片并可打开/下载。2026-08-23：补齐 Gemini OpenAI 兼容端点的思考摘要请求与增量归一化；增加 Agent 思考摘要开关与思考强度设置；将用户回显固定为 `user_message`，将完成信号固定为 `response.completed`，明确 `thought` 不承载助手正文；协议档增加可选 Embedding / Reranker 独立端点配置，三类 Key 均按 profile 写入受控环境文件 |
 | 适用版本 | 平台 V1.0 |
@@ -20,6 +20,7 @@
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
+| V1.102 | 2026-12-17 | 用例预算、确认期限、版本查询及轨迹统计，见文末。 |
 | V1.101 | 2026-12-16 | 创始人审计修复批次：预览种子仅开发/测试环境播种；成员目录非管理员查看他人记录时隐藏邮箱、最近登录时间与登录 IP（键保留）；确认期限到点即只读并关闭未完成编辑，过期未保存离开可明确放弃，退出登录放行未保存守卫；Worker 消费前复查发起账号，停用或删除后排队中的用例任务与页面生成/评审不调用模型并以 NOT_FOUND 结束（已开始的调用不中断）。拒绝自审、调度写权限与全员同权边界等治理问题未解决，见文末「已知风险与待决策」 |
 | V1.100 | 2026-12-16 | 用例任务确认入库或废弃后，智能体任务卡仍打开对应用例集；失败仍去生成记录，取代 V1.88 中 succeeded/cancelled 用例任务进入生成记录的旧口径。确认期限已过、扫描尚未改状态时，用例页不再允许编辑、确认或废弃，并标明确认已超时。已废弃集合的只读说明写「已废弃」，不写成已入库。质量警告仍不单独阻断入库；AI 评审是否过期按当前修订、显式整数 case_count 与在途评审门禁判定 |
 | V1.99 | 2026-12-15 | 全项目深度审查修复：模型端点与外部请求重定向/SSRF 防护、登录限流与权限边界、评审意见不可通过重排绕过、目录与 QA 并发一致性、Worker 租约/心跳与 SQLite 兼容；前端未保存离开保护、跨目标迟到响应隔离、上传重试复用与生产产物去演示数据。不改产品范围、人工确认入库和质量门禁 |
@@ -2100,3 +2101,11 @@ AI 评审仍由成员选择发起，只对可编辑草稿有效。相同修订�
 - 后端：`backend/api/app/{upload_guard,errors,main,seed,workspace_service,case_review_service,profile_access}.py`、`routers/{cases,datasets,kb,user_workspaces,case_reviews,profiles,users,auth,ws,ws_v2}.py`、`agent/{ws_connection,events,loop_service,ws_event_poller}.py`、`harness/execution/{dispatch,dispatch_web,grep_worker}.py`、`backend/shared/{casegen,case_review_terminal,safe_http,sandbox_kernel}.py`、`backend/worker/app/{testcase,case_ai,dataset_import}.py`。
 - 前端：`frontend/src/views/{Cases,Datasets,UserWorkspaces,AdminProfiles}.vue`、`layouts/MainLayout.vue`、`stores/auth.ts`、`utils/{logoutState,error,loginReturn}.ts`、`agent/loop/attachmentHydration.ts`、`components/agent/loop/{AgentWorkspace,InteractionDrawer}.vue`、`components/compare/ModelCaseCompareWorkbench.vue`、`components/modals/UploadDatasetModal.vue`、`components/admin/RuntimeGovernancePanel.vue`、`api/{http,types}.ts`；删除 `components/drawers/{BenchmarkLaunchDrawer,RagLaunchDrawer}.vue`、`schemas/confirmCard.ts`、`stores/mode.ts`。
 - 部署与测试：`docker-compose.yml`、`.github/workflows/{ci,deploy,agent-eval}.yml`、`deploy/{classify_changes.py,server-setup.sh,check-runner-isolation.sh}`、`deploy/tests/` 与 API/Worker/Runner/前端回归测试；接口细节见 API.md 本批修订，本批未改数据库迁移。
+
+## V1.102 用例任务执行与历史记录（2026-12-17）
+
+任务按调用累计上游已提供的实际用量，包含截断前和重试后的独立响应。已知累计超出上限时停止派发，不保存草稿。正在执行的请求可能继续产生用量，系统收到后补记，不再改变已结束的任务。金额仍是按管理设置的单价估算，用量中心仍只展示 token。页面 AI 作业与智能体用例任务各自保留原有范围。
+
+到达确认期限的草稿立即停止接受评审操作和存版。未清理的请求不能取得新结论，AI 迟到评分不能作为当前证据。已产生的有效历史、已入库评论和只读查看保留。成员权限、自审和代审规则本次未变更。
+
+版本历史和评审工作台打开列表时不读取所有历史正文。轨迹保留最近的事件窗口，同一模型请求的开始、失败或消息只计一次，重试另计。轨迹与用量中心使用一致的输入输出统计口径。

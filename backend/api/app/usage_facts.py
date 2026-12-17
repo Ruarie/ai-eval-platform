@@ -5,7 +5,26 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
+
+
+def token_counts(usage: object) -> tuple[int, int, int]:
+    """轨迹与用量中心使用同一口径。缺少有效合计时只加总已有分项，不估算消耗。"""
+    if not isinstance(usage, dict):
+        return 0, 0, 0
+
+    def count(value: object) -> int:
+        """布尔值、负数、无穷大和非数字不计入统计。"""
+        if type(value) is int:
+            return max(0, value)
+        if isinstance(value, float) and math.isfinite(value):
+            return max(0, int(value))
+        return 0
+
+    prompt = count(usage.get("prompt_tokens", usage.get("input_tokens")))
+    completion = count(usage.get("completion_tokens", usage.get("output_tokens")))
+    return prompt, completion, count(usage.get("total_tokens")) or prompt + completion
 
 
 def assistant_meter(data: dict[str, Any] | None) -> dict[str, Any]:
