@@ -163,12 +163,15 @@ test('管理员卡片和表格均不能编辑或删除内置模型', async ({ pa
   expect(state.writes).toHaveLength(0)
 })
 
-test('没有内置环境配置时旧平台模型仍可见', async ({ page }) => {
-  await setup(page, { profiles: [{ ...BUILTIN, id: 'legacy-platform', name: '旧平台模型', is_builtin: false }] })
+test('没有新的内置环境配置时说明保留的可用平台模型', async ({ page }) => {
+  await setup(page, { admin: true, profiles: [{ ...BUILTIN, id: 'legacy-platform', name: '旧平台模型', is_builtin: false }] })
   await page.goto('/my-models')
   await expect(page.getByText('旧平台模型', { exact: true })).toBeVisible()
-  await expect(page.getByText('平台内置模型尚未配置', { exact: false })).toBeVisible()
+  await expect(page.getByText('当前未配置新的服务器内置模型；已保留 1 个可用的平台公共模型', { exact: false })).toBeVisible()
   await expect(page.getByText('还没有个人模型', { exact: true })).toBeVisible()
+
+  await page.goto('/admin/profiles')
+  await expect(page.getByText('已保留 1 个可用的平台公共模型', { exact: false })).toBeVisible()
 })
 
 test('只有个人模型时列表照常展示，不依赖平台模型是否存在', async ({ page }) => {

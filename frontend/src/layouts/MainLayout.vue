@@ -1,29 +1,44 @@
 <template>
-  <div class="app" :class="{ folded: theme.collapsed }">
-    <!-- 侧边栏（S1 液态镜面玻璃侧轨 + I3 双色微填图标） -->
+  <div class="app" :class="{ folded }" @keydown.esc="closeMobileNavigation">
     <button
       v-if="mobileNavOpen"
       class="mobile-nav-backdrop"
       aria-label="关闭导航菜单"
+      tabindex="-1"
       @click="closeMobileNavigation"
     ></button>
-    <aside class="sidebar" :class="{ 'mobile-open': mobileNavOpen }">
-      <div class="brand" title="点击折叠/展开侧栏" @click="theme.toggleCollapsed()">
-        <div class="brand-mark">A</div>
+    <aside id="app-sidebar" ref="sidebar" class="sidebar" :class="{ 'mobile-open': mobileNavOpen }" :inert="isPhone && !mobileNavOpen">
+      <div class="brand">
+        <BrandMark />
         <div class="brand-text">
           <div class="brand-name">AI Eval</div>
-          <div class="brand-sub">TEST &amp; EVAL</div>
+          <div class="brand-sub">测试与评估平台</div>
         </div>
+        <button
+          ref="foldControl"
+          class="sidebar-fold"
+          :title="folded ? '展开导航' : '收起导航'"
+          :aria-label="folded ? '展开导航' : '收起导航'"
+          :aria-expanded="!folded"
+          @click="toggleNavigation"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="3" />
+            <path d="M9 4v16m6-11-3 3 3 3" />
+          </svg>
+        </button>
       </div>
 
       <nav class="nav" aria-label="主导航">
-        <!-- 分组导航：覆盖全部业务路由，统一使用低饱和青瓷激活态 -->
+        <!-- 分组导航保留权限过滤，折叠时仍提供可读名称。 -->
         <template v-for="group in visibleNavGroups" :key="group.title">
           <div class="nav-group">{{ group.title }}</div>
           <router-link
             v-for="item in group.items"
             :key="item.path"
             :to="item.path"
+            :aria-label="item.label"
+            :title="folded ? item.label : undefined"
             class="nav-item"
             :class="{ active: isRouteActive(item.path) }"
             @click="closeMobileNavigation"
@@ -36,20 +51,19 @@
         </template>
       </nav>
 
-      <!-- 侧边栏底部：折叠开关 + 液态用户卡 -->
       <div class="sidebar-foot">
-        <button class="sidebar-fold" title="折叠 / 展开导航栏（248px ⇄ 72px）" @click="theme.toggleCollapsed()">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m14 6-6 6 6 6" />
-          </svg>
-          <span class="fold-label">收起导航</span>
-        </button>
         <div class="user-card">
           <div class="avatar">{{ userInitial }}</div>
           <div class="user-meta">
             <div class="user-name">{{ auth.user?.username || '' }}</div>
             <div class="user-role">{{ roleLabel }}</div>
           </div>
+          <button v-if="isPhone" class="logout-btn" title="修改密码" aria-label="修改密码" @click="closeMobileNavigation(); showChangePwd = true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <rect x="4" y="11" width="16" height="10" rx="2" />
+              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+          </button>
           <button class="logout-btn" title="退出登录" aria-label="退出登录" @click="handleLogout">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
@@ -61,11 +75,10 @@
       </div>
     </aside>
 
-    <!-- S1 无缝主视口 + H2 56px 功能型液态玻璃顶栏 -->
-    <main class="main">
+    <main class="main" :inert="mobileNavOpen">
       <header ref="topbarRef" class="topbar">
         <div class="topbar-left">
-          <button class="mobile-nav-toggle" title="打开导航菜单" aria-label="打开导航菜单" @click="toggleMobileNavigation">
+          <button ref="phoneControl" class="mobile-nav-toggle" aria-controls="app-sidebar" :aria-expanded="mobileNavOpen" title="打开导航菜单" aria-label="打开导航菜单" @click="toggleNavigation">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
               <line x1="4" y1="6" x2="20" y2="6" />
               <line x1="4" y1="12" x2="20" y2="12" />
@@ -80,15 +93,13 @@
 
         <!-- 右侧全局工具组 -->
         <div class="topbar-actions">
-          <NotificationBell />
-
-          <button class="topbar-search-btn" title="全局搜索 (Ctrl/Cmd+K)" aria-label="全局搜索" @click="searchRef?.open()">
+          <button class="topbar-search-btn" :title="'全局搜索 (' + searchShortcut + ')'" aria-label="全局搜索" @click="searchRef?.open($event.currentTarget)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
               <circle cx="11" cy="11" r="7"></circle>
               <path d="m20 20-3.5-3.5"></path>
             </svg>
             <span class="topbar-search-text">搜索</span>
-            <kbd class="topbar-search-kbd">⌘K</kbd>
+            <kbd class="topbar-search-kbd">{{ searchShortcut }}</kbd>
           </button>
 
           <span
@@ -99,6 +110,7 @@
             {{ api.isMock() ? '示例 Mock' : '实时 API' }}
           </span>
 
+          <NotificationBell />
           <button
             class="topbar-icon-btn"
             :title="theme.mode === 'light' ? '切换深色模式' : '切换浅色模式'"
@@ -121,7 +133,7 @@
             </svg>
           </button>
 
-          <button class="topbar-icon-btn" title="修改密码" aria-label="修改密码" @click="showChangePwd = true">
+          <button v-if="!isPhone" class="topbar-icon-btn" title="修改密码" aria-label="修改密码" @click="showChangePwd = true">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
               <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
@@ -129,7 +141,7 @@
           </button>
         </div>
 
-        <!-- M1 GSAP 滚动进度细线 -->
+        <!-- 长页面阅读进度 -->
         <div ref="progressRef" class="topbar-scroll-progress" aria-hidden="true"></div>
       </header>
 
@@ -167,12 +179,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, h, type VNode } from 'vue'
+import { modifierKey } from '../utils/keyboard'
+import { computed, ref, h, nextTick, onBeforeUnmount, onMounted, watch, type VNode } from 'vue'
 import { isNavigationFailure, useRoute, useRouter } from 'vue-router'
 import { useMessage, useDialog } from 'naive-ui'
 import { useAuthStore } from '../stores/auth'
 import { useThemeStore } from '../stores/theme'
 import { api } from '../api/http'
+import BrandMark from '../components/common/BrandMark.vue'
 import GlobalSearch from '../components/search/GlobalSearch.vue'
 import NotificationBell from '../components/notifications/NotificationBell.vue'
 import { getErrorMessage } from '../utils/error'
@@ -199,7 +213,36 @@ useShellScrollChrome(contentRef, topbarRef, progressRef, () => route.path)
 
 const showChangePwd = ref(false)
 const pwdLoading = ref(false)
+// 中屏临时展开，手机使用抽屉。只有桌面的显式选择才改变持久化偏好。
+const phone = window.matchMedia('(max-width: 768px)')
+const compact = window.matchMedia('(max-width: 1200px)')
+const isPhone = ref(phone.matches)
+const isCompact = ref(compact.matches)
 const mobileNavOpen = ref(false)
+const folded = computed(() => isCompact.value ? !isPhone.value && !mobileNavOpen.value : theme.collapsed)
+const sidebar = ref<HTMLElement>()
+const foldControl = ref<HTMLButtonElement>()
+const phoneControl = ref<HTMLButtonElement>()
+const searchShortcut = modifierKey + ' K'
+
+function syncNavigation() {
+  isPhone.value = phone.matches
+  isCompact.value = compact.matches
+  mobileNavOpen.value = false
+}
+phone.addEventListener('change', syncNavigation)
+compact.addEventListener('change', syncNavigation)
+onBeforeUnmount(() => {
+  phone.removeEventListener('change', syncNavigation)
+  compact.removeEventListener('change', syncNavigation)
+})
+
+function revealActiveLink() {
+  sidebar.value?.querySelector('.nav-item.active')?.scrollIntoView({ block: 'nearest' })
+}
+onMounted(revealActiveLink)
+watch(() => route.path, revealActiveLink, { flush: 'post' })
+
 const pwdForm = ref({
   oldPassword: '',
   newPassword: '',
@@ -215,9 +258,9 @@ function duotoneIcon(fillNodes: VNode[], strokeNodes: VNode[]) {
         viewBox: '0 0 24 24',
         fill: 'none',
         stroke: 'currentColor',
-        strokeWidth: 1.65,
-        strokeLinecap: 'round',
-        strokeLinejoin: 'round',
+        'stroke-width': 1.75,
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
       },
       [
         h('g', { class: 'ico-duotone', fill: 'currentColor', stroke: 'none' }, fillNodes),
@@ -467,11 +510,23 @@ const userInitial = computed(() => (auth.user?.username || 'A').charAt(0).toUppe
 
 const roleLabel = computed(() => formatRoleLabel(auth.user?.role))
 
-function toggleMobileNavigation() {
-  mobileNavOpen.value = !mobileNavOpen.value
+function toggleNavigation() {
+  if (!isCompact.value) {
+    theme.toggleCollapsed()
+    return
+  }
+  if (mobileNavOpen.value) return closeMobileNavigation()
+  mobileNavOpen.value = true
+  void nextTick(() => {
+    foldControl.value?.focus({ preventScroll: true })
+    revealActiveLink()
+  })
 }
+
 function closeMobileNavigation() {
+  if (!mobileNavOpen.value) return
   mobileNavOpen.value = false
+  void nextTick(() => (isPhone.value ? phoneControl : foldControl).value?.focus({ preventScroll: true }))
 }
 
 function handleLogout() {
@@ -525,11 +580,12 @@ async function submitChangePassword() {
 </script>
 
 <style scoped>
-/* ── S1 一体化无缝液态玻璃壳（100dvh · 统一 1200/768 断点） ── */
+/* 固定主导航，内容区与各工作台独立滚动。 */
 .app {
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   height: 100dvh;
+  background: var(--sidebar-bg);
   transition: grid-template-columns var(--ease-shell);
 }
 .app.folded {
@@ -543,85 +599,51 @@ async function submitChangePassword() {
 .sidebar {
   display: flex;
   flex-direction: column;
-  padding: 16px 12px;
-  background: var(--sidebar-bg);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
-  border-right: 1px solid var(--border-subtle);
+  min-height: 0;
+  padding: 0 10px 10px;
   overflow: hidden;
   white-space: nowrap;
 }
-
 .brand {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 11px;
-  padding: 2px 8px 16px;
-  cursor: pointer;
-}
-.brand-mark {
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  background: var(--btn-primary-bg);
-  color: var(--btn-primary-fg);
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 18px;
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.brand:hover .brand-mark {
-  transform: scale(1.04);
+  gap: 10px;
+  padding: 16px 6px;
 }
 .brand-name {
+  color: var(--text-primary);
+  font-size: var(--font-size-xl);
   font-weight: 700;
-  font-size: var(--font-size-base);
-  letter-spacing: -0.015em;
-  line-height: 1.25;
+  line-height: 1.2;
+  letter-spacing: -.025em;
 }
 .brand-sub {
-  font-family: var(--font-mono);
+  color: var(--text-secondary);
   font-size: var(--font-size-xs);
-  letter-spacing: 0.12em;
-  color: var(--text-tertiary);
 }
-.app.folded .brand-text {
-  display: none;
-}
+.app.folded .brand { flex-direction: column; gap: 8px; padding-bottom: 4px; }
+.app.folded .brand-text { display: none; }
 
 .nav {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 0 3px 10px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 .nav-group {
   flex-shrink: 0;
-  margin: 14px 10px 6px;
-  font-family: var(--font-mono);
+  margin: 14px 12px 4px;
   font-size: var(--font-size-sm);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--text-tertiary);
 }
-.nav-group:first-child {
-  margin-top: 4px;
-}
-.app.folded .nav-group {
-  text-align: center;
-  margin-inline: 0;
-  font-size: 0;
-}
-.app.folded .nav-group::after {
-  content: '·';
-  font-size: 14px;
-}
+.nav-group:first-child { margin-top: 0; }
+.app.folded .nav-group { margin: 8px; font-size: 0; border-bottom: 1px solid var(--border-default); }
 
 .nav-item {
   position: relative;
@@ -631,7 +653,7 @@ async function submitChangePassword() {
   height: 44px;
   flex-shrink: 0;
   padding: 0 12px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   color: var(--text-secondary);
   font-size: var(--font-size-base);
   font-weight: 500;
@@ -653,15 +675,31 @@ async function submitChangePassword() {
   place-items: center;
 }
 .nav-item .nav-ico svg {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
 }
 .nav-item .nav-ico :deep(.ico-duotone) {
-  fill-opacity: 0;
+  fill-opacity: .08;
   transition: fill-opacity 0.18s ease;
 }
+/* 图标按业务分色，当前路由统一以实线、字重和底色标明。 */
+.nav-item[href="/agent"], .nav-item[href="/cases"], .nav-item[href="/case-assets"] { --icon-color: var(--c-cases); }
+.nav-item[href="/model-compare"], .nav-item[href="/reports"], .nav-item[href="/my-models"] { --icon-color: var(--c-reports); }
+.nav-item[href="/case-quality"], .nav-item[href="/datasets"], .nav-item[href="/workspaces"] { --icon-color: var(--c-datasets); }
+.nav-item[href="/usage"], .nav-item[href="/memories"] { --icon-color: var(--c-profiles); }
+.nav-item[href="/dispatch"], .nav-item[href="/kb"] { --icon-color: var(--c-kb); }
+.nav-item:not(.active) .nav-ico { color: var(--icon-color, var(--text-secondary)); }
+.nav-item.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  height: 21px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--btn-primary-bg);
+}
 .nav-item.active {
-  background: var(--primary-weak);
+  background: var(--nav-active);
   color: var(--accent-ai);
   font-weight: 600;
   box-shadow: inset 0 1px 0 var(--glass-rim-a);
@@ -679,47 +717,24 @@ async function submitChangePassword() {
 
 .sidebar-foot {
   flex-shrink: 0;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-default);
 }
 .sidebar-fold {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 7px 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  background: var(--glass-bg);
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
   color: var(--text-secondary);
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
-.sidebar-fold:hover {
-  border-color: var(--border-strong);
-  color: var(--text-primary);
-  background: var(--bg-elevated);
-}
-.sidebar-fold svg {
-  width: 15px;
-  height: 15px;
-  flex: 0 0 15px;
-  transition: transform var(--ease-shell);
-}
-.app.folded .sidebar-fold {
-  justify-content: center;
-  padding: 7px 0;
-}
-.app.folded .sidebar-fold .fold-label {
-  display: none;
-}
-.app.folded .sidebar-fold svg {
-  transform: rotate(180deg);
-}
+.sidebar-fold:hover { color: var(--accent-ai); background: var(--fill-hover); }
+.folded .sidebar-fold { margin: 0; }
+.folded .sidebar-fold svg { transform: scaleX(-1); }
 
 .user-card {
   display: flex;
@@ -745,8 +760,8 @@ async function submitChangePassword() {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--btn-primary-bg);
-  color: var(--btn-primary-fg);
+  background: var(--nav-active);
+  color: var(--accent-ai);
   font-size: var(--font-size-sm);
   font-weight: 600;
 }
@@ -782,17 +797,21 @@ async function submitChangePassword() {
   color: var(--accent-error);
   background: var(--t-error);
 }
-.app.folded .logout-btn {
-  display: none;
-}
+.app.folded .avatar { display: none; }
+.app.folded .logout-btn { width: 40px; height: 40px; }
 
-/* ── S1 无缝主视口 + H2 56px 液态玻璃功能顶栏 ── */
+/* 工作台内部保留完整高度，外框只在大屏留出窄边。 */
 .main {
   display: flex;
   flex-direction: column;
   overflow: hidden;
   min-width: 0;
-  background: transparent;
+  min-height: 0;
+  margin: 10px 10px 10px 0;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
 }
 .topbar {
   position: relative;
@@ -801,10 +820,8 @@ async function submitChangePassword() {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 0 24px;
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  padding: 0 20px;
+  background: var(--bg-main);
   border-bottom: 1px solid var(--border-subtle);
   z-index: 12;
   transition: background-color 0.2s ease, box-shadow 0.2s ease;
@@ -839,7 +856,7 @@ async function submitChangePassword() {
 .topbar-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   flex-shrink: 0;
 }
 .topbar-page-actions:empty + .topbar-actions {
@@ -859,15 +876,19 @@ async function submitChangePassword() {
   pointer-events: none;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .topbar-scroll-progress { display: none; }
+}
+
 .topbar-search-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 34px;
-  padding: 0 12px;
-  border-radius: var(--radius-pill);
+  padding: 0 8px 0 10px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
-  background: var(--glass-bg);
+  background: var(--bg-canvas);
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
   cursor: pointer;
@@ -880,9 +901,10 @@ async function submitChangePassword() {
   background: var(--bg-elevated);
 }
 .topbar-search-kbd {
-  padding: 1px 6px;
+  padding: 1px 5px;
+  margin-left: 12px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
+  border-radius: 4px;
   background: var(--bg-surface);
   color: var(--text-tertiary);
   font: 600 var(--font-size-xs) / 1.4 var(--font-mono);
@@ -892,7 +914,8 @@ async function submitChangePassword() {
   display: inline-flex;
   align-items: center;
   height: 26px;
-  padding: 0 10px;
+  padding: 0 9px;
+  margin: 0 8px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle);
   font: 500 var(--font-size-xs) / 1 var(--font-mono);
@@ -928,165 +951,59 @@ async function submitChangePassword() {
   min-height: 100%;
 }
 
-/* ── 统一三档响应式断点：1200px 折叠 / 768px 移动端 ── */
-@media (max-width: 1200px) and (min-width: 769px) {
-  .app,
-  .app.folded {
-    grid-template-columns: var(--sidebar-w-fold) minmax(0, 1fr);
-  }
-  .app .brand-text,
-  .app .nav-item .nav-label,
-  .app .user-meta,
-  .app .logout-btn,
-  .app .sidebar-fold .fold-label {
-    display: none;
-  }
-  .app .nav-group {
-    text-align: center;
-    margin-inline: 0;
-    font-size: 0;
-  }
-  .app .nav-group::after {
-    content: '·';
-    font-size: 14px;
-  }
-  .app .nav-item {
-    justify-content: center;
-    padding: 0;
-  }
-  .app .sidebar-fold {
-    justify-content: center;
-    padding: 7px 0;
-  }
-  .app .sidebar-fold svg {
-    transform: rotate(180deg);
-  }
-  .app .user-card {
-    justify-content: center;
-    padding: 6px 0;
-    background: transparent;
-    border-color: transparent;
-    box-shadow: none;
-  }
-}
-
-@media (max-width: 768px) {
-  .app,
-  .app.folded {
-    display: block;
-    height: 100dvh;
-  }
-  .topbar {
-    height: 54px;
-    flex-basis: 54px;
-    padding: 0 12px;
-    gap: 8px;
-  }
-  .topbar-title {
-    font-size: var(--font-size-lg);
-  }
-  .topbar-page-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    flex-shrink: 0;
-  }
-  .topbar-page-actions :deep(.btn) {
-    min-height: 30px;
-    padding: 4px 10px;
-    font-size: var(--font-size-xs);
-  }
-  .topbar-actions {
-    margin-left: auto;
-    gap: 6px;
-  }
-  .topbar-search-btn {
-    width: 34px;
-    padding: 0;
-    justify-content: center;
-  }
-  .topbar-search-text,
-  .topbar-search-kbd,
-  .data-source-badge {
-    display: none;
-  }
-  .mobile-nav-toggle {
-    display: grid;
-    width: 34px;
-    height: 34px;
-    flex: 0 0 34px;
-    place-items: center;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-pill);
-    background: var(--glass-bg);
-    color: var(--text-secondary);
-  }
+/* 中屏展开为覆盖层，保留工作台宽度。手机收起后整栏离开焦点顺序。 */
+@media (max-width: 1200px) {
+  .app { grid-template-columns: var(--sidebar-w-fold) minmax(0, 1fr); }
+  .main { grid-column: 2; margin: 0; border-radius: 0; border: 0; box-shadow: none; }
   .mobile-nav-backdrop {
     display: block;
     position: fixed;
     inset: 0;
     z-index: 40;
     border: 0;
-    background: rgba(19, 18, 16, 0.42);
-    -webkit-backdrop-filter: blur(4px);
-    backdrop-filter: blur(4px);
+    background: var(--scrim);
   }
-  .sidebar {
+  .sidebar.mobile-open {
     position: fixed;
     inset: 0 auto 0 0;
     z-index: 41;
     width: min(276px, calc(100vw - 52px));
-    padding: 14px 12px;
-    transform: translateX(-105%);
-    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-    box-shadow: 16px 0 40px rgba(0, 0, 0, 0.22);
+    background: var(--sidebar-bg);
+    box-shadow: var(--shadow-lg);
   }
-  .sidebar.mobile-open {
-    transform: translateX(0);
-  }
-  .app .brand-text,
-  .app .nav-item .nav-label,
-  .app .user-meta,
-  .app.folded .brand-text,
-  .app.folded .nav-item .nav-label,
-  .app.folded .user-meta {
-    display: block !important;
-  }
-  .app .nav-group,
-  .app.folded .nav-group {
-    margin: 14px 10px 6px;
-    text-align: left;
-    font-size: var(--font-size-sm);
-  }
-  .app .nav-group::after,
-  .app.folded .nav-group::after {
-    content: none;
-  }
-  .app .nav-item,
-  .app.folded .nav-item {
-    justify-content: flex-start !important;
-    padding: 0 12px !important;
-  }
-  .app .user-card,
-  .app.folded .user-card {
-    justify-content: flex-start;
-    padding: 8px 10px;
-    background: var(--glass-bg);
-    border-color: var(--border-subtle);
-  }
-  .app .logout-btn,
-  .app.folded .logout-btn {
+  .sidebar.mobile-open .sidebar-fold,
+  .sidebar.mobile-open .logout-btn { width: 44px; height: 44px; }
+}
+
+@media (max-width: 768px) {
+  .app { display: block; }
+  .main { height: 100%; }
+  .sidebar:not(.mobile-open) { display: none; }
+  .topbar { padding: 0 8px; gap: 4px; }
+  .topbar-left { gap: 4px; }
+  .topbar-title { font-size: var(--font-size-lg); }
+  .topbar-page-actions { flex-shrink: 0; }
+  .topbar-page-actions :deep(.btn) { padding: 4px 7px; min-height: 38px; font-size: var(--font-size-sm); }
+  .topbar-actions { margin-left: auto; gap: 0; }
+  .topbar-search-btn, .mobile-nav-toggle {
     display: grid;
+    width: 38px;
+    height: 44px;
+    flex-shrink: 0;
+    padding: 0;
+    place-items: center;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--text-secondary);
   }
-  .main {
-    height: 100dvh;
-  }
+  .topbar-search-btn { box-shadow: none; }
+  .topbar-search-btn svg { width: 18px; height: 18px; }
+  .topbar-search-text, .topbar-search-kbd, .data-source-badge { display: none; }
   .content {
     padding: 14px 12px;
     padding-bottom: max(16px, env(safe-area-inset-bottom));
   }
-  .content.flush {
-    padding: 0;
-  }
+  .content.flush { padding: 0; }
 }
 </style>

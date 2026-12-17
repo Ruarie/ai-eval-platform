@@ -316,16 +316,14 @@ function pick(event: Event) { const el = event.target as HTMLInputElement; void 
 function drop(event: DragEvent) { void upload(Array.from(event.dataTransfer?.files || [])) }
 </script>
 <style scoped>
-/* P3 Linen Stone + G1 Liquid Specular Glass Composer */
+/* 输入区保持不透明，在长对话上方也能清楚识别。 */
 .loop-composer {
-  --composer-radius: 22px;
+  --composer-radius: 16px;
   position: relative;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-strong);
   border-radius: var(--composer-radius);
-  background: var(--glass-bg-strong);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  backdrop-filter: blur(20px) saturate(160%);
-  box-shadow: var(--shadow-glass);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-md);
   padding: 12px 14px 10px;
   transition: border-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out), background-color var(--t-fast) var(--ease-out);
 }
@@ -334,7 +332,7 @@ function drop(event: DragEvent) { void upload(Array.from(event.dataTransfer?.fil
   box-shadow: var(--shadow-md);
 }
 .loop-composer:focus-within {
-  border-color: var(--primary-border);
+  border-color: var(--accent-ai);
   box-shadow: var(--shadow-md), var(--focus-ring);
 }
 .loop-composer textarea {
@@ -379,7 +377,7 @@ function drop(event: DragEvent) { void upload(Array.from(event.dataTransfer?.fil
   flex: 0 0 auto;
   align-items: center;
   border: 1px solid transparent;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-secondary);
   padding: 5px 10px;
@@ -641,7 +639,7 @@ function drop(event: DragEvent) { void upload(Array.from(event.dataTransfer?.fil
   color: var(--accent-ai);
 }
 
-/* Agent 运行中克制的微青石光学边框呼吸（替代旧蓝紫霓虹） */
+/* 运行中的输入框使用主题强调色。 */
 .loop-composer.is-busy {
   border-color: var(--primary-border);
   box-shadow: var(--shadow-md), 0 0 0 2px var(--primary-weak);
@@ -683,9 +681,9 @@ function drop(event: DragEvent) { void upload(Array.from(event.dataTransfer?.fil
     from 0deg at 50% 50%,
     transparent 0deg,
     transparent 260deg,
-    rgba(72, 94, 86, 0.14) 295deg,
+    var(--primary-weak-hover) 295deg,
     var(--accent-ai) 338deg,
-    rgba(196, 185, 168, 0.72) 354deg,
+    var(--brand-light) 354deg,
     transparent 360deg
   );
   animation: composer-beam-spin 4.2s linear infinite;
@@ -709,6 +707,7 @@ function drop(event: DragEvent) { void upload(Array.from(event.dataTransfer?.fil
   .loop-composer textarea {
     font-size: var(--font-size-base);
   }
+  .loop-control { padding-inline: 6px; }
   .model-trigger {
     max-width: 44vw;
   }

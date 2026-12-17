@@ -7,11 +7,7 @@
   >
     <!-- 居中自定义多选框列 (支持直接点击与 Shift 连选) -->
     <td class="td-chk" :class="{ 'cell-cursor': focusedField === 'chk' }" @click.stop="emit('check-click', $event)">
-      <div class="clean-chk-box" :class="{ checked: row.checked }" :title="`勾选第 ${row.row_no} 行（支持 Shift 连选）`" role="checkbox" :aria-checked="row.checked">
-        <svg v-if="row.checked" class="chk-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="20 6 9 17 4 12" />
-        </svg>
-      </div>
+      <GridCheckbox :checked="row.checked" :label="`勾选第 ${row.row_no} 行（支持 Shift 连选）`" />
     </td>
 
     <!-- 行号 -->
@@ -157,6 +153,7 @@
 </template>
 
 <script setup lang="ts">
+import GridCheckbox from '../common/GridCheckbox.vue'
 /**
  * 单行渲染：只负责展示与交互上报，行数据与编辑态都由父视图持有。
  * 单元格输入通过 update-field 事件回传，避免直接改写 props。
@@ -214,25 +211,6 @@ td {
   border-bottom: 1px solid var(--border-subtle);
   height: 48px;
   background: var(--bg-main);
-}
-
-.clean-chk-box {
-  width: 17px;
-  height: 17px;
-  border-radius: 4px;
-  border: 1.5px solid var(--border-subtle);
-  background: var(--bg-main);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  transition: all 0.12s ease;
-}
-.clean-chk-box:hover {
-  border-color: var(--accent-ai);
-}
-.clean-chk-box.checked {
-  background: var(--accent-ai);
-  border-color: var(--accent-ai);
 }
 
 .req-star {

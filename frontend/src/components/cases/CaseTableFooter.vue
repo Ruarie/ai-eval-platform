@@ -75,4 +75,4 @@ const emit = defineEmits<{
 }>()
 </script>
 
-<style scoped src="../../styles/views/case-table-footer.css"></style>
+<style scoped src="../../styles/components/grid-footer.css"></style>

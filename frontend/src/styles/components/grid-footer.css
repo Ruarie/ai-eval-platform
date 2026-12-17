@@ -1,0 +1,92 @@
+/* 共用分页和批量操作。工具栏参与布局，避免遮住最后一行或被窄屏裁掉。 */
+.table-pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+  flex-wrap: wrap;
+  background: var(--bg-canvas);
+  border-top: 1px solid var(--border-subtle);
+  min-height: 46px;
+  flex-shrink: 0;
+  gap: 6px 16px;
+}
+.pagination-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  flex-wrap: wrap;
+}
+.pagination-total strong {
+  color: var(--text-primary);
+}
+.pagination-pages {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+  margin-left: 4px;
+}
+.pagination-filter-tag {
+  font-size: var(--font-size-xs);
+  color: var(--accent-ai);
+  background: color-mix(in srgb, var(--accent-ai) 10%, transparent);
+  padding: 1px 7px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--accent-ai) 22%, transparent);
+}
+.pagination-selection-tag {
+  font-size: var(--font-size-xs);
+  color: var(--accent-ai);
+  background: var(--primary-weak);
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-weight: 500;
+}
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 2px;
+  margin: -2px;
+}
+.pagination-controls :deep(.n-pagination) { flex-wrap: wrap; row-gap: 6px; }
+
+.floating-batch-dock,
+.batch-dock-info,
+.batch-dock-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.floating-batch-dock {
+  flex: none;
+  padding: 8px 16px;
+  background: var(--primary-weak);
+  border-top: 1px solid var(--primary-border);
+  justify-content: space-between;
+}
+.batch-dock-badge {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+}
+.batch-dock-text { font-size: var(--font-size-sm); color: var(--text-secondary); }
+.batch-dock-actions .btn { white-space: normal; padding-inline: 9px; }
+.batch-dock-actions .btn-danger { background: var(--bg-main); border-color: var(--accent-error); }
+.batch-dock-actions .btn-danger:hover { background: var(--accent-error); color: var(--bg-main); }
+
+.slide-up-enter-active, .slide-up-leave-active { transition: opacity .14s ease; }
+.slide-up-enter-from, .slide-up-leave-to { opacity: 0; }
+
+@media (max-width: 900px) {
+  .table-pagination-bar, .floating-batch-dock { padding: 8px 12px; }
+  .floating-batch-dock { position: sticky; bottom: 0; z-index: 8; }
+}

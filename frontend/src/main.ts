@@ -33,7 +33,7 @@ const frontBuildTime = beijingTime(__BUILD_TIME__)
 
 console.log(
   '%cAI 测试与评估平台',
-  'background:#25221e;color:#fcfbf8;padding:4px 10px;border-radius:999px;font-weight:700;font-size:13px',
+  'background:#08755e;color:#ffffff;padding:4px 10px;border-radius:999px;font-weight:700;font-size:13px',
 )
 console.log(`前端构建：版本 ${frontCommit} · 构建时间 ${frontBuildTime || '未知'}（北京时间）`)
 

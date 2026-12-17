@@ -2,12 +2,14 @@
 
 from datetime import timedelta
 from io import BytesIO
+from threading import Event, Lock
 from types import SimpleNamespace
 from unittest.mock import Mock
 from zipfile import ZipFile
 
 import pytest
 from openpyxl import Workbook
+from shared.case_model_binding import GENERATION_BINDING_KEY, generation_binding
 from sqlalchemy import event
 from sqlalchemy.dialects import postgresql
 
@@ -160,9 +162,14 @@ def test_generation_persists_only_while_task_still_owns_execution(
     ))
     monkeypatch.setattr(testcase, "read_profile_env", lambda _id: SimpleNamespace(full_url=False))
 
-    def complete_model(**_kwargs):
-        """在模型返回边界模拟另一事务的取消或租约回收，不发网络请求。"""
-        if interruption:
+    # 三个批次并发时只模拟一次外部操作。其余调用可能在续租失效时提前结束。
+    interrupt_lock, committed = Lock(), Event()
+
+    def interrupt_once():
+        """提交取消或完成一次超时回收，成功后再允许读取终态。"""
+        with interrupt_lock:
+            if committed.is_set():
+                return
             with worker_db_factory() as db:
                 task = db.get(Task, "task")
                 if interruption == "cancelled":
@@ -172,10 +179,19 @@ def test_generation_persists_only_while_task_still_owns_execution(
                 db.commit()
                 if interruption == "expired":
                     assert task_state.recover_expired_task_leases(db) == 1
+            committed.set()
+
+    def complete_model(**_kwargs):
+        """在模型返回边界模拟另一事务的取消或租约回收，不发网络请求。"""
+        if interruption:
+            interrupt_once()
         return SimpleNamespace(text='[{"id":"model-id","name":"登录成功","strategy":"正向","priority":"HX","steps":"1.填写账号；2.提交登录","expected":"进入工作台"}]')
 
     monkeypatch.setattr(testcase, "call_protocol", complete_model)
     testcase.run_testcase("task")
+    if interruption:
+        # 主循环发现已过期即可返回，外部事务可能还在提交 failed 状态。
+        assert committed.wait(timeout=10)
     with worker_db_factory() as db:
         task = db.get(Task, "task")
         if interruption:
@@ -445,6 +461,65 @@ def _truncation_task(db):
         config={"case_source": {"text": "登录需求"}, "max_count": 2},
     ))
     db.commit()
+
+
+@pytest.mark.parametrize("change", [
+    "protocol", "url", "model", "path", "owner", "usages", "missing", "empty", "invalid", "tampered",
+])
+def test_bound_task_refuses_changed_route_without_using_default(worker_db_factory, monkeypatch, change):
+    """等待消费期间改路由、改用途、撤权限或破坏快照均不能改走默认档。"""
+    with worker_db_factory() as db:
+        _plain_task(db, "合成需求", 1)
+        row = db.get(ProtocolProfile, "profile")
+        row.usages = [] if change == "usages" else ["agent"]
+        if change == "owner":
+            row.visibility, row.owner_id = "personal", "other"
+        if change == "protocol":
+            row.protocol = "anthropic_messages"
+        task = db.get(Task, "task")
+        route = generation_binding(
+            "profile", "openai_chat", "https://old.test" if change == "url" else "https://example.test",
+            "other" if change == "model" else "local", change == "path",
+        )
+        ids = {"missing": [], "empty": [""], "invalid": [None]}.get(change, ["profile"])
+        task.config = {**task.config, "profile_ids": ids,
+                       GENERATION_BINDING_KEY: None if change == "tampered" else route}
+        db.commit()
+    _stub_connection(monkeypatch)
+    provider = Mock(side_effect=AssertionError("禁止计费"))
+    monkeypatch.setattr(testcase, "call_protocol", provider)
+    testcase.run_testcase("task")
+    provider.assert_not_called()
+    with worker_db_factory() as db:
+        task = db.get(Task, "task")
+        assert task.status == "failed" and task.result["error_code"] == "VALIDATION"
+        assert "重新发起" in task.result["error_message"] and "https://" not in str(task.result)
+        assert db.query(CaseSet).count() == 0
+
+
+def test_bound_task_stays_on_selected_profile_and_warns_on_partial_rows(worker_db_factory, monkeypatch):
+    """全局默认变化不影响已确认任务。单条非法正文只影响该条，草稿须提示。"""
+    with worker_db_factory() as db:
+        _plain_task(db, "合成需求", 2)
+        db.get(Setting, "agent_profile_id").value = "different"
+        db.get(ProtocolProfile, "profile").usages = ["agent"]
+        task = db.get(Task, "task")
+        route = generation_binding("profile", "openai_chat", "https://example.test", "local", False)
+        task.config = {**task.config, "profile_ids": ["profile"], GENERATION_BINDING_KEY: route}
+        db.commit()
+    _stub_connection(monkeypatch)
+    monkeypatch.setattr(testcase, "call_protocol", lambda **kw: SimpleNamespace(
+        text='[{"name":"合法","strategy":"正向","priority":"HX"},{"name":{"x":"无效"},"strategy":"正向"}]',
+        finish_reason="stop",
+    ))
+    testcase.run_testcase("task")
+    with worker_db_factory() as db:
+        task = db.get(Task, "task")
+        assert task.status == "awaiting_case_confirm" and task.result["profile_id"] == "profile"
+        assert task.result["generation_scope"]["batches"] == [{"candidate_count": 1, "status": "partial"}]
+        assert db.query(CaseItem).one().name == "合法"
+        check = next(item for item in db.query(CaseSet).one().checks if item["code"] == "partial_generation")
+        assert check["level"] == "warning" and "1 条字段异常" in check["message"]
 
 
 def test_generation_uses_task_snapshot_profile_before_global_agent_profile(

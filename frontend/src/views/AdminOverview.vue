@@ -2,9 +2,8 @@
   <div ref="pageRef" class="ao-page">
     <header class="ao-head">
       <div>
-        <div class="eyebrow">管理后台</div>
         <h1 v-if="!inAppShell">平台概览</h1>
-        <p>成员、协作、任务、存储与审计的一屏口径；数据由服务端聚合，刷新即最新。</p>
+        <p>查看成员活跃情况、任务进度和近期操作。</p>
       </div>
       <div class="ao-head-actions">
         <n-button :loading="loading" @click="load">刷新</n-button>
@@ -19,7 +18,6 @@
         <article v-for="card in cards" :key="card.key" class="ao-card" :style="{ '--c': card.color }">
           <div class="ao-card-top">
             <span>{{ card.label }}</span>
-
           </div>
           <b>{{ card.value }}</b>
           <small>{{ card.sub }}</small>
@@ -65,18 +63,20 @@
             <h2>最近操作</h2>
             <router-link class="ao-more" to="/admin/audit">查看全部 →</router-link>
           </div>
-          <table v-if="recent.length" class="ao-table">
-            <thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>对象</th><th>IP</th></tr></thead>
-            <tbody>
-              <tr v-for="row in recent" :key="row.id">
-                <td class="ao-time">{{ fmtTime(row.ts) }}</td>
-                <td>{{ row.user_name || '—' }}</td>
-                <td><code>{{ row.action }}</code></td>
-                <td class="ao-target">{{ row.target_type || '—' }}<span v-if="row.target_id"> · {{ row.target_id.slice(0, 8) }}</span></td>
-                <td class="ao-ip">{{ row.ip || '—' }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <div v-if="recent.length" class="ao-table-scroll" tabindex="0" role="region" aria-label="最近操作明细">
+            <table class="ao-table">
+              <thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>对象</th><th>IP</th></tr></thead>
+              <tbody>
+                <tr v-for="row in recent" :key="row.id">
+                  <td class="ao-time">{{ fmtTime(row.ts) }}</td>
+                  <td>{{ row.user_name || '—' }}</td>
+                  <td><code>{{ row.action }}</code></td>
+                  <td class="ao-target">{{ row.target_type || '—' }}<span v-if="row.target_id"> · {{ row.target_id.slice(0, 8) }}</span></td>
+                  <td class="ao-ip">{{ row.ip || '—' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
           <n-empty v-else description="还没有审计记录" size="small" />
         </section>
       </div>
@@ -102,8 +102,8 @@ const loading = ref(false)
 const error = ref('')
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
-  queued: { label: '排队中', color: 'var(--c-dispatch)' },
-  running: { label: '执行中', color: 'var(--c-tasks)' },
+  queued: { label: '排队中', color: 'var(--c-reports)' },
+  running: { label: '执行中', color: 'var(--accent-info)' },
   succeeded: { label: '成功', color: 'var(--accent-success)' },
   failed: { label: '失败', color: 'var(--accent-error)' },
   cancelled: { label: '已取消', color: 'var(--text-tertiary)' },
@@ -143,7 +143,7 @@ const taskBars = computed(() => {
       label: STATUS_META[key]?.label || key,
       color: STATUS_META[key]?.color || 'var(--accent-ai)',
       value,
-      width: Math.max(6, Math.round((value / max) * 100)),
+      width: (value / max) * 100,
     }))
 })
 
@@ -180,29 +180,28 @@ onMounted(load)
 
 <style scoped>
 .ao-page { display: flex; flex-direction: column; gap: 16px; }
-.ao-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
-.eyebrow { font-size: var(--font-size-sm); letter-spacing: .12em; color: var(--text-tertiary); text-transform: uppercase; }
+.ao-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
 .ao-head h1 { margin: 4px 0; font-size: 22px; }
-.ao-head p { margin: 0; color: var(--text-secondary); font-size: var(--font-size-md); }
+.ao-head p { color: var(--text-secondary); }
 .ao-head-actions { display: flex; gap: 8px; }
 
-.ao-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 12px; }
+.ao-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
 .ao-card {
-  border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(18px) saturate(150%); backdrop-filter: blur(18px) saturate(150%);
-  box-shadow: var(--shadow-glass);
-  padding: 16px; display: flex; flex-direction: column; gap: 4px;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-card);
+  box-shadow: var(--shadow-sm); overflow-wrap: anywhere;
+  padding: 16px; display: flex; flex-direction: column; gap: 8px;
 }
-.ao-card-top { display: flex; justify-content: space-between; align-items: center; font-size: var(--font-size-sm); color: var(--text-tertiary); }
+.ao-card-top { display: flex; align-items: center; gap: 7px; font-size: var(--font-size-md); color: var(--text-secondary); }
+.ao-card-top::before { content: ''; height: 14px; width: 3px; border-radius: 2px; background: var(--c); }
 .ao-card b { font-family: var(--font-mono); font-size: 26px; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--text-primary); }
 .ao-card small { font-size: var(--font-size-xs); color: var(--text-tertiary); }
 .ao-hint { font-size: var(--font-size-xs); }
 
 .ao-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.ao-panel { border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--glass-bg); -webkit-backdrop-filter: blur(18px) saturate(150%); backdrop-filter: blur(18px) saturate(150%); box-shadow: var(--shadow-glass); padding: 16px 18px; }
+.ao-panel { min-width: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-card); box-shadow: var(--shadow-sm); padding: 18px 20px; }
 .ao-panel-wide { grid-column: 1 / -1; }
 .ao-panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; }
-.ao-panel-head h2 { margin: 0; font-size: var(--font-size-base); }
+.ao-panel-head h2 { font-size: var(--font-size-lg); }
 .ao-panel-head span { font-size: var(--font-size-xs); color: var(--text-tertiary); }
 .ao-more { font-size: var(--font-size-sm); color: var(--accent-ai); }
 
@@ -220,14 +219,24 @@ onMounted(load)
 .ao-rank code { font-size: var(--font-size-xs); color: var(--text-tertiary); flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ao-rank-value { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
 
-.ao-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); }
-.ao-table th { text-align: left; color: var(--text-tertiary); font-weight: 600; font-size: var(--font-size-xs); padding: 6px 8px; border-bottom: 1px solid var(--border-subtle); }
-.ao-table td { padding: 7px 8px; border-bottom: 1px solid var(--border-subtle); }
+.ao-table-scroll { overflow-x: auto; }
+.ao-table { width: 100%; min-width: 580px; border-collapse: collapse; font-size: var(--font-size-base); }
+.ao-table th { text-align: left; color: var(--text-tertiary); font-weight: 600; font-size: var(--font-size-xs); padding: 9px 12px; background: var(--bg-canvas); border-bottom: 1px solid var(--border-subtle); }
+.ao-table td { padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); }
 .ao-table tr:last-child td { border-bottom: 0; }
 .ao-table code { font-size: var(--font-size-xs); }
 .ao-time { color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ao-target, .ao-ip { color: var(--text-tertiary); font-size: var(--font-size-xs); }
-.ao-foot { margin: 0; font-size: var(--font-size-xs); color: var(--text-tertiary); }
+.ao-foot { margin: 12px 0 0; font-size: var(--font-size-xs); color: var(--text-tertiary); }
 
-@media (max-width: 900px) { .ao-grid { grid-template-columns: 1fr; } }
+@media (max-width: 960px) {
+  .ao-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ao-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 580px) {
+  .ao-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .ao-card { padding: 12px; gap: 5px; }
+  .ao-card:last-child { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; }
+  .ao-panel { padding: 14px; }
+}
 </style>

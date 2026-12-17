@@ -180,9 +180,7 @@ onBeforeUnmount(() => stopResize?.())
 <style scoped>
 .nordic-sidebar {
   border-right: 1px solid var(--border-subtle);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(16px) saturate(145%);
-  backdrop-filter: blur(16px) saturate(145%);
+  background: var(--bg-canvas);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -249,7 +247,7 @@ onBeforeUnmount(() => stopResize?.())
   padding-left: 28px;
   padding-right: 24px;
   font-size: var(--font-size-base);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   color: var(--text-primary);
@@ -302,7 +300,7 @@ onBeforeUnmount(() => stopResize?.())
   background: var(--primary-weak);
   color: var(--accent-ai);
   font-weight: 600;
-  border: 1px solid var(--primary-border);
+  box-shadow: inset 0 0 0 1px var(--primary-border);
 }
 
 .folder-node {
@@ -382,7 +380,7 @@ onBeforeUnmount(() => stopResize?.())
 .sidebar-resizer {
   position: absolute;
   top: 0;
-  right: -3px;
+  right: 0;
   width: 6px;
   height: 100%;
   cursor: col-resize;
@@ -401,5 +399,5 @@ onBeforeUnmount(() => stopResize?.())
   background: var(--accent-ai);
 }
 
-/* ─── 主工作区 ─── */
 </style>
+<style scoped src="../../styles/components/grid-directory.css"></style>

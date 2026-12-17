@@ -1,17 +1,17 @@
 <template>
-  <div class="login-wrapper" :style="parallaxStyle">
+  <div class="login-wrapper">
     <!-- 顶部状态栏浮动健康指示（保留免密健康探测） -->
-    <div class="login-status-floating">
+    <div class="login-status-floating" role="status" :class="healthState">
       <span class="status-badge">
         <span class="status-dot"></span>
-        AGENT 后端
+        API
       </span>
       <span class="status-text">{{ agentStatusText }}</span>
     </div>
 
-    <!-- 主双栏液态玻璃卡片容器 -->
+    <!-- 登录表单与平台介绍 -->
     <div
-      class="login-main-card liquid-glass"
+      class="login-main-card"
       :class="{
         'is-shaking': isShaking,
         'is-success-exit': isSuccessExit,
@@ -22,8 +22,8 @@
         <!-- 品牌标识与版本 -->
         <div class="left-brand-row stagger-item stagger-1">
           <div class="brand-badge-box">
-            <span class="brand-mark">A</span>
-            <span class="brand-name">SECURE ACCESS</span>
+            <BrandMark />
+            <span class="brand-name">AI Eval</span>
           </div>
           <span class="brand-ver-tag" :title="buildTooltip">{{ buildTag }}</span>
         </div>
@@ -35,140 +35,60 @@
 
         <!-- 平台工作流简述 -->
         <p class="left-hero-desc stagger-item stagger-3">
-          对话生成测试用例草稿，经人工审核后确认入库
+          从需求文档生成测试用例，人工审核后确认入库。
         </p>
 
-        <!-- 三大核心特性条目 -->
-        <div class="left-feature-list">
-          <div class="feature-item stagger-item stagger-4">
-            <div class="feature-icon-wrap">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-                <circle cx="9" cy="10" r="1"></circle>
-                <circle cx="12" cy="10" r="1"></circle>
-                <circle cx="15" cy="10" r="1"></circle>
-              </svg>
-            </div>
-            <div class="feature-content">
-              <h3 class="feature-title">智能对话驱动</h3>
-              <p class="feature-desc">通过自然语言与 AI Agent 协作，从需求生成可审核的测试用例</p>
-            </div>
-          </div>
-
-          <div class="feature-item stagger-item stagger-5">
-            <div class="feature-icon-wrap">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="18" y1="20" x2="18" y2="10"></line>
-                <line x1="12" y1="20" x2="12" y2="4"></line>
-                <line x1="6" y1="20" x2="6" y2="14"></line>
-              </svg>
-            </div>
-            <div class="feature-content">
-              <h3 class="feature-title">需求覆盖与人工审核</h3>
-              <p class="feature-desc">覆盖功能、边界与异常场景，确认后纳入用例集</p>
-            </div>
-          </div>
-
-          <div class="feature-item stagger-item stagger-6">
-            <div class="feature-icon-wrap">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                <polyline points="9 12 11 14 15 10"></polyline>
-              </svg>
-            </div>
-            <div class="feature-content">
-              <h3 class="feature-title">安全可靠</h3>
-              <p class="feature-desc">企业级安全防护，保障您的数据与隐私安全</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- 底部 AI 3D 科技核心插画（带漂浮、呼吸与粒子微动） -->
-        <div class="left-ai-graphic stagger-item stagger-7" :style="graphicParallaxStyle">
-          <svg class="ai-svg" viewBox="0 0 340 180" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <radialGradient id="baseGlow" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stop-color="#485E56" stop-opacity="0.18" />
-                <stop offset="60%" stop-color="#8EB3A5" stop-opacity="0.08" />
-                <stop offset="100%" stop-color="#485E56" stop-opacity="0" />
-              </radialGradient>
-              <linearGradient id="cubeTop" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#F6F4F0" stop-opacity="0.96" />
-                <stop offset="100%" stop-color="#DCE4E0" stop-opacity="0.88" />
-              </linearGradient>
-              <linearGradient id="cubeLeft" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#3C4E47" stop-opacity="0.94" />
-                <stop offset="100%" stop-color="#25221E" stop-opacity="0.96" />
-              </linearGradient>
-              <linearGradient id="cubeRight" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#6A837A" stop-opacity="0.92" />
-                <stop offset="100%" stop-color="#485E56" stop-opacity="0.94" />
-              </linearGradient>
-              <linearGradient id="baseTop" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="#FCFBF8" stop-opacity="0.95" />
-                <stop offset="100%" stop-color="#EDE9E1" stop-opacity="0.92" />
-              </linearGradient>
-              <radialGradient id="particleGlow" cx="35%" cy="35%" r="65%">
-                <stop offset="0%" stop-color="#F6F4F0" />
-                <stop offset="48%" stop-color="#8EB3A5" />
-                <stop offset="100%" stop-color="#485E56" />
-              </radialGradient>
-            </defs>
-
-            <!-- 底层光圈 -->
-            <ellipse cx="170" cy="140" rx="140" ry="32" fill="url(#baseGlow)" class="ai-base-glow" />
-
-            <!-- 左侧阶梯几何块 -->
-            <g class="ai-step-blocks" opacity="0.85">
-              <path d="M48 135 L80 119 L100 129 L68 145 Z" fill="#EFECE6" stroke="#D5D0C6" stroke-width="1" />
-              <path d="M48 135 L68 145 L68 152 L48 142 Z" fill="#DFDAD0" />
-              <path d="M68 145 L100 129 L100 136 L68 152 Z" fill="#C9C3B7" />
-
-              <path d="M72 110 L94 99 L108 106 L86 117 Z" fill="#EAE6DF" stroke="#D5D0C6" stroke-width="1" />
-              <path d="M72 110 L86 117 L86 123 L72 116 Z" fill="#D7D2C7" />
-              <path d="M86 117 L108 106 L108 112 L86 123 Z" fill="#BFC7C3" />
+        <!-- 需求文档、用例清单与审核标记，使用主题色适配明暗模式。 -->
+        <svg class="login-illustration" viewBox="0 0 420 256" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="review-badge" x1="0" y1="0" x2=".85" y2="1">
+              <stop stop-color="var(--brand-light)" />
+              <stop offset="1" stop-color="var(--accent-solid)" />
+            </linearGradient>
+            <pattern id="review-grid" width="18" height="18" patternUnits="userSpaceOnUse">
+              <circle cx="2" cy="2" r="1" fill="var(--primary-border)" />
+            </pattern>
+          </defs>
+          <rect x="4" y="10" width="412" height="222" fill="url(#review-grid)" />
+          <g stroke="var(--primary-border)" stroke-width="1.4">
+            <path d="M29 183h127m169-93h63V55m-19 107h26v27" stroke-dasharray="4 5" />
+            <circle cx="24" cy="183" r="5" fill="var(--bg-main)" />
+            <circle cx="388" cy="50" r="5" fill="var(--bg-main)" />
+          </g>
+          <g transform="translate(56 70) rotate(-11 73 78)" class="login-sheet">
+            <rect width="136" height="158" rx="13" fill="var(--bg-main)" stroke="var(--primary-border)" />
+            <path d="M22 22h26v29H22zM27 31h16m-16 6h16m-16 6h10" stroke="var(--accent-ai)" stroke-width="2.4" stroke-linejoin="round" />
+            <path d="M24 72h76M24 91h81m-81 19h56m-56 19h68" stroke="var(--border-strong)" stroke-width="6" stroke-linecap="round" />
+          </g>
+          <g class="login-sheet">
+            <rect x="137" y="29" width="202" height="191" rx="17" fill="var(--bg-card)" stroke="var(--primary-border)" />
+            <path d="M137 46q0-17 17-17h168q17 0 17 17v23H137z" fill="var(--accent-solid)" />
+            <g fill="var(--brand-light)"><circle cx="158" cy="49" r="4" /><circle cx="172" cy="49" r="4" opacity=".7" /><circle cx="186" cy="49" r="4" opacity=".45" /></g>
+            <path d="M270 49h46" stroke="var(--brand-ink)" opacity=".65" stroke-width="4" stroke-linecap="round" />
+            <g v-for="i in 3" :key="i" :transform="'translate(158 ' + (90 + (i-1)*40) + ')'">
+              <rect width="22" height="22" rx="6" fill="var(--primary-weak)" />
+              <path d="m6 11 3.5 3.5L16 8" stroke="var(--accent-ai)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" />
+              <rect x="34" y="3" :width="i === 2 ? 76 : 103" height="6" rx="3" fill="var(--text-secondary)" opacity=".8" />
+              <rect x="34" y="15" :width="i === 1 ? 62 : 82" height="4" rx="2" fill="var(--border-strong)" />
             </g>
-
-            <!-- 核心底座平台 -->
-            <g class="ai-base-pedestal">
-              <path d="M120 148 L170 123 L220 148 L170 173 Z" fill="url(#baseTop)" stroke="#C8C3B9" stroke-width="1.2" />
-              <path d="M120 148 L170 173 L170 180 L120 155 Z" fill="#D5D0C6" />
-              <path d="M170 173 L220 148 L220 155 L170 180 Z" fill="#B7C4BF" />
-
-              <path d="M132 138 L170 119 L208 138 L170 157 Z" fill="#F8F6F1" stroke="#B7C4BF" stroke-width="1" />
-              <path d="M132 138 L170 157 L170 162 L132 143 Z" fill="#D9D5CC" />
-              <path d="M170 157 L208 138 L208 143 L170 162 Z" fill="#A5B7B0" />
-            </g>
-
-            <!-- AI 悬浮核心立方体 -->
-            <g class="ai-core-cube">
-              <path d="M170 48 L206 66 L170 84 L134 66 Z" fill="url(#cubeTop)" stroke="rgba(255,255,255,0.8)" stroke-width="1.2" />
-              <path d="M134 66 L170 84 L170 126 L134 108 Z" fill="url(#cubeLeft)" stroke="rgba(255,255,255,0.4)" stroke-width="0.8" />
-              <path d="M170 84 L206 66 L206 108 L170 126 Z" fill="url(#cubeRight)" stroke="rgba(255,255,255,0.4)" stroke-width="0.8" />
-              
-              <g transform="translate(170, 95) skewY(16) scale(0.9, 0.95)">
-                <text x="-16" y="6" fill="#ffffff" font-family="'JetBrains Mono', 'Segoe UI', sans-serif" font-weight="900" font-size="20" letter-spacing="1">AI</text>
-              </g>
-              <path d="M170 48 L170 84" stroke="rgba(255, 255, 255, 0.9)" stroke-width="1.5" />
-            </g>
-
-            <!-- 装饰微粒（4个异步漂浮粒子） -->
-            <circle cx="245" cy="98" r="6" fill="url(#particleGlow)" class="ai-particle ai-particle-1" />
-            <circle cx="115" cy="54" r="4.5" fill="url(#particleGlow)" class="ai-particle ai-particle-2" />
-            <circle cx="228" cy="46" r="3.5" fill="url(#particleGlow)" class="ai-particle ai-particle-3" />
-            <circle cx="260" cy="132" r="5" fill="url(#particleGlow)" class="ai-particle ai-particle-4" />
-          </svg>
-        </div>
+          </g>
+          <g class="login-sheet">
+            <circle cx="331" cy="191" r="43" fill="url(#review-badge)" stroke="var(--bg-surface)" stroke-width="6" />
+            <path d="m312 191 13 13 25-26" stroke="var(--brand-ink)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
+          </g>
+          <path d="M93 13q2 21 23 23-21 2-23 23-2-21-23-23 21-2 23-23Z" fill="var(--accent-ai)" />
+          <path d="M65 7q1 10 11 11-10 1-11 11-1-10-11-11 10-1 11-11Z" fill="var(--c-kb)" />
+        </svg>
       </div>
 
-      <!-- 右侧：登录操作面板 -->
+      <!-- 右侧：本地账号登录 -->
       <div class="login-right-pane">
         <!-- 移动端专属品牌顶部栏（仅在窄屏下展示，保持平台品牌识别度） -->
         <div class="mobile-brand-header">
           <div class="mobile-brand-row">
             <div class="brand-badge-box">
-              <span class="brand-mark">A</span>
-              <span class="brand-name">SECURE ACCESS</span>
+              <BrandMark />
+              <span class="brand-name">AI Eval</span>
             </div>
             <span class="brand-ver-tag" :title="buildTooltip">{{ buildTag }}</span>
           </div>
@@ -183,7 +103,7 @@
         <!-- 欢迎标语 -->
         <div class="right-header">
           <h2 class="right-title">欢迎回来</h2>
-          <p class="right-subtitle">登录您的 AI 测试与评估平台账号</p>
+          <p class="right-subtitle">使用平台账号登录工作台</p>
         </div>
 
         <!-- 账号密码登录：平台当前仅提供本地账号，不展示未接入的 SSO 入口。 -->
@@ -210,7 +130,6 @@
                     placeholder="请输入用户名"
                     autocomplete="username"
                     :disabled="loading"
-                    tabindex="1"
                     @focus="handleFieldFocus('user')"
                     @blur="handleFieldBlur('user')"
                     @input="clearFieldError('username')"
@@ -240,7 +159,6 @@
                     placeholder="请输入密码"
                     autocomplete="current-password"
                     :disabled="loading"
-                    tabindex="2"
                     @focus="handleFieldFocus('pass')"
                     @blur="handleFieldBlur('pass')"
                     @input="clearFieldError('password')"
@@ -248,8 +166,9 @@
                   <button
                     type="button"
                     class="password-toggle-btn"
-                    tabindex="-1"
                     title="显示/隐藏密码"
+                    :aria-pressed="showPassword"
+                    :aria-label="showPassword ? '隐藏密码' : '显示密码'"
                     @click="togglePasswordVisible"
                   >
                     <svg v-if="showPassword" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -271,11 +190,9 @@
               <div class="form-aux-row">
                 <label
                   class="remember-label"
-                  tabindex="3"
                   title="勾选后关闭浏览器仍保持本次登录，直到登录过期；取消后关闭浏览器即需要重新登录。只记住用户名，不保存密码。"
-                  @keydown.space.prevent="rememberMe = !rememberMe"
                 >
-                  <input v-model="rememberMe" type="checkbox" class="native-checkbox" tabindex="-1" />
+                  <input v-model="rememberMe" type="checkbox" class="native-checkbox" />
                   <span class="custom-checkbox" :class="{ 'is-checked': rememberMe }">
                     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
                       <polyline points="20 6 9 17 4 12"></polyline>
@@ -287,7 +204,6 @@
                 <button
                   type="button"
                   class="forgot-link-btn"
-                  tabindex="4"
                   @click="showForgotModal = true"
                 >
                   忘记密码？
@@ -295,7 +211,7 @@
               </div>
 
               <!-- 统一全局登录错误提示 -->
-              <div v-if="globalErrorMsg" class="login-error-banner">
+              <div v-if="globalErrorMsg" class="login-error-banner" role="alert">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="12" cy="12" r="10"></circle>
                   <line x1="12" y1="8" x2="12" y2="12"></line>
@@ -313,7 +229,6 @@
                   'is-success': isLoginSuccess,
                 }"
                 :disabled="loading || isLoginSuccess"
-                tabindex="5"
               >
                 <span v-if="!loading && !isLoginSuccess" class="btn-inner-text">
                   登 录
@@ -321,7 +236,7 @@
                 <span v-else-if="loading" class="btn-inner-loading">
                   <svg class="spinner-icon" viewBox="0 0 24 24" fill="none">
                     <circle cx="12" cy="12" r="10" stroke="rgba(255, 255, 255, 0.25)" stroke-width="3"></circle>
-                    <path d="M12 2a10 10 0 0 1 10 10" stroke="#ffffff" stroke-width="3" stroke-linecap="round"></path>
+                    <path d="M12 2a10 10 0 0 1 10 10" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path>
                   </svg>
                   <span>{{ aiStepText }}</span>
                 </span>
@@ -347,7 +262,7 @@
 
     <!-- 底部版权说明 -->
     <div class="login-page-footer">
-      © 2024 Ai Test Platform. All rights reserved.
+      © 2024–{{ new Date().getFullYear() }} AI Eval
     </div>
 
     <!-- 弹窗 1：忘记密码 / 重置说明 -->
@@ -392,7 +307,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, reactive, onMounted, nextTick } from 'vue'
+import BrandMark from '../components/common/BrandMark.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { safeLoginReturn } from '../utils/loginReturn'
 import { pathAllowedForRole, roleHome } from '../utils/roleAccess'
@@ -479,33 +395,7 @@ const showRegisterModal = ref(false)
 /** 状态行：免密健康探测状态；探测完成前显示检测中，不能用预设文案伪装已连通 */
 const agentStatusText = ref('正在检测服务状态…')
 
-/** 鼠标轻量视差偏移 (桌面端最大 ±3px) */
-const mouseX = ref(0)
-const mouseY = ref(0)
-
-const parallaxStyle = computed(() => {
-  return {
-    '--parallax-x': `${mouseX.value}px`,
-    '--parallax-y': `${mouseY.value}px`,
-  }
-})
-
-const graphicParallaxStyle = computed(() => {
-  return {
-    transform: `translate3d(${mouseX.value * 2.5}px, ${mouseY.value * 2.5}px, 0)`,
-  }
-})
-
-/** 处理鼠标轻量跟随计算 */
-function handleMouseMove(e: MouseEvent) {
-  if (window.innerWidth < 768) return // 移动端关闭视差
-  const centerX = window.innerWidth / 2
-  const centerY = window.innerHeight / 2
-  const normX = (e.clientX - centerX) / centerX
-  const normY = (e.clientY - centerY) / centerY
-  mouseX.value = Math.max(-1, Math.min(1, normX))
-  mouseY.value = Math.max(-1, Math.min(1, normY))
-}
+const healthState = ref<'checking' | 'online' | 'offline'>('checking')
 
 /** 焦点处理 */
 function handleFieldFocus(type: 'user' | 'pass') {
@@ -533,8 +423,10 @@ function togglePasswordVisible() {
 async function loadAgentStatus() {
   try {
     const res = await fetch('/api/health')
+    healthState.value = res.ok ? 'online' : 'offline'
     agentStatusText.value = res.ok ? '后端服务连接正常' : `后端服务异常（HTTP ${res.status}）`
   } catch {
+    healthState.value = 'offline'
     agentStatusText.value = '无法连接后端服务'
   }
 }
@@ -623,32 +515,27 @@ function loginErrorMessage(error: unknown): string {
   return '网络异常，无法连接服务端，请检查网络后重试'
 }
 
-onMounted(() => {
-  loadAgentStatus()
-  window.addEventListener('mousemove', handleMouseMove)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('mousemove', handleMouseMove)
-})
+onMounted(loadAgentStatus)
 </script>
 
 <style scoped>
 /* ==========================================================================
-   P3 Linen Stone + G1 Liquid Specular Glass 登录页（无扫描线、无网格干扰）
+   登录页在矮窗口及软键盘弹起时独立滚动
    ========================================================================== */
 .login-wrapper {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  min-height: 100dvh;
-  padding: clamp(16px, 3.5vh, 32px) 16px;
+  justify-content: safe center;
+  height: 100dvh;
+  overflow-y: auto;
+  padding: 72px 16px 30px;
   background:
-    radial-gradient(880px 520px at 14% -6%, rgba(72, 94, 86, 0.1), transparent 62%),
-    radial-gradient(960px 600px at 88% 106%, rgba(168, 152, 132, 0.12), transparent 64%),
+    linear-gradient(var(--grid-line) 1px, transparent 1px) 0 0 / 36px 36px,
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px) 0 0 / 36px 36px,
+    radial-gradient(ellipse at top left, var(--ambient-blob-1), transparent 58%),
+    radial-gradient(ellipse at bottom right, var(--ambient-blob-2), transparent 58%),
     var(--bg-canvas);
   background-attachment: fixed;
   animation: page-fade-in 360ms var(--ease-out) forwards;
@@ -689,7 +576,7 @@ onUnmounted(() => {
   gap: 6px;
   font-size: var(--font-size-xs);
   font-weight: 600;
-  color: var(--accent-ai);
+  color: var(--text-secondary);
   letter-spacing: 0.04em;
 }
 
@@ -697,20 +584,10 @@ onUnmounted(() => {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--c-success);
-  animation: dot-pulse 2.4s infinite ease-in-out;
+  background: currentColor;
 }
-
-@keyframes dot-pulse {
-  0%, 100% {
-    transform: scale(1);
-    opacity: 0.8;
-  }
-  50% {
-    transform: scale(1.25);
-    opacity: 1;
-  }
-}
+.online .status-badge { color: var(--c-success); }
+.offline .status-badge, .offline .status-text { color: var(--c-danger); }
 
 .status-text {
   font-family: var(--font-mono);
@@ -719,19 +596,18 @@ onUnmounted(() => {
 }
 
 /* ==========================================================================
-   主双栏液态玻璃卡片容器 (960px 宽度，圆角 24px)
+   登录卡片
    ========================================================================== */
 .login-main-card {
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-columns: 1.15fr 1fr;
+  flex: none;
+  grid-template-columns: 1.08fr 1fr;
   width: 960px;
   max-width: 100%;
   min-height: 560px;
-  background: var(--glass-bg-strong);
-  -webkit-backdrop-filter: blur(24px) saturate(165%);
-  backdrop-filter: blur(24px) saturate(165%);
+  background: var(--bg-main);
   border: 1px solid var(--border-subtle);
   border-radius: 24px;
   box-shadow: var(--shadow-lg);
@@ -774,8 +650,8 @@ onUnmounted(() => {
   position: relative;
   display: flex;
   flex-direction: column;
-  padding: 44px 40px 32px 48px;
-  background: var(--bg-elevated);
+  padding: 44px 36px 36px 44px;
+  background: linear-gradient(150deg, var(--primary-weak), var(--bg-main) 125%);
   border-right: 1px solid var(--border-subtle);
 }
 
@@ -786,11 +662,6 @@ onUnmounted(() => {
 .stagger-1 { animation-delay: 50ms; }
 .stagger-2 { animation-delay: 110ms; }
 .stagger-3 { animation-delay: 170ms; }
-.stagger-4 { animation-delay: 230ms; }
-.stagger-5 { animation-delay: 290ms; }
-.stagger-6 { animation-delay: 350ms; }
-.stagger-7 { animation-delay: 410ms; }
-
 @keyframes stagger-in {
   from {
     opacity: 0;
@@ -806,7 +677,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-bottom: 24px;
+  margin-bottom: 46px;
 }
 
 .brand-badge-box {
@@ -815,32 +686,10 @@ onUnmounted(() => {
   gap: 8px;
 }
 
-.brand-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  background: var(--btn-primary-bg);
-  color: var(--btn-primary-fg);
-  font-family: var(--font-display);
-  font-weight: 800;
-  font-size: 15px;
-  border-radius: 9px;
-  box-shadow: var(--shadow-sm);
-  transition: transform 180ms ease;
-  user-select: none;
-}
-
-.brand-mark:hover {
-  transform: scale(1.05);
-}
-
 .brand-name {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-xl);
   font-weight: 700;
-  letter-spacing: 0.12em;
-  color: var(--text-primary);
+  letter-spacing: -0.025em;
 }
 
 .brand-ver-tag {
@@ -856,7 +705,7 @@ onUnmounted(() => {
 }
 
 .left-hero-title {
-  font-size: 26px;
+  font-size: 2rem;
   font-weight: 750;
   color: var(--text-primary);
   margin: 0 0 10px 0;
@@ -869,133 +718,20 @@ onUnmounted(() => {
 }
 
 .left-hero-desc {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-base);
   color: var(--text-secondary);
   margin: 0 0 28px 0;
   line-height: 1.6;
 }
 
-.left-feature-list {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  margin-bottom: 24px;
-}
+.login-illustration { width: 100%; margin: auto 0; }
+.login-sheet { filter: drop-shadow(0 9px 10px var(--border-subtle)); }
 
-.feature-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  transition: transform 180ms var(--ease-out);
-  cursor: default;
-}
-
-.feature-item:hover {
-  transform: translateX(3px);
-}
-
-.feature-icon-wrap {
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  background: var(--primary-weak);
-  border: 1px solid var(--primary-border);
-  color: var(--accent-ai);
-  border-radius: 50%;
-  transition: transform 180ms var(--ease-out);
-}
-
-.feature-item:hover .feature-icon-wrap {
-  transform: scale(1.05);
-}
-
-.feature-content {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.feature-title {
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  color: var(--text-primary);
-  margin: 0;
-}
-
-.feature-desc {
-  font-size: var(--font-size-xs);
-  color: var(--text-secondary);
-  margin: 0;
-  line-height: 1.5;
-}
-
-.left-ai-graphic {
-  position: relative;
-  margin-top: auto;
-  width: 100%;
-  height: 150px;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  pointer-events: none;
-  transition: transform 0.6s var(--ease-out);
-}
-
-.ai-svg {
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.ai-core-cube {
-  animation: ai-cube-float 5.5s ease-in-out infinite;
-  transform-origin: center center;
-}
-
-@keyframes ai-cube-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-5px); }
-}
-
-.ai-base-pedestal {
-  animation: ai-base-breathe 4.5s ease-in-out infinite;
-}
-
-@keyframes ai-base-breathe {
-  0%, 100% { opacity: 0.94; }
-  50% { opacity: 1; }
-}
-
-.ai-particle-1 { animation: particle-float-1 4.5s ease-in-out infinite; }
-@keyframes particle-float-1 {
-  0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(4px, -5px); }
-}
-.ai-particle-2 { animation: particle-float-2 5.5s ease-in-out infinite; }
-@keyframes particle-float-2 {
-  0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(-3px, -4px); }
-}
-.ai-particle-3 { animation: particle-float-3 6.5s ease-in-out infinite; }
-@keyframes particle-float-3 {
-  0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(3px, -6px); }
-}
-.ai-particle-4 { animation: particle-float-4 7.5s ease-in-out infinite; }
-@keyframes particle-float-4 {
-  0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(-4px, -4px); }
-}
-
-/* ==========================================================================
-   右侧登录表单操作面板
-   ========================================================================== */
 .login-right-pane {
   display: flex;
   flex-direction: column;
-  padding: 44px 44px 32px;
+  justify-content: center;
+  padding: 44px;
   background: var(--bg-surface);
   box-sizing: border-box;
 }
@@ -1090,11 +826,11 @@ onUnmounted(() => {
   position: relative;
   display: flex;
   align-items: center;
-  height: 44px;
+  height: 46px;
   padding: 0 12px;
-  background: var(--bg-canvas);
-  border: 1px solid var(--border-subtle);
-  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
   transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
 }
 
@@ -1138,6 +874,7 @@ onUnmounted(() => {
   color: var(--text-primary);
 }
 
+.native-input:focus-visible { box-shadow: none; }
 .native-input::placeholder {
   color: var(--text-tertiary);
 }
@@ -1218,6 +955,8 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 
+.native-checkbox:focus-visible + .custom-checkbox { box-shadow: var(--focus-ring); }
+.custom-checkbox:not(.is-checked) svg { visibility: hidden; }
 .custom-checkbox.is-checked {
   background: var(--btn-primary-bg);
   border-color: var(--btn-primary-bg);
@@ -1256,7 +995,7 @@ onUnmounted(() => {
   animation: error-slip-in 160ms var(--ease-out) both;
 }
 
-/* 核心登录按钮（C1 液态胶囊柔圆） */
+/* 登录按钮 */
 .login-submit-btn {
   width: 100%;
   height: 46px;
@@ -1264,7 +1003,7 @@ onUnmounted(() => {
   font-weight: 600;
   letter-spacing: 0.14em;
   margin-top: 6px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   background: var(--btn-primary-bg);
   color: var(--btn-primary-fg);
   border: none;
@@ -1407,7 +1146,7 @@ onUnmounted(() => {
 @media (max-width: 640px) {
   .login-wrapper {
     padding: 16px 12px;
-    justify-content: flex-start;
+    justify-content: safe center;
   }
   .login-status-floating {
     position: static;
@@ -1467,16 +1206,21 @@ onUnmounted(() => {
   }
 }
 
+/* 横屏或软键盘压缩高度时，优先展示登录字段和服务状态。 */
+@media (max-height: 620px) and (max-width: 900px) {
+  .login-wrapper { padding-block: 10px 14px; }
+  .login-status-floating { position: static; margin-bottom: 8px; }
+  .mobile-brand-header { margin-bottom: 12px; padding-bottom: 8px; }
+  .right-header, .mobile-brand-desc { display: none; }
+  .login-right-pane { padding-block: 16px; }
+  .login-form { gap: 10px; }
+  .register-prompt-row, .login-page-footer { margin-top: 10px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .login-wrapper,
   .login-main-card,
-  .stagger-item,
-  .ai-core-cube,
-  .ai-base-pedestal,
-  .ai-particle-1,
-  .ai-particle-2,
-  .ai-particle-3,
-  .ai-particle-4 {
+  .stagger-item {
     animation: none !important;
     transition: none !important;
   }

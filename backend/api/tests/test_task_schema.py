@@ -23,6 +23,22 @@ def test_task_out_lifts_case_set_id_from_result_snapshot():
     assert payload["case_set_id"] == "case-set-1"
 
 
+def test_internal_generation_binding_is_never_task_input_or_output():
+    """外部不能写入内部指纹，详情和列表投影不能删掉数据库重跑快照。"""
+    from shared.case_model_binding import GENERATION_BINDING_KEY
+
+    from app.models import Task
+    from app.routers.tasks import _task_out
+
+    config = {"case_source": {"text": "合成需求"}, GENERATION_BINDING_KEY: "internal"}
+    task = Task(id="t", kind="testcase", status="queued", created_by="u", config=config, progress={}, result={})
+    assert _task_out(task)["config"] == {"case_source": {"text": "合成需求"}}
+    assert _task_out(task, for_list=True)["config"] == {"case_source": {"text_chars": 4}}
+    assert task.config[GENERATION_BINDING_KEY] == "internal"
+    with pytest.raises(ValidationError):
+        TaskCreate.model_validate({"kind": "testcase", "config": config})
+
+
 def test_task_create_accepts_frontend_config_wrapper():
     """已完成前端的 config 包装仍应转换为冻结的 TaskSpec 快照。"""
     task = TaskCreate.model_validate(

@@ -32,7 +32,7 @@ from ..schemas import (
     UsageSummaryOut,
     UsageUserOut,
 )
-from ..usage_facts import assistant_meter
+from ..usage_facts import assistant_meter, token_counts
 
 router = APIRouter(prefix="/api/usage", tags=["usage"])
 
@@ -42,16 +42,7 @@ MAX_MESSAGES = 5000
 def _usage(row: Any) -> tuple[int, int, int]:
     """从 turn_stats.usage 提取 token；字段缺失时按 prompt+completion 兜底。"""
     stats = row.turn_stats if isinstance(row.turn_stats, dict) else {}
-    usage = stats.get("usage") if isinstance(stats.get("usage"), dict) else {}
-    prompt = usage.get("prompt_tokens", usage.get("input_tokens", 0))
-    completion = usage.get("completion_tokens", usage.get("output_tokens", 0))
-    total = usage.get("total_tokens", 0)
-    prompt = int(prompt) if isinstance(prompt, int | float) and not isinstance(prompt, bool) else 0
-    completion = int(completion) if isinstance(completion, int | float) and not isinstance(completion, bool) else 0
-    total = int(total) if isinstance(total, int | float) and not isinstance(total, bool) else 0
-    if total <= 0:
-        total = prompt + completion
-    return max(0, prompt), max(0, completion), max(0, total)
+    return token_counts(stats.get("usage"))
 
 
 def _parse_usage(value: Any) -> dict[str, Any]:

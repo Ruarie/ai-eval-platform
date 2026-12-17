@@ -5,11 +5,14 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
 import time
 from copy import deepcopy
 from dataclasses import asdict, replace
 from typing import Any
 from uuid import uuid4
+
+from shared.case_model_binding import generation_binding
 
 from app.agent_prompt_settings import get_agent_prompt_overlay
 from app.config import settings
@@ -211,7 +214,8 @@ def authorized_profile(db, data: dict) -> tuple[AuthorizedProfileSnapshot, int]:
         message = "所选 Agent 协议档不可用" if requested_profile_id is not None else "未配置可用 Agent 协议档"
         raise AppError(ErrorCode.VALIDATION, message)
     # 只有默认协议档可继承历史全局别名，显式选择不能意外借用其他档的连接参数。
-    base_url, model, key = _profile_connection(profile, allow_global_alias=profile.id == default_profile_id)
+    allow_alias = profile.id == default_profile_id and getattr(profile, "visibility", None) != "personal"
+    base_url, model, key = _profile_connection(profile, allow_global_alias=allow_alias)
     if not isinstance(key, str) or not key.strip():
         raise AppError(ErrorCode.VALIDATION, "所选 Agent 协议档未配置模型凭据")
     from app.profile_env import read_profile_env
@@ -312,6 +316,22 @@ async def build_dependencies(service, entry, actor_id: str, data: dict) -> tuple
         if isinstance(exc, LlmRequestError | MissingApiKeyError):
             raise AppError(ErrorCode.VALIDATION, "模型协议档、思考配置或历史协议状态不可用") from exc
         raise
+
+
+def _generation_route(profile: AuthorizedProfileSnapshot) -> str:
+    """用已授权连接的实际路由绑定后台任务，不依赖可变默认值。"""
+    config = profile.config
+    return generation_binding(profile.profile_id, config.protocol, config.base_url, config.model, config.full_url)
+
+
+def _generation_label(profile: AuthorizedProfileSnapshot) -> str:
+    """确认卡只允许常规模型标识，不展示 URL、密钥或自由格式连接说明。"""
+    model = profile.config.model.strip()
+    if (not re.fullmatch(r"[\w][\w./:+-]{0,127}", model)
+            or re.search(r"://|(?:^|/)sk[-_]", model, re.I)
+            or profile.config.api_key and profile.config.api_key in model):
+        return "当前对话模型"
+    return model
 
 
 async def _build_dependencies(service, entry, actor_id: str, data: dict, resources: list) -> tuple[TurnDependencies, list]:
@@ -468,11 +488,31 @@ async def _build_dependencies(service, entry, actor_id: str, data: dict, resourc
 
         if definition.name != "task.create":
             raise AppError(ErrorCode.VALIDATION, "该业务确认工具尚未接入")
+        # 只接受服务端已授权的回合模型，工具参数与全局默认值均不能改写该选择。
+        arguments = {**arguments, "profile_ids": [profile.profile_id]}
+        binding = _generation_route(profile)
+
+        def prepare(db):
+            """确认前后都复核权限、模型用途和实际路由，确认后在入队事务内复验。"""
+            prepared = prepare_task_request(db, arguments, context)
+            current_profile, _ = authorized_profile(db, {**data, "profile_id": profile.profile_id})
+            row = db.get(ProtocolProfile, profile.profile_id)
+            if row is not None and row.visibility == "personal" and row.owner_id != actor_id:
+                raise AppError(ErrorCode.DENIED, "个人模型只能由本人发起用例生成")
+            if _generation_route(current_profile) != binding:
+                raise AppError(ErrorCode.CONCURRENCY, "对话模型已变更，请重新发起用例生成")
+            return prepared
+
         with service.session_factory() as db:
-            kind, spec, parent = prepare_task_request(db, arguments, context)
+            kind, spec, parent = prepare(db)
         frozen = {"kind": kind, "spec": spec, "parent_task_id": parent}
+        display = {**frozen, "generation_model": _generation_label(profile)}
+        source = spec.get("case_source") or {}
+        if source.get("text"):
+            # 展示只需长度，冻结规格与哈希仍使用未改写的正文。
+            display["spec"] = {**spec, "case_source": {"text_chars": len(source["text"].strip())}}
         card = {**_identity(identity), "interaction_id": uuid4().hex, "nonce": uuid4().hex,
-                "spec_hash": _hash(frozen), "spec": frozen, "display": frozen,
+                "spec_hash": _hash(frozen), "spec": frozen, "display": display,
                 "expires_at": time.time() + settings.agent_loop_approval_timeout_seconds}
         entry.log.append("task_confirmation/requested", card)
         try:
@@ -484,7 +524,7 @@ async def _build_dependencies(service, entry, actor_id: str, data: dict, resourc
             raise
         if decision != "confirm":
             entry.log.append("task_confirmation/resolved", {**card, "decision": decision})
-            return ToolExecutionResult("评测任务未获确认，未入队", "denied", "task_confirmation_denied")
+            return ToolExecutionResult("用例生成任务未获确认，未入队", "denied", "task_confirmation_denied")
         try:
             with entry.log._transaction() as (db, session, state):
                 current = session.pending_confirm or {}
@@ -496,11 +536,12 @@ async def _build_dependencies(service, entry, actor_id: str, data: dict, resourc
                     or current.get("response") != "confirm" or session.pending_confirm_author_id != actor_id
                     or state.active_turn != identity["turn"] or current.get("expires_at", 0) <= time.time()):
                     raise AppError(ErrorCode.CONCURRENCY, "任务确认已失效")
-                kind2, spec2, parent2 = prepare_task_request(db, arguments, context)
+                kind2, spec2, parent2 = prepare(db)
                 if _hash({"kind": kind2, "spec": spec2, "parent_task_id": parent2}) != card["spec_hash"]:
                     raise AppError(ErrorCode.CONCURRENCY, "任务规格或数据集版本已变化，请重新确认")
                 task_id = enqueue_long_task(db, session_id=context.session_id, user_id=actor_id,
-                                            kind=kind, spec=spec, parent_task_id=parent, commit=False)
+                                            kind=kind, spec=spec, parent_task_id=parent, commit=False,
+                                            generation_binding=binding)
                 # 记录上次确认配置，与任务及确认收据共用事务；不代表 Worker 已成功。
                 write_prefs(db, actor_id, prefs_from_task_spec({**spec, "kind": kind}), commit=False)
                 output = {"status": "queued", "task_id": task_id, "kind": kind}

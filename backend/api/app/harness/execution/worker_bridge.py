@@ -12,6 +12,7 @@ from __future__ import annotations
 from uuid import uuid4
 
 from pydantic import ValidationError
+from shared.case_model_binding import GENERATION_BINDING_KEY
 
 from app.errors import AppError, ErrorCode
 from app.models import AuditLog, Task
@@ -57,6 +58,7 @@ def enqueue_long_task(
     *,
     parent_task_id: str | None = None,
     commit: bool = True,
+    generation_binding: str | None = None,
 ) -> str:
     """创建 queued Task + AuditLog，交 Worker 消费；返回 task_id。
 
@@ -78,13 +80,16 @@ def enqueue_long_task(
     source_id = (spec.get("case_source") or {}).get("file_id")
     if kind == "testcase" and source_id:
         require_owned_source_file(db, source_id, user_id)
+    config = prepare_new_task_config(kind, spec)
+    if generation_binding is not None:
+        config[GENERATION_BINDING_KEY] = generation_binding
     task = Task(
         id=uuid4().hex,
         session_id=session_id,
         created_by=user_id,
         kind=kind,
         status="queued",
-        config=prepare_new_task_config(kind, spec),
+        config=config,
         parent_task_id=parent_task_id,
     )
     db.add(task)

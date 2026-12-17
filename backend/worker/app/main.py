@@ -16,7 +16,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from shared.case_review_terminal import close_pending_reviews
+from shared.case_review_terminal import close_pending_reviews, confirmation_expired
 from shared.dispatch_config import DEFAULT_MAX_RUNNING_TASKS as DEFAULT_MAX_RUNNING_TASKS
 from shared.dispatch_config import max_running_tasks
 from sqlalchemy import text
@@ -36,7 +36,6 @@ from .task_state import (
     TASK_LEASE_SECONDS,
     cancel_non_testcase_tasks,
     claim_running_task_for_terminal_write,
-    lease_expired,
     recover_expired_task_leases,
     task_lease_heartbeat,
 )
@@ -296,7 +295,7 @@ def _expire_stale_case_confirmations(db) -> int:
     notifications: list[tuple[str, str | None, str]] = []
     for case_set in stale:
         # 与 API 确认/废弃共享 CaseSet → Task 锁序，锁内复核截止时间及状态。
-        if case_set.status != "generated" or not lease_expired(case_set.expires_at, now):
+        if case_set.status != "generated" or not confirmation_expired(case_set.expires_at, now):
             continue
         task = None
         if case_set.task_id:

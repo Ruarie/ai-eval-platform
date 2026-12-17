@@ -1,26 +1,8 @@
 # AI 测试与评估平台 — API 契约
 
-> V2.105（2026-12-17）：三端角色 M2/M3 契约补齐（新增 3 个 REST 只读路径 `GET /api/owner/overview`、`GET /api/owner/pending-case-sets`、`GET /api/owner/review-requests`；无 WS 事件或数据库迁移）。
->
-> - **Owner 工作台**：三条 `/api/owner/*` 仅 Owner/Admin 可访问（始终强制，不复用 `/api/admin/*`），不返回用例正文、需求原文、提示词或凭据。`overview` 返回待确认/超期草稿、待决策/未指派/要求修改评审、近 7/30 天生成采纳与 token 聚合、成员启用/停用数与 `truncated`；`pending-case-sets` 支持 `offset/limit(1-200, 默认 50)/created_by/review_state/q/include_expired`，每项含 `created_by_name`、`case_count`、`ai_review{state,score,revision,scored_at}`（valid/stale/missing/in_progress）、`gate{blocked,reasons:[{code,message}]}` 与 `expired`，门禁复用确认入库校验且不返回内部细节；`review-requests` 支持 `status/unassigned/offset/limit`。
-> - **认证与错误体**：`POST /api/auth/login` 与 `GET /api/auth/me` 统一返回 `MeOut`（含 `role_enforcement_mode`）；角色输出对非白名单历史值归一为 `"unknown"`，输入角色非白名单仍 400 `VALIDATION`。角色拒绝（403 `DENIED`）错误体新增可选 `details: {scope:"role", required_role:"owner"|"admin"|"member"}`，旧字段不变。
-> - **用例集能力位与筛选**：`CaseSetOut`（及 `CaseSetDetailOut`）新增 `created_by`、`created_by_name`、`access{can_edit,can_confirm,can_cancel,can_delete}`；`GET /api/case-sets` 支持 `status/created_by/review_state/q`。编辑类写接口（`PUT /{set_id}`、`PUT /{set_id}/cases`、`POST /{set_id}/ai-review`、`POST /{set_id}/ai-fill`、`POST /{set_id}/import`、`POST /{set_id}/versions`）对 User 仅本人未过期未删除 `generated` 草稿开放，Owner/Admin 任意可编辑草稿；评审请求发起/决策/撤回按发起人、被指派人或 Owner/Admin 判定（不得自审、不得撤回他人未解决意见）；评审请求响应新增 `decided_by`；确认入库/废弃、过期草稿评审写入均复用统一门禁。
-> - **业务写权限（受灰度开关控制）**：用例目录重命名/移动/删除、需求基线确认/派生/改版、知识库创建/更新/删除/文档上传删除/参考问答生成上传、数据集 CRUD/上传/行编辑/AI 补全/目录树/未审核 staging 读取/导入创建读取重试拒绝发布、数据集目录 release 审核与解除封禁、用例资产标签/回填、调度读（Owner/Admin）/写（Admin）、MCP 四个只读接口（Admin）按角色收紧；紧急封禁 release 仍任一活跃成员可发起；目录草稿维护允许来源提报人或 Owner/Admin。`audit` 放行并记 `role_guard_would_deny`，`enforce` 403 `DENIED`，`off` 放行且不记。`POST /api/tasks/{id}/cancel` 允许创建者或 Owner/Admin（审计含 `actor_role`），`rerun` 仍仅创建者；所有者可读任务详情来源原文，非创建者且非来源会话可见者详情的 `case_source.text` 投影为 `text_chars`。
-> - **用量与轨迹**：`GET /api/usage/summary` 新增 `scope`（`self/team/all/none`）：User 仅本人会话且 `by_user` 为空，Owner 为团队活跃账号聚合+成员维度，Admin 为全部账号聚合；三者 `recent` 均只返回当前登录者可见（本人或 team）且未删除会话，Admin 不获得他人私有会话标题例外。REST/WS 轨迹统一口径：私有会话仅属主，team 会话所有可见成员可读，Admin 无私有例外。
-> - **Worker 与引导账号**：页面 AI 评审作业消费前与持锁写入前复查 `case_set:review`（非本人草稿/非 Owner/Admin 返回 `DENIED`，不落评分）；数据集导入复查 Owner/Admin（`DENIED`）与账号停用/删除（`NOT_FOUND`）；引导管理员仅在系统无活跃 Admin 时才恢复为 admin，写 `bootstrap_admin_restore` 审计并递增 `auth_version`/关闭旧连接。
-> - **前端合同**：登录落地按角色（Admin→`/admin`、Owner→`/owner`、User→`/agent`、未知→`/forbidden`），路由 meta 使用 `roles` 集合，`returnTo` 仅白名单且当前角色可访问才生效；`/off/audit` 保持旧业务交互，`/enforce` 按服务端 `access`/角色隐藏或禁用写入口；带 `details.scope=role` 的 403 只刷新一次身份并在角色或灰度变化时重定向。
->
-> V2.104（2026-12-17）：三端角色底座与上线前加固（新增 1 个 REST 路径 `PUT /api/users/{user_id}/role`，无 WS 事件或数据库迁移；角色取值扩展为 `member`/`owner`/`admin`）。
->
-> - **角色与账号管理**：`role` 取值扩展为 `member`（成员 / User）、`owner`（团队负责人）、`admin`；响应模型移除未使用的 `engineer`/`readonly`。`POST /api/users` 新增可选 `role`（缺省 `member`）：Admin 可创建任意角色，Owner 仅可创建 `member`，传 `owner`/`admin` 返回 403 `DENIED` 且不创建账号。新增 `PUT /api/users/{user_id}/role`（仅 Admin，body `{ "role": "member|owner|admin" }`）：不可修改自己的角色（400 `VALIDATION`）；不可降级最后一名正常 Admin；变更成功递增目标 `auth_version` 并关闭其连接（旧 Cookie、ws-ticket、在线 WS 下一次动作即失效）；写审计 `role_change`（`actor_id`/`actor_role`/`target_id`/`old_role`/`new_role`）。
-> - **账号管理权限**：`GET /api/users/activity-summary`、`GET /api/users/{id}/audit-logs`、`PUT /api/users/{id}`、`PUT /api/users/{id}/status`、`POST /api/users/{id}/reset-password` 改为 Owner/Admin 可调用；Owner 的目标账号仅限 `member`（对 owner/admin 的任何写操作返回 403 `DENIED`；本人角色变更与停用保护照旧）；Admin 可管理任意账号。活动统计与成员审计轨迹对 Owner 仅统计/返回 `member` 范围。`user_create` 审计 detail 增加 `role` 与 `actor_role`；资料/状态/重置/角色审计均记录 `actor_role`。重置他人密码保留请求者本人密码二次确认（对 Owner 同样适用）。
-> - **成员目录分级**：`GET /api/users` 仍登录可读；Admin 与本人返回 `email`/`last_login_at`/`last_login_ip` 实际值；Owner 查看他人返回实际 `email`/`last_login_at`，`last_login_ip` 为 `null`；User 及未知角色查看他人时三字段均为 `null`（键保留）。
-> - **角色收紧灰度与审计**：新增环境变量 `ROLE_ENFORCEMENT_MODE`（`off` / `audit` / `enforce`，默认 `audit`；非法值按 `enforce` fail-closed）。`GET /api/auth/me` 响应新增 `role_enforcement_mode`（归一后的 off/audit/enforce，供前端按 R-PORTAL-09 决定旧业务交互或隐藏/禁用）；`POST /api/auth/login` 在 V2.105 起改为返回 `MeOut`（含 `role_enforcement_mode`）。受控入口在角色不足时：`enforce` 返回 403 `DENIED`；`audit` 放行并写审计 `role_guard_would_deny`（detail 仅含 `action`/`required_role`/`actual_role`/`method`/`path`，不含正文与凭据）；`off` 放行且不写审计。角色任命、Owner 管理成员属于新增能力，始终强制，不受该开关影响。
-> - **调度中心**：`GET /api/dispatch/{overview,workers,events}` 目标角色 Owner/Admin；`POST /api/dispatch/workers`、`PUT /api/dispatch/workers/{id}`、`PUT /api/dispatch/config`、`POST /api/dispatch/workers/{id}/restart` 目标角色 Admin。均受 `ROLE_ENFORCEMENT_MODE` 灰度；写接口在 `audit` 模式记录 would-deny 后放行，读接口在 `audit` 模式不写记录但放行，`enforce` 下未授权返回 403。
-> - **人工评审**（受灰度控制，`enforce` 生效）：发起评审需本人未入库草稿或 Owner/Admin；决策需被指派人或 Owner/Admin，且任何人（含 Owner/Admin）不得决策自己发起的请求；待审请求由发起人或 Owner/Admin 关闭，未解决 `changes_requested` 由原评审人（`decided_by`）或 Owner/Admin 撤回。`enforce` 下未传 `assignee_id` 保存为 `null`（进入「待负责人处理」，仅 Owner/Admin 可决策），且不允许把自己设为评审人（400 `VALIDATION`）；`off`/`audit` 保持旧行为（缺省指派发起人）。评审结束（通过或要求修改）后原 `review_requested` 通知改为 `review_decided`（标题「用例评审已结束」，保留 `/cases?set_id=` 链接）。`expires_at` 已过的草稿拒绝发起/决策/撤回评审、创建版本与评论（400 `VALIDATION`「用例确认已超时，请重新生成」）。`case_review_decision`/`case_review_withdraw` 审计 detail 增加 `actor_role`。
-> - **用例集终态**（受灰度控制）：`POST /api/case-sets/{id}/confirm` 的 `ok=true` 仅 Owner/Admin；`ok=false`、`POST /{id}/cancel` 与 `DELETE /{id}` 中 User 仅可操作本人 `generated` 草稿，Owner/Admin 可操作任意集合（已入库集合的「废弃」接口仍不存在，`DELETE` 为软删除）。`case_set_confirm`/`case_set_cancel`/`case_set_delete` 审计 detail 增加 `actor_role`。
-> - **Worker 与 KB 一致性**：Worker 消费页面 AI `generate`/`review`/`compare` 与 `dataset_import` 前及模型调用后的最终写入前复查发起账号（停用/删除以 `NOT_FOUND` 失败且不落结果；`dataset_import` 文案「导入发起账号不可用，作业未执行」；`testcase` 在最终写用例集前再次复查）。知识库上传/索引与删除共用知识库行锁，索引完成回写 rowcount=0 时补偿删除引擎索引与文件并返回 404。
-> - **模型端点 SSRF**：`docker-compose.yml` 的 api 与 worker 均透传 `MODEL_BLOCK_PRIVATE_ENDPOINTS`/`MODEL_ALLOWED_PRIVATE_HOSTS`；Worker 协议调用在严格模式下拒绝回环/RFC1918 等非公网地址（白名单精确放行，链路本地/元数据地址始终拒绝）。
+> V2.105（2026-12-17）智能体用例确认卡可选展示生成模型，明确按回合绑定、部分批次与重试语义，详见文末。
+
+> V2.104（2026-12-17）修正智能体用例任务预算、到期评审、模型尝试次数与 token 统计。历史轨迹及版本列表仅取所需字段。现有 REST/WS 路径、字段、错误码集合及数据库结构不变，详见文末。
 
 > V2.103（2026-12-16）：创始人审计修复批次（无新增 REST/WS 路径、事件 kind、关闭码或数据库迁移；stream schema 保持 `agent-loop-stream.v2.3`）。本批对外可观察契约变化如下：
 >
@@ -68,8 +50,8 @@
 | 项目 | 内容 |
 | --- | --- |
 | 文档版本 | V2.104 |
-| 本轮审查日期 | 2026-12-17（三端角色底座：role 扩展 owner、角色变更端点、Owner 管 member 与目录分级、调度/评审/用例集灰度授权、Worker 账号复查补全、KB 并发与 SSRF 透传；无迁移） |
-| 上一轮审查 | 2026-12-16（V2.103 创始人审计修复批次） |
+| 本轮审查日期 | 2026-12-17（任务预算、到期评审和历史统计） |
+| 上一轮审查 | 2026-12-01（V2.75 同步调用模型接口与远程命令并发上限） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
 | 对应 PRD | V1.101（功能唯一权威） |
 | 对应设计规范 | V1.37（用例工作台；确认后仍打开用例集，过期与废弃文案分开） |
@@ -300,7 +282,7 @@
 - 除注明外，REST 均需已登录 Cookie。  
 - 分享报告：`GET /api/reports/{id}?share={token}` **免登录**，只读。  
 - `GET /api/health`、`GET /api/ready` 免登录（前者存活探针、后者就绪探针）。  
-- 角色：`member`（成员 / User）、`owner`（团队负责人）、`admin`（管理员），能力 Admin ⊇ Owner ⊇ User；V2.104 起角色收紧规则受 `ROLE_ENFORCEMENT_MODE` 灰度控制。未登录 401，body `code=UNAUTHORIZED`。敏感操作（如停用账号、删除基线）记录审计日志。
+- 角色：单一角色 `member`（全员同权）。未登录 401，body `code=UNAUTHORIZED`。敏感操作（如停用账号、删除基线）记录审计日志。
 
 刷新页面后前端必须能恢复身份 → `GET /api/auth/me`（PRD 2.1 / F-CM-03 补全，5.9 未列）。
 
@@ -343,7 +325,7 @@ WS `error` 事件 payload 与上表同一套 `code` + `message`（可带 `fields
 
 | 名 | 值 |
 | --- | --- |
-| `role` | `member`（成员 / User）、`owner`（团队负责人）、`admin`（管理员）；历史 `engineer`/`readonly` 已从响应枚举移除 |
+| `role` | `member`（PRD 2.1 单一角色；历史三角色字段不再作为 V1.0 契约） |
 | `kind` | `benchmark` `rag` `testcase` `stress` |
 | `task_status` | `queued` `running` `succeeded` `failed` `cancelled` `awaiting_case_confirm` |
 | `protocol` | `openai_chat` `openai_responses` `anthropic_messages` |
@@ -363,11 +345,11 @@ WS `error` 事件 payload 与上表同一套 `code` + `message`（可带 `fields
 | --- | --- | --- | --- | --- |
 | **登录 (login.html)** | 账号登录 / 自助修改密码 | `/api/auth/login`, `/api/auth/change-password` | POST | 免登录 / 成员 |
 | **智能体 (agent.html)** | 会话列表 / 意图识别 / TaskSpec 下单 / 迷你拓扑坞 / 斜杠面板 / 上下文仪表 | `/api/sessions`, `/api/sessions/{id}/messages`, `/api/agent/prefs`, `/api/slash-commands`, `/ws/agent`, `/api/profiles`, `/api/datasets`, `/api/kb`, `/api/tasks`, `/api/dispatch/overview` | GET/POST/DELETE/WS | 成员 · 全员同权 |
-| **调度中心 (dispatch.html)** | 作业队列 / Worker 心跳 / 领取设置 / 近期事件 | `/api/dispatch/overview`, `/api/dispatch/workers`, `/api/dispatch/workers/{id}`, `/api/dispatch/events`, `/api/dispatch/config`, `/api/tasks?status=queued` | GET/POST/PUT | Owner/Admin 读、Admin 写（ROLE_ENFORCEMENT_MODE 灰度） |
+| **调度中心 (dispatch.html)** | 作业队列 / Worker 心跳 / 领取设置 / 近期事件 | `/api/dispatch/overview`, `/api/dispatch/workers`, `/api/dispatch/workers/{id}`, `/api/dispatch/events`, `/api/dispatch/config`, `/api/tasks?status=queued` | GET/POST/PUT | 成员 · 全员同权 |
 | **用例生成记录（`/cases` 内嵌）** | 服务端统一筛选分页 / 真实进度与安全失败原因 / 详情 / 候选恢复 / 确认后重试 / 停用历史只读 | `/api/case-sets/generation-records`, `/api/case-sets/ai-jobs/{id}`, `/api/case-sets/ai-jobs/{id}/retry`, `/api/tasks`, `/api/tasks/{id}`, `/api/tasks/{id}/cancel`, `/api/tasks/{id}/rerun` | GET/POST | testcase 任务全员可读、操作限创建者；页面 AI 作业仅本人 |
 | **报告中心 (report.html)** | 历史评测与压测报告只读查询、Markdown 导出；既有分享链接继续可读 | `/api/reports`, `/api/reports/{id}`, `/api/reports/{id}/samples` | GET | 成员 · 全员同权 |
 | **数据集工作台 (datasets.html)** | 数据集目录树 / 行内即点即改网格 / 自定义列扩展 / AI 数据集生成 / 已发布版本对比 | `/api/dataset-folders`, `/api/datasets`, `/api/datasets/{id}`, `/api/datasets/{id}/rows`, `/api/datasets/{id}/versions`, `/api/datasets/{id}/versions/diff`, `/api/datasets/ai-generate`, `/api/kb` | GET/POST/PUT/DELETE | 成员 · 全员同权 |
-| **用例工作台 (cases.html)** | 6 大策略分布、自检、草稿编辑与审核、72h 倒计时、Excel 导入导出及 AI PRD 用例抽取；旧评测映射入口停用 | `/api/case-folders`, `/api/case-sets`, `/api/case-sets/from-candidates`, `/api/case-sets/{id}`, `/api/case-sets/{id}/cases`, `/api/case-sets/{id}/confirm`, `/api/case-sets/{id}/cancel`, `/api/case-sets/ai-generate`, `/api/case-sets/ai-compare`, `/api/case-sets/import-template`, `/api/case-sets/{id}/import`, `/api/case-sets/{id}/export` | GET/POST/PUT/DELETE | 成员（本人草稿）/ Owner·Admin（确认入库、任意集合终态；ROLE_ENFORCEMENT_MODE 灰度） |
+| **用例工作台 (cases.html)** | 6 大策略分布、自检、草稿编辑与审核、72h 倒计时、Excel 导入导出及 AI PRD 用例抽取；旧评测映射入口停用 | `/api/case-folders`, `/api/case-sets`, `/api/case-sets/from-candidates`, `/api/case-sets/{id}`, `/api/case-sets/{id}/cases`, `/api/case-sets/{id}/confirm`, `/api/case-sets/{id}/cancel`, `/api/case-sets/ai-generate`, `/api/case-sets/ai-compare`, `/api/case-sets/import-template`, `/api/case-sets/{id}/import`, `/api/case-sets/{id}/export` | GET/POST/PUT/DELETE | 成员 · 全员同权 |
 | **知识库 (kb.html)** | 文档目录 / 正文预览、检索验证、参考问答三个工作区 / 按需只读图谱 | `/api/kb`, `/api/kb/{id}`, `/api/kb/{id}/documents`, `/api/kb/{id}/documents/{doc_id}/chunks`, `/api/kb/{id}/query`, `/api/kb/{id}/gold-qa`, `/api/kb/{id}/graph` | GET/POST/PUT/DELETE | 成员 · 全员同权 |
 | **模型管理 (admin-profiles.html)** | 5 Tab 架构（平台/个人协议档、RAG 全局模型、MCP 工具只读、技能、运行时治理）/ 归属徽标 / 连通性探活 Ping | `/api/profiles`, `/api/profiles/{id}/check`, `/api/mcp/tools`, `/api/admin/*` | GET/POST/PUT/DELETE | 管理端（admin） |
 | **我的模型 (my-models.html)** | 成员自助添加/编辑/删除个人模型；平台模型只读展示 | `/api/profiles`, `/api/profiles/probe-create`, `/api/profiles/{id}/probe-update` | GET/POST/PUT/DELETE | 成员（仅本人模型） |
@@ -450,15 +432,15 @@ V1.84 起不再强制首次改密：登录成功直接进入系统，改密走�
 
 ---
 
-### 3.3 成员与账号管理（Admin / Owner / Member）
+### 3.3 成员与账号管理（全员同权）
 
-平台角色为三档：管理员 `admin`、团队负责人 `owner`、成员 `member`（User）。Admin ⊇ Owner ⊇ User。账号写接口由 Admin 与 Owner 分权执行（V2.104）；未知角色按无权限处理（fail-closed）。
+平台采用单一角色「成员（Member）」，全员同权。
 
 #### `GET /api/users`
 
 获取成员账号列表。支持 `offset`、`limit` 分页（默认 0/50，limit 最大 200），按创建时间、ID 倒序排列；`total` 为全部成员数量，包含停用账号。
 
-响应字段与分页不变。V2.104 起目录按查看者角色分级（键全部保留）：Admin 与本人返回 `email`、`last_login_at`、`last_login_ip` 实际值；Owner 查看他人返回实际 `email` 与 `last_login_at`，`last_login_ip` 为 `null`；User 及未知角色查看他人时三字段均为 `null`。该裁剪只影响成员目录中的隐私字段，不改变 `GET /api/users` 的登录可读范围。
+响应字段与分页不变。非管理员查看他人记录时，`email`、`last_login_at`、`last_login_ip` 返回 `null`（键保留）；管理员与本人返回实际值。该裁剪只影响成员目录中的隐私字段，不改变 `GET /api/users` 的登录可读范围。
 
 ```json
 {
@@ -481,7 +463,7 @@ V1.84 起不再强制首次改密：登录成功直接进入系统，改密走�
 
 #### `POST /api/users`
 
-邀请 / 开户（Admin 或 Owner）。`role` 可选，缺省 `member`，取值 `member`/`owner`/`admin`；Admin 可创建任意角色，Owner 只能创建 `member`（传其它角色返回 403 `DENIED` 且不创建账号）。审计 `user_create` detail 含 `role` 与 `actor_role`。
+邀请 / 开户。
 
 ```json
 {
@@ -489,29 +471,24 @@ V1.84 起不再强制首次改密：登录成功直接进入系统，改密走�
   "display_name": "鲍勃",
   "email": "bob@company.com",
   "password": "********",
-  "must_change_password": false,  // V1.84 起恒 false（机制废除，仅保留兼容）
-  "role": "member"                // V2.104 起可选；缺省 member
+  "must_change_password": false  // V1.84 起恒 false（机制废除，仅保留兼容）
 }
 ```
 
 #### `PUT /api/users/{id}` / `PUT /api/users/{id}/status`
 
-更新成员资料或切换账号启用/停用状态（Admin 或 Owner；Owner 目标仅限 `member`；禁止停用系统中最后一名正常账号与最后一名管理员，写审计并记录 `actor_role`）。停用账号会递增 `auth_version` 并立即关闭该成员当前进程内的旧协议长连接。
+更新成员资料或切换账号启用/停用状态（禁止停用系统中最后一名正常账号，写审计）。停用账号会递增 `auth_version` 并立即关闭该成员当前进程内的旧协议长连接。
 
 ```json
 { "disabled": true }
 ```
 
-#### `PUT /api/users/{id}/role`
-
-仅 Admin；body `{ "role": "member" | "owner" | "admin" }`。不可修改自己的角色（400 `VALIDATION`）；不可降级最后一名正常 Admin（并发降级由活跃账号行锁串行化）；变更成功递增目标 `auth_version` 并关闭其连接（旧登录态与在线 WS 失效），写审计 `role_change`（`actor_id`/`actor_role`/`target_id`/`old_role`/`new_role`）。角色未变化时幂等返回当前账号。
-
 #### `POST /api/users/{id}/reset-password`
 
-重置指定成员的登录密码（Admin 或 Owner；Owner 仅可重置 `member`；写入安全审计含 `actor_role`）。重置会递增该成员 `auth_version`，使旧登录态失效，并立即关闭其当前进程内的旧协议长连接。
+重置指定成员的登录密码（写入安全审计日志）。重置会递增该成员 `auth_version`，使旧登录态失效，并立即关闭其当前进程内的旧协议长连接。
 
-- 重置**本人**密码：仅需 `password`（Owner 请走 `POST /api/auth/change-password`）；
-- 重置**他人**密码：必须额外提供请求者本人的 `current_password`，缺失或校验失败返回 `VALIDATION`；管理员/负责人身份不替代该二次确认；审计 `detail.self` 标记是否为本人操作。
+- 重置**本人**密码：仅需 `password`；
+- 重置**他人**密码：必须额外提供请求者本人的 `current_password`，缺失或校验失败返回 `VALIDATION`。全员同权模型下没有角色可作授权依据，以此作为接管他人账号前的二次确认；审计 `detail.self` 标记是否为本人操作。
 
 ```json
 { "password": "********", "current_password": "仅重置他人时必填" }
@@ -519,11 +496,11 @@ V1.84 起不再强制首次改密：登录成功直接进入系统，改密走�
 
 #### `GET /api/users/{id}/audit-logs`
 
-获取指定成员近期的操作审计轨迹（开户、改密、登录、建单等）。Admin 可查任意成员；Owner 仅可查 `member`（其它目标 403 `DENIED`）。
+获取指定成员近期的操作审计轨迹（开户、改密、登录、建单等）。
 
 #### `GET /api/users/activity-summary?from=&to=`
 
-成员与账号页的 KPI 与登录活动柱状图。Admin 统计全部账号；Owner 仅统计 `member` 范围；数据由 `users`、`audit_logs` 与 `tasks` 聚合，不能由浏览器用示例日期计算；V1.0 不含异地登录的 AI 风险判定。
+成员与账号页的 KPI 与登录活动柱状图。数据由 `users`、`audit_logs` 聚合，不能由浏览器用示例日期计算；V1.0 不含异地登录的 AI 风险判定。
 
 ```json
 {
@@ -2221,11 +2198,9 @@ Agent Loop v2 在执行会改动工作区的工具（`write`/`edit`/`bash` 等�
 
 ### 3.13 调度内核与 Worker 节点管理
 
-> **权限（V2.104）**：读接口（`overview`/`workers`/`events`）目标角色为 Owner/Admin；写接口（登记/治理/改配置/重启）目标角色为 Admin。均受 `ROLE_ENFORCEMENT_MODE` 控制：`enforce` 下角色不足返回 403 `DENIED`；`audit`（默认）放行，写接口额外写 `role_guard_would_deny` 审计，读接口不写；`off` 放行不记录。
-
 #### `GET /api/dispatch/overview`
 
-获取调度设置和 Worker 作业状态汇总。角色要求见本节顶部（V2.104 起不再对普通成员开放）。
+获取调度设置和 Worker 作业状态汇总。调度中心仍沿用已登录成员权限。
 
 ```json
 {
@@ -4768,8 +4743,6 @@ Excel 导入在本批缓存已写入但尚未 flush 的用例，重复编号按�
 
 所有接口需登录 Cookie；沿用十类统一错误码。
 
-> **V2.104 角色与到期边界（受 `ROLE_ENFORCEMENT_MODE` 灰度，`enforce` 生效）**：发起评审需本人未入库草稿或 Owner/Admin；`decision` 仅被指派评审人或 Owner/Admin，且任何人不得决策自己发起的请求；`withdraw` 的待审请求由发起人或 Owner/Admin 关闭，`changes_requested` 修改意见由原评审人（`decided_by`）或 Owner/Admin 撤回。`enforce` 下 `assignee_id` 缺省保存为 null（待负责人处理），禁止把自己设为评审人（400 `VALIDATION`）。评审结束（通过或要求修改）会把被指派人的 `review_requested` 通知改为 `review_decided`（标题「用例评审已结束」，link 保留 `/cases?set_id=`）。草稿 `expires_at` 已过时，发起/决策/撤回/创建版本/评论统一返回 400 `VALIDATION`「用例确认已超时，请重新生成」。`off`/`audit` 下这些收紧规则按模式放行（audit 记录 `role_guard_would_deny`）。
-
 ### V2.53.1 评审工作台
 
 | 方法 | 路径 | 说明 |
@@ -5765,30 +5738,29 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - `frontend/src/api/http.ts`（非 API 契约）：同步模型调用等待 260 秒、协议档探活与模型目录 45 秒；无响应超时转为中文 `TIMEOUT` 提示。
 - 本批无新增 REST/WS 路径、事件 kind、关闭码或数据库迁移；stream schema 保持 `agent-loop-stream.v2.3`。
 
+## V2.104 用例任务预算、评审截止与历史查询（2026-12-17）
 
-## V2.105 三端角色 M2/M3 契约补充（2026-12-17）
+- `kind=testcase` 按每次实际响应写入已知用量。截断后只在已有估算未超限、任务仍有效时重试。首轮有用量而重试缺失或失败时保留首轮数据。累计大于 `default_max_usd` 返回既有 `BUDGET_EXCEEDED`，不产生待确认草稿。恰好等于限额仍可继续。并发在途响应可晚于任务终态计入台账，不能覆盖终态。用量缺失不记作实测零，整批完整性与单次入账分开。
+- `generated` 草稿的 `expires_at` 非空且已到截止时刻，人工发起、提交结论、撤回、评论、手动存版均以 `VALIDATION` 拒绝。任务清理前后均不可继续评审。已在队列的 AI 评审遇到草稿期限失效时以 `TIMEOUT` 结束，保留已产生的调用诊断，不写回检查项或评分历史。已被关闭的集合仍沿用原终态及并发错误规则。
+- 版本目录保留最近 100 份，工作台保留最近 50 份，两处仅取元数据。版本详情、差异、恢复新草稿和历史可见性不变。
+- `GET /api/sessions/{session_id}/trace/turns` 与单回合详情保留最近 5,000 条窗口和原有可见性，详情最多返回 500 条。模型尝试按回合内 `attempt_id` 去重，同次失败记录和开始记录合计一次，旧记录无 ID 时按已观察到的开始数、结束数与唯一 ID 数的最大值计数。只在成功消息上累计 token，优先采用有效正合计，缺失时沿用用量中心的非负输入与输出分项求和。
 
-### 新增路径（仅 Owner/Admin）
+## V2.105 智能体用例生成的模型与批次（2026-12-17）
 
-| 方法 | 路径 | 说明 |
-| :--- | :--- | :--- |
-| GET | `/api/owner/overview` | 团队概览聚合；返回 `generated_at`、`pending_case_sets`、`expired_case_sets`、`pending_reviews`、`unassigned_reviews`、`outstanding_reviews`、`casegen{"7d","30d"}`、`usage{"7d","30d"}`、`members{active,disabled,total}`、`truncated`。 |
-| GET | `/api/owner/pending-case-sets` | 待确认草稿队列；参数 `offset`、`limit`（1–200，默认 50）、`created_by`、`review_state`、`q`、`include_expired`（默认 true）；返回 `items/total/offset/limit/truncated/generated_at`。条目字段：`id/name/created_by/created_by_name/updated_at/case_count/revision/status/expires_at/expired/task_id/ai_review{state,score,revision,scored_at}/human_review_state/outstanding_requests/pending_review_requests/gate{blocked,reasons[{code,message}]}`。 |
-| GET | `/api/owner/review-requests` | 评审请求队列；参数 `status`（pending/approved/changes_requested/cancelled，默认 pending）、`unassigned`、`offset`、`limit`（1–200）；返回不含评审正文的请求元信息。 |
+- AgentLoop v2 的 `task_confirmation.requested` 沿用现有事件。服务端用发起回合已授权的协议档填充 `display.spec.profile_ids`，可选 `display.generation_model` 只展示模型名称。客户端不得据此指定执行配置。旧卡片没有该字段时保持兼容。确认只授权当前冻结请求，拒绝或模型不再可用时不创建任务。 文本来源的 `display.spec.case_source` 只提供去除首尾空白后的 `text_chars`（Unicode 码点数），不复制正文。服务端仍按含完整原文的规格计算 `spec_hash`。
+- 新建智能体用例任务在后台复核同一档的可用性、归属和模型路由。未通过时以现有错误返回，不能改用其他默认模型。路由指纹仅供内部检查，不包含访问密钥，也不随任务详情、列表或确认事件下发。旧任务未指定模型时保留原默认规则。
+- 并发进度按真实完成顺序发送，整理、去重和草稿候选按原计划顺序处理。单批至多重试一次截断，保留一次响应的可用结果。未启动、失败、部分返回及完整返回沿用 `not_run`、`failed`、`partial`、`completed`。部分结果提示使用批序号、平台错误码及丢弃数量，不能以条数推断覆盖。仍须人工审核和确认入库。无新增路径、事件类型或数据库迁移。
 
-### 变更与权限收口清单
+候选列表和双模型结果的 `dropped` 可增量返回 `dropped_invalid_fields`（正整数）。结构字段类型错误、无法安全写入的扩展值和超限枚举只丢弃该行。未启用策略沿用 `dropped_unknown_strategy`。批次候选数为本轮过滤后、跨批整理前的真实可用条数，不能据此认定覆盖或自动入库。
 
-- 角色枚举响应：`member/owner/admin` 原样输出，其他值输出 `"unknown"`；`POST /api/users` 与 `PUT /api/users/{id}/role` 输入非法值 400 `VALIDATION`。
-- 403 `DENIED` 角色错误体：`{"code":"DENIED","message":"...","details":{"scope":"role","required_role":"admin|owner|member"}}`；仅 `details.scope=role` 触发前端身份刷新。
-- 用例集：`CaseSetOut.access` 由服务端按角色、归属、状态、软删与确认期限计算；编辑类写接口对 User 仅本人未过期未删除草稿，Owner/Admin 任意可编辑草稿；已确认/已废弃/已过期/已删除只读（软删除按能力位）。评审决策/撤回与发起人、被指派人和 Owner/Admin 绑定；同一请求不得自审。
-- 需求：基线条目校对（User 仅本人草稿，Owner/Admin 任意草稿）、确认/派生/改版（Owner/Admin）、基线绑定与人工关联（按用例集编辑权）。
-- 知识库：读全员；建/改/删库、核核心库、文档上传/删除、参考问答生成/上传与覆盖升版仅 Owner/Admin。
-- 数据集：读全员；CRUD/上传/行保存/AI 补全/目录树仅 Owner/Admin；未审核 staging 行与导入作业详情、创建、重试仅 Owner/Admin；拒绝/发布须 Owner/Admin 且非导入发起人；目录来源/release 草稿由提报人或 Owner/Admin 维护，提交复核后可被 Owner/Admin 批准/解除封禁（不得为提报人/封禁人），紧急封禁任一活跃成员可用。
-- 用例资产：检索、详情、查重全员只读；标签保存与历史回填仅 Owner/Admin 并写 `actor_role` 审计。
-- 任务：取消创建者或 Owner/Admin（审计含 `actor_role`），重跑仅创建者；详情来源原文按创建者或来源会话可见性投影。
-- 调度：读 Owner/Admin，写 Admin；MCP 中心四个只读接口 Admin；均受 `ROLE_ENFORCEMENT_MODE` 控制。
-- 用量：`scope` 字段与按角色聚合裁剪，`recent` 不返回他人私有会话标题。
-- 轨迹：REST 与 WS 统一 `can_view_trace`：私有会话仅属主，team 会话所有可见成员可读；Admin 不再拥有他人私有会话例外。
-- AI 评审与导入作业：Worker 消费与最终写前复查角色，失败 `DENIED`（不写评分/staging）；账号停用/删除仍 `NOT_FOUND`。
-- 引导管理员：仅当系统无活跃 Admin 时将引导账号恢复为 admin（写审计、递增 `auth_version`、关闭旧连接）；存在活跃 Admin 时不得覆盖显式角色。
-- 无数据库迁移；`backend/api/tests/conftest.py` 默认将既有回归的灰度模式置为 `off`，三端权限用例显式切换 `audit/enforce`。
+`checks` 沿用现有结构。新增 `strategy_mismatch` 与 `incomplete_candidates` 提示策略和待补全项，`requirement_branch_gap` 提示具体分支，`partial_generation` 在 Worker 草稿与页面候选上展示部分结果。上述提示均为 warning。已有实际正文复核、P0 未覆盖豁免和评审门禁继续执行。
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/agent/loop_wiring.py` 与 `backend/api/app/harness/execution/worker_bridge.py` 绑定回合模型，核对确认前后的任务规格及执行资格。
+- `backend/shared/case_model_binding.py` 计算不含密钥的路由指纹。`backend/api/app/routers/tasks.py` 与 `backend/api/app/routers/reports.py` 过滤内部快照字段。
+- `backend/shared/casegen.py` 规划条数与策略，检查实际需求的 P0、闭区间、并列状态与免填例外，保留不同业务分支。
+- `backend/shared/case_preview.py` 和 `backend/worker/app/testcase.py` 处理并发顺序、截断、候选过滤、执行校验和部分草稿提示。
+- `backend/shared/case_compare_workbench.py` 将共用提示版本标记为 `case-compare-evidence-v2`，保留历史版本。 `frontend/src/api/types.ts` 补充候选丢弃原因类型。
+- `frontend/src/agent/loop/taskPresentation.ts` 与 `frontend/src/components/agent/loop/ToolInteraction.vue` 展示模型、条数上限、文本长度、裁剪及确认结果。
+- `backend/api/tests/test_{loop_wiring,task_schema,case_batch_reliability}.py`、`backend/worker/tests/test_testcase.py`、`frontend/tests/agentLoop.test.mjs` 和 `frontend/tests/e2e/agentLoop.spec.ts` 覆盖授权、确认、批次、质量和回读。

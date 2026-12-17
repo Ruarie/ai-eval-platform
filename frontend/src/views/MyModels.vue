@@ -83,7 +83,7 @@
           <span class="mono" style="font-size: var(--font-size-sm); color: var(--text-tertiary)">({{ platformProfiles.length }} 个，只读)</span>
         </div>
       </div>
-      <p v-if="!profiles.some(p => p.is_builtin && p.has_api_key && p.base_url && p.model)" class="small tertiary">平台内置模型尚未配置，请联系管理员在服务器设置模型环境变量。旧平台模型仍可继续使用。</p>
+      <p v-if="!builtinConfigured" class="small tertiary">{{ publicModelNotice }}</p>
       <table v-if="platformProfiles.length" class="ds-table">
         <thead>
           <tr>
@@ -140,6 +140,7 @@ import EmptyState from '../components/common/EmptyState.vue'
 import ProfileModal from '../components/modals/ProfileModal.vue'
 import { getErrorMessage } from '../utils/error'
 import { formatTimestamp } from '../utils/format'
+import { hasConfiguredBuiltinModel, platformModelNotice } from '../utils/platformModels'
 import { useScrollReveal } from '../composables/useScrollTimeline'
 
 const pageRef = ref<HTMLElement | null>(null)
@@ -158,6 +159,8 @@ const personalProfiles = computed(() => profiles.value.filter(p => (
   p.visibility === 'personal' && (!p.owner_id || p.owner_id === auth.user?.id)
 )))
 const platformProfiles = computed(() => profiles.value.filter(p => p.visibility !== 'personal'))
+const builtinConfigured = computed(() => hasConfiguredBuiltinModel(profiles.value))
+const publicModelNotice = computed(() => platformModelNotice(profiles.value))
 
 async function loadProfiles() {
   loading.value = true

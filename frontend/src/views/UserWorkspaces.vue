@@ -4,10 +4,11 @@
     <div class="workspace-header-bar">
       <div class="header-left">
         <div class="workspace-selector-group">
-          <label class="selector-label">当前工作区</label>
+          <label class="selector-label" for="workspace-selector">当前工作区</label>
           <select
             :value="selectedWorkspaceId"
             class="workspace-select"
+            id="workspace-selector"
             :disabled="busy || loading || saving || uploading"
             @change="handleWorkspaceChange"
           >
@@ -86,7 +87,7 @@
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
             </svg>
-            <span>文件资源管理器</span>
+            <span>文件列表</span>
             <span v-if="isRemoteWorkspace && currentWorkspace && !currentWorkspace.deleted" class="readonly-pill">只读</span>
           </div>
           <div class="explorer-actions">
@@ -194,7 +195,7 @@
           <div v-if="uploading" class="tree-loading">正在上传文件…</div>
           <div v-else-if="treeLoading" class="tree-loading">加载文件树…</div>
           <div v-else-if="!fileTree.length" class="tree-empty">
-            {{ isRemoteWorkspace ? '远端目录为空；远程工作区仅支持浏览。' : '暂无文件，点击上方新建或拖拽文件上传。' }}
+            {{ isRemoteWorkspace ? '远端目录为空；远程工作区仅支持浏览。' : '暂无文件，可新建或拖入文件。' }}
           </div>
           <div v-else class="tree-nodes">
             <template v-for="node in filteredTree" :key="node.path">
@@ -269,11 +270,11 @@
               </svg>
             </div>
             <h2 class="hero-title">{{ currentWorkspace?.name || '我的工作区' }}</h2>
-            <p class="hero-desc">从左侧文件资源管理器中选择文件进行预览、代码编辑或 Markdown 渲染。</p>
+            <p class="hero-desc">从文件列表选择文件，预览内容或编辑代码和 Markdown。</p>
 
             <div class="hero-shortcuts">
               <div class="shortcut-card">
-                <span class="shortcut-key">Ctrl + S</span>
+                <span class="shortcut-key">{{ modifierKey }} + S</span>
                 <span class="shortcut-desc">快捷保存当前修改</span>
               </div>
               <div class="shortcut-card">
@@ -372,7 +373,7 @@
                   <polyline points="17 21 17 13 7 13 7 21" />
                   <polyline points="7 3 7 8 15 8" />
                 </svg>
-                <span>{{ saving ? '保存中…' : '保存 (Ctrl+S)' }}</span>
+                <span>{{ saving ? '保存中…' : '保存 (' + modifierKey + '+S)' }}</span>
               </button>
 
               <!-- 下载文件按钮 -->
@@ -763,6 +764,7 @@
 </template>
 
 <script setup lang="ts">
+import { modifierKey } from '../utils/keyboard'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { useDialog, useMessage } from 'naive-ui'
@@ -1803,7 +1805,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-/* S1 Flush + P3 Linen Stone + G1 Liquid Specular Glass Workspace IDE */
+/* 文件目录与编辑区共用工作台可用高度。 */
 .user-workspaces-page {
   display: flex;
   flex-direction: column;
@@ -1814,13 +1816,13 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
 }
 
-/* 按钮基础风格（C1 液态胶囊柔圆） */
+/* 工作区操作按钮 */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   font-size: var(--font-size-md);
   font-weight: 500;
   cursor: pointer;
@@ -1870,9 +1872,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   padding: 10px 18px;
-  background: var(--glass-bg-strong);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
+  background: var(--bg-main);
   border: 0;
   border-bottom: 1px solid var(--border-subtle);
   border-radius: 0;
@@ -1881,21 +1881,29 @@ onBeforeUnmount(() => {
 }
 .header-left {
   display: flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: 18px;
   flex-wrap: wrap;
 }
 .workspace-selector-group {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 8px;
 }
+.selector-label, .status-pill { white-space: nowrap; }
 .selector-label {
   font-size: var(--font-size-md);
   font-weight: 500;
   color: var(--text-secondary);
 }
 .workspace-select {
+  min-width: 0;
+  max-width: min(44vw, 320px);
+  text-overflow: ellipsis;
   padding: 5px 12px;
   border-radius: 10px;
   background: var(--bg-surface);
@@ -1932,6 +1940,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 4px;
   min-width: 200px;
+  max-width: 100%;
 }
 .meter-info {
   display: flex;
@@ -1943,6 +1952,7 @@ onBeforeUnmount(() => {
   color: var(--text-tertiary);
 }
 .meter-value {
+  overflow-wrap: anywhere;
   color: var(--text-primary);
   font-weight: 600;
 }
@@ -1992,9 +2002,7 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(16px) saturate(145%);
-  backdrop-filter: blur(16px) saturate(145%);
+  background: var(--bg-canvas);
   border: 0;
   border-right: 1px solid var(--border-subtle);
   border-radius: 0;
@@ -2002,6 +2010,7 @@ onBeforeUnmount(() => {
 }
 .explorer-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -2233,13 +2242,17 @@ onBeforeUnmount(() => {
 /* 欢迎空态 */
 .canvas-empty-state {
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
-  align-items: center;
+  align-items: safe center;
   justify-content: center;
-  padding: 40px 20px;
+  padding: 24px 20px;
+  background: var(--bg-main);
 }
 .empty-hero {
-  max-width: 560px;
+  max-width: min(100%, 560px);
+  overflow-wrap: anywhere;
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -2268,40 +2281,16 @@ onBeforeUnmount(() => {
 }
 .hero-shortcuts {
   display: flex;
-  gap: 12px;
-  margin-top: 12px;
-  width: 100%;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px 24px;
 }
-.shortcut-card {
-  flex: 1;
-  padding: 14px;
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-  border: 1px solid var(--border-subtle);
-  border-radius: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  box-shadow: var(--shadow-glass);
-  transition: transform var(--t-fast) var(--ease-out), border-color var(--t-fast) var(--ease-out);
-}
-.shortcut-card:hover {
-  border-color: var(--primary-border);
-  transform: translateY(-2px);
-}
-.shortcut-key {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  color: var(--accent-ai);
-}
-.shortcut-desc {
-  font-size: var(--font-size-sm);
-  color: var(--text-secondary);
-}
+.shortcut-card { display: grid; gap: 4px; }
+.shortcut-key { font-size: var(--font-size-sm); font-weight: 600; color: var(--text-primary); }
+.shortcut-desc { font-size: var(--font-size-sm); color: var(--text-tertiary); }
 .quick-create-strip {
   display: flex;
+  justify-content: center;
   gap: 12px;
   margin-top: 8px;
   align-items: center;
@@ -2638,14 +2627,19 @@ onBeforeUnmount(() => {
   .canvas-panel {
     min-height: 460px;
   }
-  .hero-shortcuts {
-    flex-direction: column;
-  }
+  .hero-shortcuts { gap: 6px; flex-direction: column; }
+  .shortcut-card { display: flex; align-items: baseline; gap: 10px; }
 }
 @media (max-width: 768px) {
   .workspace-header-bar {
+    gap: 8px;
+    max-height: 45dvh;
+    overflow-y: auto;
+    flex: none;
     padding: 10px 12px;
   }
+  .header-left { gap: 6px; }
+  .meter-info { flex-wrap: wrap; }
   .storage-meter {
     min-width: 0;
     width: 100%;

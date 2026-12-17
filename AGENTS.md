@@ -1,8 +1,14 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
-> 版本：V2.96 ｜ 审查日期：2026-12-17（三端角色 M2/M3：Owner 工作台与待确认队列、CaseSet 能力位与筛选、全部业务路由角色守卫、用量 scope、任务来源投影、轨迹 ACL 统一、Worker 审核/导入角色复查、引导管理员恢复规则、前端角色落地页/导航/权限门控与 Owner 页面。契约见 API V2.105、PRD V1.103；无数据库迁移，生产默认 `ROLE_ENFORCEMENT_MODE=audit`。）
->
-> 版本：V2.95 ｜ 审查日期：2026-12-17（三端角色底座与上线前加固：共享权限模块、`owner` 角色与角色变更端点、Owner 管 member 与成员目录分级、`ROLE_ENFORCEMENT_MODE` 灰度下的调度/人工评审/用例集终态授权、评审到期门禁与通知收敛、Worker 账号复查补全、KB 并发锁与孤儿索引补偿、模型端点 SSRF 严格开关透传到 Worker。新增 1 个 REST 路径 `PUT /api/users/{user_id}/role`，无 WS 事件或数据库迁移。）
+> 版本：V2.99 ｜ 审查日期：2026-12-17（重构现行 PRD 与历史归档，抽离用例工作台纯数据规则并补充单测。契约版本仍为 API V2.105、PRD V1.103 编排修订 r1、设计 V1.39、Agent V1.7.27；无后端、数据库、运行时 Skill/MCP、REST/WS 或入库门禁变化。隔离验证见文末。）
+
+> 版本：V2.98 ｜ 审查日期：2026-12-17（智能体用例生成绑定回合模型，确认卡展示生成范围，分批执行保护截断结果并检查实际业务分支。契约见 API V2.105、PRD V1.103、设计 V1.39、Agent V1.7.27。）
+
+> 版本：V2.97 ｜ 审查日期：2026-12-17（历史轨迹优化。PostgreSQL 在最近 5,000 个事件内提取元数据，列表只聚合本页回合，详情保留目标回合的完整汇总。API V2.104、PRD V1.102、Agent V1.7.26 不变，无数据库迁移。）
+
+> 版本：V2.96 ｜ 审查日期：2026-12-17（用例任务按次核算已知用量，超限阻止重试，迟到回执只计用量。草稿评审与手动存版在截止时刻失效。版本列表和轨迹按需读取，历史尝试次数与 token 汇总修正。API V2.104、PRD V1.102、Agent V1.7.26。无新增 REST/WS 字段或迁移。）
+
+> 版本：V2.95 ｜ 审查日期：2026-12-17（前端工作台整理，恢复薄荷绿与深空蓝语义色，统一品牌、分档导航、登录、会话、用例与数据集操作区、生成抽屉及触屏入口。滚动效果改用原生浏览器能力。设计 V1.38，PRD V1.100、API V2.102 和 Agent 文档 V1.7.25 不变。无后端、数据库、运行时 Skill/MCP、REST 或 WS 增量。隔离验证见文末。）
 
 > 版本：V2.94 ｜ 审查日期：2026-12-16（创始人审计修复：沙箱子 userns、WS 会话失效与旧 WS 即时关闭、模型探活权限/并发闸门、上传闸门与严格 CSV、SQL 日志脱敏、生产不播种演示、Worker 停用账号复查、评审通知关闭、用例生成批次不超 max_count、grep/外部响应时限、容器日志轮转与 CI 契约。无新 REST/WS 路径、字段或数据库迁移；仅本地 Windows 验证，Linux 沙箱真测待 CI。）
 
@@ -1021,25 +1027,55 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 
 隔离验证：API 3400 passed/17 既有 Windows 失败/131 skipped；Worker 147/8 skipped；Runner 48/4 skipped；LightRAG 47；media 12；部署单测 118 项通过；迁移唯一 head `e596cd73d8ce`；前端 typecheck/build、437 单测通过、lint 0 error/59 warning；全站 E2E 542/542 通过（12.1 分钟）。未在本机验证：Linux userns 真测、Docker、PostgreSQL 并发用例、真实模型与生产。残留：`worker-jobs-budget-4`、`perf-cost-4` 未完成；userns 降权对非 root 属主挂载/低端口/raw socket 的影响、单进程上传闸门多副本计数待 CI 确认。
 
-## V2.95 三端角色底座与上线前加固（2026-12-17）
+## V2.95 前端工作台整理与回归（2026-12-17）
 
-- **角色与权限唯一事实源**：新增 `backend/api/app/permissions.py`（角色层级 `member` < `owner` < `admin`、能力码表、资源判定，未知角色 fail-closed）与 `backend/api/app/role_guard.py`（`ROLE_ENFORCEMENT_MODE=off/audit/enforce`，默认 `audit`，非法值按 `enforce`；`audit` 写 `role_guard_would_deny` 审计，只含动作/所需与实际角色/方法/路径）。`deps.py` 的 `require_admin` 接入统一判定并新增 `require_owner`。
-- **角色契约与账号管理**：`schemas/accounts.py` 角色枚举改为 `member/owner/admin`，`POST /api/users` 支持可选 `role`（Admin 任意、Owner 仅 `member`）；新增 `PUT /api/users/{user_id}/role`（仅 Admin、不可改自己、活跃账号行锁保护最后一名 Admin、递增 `auth_version` 并断开旧连接、审计 `role_change`）。Owner 可管理 `member` 账号与查看 `member` 范围的活动统计/审计轨迹；成员目录按查看者分级（Owner 见邮箱与最近登录时间、不含 IP；User 看他人三字段 null）；账号写审计补 `actor_role`。
-- **灰度收紧入口**：`routers/dispatch.py` 读写（读 Owner/Admin、写 Admin）；`routers/case_reviews.py` 发起/决策/撤回（本人草稿或 Owner/Admin、被指派人或 Owner/Admin、禁止自审、原评审人/Owner 撤回修改意见；`enforce` 下未指派为 null 且禁止自指派；结束关闭原待评审通知为 `review_decided`）；`routers/cases.py` 的确认/废弃/删除（确认仅 Owner/Admin；User 仅本人未入库草稿）。人工评审写接口补到期门禁（`expires_at` 已过返回 400）。
-- **Worker 与并发/SSRF**：`worker/app/{testcase,case_ai,dataset_import}.py` 在消费前、模型调用后最终写入前复查发起账号（`dataset_import` 补停用/缺失复查）；`routers/kb.py` 上传/删除共用知识库/文档行锁，索引完成回写 rowcount=0 时补偿删除引擎索引与文件；`shared/safe_http.py` 新增严格地址校验，`worker/app/protocol.py` 读取与 API 相同的 `MODEL_BLOCK_PRIVATE_ENDPOINTS`/`MODEL_ALLOWED_PRIVATE_HOSTS`；`docker-compose.yml` 与 `.env.example` 透传/记录 `ROLE_ENFORCEMENT_MODE` 与 SSRF 开关。
-- **前端**：`api/types.ts` 角色类型改为 `member/owner/admin`；`MainLayout.vue` 角色文案、`AdminUsers.vue` 角色列、`UserModal.vue` 文案与 `Dispatch.vue` 写控件仅 Admin 可用；`dispatch-integration-fixture.html` 改用 Admin 身份。
-- **文档**：`docs/AI测试与评估平台-三端角色需求文档.md` V0.2（附录 A/B/C、工期估算、Q-N～Q-T）；`API.md` V2.104；`PRD.md` V1.102；数据库设计加历史横幅；设计规范加视觉基线提示；`README.md` 角色入口说明。
-- **测试（新增/修改，待在 Python/Linux CI 实跑）**：API `test_role_permissions.py`、`test_case_review_authorization.py`、`test_case_set_permissions.py`、`test_users_validation.py`、`test_dispatch.py`；Worker `test_dataset_import.py`、`test_disabled_account_jobs.py`。本机无 Python/Docker：前端 `npm run typecheck`、单测 437/437 通过；后端通过 pyright 1.1.390 静态检查（无新增未定义/语法错误），未运行 pytest、PostgreSQL 并发与 E2E。
-- **未完成/残留**：知识库、数据集与目录导入发布、需求基线、用例资产标签/回填、他人任务取消/重跑、非终态用例编辑尚未接入三端授权（M2）；`/owner*` 页面、按角色落地页/导航/按钮门控与 `returnTo` 角色校验未实现（M3）；远程 SSH 命令审批、MCP 只读 API 收口、Admin 个人模型口径、用量/轨迹范围、SOAR 严格默认与性能/CI 项见 PRD V1.102 与需求文档。
+### 修改代码文件与作用清单
 
+本次以 12 月 16 日前端修复提交 `cdd545d1` 为基线。逐项文件清单见[设计规范 V1.38 末节](docs/AI测试与评估平台-设计规范.md#v138-工作台层次与窄屏操作2026-12-17)，尺寸和配色速查见 [DESIGN.md](DESIGN.md)。
 
-## V2.96 三端角色 M2/M3 修改代码文件与作用清单（2026-12-17）
+- `frontend/src/styles/`、`naive-theme.ts`、`App.vue`、`main.ts` 和 `layouts/MainLayout.vue` 统一明暗主题、中文控件、导航与工作台尺寸。公共标记、勾选框、快捷键和搜索组件提供键盘与触屏操作。搜索用按钮打开时归还按钮焦点，快捷键打开时还原原控件焦点。
+- `frontend/src/views/{Login,Agent,UserWorkspaces,AdminOverview}.vue` 和智能体子组件整理登录、会话、空态、工作区、管理概览。示例只填充当前草稿，已有输入和用户发送决定均保留。
+- `frontend/src/views/{Cases,Datasets}.vue` 及对应子组件共用目录、操作区、生成抽屉和页脚布局。用例目录翻页会带上当前搜索词并取消待触发的延迟搜索，避免回到第一页。保持原有权限、校验、评审和入库规则。
+- `frontend/src/composables/useScrollTimeline.ts` 和 `frontend/package{,-lock}.json` 移除 GSAP，改用浏览器原生观察器和动画帧。首屏内容直接展示。
+- `frontend/tests/e2e/{adminConsole,casesAudit,casesToolbarLayout,layoutResponsiveFixes,loginFlow,reportIntegration}.spec.ts` 补充窄屏、明暗主题、抽屉、键盘焦点、搜索后立即翻页、示例输入与真实点击回归。
 
-- `backend/shared/authz.py`、`backend/api/app/permissions.py`：三端角色/能力码/用例集编辑、评审决策撤回、任务取消、基线维护、目录草稿、轨迹与任务来源的统一纯判定；API 与 Worker 共用。
-- `backend/api/app/role_guard.py`、`deps.py`、`errors.py`、`schemas/accounts.py`、`routers/auth.py`：灰度 `off/audit/enforce`，403 `DENIED` 角色错误附带 `details`，未知角色输出 `unknown`，登录与 `/me` 统一返回 `MeOut`。
-- `backend/api/app/routers/{cases,case_reviews,requirements,kb,datasets,dataset_catalog,case_assets,tasks,mcp,dispatch,usage,traces,sessions}.py`、`task_policy.py`、`agent/loop_service.py`：编辑/评审/需求/知识库/数据集/目录/资产/调度/MCP 角色守卫，任务取消扩展到 Owner/Admin 并记录 `actor_role`，任务来源按可见性投影，用量按角色裁剪并新增 `scope`，轨迹统一为 `can_view_trace`，评审请求响应补 `decided_by`。
-- `backend/api/app/routers/owner.py`、`main.py`：新增 Owner 概览、待确认队列与评审请求队列只读接口并注册路由；引导管理员仅在无活跃 Admin 时恢复为 admin，写 `bootstrap_admin_restore` 审计、递增 `auth_version` 并关闭旧连接。
-- `backend/worker/app/case_ai.py`、`dataset_import.py`：AI 评审消费/写入前复查草稿编辑权（`DENIED`），数据集导入复查 Owner/Admin（`DENIED`）；账号停用/删除保持 `NOT_FOUND`。
-- `frontend/src/utils/roleAccess.ts`、`composables/useViewer.ts`、`router/index.ts`、`views/{Login,Forbidden,RoleLanding,OwnerOverview,OwnerMembers,AdminUsers,Cases,Kb,Datasets,CaseAssets,UsageCenter,Dispatch}.vue`、`layouts/MainLayout.vue`、`components/{drawers/CaseReviewFlowDrawer,drawers/RequirementCoverageDrawer,modals/UserModal,datasets/DatasetTreeSidebar}.vue`、`api/{http,types}.ts`、`utils/loginReturn.ts`：角色落地、`/forbidden`、按 `roles` 的导航与守卫、`returnTo` 角色复核、`access` 能力位与灰度模式门控、Owner 团队概览/成员管理页、Admin 角色变更与开户角色选择、角色拒绝单飞刷新、用量范围提示与导航契约。
-- `frontend/tests/{roleAccess,navigationContract}.test.mjs`、`backend/api/tests/{conftest,test_usage,test_role_permissions,test_case_review_authorization,test_case_set_permissions,test_dispatch,test_users_validation}.py`、`backend/worker/tests/test_dataset_import.py`：角色契约、范围裁剪、权限回归与既有回归默认灰度 `off`。
-- 文档：API V2.105、PRD V1.103、README 入口分类、设计与数据库说明。无新增数据库迁移；生产默认 `ROLE_ENFORCEMENT_MODE=audit`。
+**本地验证**　Windows 隔离环境按锁文件全新安装，类型检查、生产构建及产物检查通过。单测 437/437，Chromium 全站 557/557，ESLint 0 错误、59 条既有警告。额外使用本机 Firefox 和 WebKit 对布局、用例工具栏、登录和管理台各跑 41 项，合计 82/82。临时副本仅适配测试运行器导入和本地拦截端口。构建仍提示 Mermaid 与 ECharts 分包大于 500 kB。仅使用前端测试夹具，未连接真实业务后端、生产或真实模型，未执行后端测试或发布。
+
+## V2.96 用例预算、评审期限及历史查询（2026-12-17）
+
+- `backend/worker/app/{task_budget,testcase}.py` 与 `backend/shared/case_preview.py` 按每次模型返回单独记账。调用前判断已知累计是否超限，线程使用独立短事务，同一任务串行更新台账。整批用量是否完整的原有标记保留。
+- `backend/shared/case_review_terminal.py`、`backend/api/app/routers/{cases,case_reviews}.py`、`backend/worker/app/{case_ai,main}.py` 统一确认期限，保留历史查看、原终态和评审诊断。版本列表和工作台跳过快照正文。
+- `backend/api/app/routers/{traces,usage}.py`、`backend/api/app/usage_facts.py` 按回合去重模型尝试，轨迹与用量中心共用 token 算法。轨迹查询只取元数据，保留可见性与事件窗口。
+- API 测试覆盖截止时刻、版本读取、轨迹和 PostgreSQL JSONB。Worker 测试覆盖截断重试、未知用量、并发回执、取消或接管、记账事务异常和迟到评分。保留现有权限规则与人工确认门禁，未回填历史数据。
+
+## V2.97 长会话轨迹查询（2026-12-17）
+
+- `backend/api/app/routers/traces.py` 在 PostgreSQL 内一次展开顶层字段，减少重复读取大消息。先取最近事件，再按数值回合号选页，交错事件仍按原序汇总。非对象事件和非法回合号保留窗口位置，不参与汇总。
+- `backend/api/tests/test_traces.py` 覆盖交错顺序、数字字符串和关联回合号、异常记录、单页与详情一致性，复用 SQLite 和 PostgreSQL 的元数据投影验证。
+
+## V2.98 智能体用例生成与复核（2026-12-17）
+
+用例确认由平台绑定本回合模型。未确认不入队，模型改指、停用或个人归属失效不切到默认模型。不得把密钥或可复用连接配置放进任务、会话卡和报告。Worker 的单批重试与整单预算继续共用准入和实测记账。
+
+进度按实际回收顺序，候选按计划顺序。截断或部分失败要说明保留范围。不能以命中需求编号代替人工检查步骤和预期。质量提示不自动更改分类、编造结果或代替入库确认。无数据库迁移、运行时 Skill 或 MCP 变更。
+
+隔离验收使用合成需求。实际对话确认、默认模型变更、Worker 生成及草稿回读覆盖单批和多批。拒绝时按会话检查任务增量，预置的已确认示例不算新增草稿。编号、策略数量和规则自检都不能代替人工质量结论。
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/agent/loop_wiring.py` 与 `backend/api/app/harness/execution/worker_bridge.py` 绑定回合模型，核对确认前后的任务规格及执行资格。
+- `backend/shared/case_model_binding.py` 计算不含密钥的路由指纹。`backend/api/app/routers/tasks.py` 与 `backend/api/app/routers/reports.py` 过滤内部快照字段。
+- `backend/shared/casegen.py` 规划条数与策略，检查实际需求的 P0、闭区间、并列状态与免填例外，保留不同业务分支。
+- `backend/shared/case_preview.py` 和 `backend/worker/app/testcase.py` 处理并发顺序、截断、候选过滤、执行校验和部分草稿提示。
+- `backend/shared/case_compare_workbench.py` 标注新版双模型提示，`frontend/src/api/types.ts` 补全丢弃统计类型。
+- `frontend/src/agent/loop/taskPresentation.ts` 与 `frontend/src/components/agent/loop/ToolInteraction.vue` 展示模型、条数上限、文本长度、裁剪及确认结果。
+- `backend/api/tests/test_{loop_wiring,task_schema,case_batch_reliability}.py`、`backend/worker/tests/test_testcase.py`、`frontend/tests/agentLoop.test.mjs` 和 `frontend/tests/e2e/agentLoop.spec.ts` 覆盖授权、确认、批次、质量和回读。
+
+## V2.99 PRD 现行归档分层与用例工作台规则抽离（2026-12-17）
+
+- `docs/AI测试与评估平台-PRD.md` 重建为现行产品权威，统一范围、指标、模型、通知、评审、调度与验收口径；未决业务边界进入第 10 节 D-01–D-08，不再伪装为已确认规则。API、Agent、数据库、设计及实现状态不变。
+- `docs/archive/AI测试与评估平台-PRD-V1.103-归档原文.md` 保留 V1.103 追加式全文并仅修正迁移后的站内相对链接；`docs/README.md` 与 `docs/AI测试与评估平台-PRD评审与重构建议.md` 登记现行入口、历史归档与待决策项。
+- `frontend/src/utils/caseWorkbench.ts` 收口筛选、草稿/候选载荷、候选映射、确认期限与覆盖指纹纯函数，`Cases.vue` 与 `CaseGenerationWizard.vue` 复用同一类型和规则。覆盖指纹改为结构化 JSON，避免字段正文中的分隔符造成不同选择碰撞。
+- `frontend/tests/caseWorkbench.test.mjs` 锁定字段保留、临时 ID、旧策略别名、截止时刻与指纹碰撞边界。
+
+隔离验证：`git diff --check`、类型检查、生产构建与产物扫描通过；前端单测 446/446，ESLint 0 error/59 条既有 warning；用例相关 Chromium 回归 147/147。`python tools/check-doc-links.py` 未新增报告项，本轮新增/修改文档的站内 Markdown 相对链接逐项核对可达。未连接真实业务后端、生产或真实模型，不涉及后端、数据库、迁移、运行时 Skill/MCP、REST 或 WS。

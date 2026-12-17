@@ -12,18 +12,21 @@
               ref="inputRef"
               v-model="query"
               class="gs-input"
-              placeholder="搜索用例集、任务、会话、报告、知识库…"
+              placeholder="搜索用例集、会话等…"
               aria-label="全局搜索关键词"
               autocomplete="off"
               spellcheck="false"
               @input="onInput"
               @keydown="onKeydown"
             />
-            <kbd class="gs-kbd">Esc</kbd>
+            <button type="button" class="gs-close" aria-label="关闭全局搜索" @click="close">
+              <kbd class="gs-kbd">Esc</kbd>
+              <span>关闭</span>
+            </button>
           </div>
 
           <div v-if="!query.trim()" class="gs-body gs-empty">
-            <p class="gs-hint">输入关键词开始搜索；支持用例集、任务、会话、报告、知识库、数据集、工作区与个人记忆。</p>
+            <p class="gs-hint">可搜索用例集、任务、会话、报告、知识库、数据集、工作区和个人记忆。</p>
             <div class="gs-quick">
               <button v-for="link in quickLinks" :key="link.url" class="gs-quick-item" @click="go(link.url)">
                 {{ link.label }}
@@ -143,13 +146,23 @@ function remember(term: string): void {
   }
 }
 
-function open(): void {
+// 面板通过传送挂载，键盘关闭和触屏关闭都需要归还焦点。
+let searchOrigin: HTMLElement | null = null
+
+/** 点击时使用触发按钮，兼容不自动聚焦按钮的浏览器。快捷键打开时保留当前焦点。 */
+function open(origin: EventTarget | null = document.activeElement): void {
+  if (!visible.value) searchOrigin = origin instanceof HTMLElement ? origin : null
   visible.value = true
   nextTick(() => inputRef.value?.focus())
 }
 
+/** 进入新页面后，原入口可能已卸载。 */
 function close(): void {
+  if (!visible.value) return
   visible.value = false
+  const origin = searchOrigin
+  searchOrigin = null
+  if (origin?.isConnected) origin.focus({ preventScroll: true })
   loading.value = false
   error.value = ''
 }
@@ -322,6 +335,12 @@ defineExpose({ open, close })
   font-size: var(--font-size-base);
   line-height: 1.5;
 }
+
+.gs-input:focus-visible { box-shadow: none; }
+.gs-head:focus-within { box-shadow: inset 0 -2px var(--accent-ai); }
+.gs-close { border: 0; cursor: pointer; flex-shrink: 0; color: var(--accent-ai); background: transparent; }
+.gs-close:hover .gs-kbd { border-color: var(--accent-ai); color: var(--accent-ai); }
+.gs-close span { display: none; }
 
 .gs-input::placeholder {
   color: var(--text-tertiary, var(--text-secondary));
@@ -534,12 +553,9 @@ defineExpose({ open, close })
     max-height: 78vh;
   }
 
-  .gs-foot {
-    gap: 10px;
-  }
-
-  .gs-foot-brand {
-    display: none;
-  }
+  .gs-foot, .gs-kbd { display: none; }
+  .gs-close { min-width: 44px; min-height: 40px; padding: 0; }
+  .gs-close span { display: inline; font-size: var(--font-size-base); }
+  .gs-head { padding: 6px 10px 6px 14px; gap: 8px; }
 }
 </style>

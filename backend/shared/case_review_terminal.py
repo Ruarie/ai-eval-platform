@@ -1,8 +1,19 @@
 """API 与 Worker 共用的用例终态评审清理，调用方负责事务及集合锁。"""
 
+from datetime import UTC, datetime
+
 from sqlalchemy.orm import Session
 
 from .models import CaseReviewRequest, CaseSet, Notification, utcnow
+
+
+def confirmation_expired(deadline: datetime | None, now: datetime) -> bool:
+    """草稿到达确认截止时刻即失效。未设期限的草稿不限时，SQLite 无时区值按 UTC 读。"""
+    if deadline is None:
+        return False
+    if deadline.tzinfo is None:
+        deadline = deadline.replace(tzinfo=UTC)
+    return deadline <= now
 
 
 def mark_review_notice_closed(

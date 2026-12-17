@@ -835,6 +835,10 @@ export interface CaseGenerateResult {
   dropped: {
     dropped_unknown_strategy: number
     dropped_over_quota: number
+    /** 模型未提供名称、返回非对象或业务字段不符合保存契约的条数。 */
+    dropped_missing_name?: number
+    dropped_non_object?: number
+    dropped_invalid_fields?: number
     dropped_duplicate?: number
     /** 标题指纹相同、仅措辞或样例日期不同而被整理掉的条数。 */
     dropped_wording_duplicate?: number

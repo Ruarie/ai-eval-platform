@@ -2,11 +2,11 @@
 
 > ⚠️ **文档维护提示（2026-09-11）**：本文部分章节含历史实现引用（`agent/react.py`、`plan_solve.py`、`reflect.py`、`clarify.py` 等模块已删除，ReAct / Plan-Solve 图已由 AgentLoop v2 取代）；当前实现与契约以 `AGENTS.md` 状态地图及本文最新修订为准。
 
-> 版本：V1.7.25
+> 版本：V1.7.27
 > 状态：新建会话统一使用 AgentLoop v2；历史 legacy 行仅保留审计与显式回放路径。此前骨架化与混合引擎说明属于 legacy 路径及其历史阶段，不能据此认定新路径仍为纯对话。前端输入栏按每回合协议档选择模型和思考强度，完整真实供应商/Linux Runner 联调验收仍未结束。
-> 审查日期：2026-12-16
-> 对应需求：`AI测试与评估平台-PRD.md` V1.100
-> 对应接口：`AI测试与评估平台-API.md` V2.102
+> 审查日期：2026-12-17
+> 对应需求：`AI测试与评估平台-PRD.md` V1.103
+> 对应接口：`AI测试与评估平台-API.md` V2.105
 
 ## 1. legacy 骨架化运行链路（历史基线）
 
@@ -838,3 +838,27 @@ Worker 在原有终态锁及事务内保存来源裁剪和分批状态、整理�
 ## V1.7.25 确认后的用例入口（2026-12-16）
 
 任务卡在用例任务进入待确认、已完成或已取消后仍打开用例页。关联事实里已有集合 ID 时用集合深链；没有时用任务深链，由用例页按任务再定位。执行失败没有可打开的集合，继续打开生成记录。确认期限和已废弃文案由用例页按集合状态显示，不在任务卡上另写一套入库结论。
+
+## V1.7.26 模型尝试与任务用量（2026-12-17）
+
+每次模型尝试的开始和结束共用 `attempt_id`。历史轨迹只在同一回合内合并相同 ID，保留全部事件及失败原因，下一次重试独立计数。历史记录缺少标识时展示可确认的最低次数。助手消息缺少 token 合计时，轨迹与用量中心采用一致的有效分项加总。
+
+智能体用例任务的模型实测用量按调用独立提交，截断后的自动重试也受任务预算与租约限制。已停止任务的在途回执只更新用量。评审结果还须通过草稿确认期限检查。无 AgentLoop 事件、工具、运行时 Skill、会话可见性或确认入库流程变更。
+
+## V1.7.27 用例生成模型和执行边界（2026-12-17）
+
+- `task.create` 由服务端从回合身份注入协议档。冻结的 `profile_ids` 进入原有规格哈希，显示副本不含文本正文。确认前后复核已授权模型，入队事务写入独立路由指纹。后台重新读取凭据、模型用途及个人归属。模型选择固定，后台沿用已验证的思考档位策略。旧任务未指定模型时仍走原有默认选择。
+- 模型工作线程只在整单时限内发起调用。长度截断时最多按既有预算重试一次，使用同一模型。无可用重试或重试上游超时时可以恢复第一次的完整对象。两轮不拼接，控制类错误不能走恢复分支。尝试次数和实测用量分别累计。
+- 完成顺序只影响实时进度。先按计划顺序整理，再精确去重、保守合并同义分支和按总数选择。原文有明确编号时优先级来自实际 P0 标记。步骤中的具体输入用于核对边界，不能用测试点里的范围描述证明已测。检查结果只提供复核线索。
+- 不改工具入参、运行时 Skill 正文、MCP 能力、确认入库门禁及数据库结构。契约见 API V2.105 和 PRD V1.103。
+- 原文仅规定不得重复时，优先验证操作前后的增量，缺少初值时提示核对写死的总次数。近似重复检测预先提取连续八字片段，保留原有片段长度和相似度阈值。
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/agent/loop_wiring.py` 与 `backend/api/app/harness/execution/worker_bridge.py` 绑定回合模型，核对确认前后的任务规格及执行资格。
+- `backend/shared/case_model_binding.py` 计算不含密钥的路由指纹。`backend/api/app/routers/tasks.py` 与 `backend/api/app/routers/reports.py` 过滤内部快照字段。
+- `backend/shared/casegen.py` 规划条数与策略，检查实际需求的 P0、闭区间、并列状态与免填例外，保留不同业务分支。
+- `backend/shared/case_preview.py` 和 `backend/worker/app/testcase.py` 处理并发顺序、截断、候选过滤、执行校验和部分草稿提示。
+- `backend/shared/case_compare_workbench.py` 将共用提示版本标记为 `case-compare-evidence-v2`，保留历史版本。 `frontend/src/api/types.ts` 补充候选丢弃原因类型。
+- `frontend/src/agent/loop/taskPresentation.ts` 与 `frontend/src/components/agent/loop/ToolInteraction.vue` 展示模型、条数上限、文本长度、裁剪及确认结果。
+- `backend/api/tests/test_{loop_wiring,task_schema,case_batch_reliability}.py`、`backend/worker/tests/test_testcase.py`、`frontend/tests/agentLoop.test.mjs` 和 `frontend/tests/e2e/agentLoop.spec.ts` 覆盖授权、确认、批次、质量和回读。

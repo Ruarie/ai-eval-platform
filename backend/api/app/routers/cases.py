@@ -25,7 +25,7 @@ from pydantic import ValidationError
 from shared.case_compare_workbench import prepare_source, source_digest, validate_evidence
 from shared.case_preview import PreviewError, generate_candidates, run_compare
 from shared.case_review import CASE_DIFF_FIELDS, serialize_case
-from shared.case_review_terminal import close_pending_reviews
+from shared.case_review_terminal import close_pending_reviews, confirmation_expired
 from shared.case_task_progress import public_generation_scope
 from shared.casegen import (
     MAX_COUNT,
@@ -207,8 +207,7 @@ def _assert_editable(case_set: CaseSet) -> None:
     """终态或超过确认期限的用例集不能再修改或确认。"""
     if case_set.status in {"confirmed", "cancelled"}:
         raise AppError(ErrorCode.VALIDATION, "用例集已终态，不可修改")
-    deadline = case_set.expires_at
-    if deadline and deadline.replace(tzinfo=deadline.tzinfo or UTC) <= utcnow():
+    if confirmation_expired(case_set.expires_at, utcnow()):
         raise AppError(ErrorCode.VALIDATION, "用例确认已超时，请重新生成")
 
 

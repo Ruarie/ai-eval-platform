@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+from shared.authz import can_edit_case_set, case_set_is_editable, is_admin
 from shared.case_compare_workbench import source_digest, validate_evidence
 from shared.case_preview import (
     DEADLINE_GRACE_S,
@@ -22,7 +23,7 @@ from shared.case_preview import (
     generate_candidates,
     run_compare,
 )
-from shared.authz import can_edit_case_set, case_set_is_editable, is_admin
+from shared.case_review_terminal import confirmation_expired
 from shared.casegen import MAX_COUNT, build_review_prompt, parse_review
 from sqlalchemy.orm import Session
 
@@ -227,12 +228,21 @@ def _caller(profile: Any) -> Any:
     return call
 
 
+def _check_review_deadline(deadline: datetime | None) -> None:
+    """草稿的确认期限与作业租约分别校验，超时后不得新增评分。"""
+    if confirmation_expired(deadline, utcnow()):
+        raise PreviewError("TIMEOUT", "用例确认已超时，评审结果未应用")
+
+
 def _invoke(profile: Any, system: str, user: str, *, temperature: float, max_tokens: int, timeout_s: float,
-            on_attempt: Callable[[Any, int], None] | None = None) -> Any:
+            on_attempt: Callable[[Any, int], None] | None = None,
+            deadline: datetime | None = None) -> Any:
     """评审用的单次调用：输出被截断时抬一次预算，仍截断则报预算不足。"""
     call = _caller(profile)
 
     def once(budget: int) -> Any:
+        """首调和截断重试分别检查，拒绝的调用不计入已发生的尝试。"""
+        _check_review_deadline(deadline)
         started = time.monotonic()
         result = None
         try:
@@ -374,6 +384,7 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str, job_id: str,
         raise PreviewError("NOT_FOUND", "用例集不存在")
     if case_set.status != "generated":
         raise PreviewError("CONCURRENCY", "用例集已结束，评审结果未应用")
+    _check_review_deadline(case_set.expires_at)
     revision = payload.get("revision")
     if type(revision) is not int or revision != case_set.revision:
         raise PreviewError("CONCURRENCY", "用例已变化，请对当前修订重新发起 AI 评审")
@@ -419,11 +430,13 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str, job_id: str,
         for item in items[:MAX_COUNT]
     ]
     profile = _snapshot(_agent_profile(db))
+    deadline = case_set.expires_at
     db.commit()
     system, user_prompt = build_review_prompt(source_text, cases, weights=payload.get("strategy_weights"))
     result = _invoke(
         profile, system, user_prompt,
         temperature=0.1, max_tokens=REVIEW_MAX_TOKENS, timeout_s=REVIEW_TIMEOUT_S,
+        deadline=deadline,
         on_attempt=lambda response, elapsed: attempts.append(
             {"elapsed_ms": elapsed, "usage": _attempt_usage(response)}
         ),
@@ -456,6 +469,7 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str, job_id: str,
         raise PreviewError("NOT_FOUND", "发起账号不可用，作业未执行")
     if not case_set_is_editable(case_set) or not can_edit_case_set(actor, case_set):
         raise PreviewError("DENIED", "发起账号权限不足，作业未执行")
+    _check_review_deadline(case_set.expires_at)
     checks = [
         check for check in (case_set.checks or [])
         if not (isinstance(check, dict) and check.get("kind") == "ai_review")

@@ -18,9 +18,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from fastapi import Request as FastApiRequest
 from shared.case_review import CASE_DIFF_FIELDS, diff_snapshots
-from shared.case_review_terminal import mark_review_notice_closed
+from shared.case_review_terminal import confirmation_expired, mark_review_notice_closed
 from shared.casegen import incomplete_case_fields
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from ..case_review_service import (
     build_snapshot,
@@ -79,10 +79,18 @@ def _get_set(db: Session, set_id: str, *, lock: bool = False) -> CaseSet:
         CaseSet.id == set_id, CaseSet.deleted_at.is_(None)
     )
     if lock:
-        query = query.with_for_update()
+        query = query.populate_existing().with_for_update()
     case_set = query.first()
     if not case_set:
         raise AppError(ErrorCode.NOT_FOUND, "用例集不存在")
+    return case_set
+
+
+def _review_target(db: Session, set_id: str) -> CaseSet:
+    """评审写入在集合锁内核验期限，不依赖定时清理。历史读取、已入库评论仍按原规则。"""
+    case_set = _get_set(db, set_id, lock=True)
+    if case_set.status == "generated" and confirmation_expired(case_set.expires_at, utcnow()):
+        raise AppError(ErrorCode.VALIDATION, "用例确认已超时，请重新生成")
     return case_set
 
 
@@ -179,6 +187,18 @@ def _version_out(version: CaseSetVersion, names: dict[str, str]) -> CaseSetVersi
     )
 
 
+def _version_metadata(db: Session, set_id: str, limit: int) -> list[CaseSetVersion]:
+    """列表只读元数据，禁止按版本懒加载完整用例。详情、差异与恢复仍读取快照。"""
+    return (
+        db.query(CaseSetVersion)
+        .options(defer(CaseSetVersion.snapshot, raiseload=True))
+        .filter(CaseSetVersion.case_set_id == set_id)
+        .order_by(CaseSetVersion.version.desc())
+        .limit(limit)
+        .all()
+    )
+
+
 def _workspace(db: Session, case_set: CaseSet) -> CaseReviewWorkspaceOut:
     """聚合评审工作台：当前请求、评论、AI 历史与版本列表。"""
     latest = latest_review_request(db, case_set.id)
@@ -206,13 +226,7 @@ def _workspace(db: Session, case_set: CaseSet) -> CaseReviewWorkspaceOut:
         .limit(20)
         .all()
     )
-    versions = (
-        db.query(CaseSetVersion)
-        .filter(CaseSetVersion.case_set_id == case_set.id)
-        .order_by(CaseSetVersion.version.desc())
-        .limit(50)
-        .all()
-    )
+    versions = _version_metadata(db, case_set.id, 50)
     names = user_names(
         db,
         [
@@ -269,8 +283,8 @@ def create_review_request(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """发起人工评审；同一用例集同时只允许一个 pending 请求（R-BIZ-04/14）。"""
-    case_set = _get_set(db, set_id, lock=True)
+    """发起人工评审；同一用例集在锁内只允许一个 pending 请求（R-BIZ-04/14）。"""
+    case_set = _review_target(db, set_id)
     if case_set.status != "generated":
         raise AppError(ErrorCode.VALIDATION, "只有草稿用例集可以发起评审")
     _assert_review_window(case_set)
@@ -385,7 +399,7 @@ def decide_review_request(
     user: User = Depends(get_current_user),
 ):
     """提交评审结论；通过时自动生成版本快照，要求修改必须填原因。"""
-    case_set = _get_set(db, set_id, lock=True)
+    case_set = _review_target(db, set_id)
     if case_set.status in {"confirmed", "cancelled"}:
         raise AppError(ErrorCode.VALIDATION, "用例集已结束评审，不能再提交结论")
     review = (
@@ -526,7 +540,7 @@ def withdraw_review_request(
     user: User = Depends(get_current_user),
 ):
     """明确关闭待审请求或撤回未解决意见，保留原结论与撤回理由。"""
-    case_set = _get_set(db, set_id, lock=True)
+    case_set = _review_target(db, set_id)
     if case_set.status != "generated":
         raise AppError(ErrorCode.VALIDATION, "只有草稿用例集可以撤回评审")
     _assert_review_window(case_set)
@@ -592,7 +606,7 @@ def add_review_comment(
     user: User = Depends(get_current_user),
 ):
     """新增整体或行级评论；不修改用例内容与 revision。"""
-    case_set = _get_set(db, set_id)
+    case_set = _review_target(db, set_id)
     if case_set.status == "cancelled":
         raise AppError(ErrorCode.VALIDATION, "已废弃用例集不能再评论")
     _assert_review_window(case_set)
@@ -657,7 +671,7 @@ def create_case_version(
     user: User = Depends(get_current_user),
 ):
     """手动创建版本快照；用于评审前留档或阶段性对比。"""
-    case_set = _get_set(db, set_id, lock=True)
+    case_set = _review_target(db, set_id)
     if case_set.status != "generated":
         raise AppError(ErrorCode.VALIDATION, "只有草稿用例集可以手动创建版本")
     _assert_review_window(case_set)
@@ -693,13 +707,7 @@ def list_case_versions(
 ):
     """版本列表；只返回元信息，避免一次传输全部快照。"""
     _get_set(db, set_id)
-    versions = (
-        db.query(CaseSetVersion)
-        .filter(CaseSetVersion.case_set_id == set_id)
-        .order_by(CaseSetVersion.version.desc())
-        .limit(100)
-        .all()
-    )
+    versions = _version_metadata(db, set_id, 100)
     names = user_names(db, [version.created_by for version in versions])
     return [_version_out(version, names) for version in versions]
 

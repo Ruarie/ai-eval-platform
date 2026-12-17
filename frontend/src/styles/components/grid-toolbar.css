@@ -1,0 +1,132 @@
+/* 用例和数据集工作台共用。按目录拖动后的实际可用宽度折行。 */
+.main-toolbar {
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex: none;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.toolbar-default, .toolbar-tools, .toolbar-action-group, .action-btn-group, .title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 8px;
+}
+.toolbar-default { flex: 1 1 420px; }
+.toolbar-title-group { flex: 1 1 220px; min-width: 0; }
+.title-row { flex-wrap: nowrap; }
+.title-row > :not(.main-dataset-title) { flex: none; white-space: nowrap; }
+.main-dataset-title {
+  min-width: 0;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.toolbar-action-group { margin-left: auto; gap: 6px; }
+.toolbar-tools { flex: 1 1 100%; justify-content: space-between; }
+.toolbar-tools:has(.table-search-box:only-child) { flex: 0 1 220px; }
+.action-btn-group { gap: 4px; }
+.main-toolbar .btn { padding-inline: 10px; }
+.main-toolbar .btn-icon-only { width: 32px; padding: 0; color: var(--text-secondary); }
+.toolbar-tools .btn { border-color: var(--border-default); box-shadow: none; }
+.toolbar-tools .btn:hover:not(:disabled) { border-color: var(--primary-border); background: var(--primary-weak); color: var(--accent-ai); }
+.btn-save { color: var(--text-secondary); border-color: var(--border-default); background: var(--bg-surface); }
+.btn-save.dirty { color: var(--accent-warning); border-color: currentColor; background: var(--t-warning); }
+.btn-save.dirty:hover { box-shadow: var(--shadow-sm); }
+.btn-save.saved { color: var(--accent-success); background: var(--t-success); }
+.shortcut-key {
+  font: var(--font-size-xs) var(--font-mono);
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+
+/* 计数和清除按钮占据自己的空间，输入焦点不改变工具栏布局。 */
+.table-search-box {
+  display: flex;
+  align-items: center;
+  flex: 0 1 214px;
+  min-width: 0;
+  height: 34px;
+  gap: 6px;
+  padding: 0 9px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  color: var(--text-tertiary);
+}
+.table-search-box:focus-within {
+  background: var(--bg-surface);
+  border-color: var(--accent-ai);
+  box-shadow: var(--focus-ring);
+}
+.table-search-input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: var(--font-size-base);
+  color: var(--text-primary);
+}
+.table-search-input:focus-visible { box-shadow: none; }
+.table-search-input::placeholder { color: var(--text-tertiary); }
+.grid-search-count { font-size: var(--font-size-xs); }
+.table-search-box .clear-search-btn {
+  position: static;
+  border: 0;
+  padding: 2px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+@container (max-width: 820px) {
+  .main-toolbar .btn { padding-inline: 7px; }
+  .main-toolbar .btn-icon-only { padding: 0; }
+  .table-search-box { flex-basis: 166px; }
+  .shortcut-key { display: none; }
+}
+@container (min-width: 561px) and (max-width: 748px) {
+  .toolbar-tools .table-search-box { flex-grow: 1; }
+}
+@container (max-width: 560px) {
+  .toolbar-default { flex-basis: 100%; }
+  .toolbar-title-group { flex-basis: calc(100% - 44px); }
+  .toolbar-action-group { flex: 1 1 100%; justify-content: flex-end; }
+  .title-row { flex-wrap: wrap; gap: 5px; }
+  .table-search-box { flex: 1 1 100%; height: 38px; }
+  .main-toolbar .btn { min-height: 38px; }
+  .action-btn-group { gap: 6px; }
+  .toolbar-tools .action-btn-group:has(> :nth-child(6)) {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .toolbar-tools .btn { padding-inline: 4px; white-space: normal; }
+}
+@container (max-width: 316px) {
+  .toolbar-tools .action-btn-group:has(> :nth-child(6)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* 有足够宽度时，搜索和保存共用一行。 */
+@container (min-width: 355px) and (max-width: 560px) {
+  .toolbar-default, .toolbar-tools { display: contents; }
+  .toolbar-default > .btn-icon-only { flex: none; }
+  .toolbar-title-group { flex: 1 0 calc(100% - 48px); }
+  .toolbar-action-group { flex: none; order: 2; }
+  .table-search-box { flex: 1 1 127px; order: 1; }
+  .toolbar-tools .action-btn-group { width: 100%; order: 3; }
+}
+@media (max-width: 900px) {
+  .main-toolbar { padding: 10px 12px; gap: 8px; }
+  .toolbar-tools:has(.table-search-box:only-child) { flex: 1 1 180px; }
+}

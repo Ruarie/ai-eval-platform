@@ -26,7 +26,9 @@ from shared.case_compare_workbench import (
     workbench_comparison,
 )
 from shared.casegen import (
+    STRATEGY_NAMES,
     batch_requirement_excerpt,
+    batch_strategy_targets,
     build_prompts,
     generation_token_budget,
     mark_pending_complete,
@@ -34,6 +36,7 @@ from shared.casegen import (
     plan_generation_batches,
     prepare_generated_cases,
     salvage_cases,
+    validate_strategy_weights,
 )
 from shared.reasoning_templates import (
     TemplateConfigError,
@@ -119,8 +122,8 @@ class GenerationOutcome:
     def parse_stats(self) -> dict[str, int]:
         merged = {"dropped_missing_name": 0, "dropped_non_object": 0}
         for item in self.results:
-            for key in merged:
-                merged[key] += int(item.stats.get(key) or 0)
+            for key, count in item.stats.items():
+                merged[key] = merged.get(key, 0) + count
         return merged
 
     def usage(self) -> dict[str, int]:
@@ -131,15 +134,22 @@ class GenerationOutcome:
         return merged
 
 
-def _provider_code(exc: Exception) -> tuple[str, str] | None:
-    """取出平台错误码与安全文案；不是平台错误时返回 None 交给调用方按程序错误处理。"""
+_GENERATION_CODES = frozenset({
+    "UPSTREAM", "TIMEOUT", "VALIDATION", "BUDGET_EXCEEDED", "CONCURRENCY", "NOT_FOUND",
+    "UNAUTHORIZED", "DENIED", "INTERNAL", "RATE_LIMITED",
+})
+
+
+def _safe_code(code: str | None) -> str:
+    """进度、日志和摘要只使用已知平台错误码。"""
+    return code if code in _GENERATION_CODES else "UPSTREAM"
+
+
+def _provider_code(exc: Exception) -> str | None:
+    """只接收平台已约定的错误，数据库及程序异常不能转换成上游部分成功。"""
     code = getattr(exc, "code", None)
-    if hasattr(code, "value"):
-        code = code.value
-    if not isinstance(code, str) or not code:
-        return None
-    message = getattr(exc, "message", None)
-    return code, message if isinstance(message, str) else ""
+    code = getattr(code, "value", code)
+    return code if isinstance(code, str) and code in _GENERATION_CODES else None
 
 
 def _usage_of(result: Any) -> dict[str, int]:
@@ -168,6 +178,30 @@ def _usage_available(result: Any) -> bool:
                for pair in (("prompt_tokens", "completion_tokens"), ("input_tokens", "output_tokens")))
 
 
+def measured_usage(result: Any) -> dict[str, int] | None:
+    """单次请求的实测用量。整批是否完整由批次汇总单独判断，不能抹掉已知调用。"""
+    return _usage_of(result) if _usage_available(result) else None
+
+
+def _response_cases(result: Any, truncated: bool, enabled: set[str]) -> tuple[list[dict], dict[str, int]]:
+    """逐批过滤不合规候选，防止停用策略占用成功批次或覆盖可恢复的首轮结果。"""
+    text = getattr(result, "text", None)
+    if not isinstance(text, str) or not text.strip():
+        return [], {}
+    stats: dict[str, int] = {}
+    if truncated:
+        rows = salvage_cases(text, stats=stats)
+    else:
+        try:
+            rows, stats = parse_cases_with_stats(text)
+        except (ValueError, TypeError, RecursionError):
+            return [], {}
+    valid = [row for row in rows if row["strategy"] in enabled]
+    if len(valid) != len(rows):
+        stats["dropped_unknown_strategy"] = len(rows) - len(valid)
+    return valid, stats
+
+
 def _run_one_batch(
     batch: dict,
     weights: dict[str, int],
@@ -175,68 +209,57 @@ def _run_one_batch(
     deadline_at: float,
     batch_timeout_s: float,
 ) -> BatchResult:
-    """在线程里执行一批：调模型、截断时抬预算重试一次、解析。不访问数据库。"""
+    """首调截断时最多重试一次。分次核算用量，但不拼接可能采用不同假设的两轮输出。"""
     outcome = BatchResult(title=batch["title"], target=batch["target"])
     system, user_prompt = build_prompts(
         batch["text"], batch["target"], weights=weights,
         module_name=batch.get("module") or "", focus=batch.get("focus"),
+        strategy_targets=batch.get("strategy_targets"),
+        part=batch.get("part", 1), parts=batch.get("parts", 1),
     )
+    enabled = {STRATEGY_NAMES[key] for key, weight in validate_strategy_weights(weights).items() if weight}
     budget = generation_token_budget(batch["target"])
-    outcome.budget = budget
-    timeout = max(1.0, min(batch_timeout_s, deadline_at - time.monotonic()))
-    first_text = ""
-    try:
+    for attempt in range(2):
+        remaining = deadline_at - time.monotonic()
+        if attempt and (remaining < MIN_RETRY_S or budget >= TRUNCATION_RETRY_CEILING):
+            break
+        if attempt:
+            budget = min(TRUNCATION_RETRY_CEILING, budget * 2)
+        timeout = min(batch_timeout_s, remaining)
+        if timeout <= 0:
+            outcome.code, outcome.message = "TIMEOUT", "已超过整单生成时限"
+            return outcome
+        outcome.budget = budget
         outcome.attempts += 1
-        result = invoke(system, user_prompt, temperature=0.3, max_tokens=budget, timeout_s=timeout)
-        outcome.usage = _usage_of(result)
-        outcome.usage_available = _usage_available(result)
-        if getattr(result, "finish_reason", None) == "length" and budget < TRUNCATION_RETRY_CEILING:
-            leftover = deadline_at - time.monotonic()
-            if leftover >= MIN_RETRY_S:
-                first_text = getattr(result, "text", "") or ""
-                budget = min(TRUNCATION_RETRY_CEILING, budget * 2)
-                outcome.budget = budget
-                outcome.attempts += 1
-                result = invoke(
-                    system, user_prompt, temperature=0.3, max_tokens=budget,
-                    timeout_s=max(1.0, min(batch_timeout_s, leftover)),
-                )
-                retry_usage = _usage_of(result)
-                outcome.usage_available = outcome.usage_available and _usage_available(result)
-                outcome.usage = {
-                    key: outcome.usage.get(key, 0) + retry_usage.get(key, 0) for key in retry_usage
-                } or outcome.usage
-    except Exception as exc:
-        # 已尝试的请求没有返回用量，尤其重试失败时不能把首次用量当整批实测。
-        outcome.usage_available = False
-        parts = _provider_code(exc)
-        if parts is None:
-            raise
-        # 重试失败时，首次截断输出里已经完整的用例仍然可用。
-        salvaged = salvage_cases(first_text) if first_text else []
-        if salvaged:
-            outcome.cases, outcome.truncated, outcome.salvaged = salvaged, True, True
+        try:
+            result = invoke(system, user_prompt, temperature=0.3, max_tokens=budget, timeout_s=timeout)
+        except Exception as exc:
+            outcome.usage_available = False
+            code = _provider_code(exc)
+            if code is None:
+                raise
+            if outcome.cases and code in {"UPSTREAM", "TIMEOUT"}:
+                return outcome
+            # 取消、权限、预算及内部控制错误不能通过回退首轮结果绕过。
+            outcome.code, outcome.message = code, "模型调用未完成"
+            outcome.cases, outcome.stats, outcome.salvaged = [], {}, False
             return outcome
-        outcome.code, outcome.message = parts
-        return outcome
-
-    text = (getattr(result, "text", "") or "").strip()
-    if getattr(result, "finish_reason", None) == "length":
-        outcome.truncated = True
-        salvaged = salvage_cases(text) or (salvage_cases(first_text) if first_text else [])
-        if salvaged:
-            outcome.cases, outcome.salvaged = salvaged, True
+        outcome.usage_available = (not attempt or outcome.usage_available) and _usage_available(result)
+        for key, count in _usage_of(result).items():
+            outcome.usage[key] = outcome.usage.get(key, 0) + count
+        truncated = getattr(result, "finish_reason", None) == "length"
+        rows, stats = _response_cases(result, truncated, enabled)
+        # 完整重试有可用条目时优先，二次截断则选保留有效条目较多的一轮。
+        if not outcome.cases or (rows and (not truncated or len(rows) >= len(outcome.cases))):
+            outcome.cases, outcome.stats = rows, stats
+            outcome.truncated, outcome.salvaged = truncated, truncated and bool(rows)
+        if not truncated:
+            if not outcome.cases:
+                outcome.code, outcome.message = "UPSTREAM", "模型未返回可解析且符合所选策略的用例"
             return outcome
+    if not outcome.cases:
         outcome.code = "BUDGET_EXCEEDED"
-        outcome.message = f"输出被长度上限截断（max_tokens={budget}）"
-        return outcome
-    if not text:
-        outcome.code, outcome.message = "UPSTREAM", "模型返回空内容"
-        return outcome
-    try:
-        outcome.cases, outcome.stats = parse_cases_with_stats(text)
-    except (ValueError, TypeError):
-        outcome.code, outcome.message = "UPSTREAM", "输出无法解析为用例"
+        outcome.message = f"输出被长度上限截断（max_tokens={outcome.budget}）"
     return outcome
 
 
@@ -262,6 +285,10 @@ def run_generation_batches(
       可以安全访问数据库会话。
     """
     plan = batches if batches is not None else plan_generation_batches(source_text, max_count)
+    if plan:
+        targets = batch_strategy_targets(plan, weights)
+        plan = [{**batch, "strategy_targets": target}
+                for batch, target in zip(plan, targets, strict=True)]
     outcome = GenerationOutcome(total=len(plan), plan=plan)
     queue = list(enumerate(plan))
     pending: dict[Any, int] = {}
@@ -283,10 +310,16 @@ def run_generation_batches(
                 pending[future] = index
             if not pending:
                 break
-            done, _ = wait(list(pending), timeout=POLL_INTERVAL_S, return_when=FIRST_COMPLETED)
+            remaining = max(0.0, deadline_at + DEADLINE_GRACE_S - time.monotonic())
+            done, _ = wait(list(pending), timeout=min(POLL_INTERVAL_S, remaining),
+                           return_when=FIRST_COMPLETED)
             for future in done:
                 index = pending.pop(future)
                 result = future.result()
+                if not result.attempts and result.code == "TIMEOUT":
+                    outcome.deadline_hit = True
+                    queue.clear()
+                    continue
                 result.plan_index = index
                 outcome.results.append(result)
                 outcome.last_budget = max(outcome.last_budget, result.budget)
@@ -294,8 +327,8 @@ def run_generation_batches(
                     outcome.cases.extend(result.cases)
                 if on_batch is not None:
                     on_batch(outcome, result)
-                if result.code == "VALIDATION":
-                    # 配置类错误对每一批都一样，继续只会重复失败。
+                if result.code in {"VALIDATION", "CONCURRENCY", "UNAUTHORIZED", "DENIED", "NOT_FOUND"}:
+                    # 配置、权限或执行资格已失效，不再启动后续批次。
                     queue.clear()
             if pending and time.monotonic() > deadline_at + DEADLINE_GRACE_S:
                 outcome.deadline_hit = True
@@ -309,6 +342,9 @@ def run_generation_batches(
     finally:
         # 在途线程无法强行中断，只放弃等待；它们会在各自的单批超时内结束。
         pool.shutdown(wait=False, cancel_futures=True)
+    # 在线进度按完成顺序，最终取舍遵循原计划，不能让网络快慢改变保留的分支。
+    outcome.results.sort(key=lambda row: row.plan_index)
+    outcome.cases = [case for row in outcome.results for case in row.cases]
     return outcome
 
 
@@ -321,9 +357,9 @@ def describe_failure(outcome: GenerationOutcome, budget_s: float) -> tuple[str, 
     total = outcome.total
     if not failures and outcome.deadline_hit:
         return "TIMEOUT", f"生成超过总时限 {int(budget_s)}s 仍未产出可用用例，请减少条数或拆分需求后重试"
-    codes = {item.code for item in failures}
+    codes = {_safe_code(item.code) for item in failures}
     if codes == {"VALIDATION"}:
-        return "VALIDATION", failures[0].message or "模型配置不完整，无法生成用例"
+        return "VALIDATION", "模型配置不可用，请检查协议、模型凭据与已验证的思考档位"
     if codes == {"TIMEOUT"}:
         return (
             "TIMEOUT",
@@ -347,14 +383,25 @@ def partial_notice(outcome: GenerationOutcome) -> str:
     """部分批次失败或未执行时的提示文案；全部成功时返回空串。"""
     failed = outcome.failures
     skipped = outcome.skipped
-    if not failed and not skipped:
+    partial = sum(1 for item in outcome.results if item.salvaged)
+    stats = outcome.parse_stats()
+    unknown = stats.pop("dropped_unknown_strategy", 0)
+    dropped = sum(stats.values())
+    if not failed and not skipped and not partial and not dropped and not unknown:
         return ""
     parts = [f"分批生成 {outcome.succeeded}/{outcome.total} 批成功"]
     if failed:
-        shown = "、".join(f"{item.title}({item.code})" for item in failed[:5])
+        shown = "、".join(f"第{(item.plan_index or 0) + 1}批({_safe_code(item.code)})" for item in failed[:5])
         parts.append(f"失败批次：{shown}")
     if skipped:
-        parts.append(f"{skipped} 批因时限未执行")
+        reason = "因时限" if outcome.deadline_hit else ""
+        parts.append(f"{skipped} 批{reason}未执行")
+    if partial:
+        parts.append(f"{partial} 批输出被长度上限截断，仅保留完整条目")
+    if dropped:
+        parts.append(f"已跳过 {dropped} 条字段异常的候选")
+    if unknown:
+        parts.append(f"已跳过 {unknown} 条策略不匹配的候选")
     return "；".join(parts)
 
 
@@ -369,7 +416,7 @@ def generation_batch_summary(outcome: GenerationOutcome) -> list[dict]:
         elif result.code:
             status = "failed"
         else:
-            status = "partial" if result.truncated else "completed"
+            status = "partial" if result.truncated or any(result.stats.values()) else "completed"
         batches.append({"status": status, "candidate_count": len(result.cases) if result else 0})
     return batches
 
