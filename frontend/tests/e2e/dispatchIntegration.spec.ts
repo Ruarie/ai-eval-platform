@@ -91,7 +91,7 @@ test('并发阈值支持超过 8，失败保留已生效的值并允许修正草
   const writes = await interceptDispatch(page, { rejectWrite: true })
   await expect(page.getByText('当前生效：16')).toBeVisible()
   await expect(page.getByText(/设置在 Worker 下一次检查时生效/)).toBeVisible()
-  await expect(page.getByText(/多节点同时领取时可能超过阈值/)).toBeVisible()
+  await expect(page.getByText(/多个 Worker 共享该上限，不会越过阈值/)).toBeVisible()
   const input = page.getByRole('spinbutton', { name: '用例并发阈值' })
   await expect(input).toHaveValue('16')
   await input.fill('32')
