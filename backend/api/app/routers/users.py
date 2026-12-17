@@ -217,8 +217,9 @@ def activity_summary(
         Task.created_at >= from_bound, Task.created_at < to_bound, *scope
     ).scalar() or 0
     login_count = len(login_rows)
-    disabled = db.query(User).filter(User.disabled.is_(True), *scope).count()
-    total = db.query(User).filter(*scope).count()
+    user_query = db.query(User) if not scope else db.query(User).filter(*scope)
+    disabled = user_query.filter(User.disabled.is_(True)).count()
+    total = user_query.count()
 
     return {
         "range": {"from": from_bound.isoformat(), "to": to_bound.isoformat()},
