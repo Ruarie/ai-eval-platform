@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
+> 版本：V2.99 ｜ 审查日期：2026-12-17（重构现行 PRD 与历史归档，抽离用例工作台纯数据规则并补充单测。契约版本仍为 API V2.105、PRD V1.103 编排修订 r1、设计 V1.39、Agent V1.7.27；无后端、数据库、运行时 Skill/MCP、REST/WS 或入库门禁变化。隔离验证见文末。）
+
 > 版本：V2.98 ｜ 审查日期：2026-12-17（智能体用例生成绑定回合模型，确认卡展示生成范围，分批执行保护截断结果并检查实际业务分支。契约见 API V2.105、PRD V1.103、设计 V1.39、Agent V1.7.27。）
 
 > 版本：V2.97 ｜ 审查日期：2026-12-17（历史轨迹优化。PostgreSQL 在最近 5,000 个事件内提取元数据，列表只聚合本页回合，详情保留目标回合的完整汇总。API V2.104、PRD V1.102、Agent V1.7.26 不变，无数据库迁移。）
@@ -1068,3 +1070,12 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 - `backend/shared/case_compare_workbench.py` 标注新版双模型提示，`frontend/src/api/types.ts` 补全丢弃统计类型。
 - `frontend/src/agent/loop/taskPresentation.ts` 与 `frontend/src/components/agent/loop/ToolInteraction.vue` 展示模型、条数上限、文本长度、裁剪及确认结果。
 - `backend/api/tests/test_{loop_wiring,task_schema,case_batch_reliability}.py`、`backend/worker/tests/test_testcase.py`、`frontend/tests/agentLoop.test.mjs` 和 `frontend/tests/e2e/agentLoop.spec.ts` 覆盖授权、确认、批次、质量和回读。
+
+## V2.99 PRD 现行归档分层与用例工作台规则抽离（2026-12-17）
+
+- `docs/AI测试与评估平台-PRD.md` 重建为现行产品权威，统一范围、指标、模型、通知、评审、调度与验收口径；未决业务边界进入第 10 节 D-01–D-08，不再伪装为已确认规则。API、Agent、数据库、设计及实现状态不变。
+- `docs/archive/AI测试与评估平台-PRD-V1.103-归档原文.md` 保留 V1.103 追加式全文并仅修正迁移后的站内相对链接；`docs/README.md` 与 `docs/AI测试与评估平台-PRD评审与重构建议.md` 登记现行入口、历史归档与待决策项。
+- `frontend/src/utils/caseWorkbench.ts` 收口筛选、草稿/候选载荷、候选映射、确认期限与覆盖指纹纯函数，`Cases.vue` 与 `CaseGenerationWizard.vue` 复用同一类型和规则。覆盖指纹改为结构化 JSON，避免字段正文中的分隔符造成不同选择碰撞。
+- `frontend/tests/caseWorkbench.test.mjs` 锁定字段保留、临时 ID、旧策略别名、截止时刻与指纹碰撞边界。
+
+隔离验证：`git diff --check`、类型检查、生产构建与产物扫描通过；前端单测 446/446，ESLint 0 error/59 条既有 warning；用例相关 Chromium 回归 147/147。`python tools/check-doc-links.py` 未新增报告项，本轮新增/修改文档的站内 Markdown 相对链接逐项核对可达。未连接真实业务后端、生产或真实模型，不涉及后端、数据库、迁移、运行时 Skill/MCP、REST 或 WS。

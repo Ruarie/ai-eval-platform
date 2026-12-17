@@ -204,29 +204,11 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import type { CaseCoverageResult, CaseCompareResult, CaseGenerationScope, CaseSet, TestCase, TestCaseCheck } from '../../api/types'
-import { caseClassificationOptions, type CaseClassification } from '../../utils/caseClassification'
+import type { CaseCoverageResult, CaseCompareResult, CaseGenerationScope, CaseSet, TestCaseCheck } from '../../api/types'
+import { caseClassificationOptions } from '../../utils/caseClassification'
+import type { CaseStrategy } from '../../utils/caseModel'
+import type { AiCaseCandidate, GenerationInputSnapshot } from '../../utils/caseWorkbench'
 import CaseGenerationGaps from './CaseGenerationGaps.vue'
-
-type CaseStrategy = '正向' | '反向' | '边界' | '状态迁移' | '场景' | '等价类'
-type CasePriority = CaseClassification
-type GenerationInputSnapshot = { source_text?: string; source_doc_id?: string; strategy_weights?: Record<string, number>; max_count?: number }
-
-/** 候选审核与用例表共用八个业务字段，原始扩展数据另外保留。 */
-export interface AiCaseCandidate {
-  selected: boolean
-  code: string
-  name: string
-  module: string
-  submodule: string
-  feature_point: string
-  strategy: CaseStrategy
-  priority: CasePriority
-  preconditions: string
-  stepsText: string
-  expected_result: string
-  source?: TestCase
-}
 
 /** 向导状态对象：由 Cases.vue 持有并继续驱动；本组件通过 v-model:state 双向绑定，
  *  表单控件直接改写同一对象，父组件的生成/采纳/补生成逻辑读取的始终是同一份状态。 */
@@ -274,8 +256,6 @@ export interface AiGenState {
   comparison: CaseCompareResult | null
 }
 
-/** 向导状态对象：由 Cases.vue 持有并继续驱动；本组件通过 v-model:state 双向绑定，
- *  表单控件直接改写同一对象，父组件的生成/采纳/补生成逻辑读取的始终是同一份状态。 */
 const state = defineModel<AiGenState>('state', { required: true })
 
 const props = defineProps<{
