@@ -88,9 +88,11 @@ Worker 任务队列（SELECT … FOR UPDATE SKIP LOCKED）
 
 | 分类 | 入口 | 说明 |
 | --- | --- | --- |
-| 可用 | `/agent`、`/cases`、`/model-compare`、`/case-quality`、`/usage`、`/dispatch`、`/case-assets`、`/kb`、`/datasets`、`/workspaces`、`/memories`、`/my-models`、`/notifications` | 成员入口；通知通过顶栏打开。`/dispatch` 读写按三端角色灰度（读 Owner/Admin、写 Admin），当前前端写控件仅 Admin 可用。历史数据集和知识库仍有维护功能，不作为新建评测入口。 |
+| 可用 | `/agent`、`/cases`、`/model-compare`、`/case-quality`、`/usage`、`/case-assets`、`/kb`、`/datasets`、`/workspaces`、`/memories`、`/my-models`、`/notifications` | 成员入口；通知通过顶栏打开。历史数据集和知识库仍有维护功能，不作为新建评测入口。 |
 | 只读历史 | `/reports`、`/reports/:id` | 历史报告；旧 `/tasks` 链接转至用例生成记录。 |
-| 管理员 | `/admin`、`/admin/audit`、`/mcp`、`/admin/profiles`、`/admin/users` | 平台概览、审计、只读 MCP 工具目录、模型与账号/角色管理（Owner 可管理普通成员账号与只读调度，入口页面待实现）。 |
+| 团队管理 | `/owner`、`/owner/members`、`/dispatch` | 团队负责人与管理员入口；Owner 可确认入库、管理普通成员，调度中心对 Owner 只读、写操作仅管理员。 |
+| 管理员 | `/admin`、`/admin/audit`、`/mcp`、`/admin/profiles`、`/admin/users` | 平台概览、审计、只读 MCP 工具目录、模型与账号/角色管理。 |
+| 无权访问 | `/forbidden` | 未知角色或无权深链的落地页，不展示业务数据。 |
 | 已停用 | `/plaza`、`/agents`、`/skills`、`/scripts`、`/rules`、`/rag`、`/admin/resources` | 原能力中心入口已移除；Benchmark、RAG 评测与压测不再新建任务。 |
 
 ## 项目亮点

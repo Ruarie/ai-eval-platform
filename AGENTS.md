@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
+> 版本：V2.96 ｜ 审查日期：2026-12-17（三端角色 M2/M3：Owner 工作台与待确认队列、CaseSet 能力位与筛选、全部业务路由角色守卫、用量 scope、任务来源投影、轨迹 ACL 统一、Worker 审核/导入角色复查、引导管理员恢复规则、前端角色落地页/导航/权限门控与 Owner 页面。契约见 API V2.105、PRD V1.103；无数据库迁移，生产默认 `ROLE_ENFORCEMENT_MODE=audit`。）
+>
 > 版本：V2.95 ｜ 审查日期：2026-12-17（三端角色底座与上线前加固：共享权限模块、`owner` 角色与角色变更端点、Owner 管 member 与成员目录分级、`ROLE_ENFORCEMENT_MODE` 灰度下的调度/人工评审/用例集终态授权、评审到期门禁与通知收敛、Worker 账号复查补全、KB 并发锁与孤儿索引补偿、模型端点 SSRF 严格开关透传到 Worker。新增 1 个 REST 路径 `PUT /api/users/{user_id}/role`，无 WS 事件或数据库迁移。）
 
 > 版本：V2.94 ｜ 审查日期：2026-12-16（创始人审计修复：沙箱子 userns、WS 会话失效与旧 WS 即时关闭、模型探活权限/并发闸门、上传闸门与严格 CSV、SQL 日志脱敏、生产不播种演示、Worker 停用账号复查、评审通知关闭、用例生成批次不超 max_count、grep/外部响应时限、容器日志轮转与 CI 契约。无新 REST/WS 路径、字段或数据库迁移；仅本地 Windows 验证，Linux 沙箱真测待 CI。）
@@ -1029,3 +1031,15 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 - **文档**：`docs/AI测试与评估平台-三端角色需求文档.md` V0.2（附录 A/B/C、工期估算、Q-N～Q-T）；`API.md` V2.104；`PRD.md` V1.102；数据库设计加历史横幅；设计规范加视觉基线提示；`README.md` 角色入口说明。
 - **测试（新增/修改，待在 Python/Linux CI 实跑）**：API `test_role_permissions.py`、`test_case_review_authorization.py`、`test_case_set_permissions.py`、`test_users_validation.py`、`test_dispatch.py`；Worker `test_dataset_import.py`、`test_disabled_account_jobs.py`。本机无 Python/Docker：前端 `npm run typecheck`、单测 437/437 通过；后端通过 pyright 1.1.390 静态检查（无新增未定义/语法错误），未运行 pytest、PostgreSQL 并发与 E2E。
 - **未完成/残留**：知识库、数据集与目录导入发布、需求基线、用例资产标签/回填、他人任务取消/重跑、非终态用例编辑尚未接入三端授权（M2）；`/owner*` 页面、按角色落地页/导航/按钮门控与 `returnTo` 角色校验未实现（M3）；远程 SSH 命令审批、MCP 只读 API 收口、Admin 个人模型口径、用量/轨迹范围、SOAR 严格默认与性能/CI 项见 PRD V1.102 与需求文档。
+
+
+## V2.96 三端角色 M2/M3 修改代码文件与作用清单（2026-12-17）
+
+- `backend/shared/authz.py`、`backend/api/app/permissions.py`：三端角色/能力码/用例集编辑、评审决策撤回、任务取消、基线维护、目录草稿、轨迹与任务来源的统一纯判定；API 与 Worker 共用。
+- `backend/api/app/role_guard.py`、`deps.py`、`errors.py`、`schemas/accounts.py`、`routers/auth.py`：灰度 `off/audit/enforce`，403 `DENIED` 角色错误附带 `details`，未知角色输出 `unknown`，登录与 `/me` 统一返回 `MeOut`。
+- `backend/api/app/routers/{cases,case_reviews,requirements,kb,datasets,dataset_catalog,case_assets,tasks,mcp,dispatch,usage,traces,sessions}.py`、`task_policy.py`、`agent/loop_service.py`：编辑/评审/需求/知识库/数据集/目录/资产/调度/MCP 角色守卫，任务取消扩展到 Owner/Admin 并记录 `actor_role`，任务来源按可见性投影，用量按角色裁剪并新增 `scope`，轨迹统一为 `can_view_trace`，评审请求响应补 `decided_by`。
+- `backend/api/app/routers/owner.py`、`main.py`：新增 Owner 概览、待确认队列与评审请求队列只读接口并注册路由；引导管理员仅在无活跃 Admin 时恢复为 admin，写 `bootstrap_admin_restore` 审计、递增 `auth_version` 并关闭旧连接。
+- `backend/worker/app/case_ai.py`、`dataset_import.py`：AI 评审消费/写入前复查草稿编辑权（`DENIED`），数据集导入复查 Owner/Admin（`DENIED`）；账号停用/删除保持 `NOT_FOUND`。
+- `frontend/src/utils/roleAccess.ts`、`composables/useViewer.ts`、`router/index.ts`、`views/{Login,Forbidden,RoleLanding,OwnerOverview,OwnerMembers,AdminUsers,Cases,Kb,Datasets,CaseAssets,UsageCenter,Dispatch}.vue`、`layouts/MainLayout.vue`、`components/{drawers/CaseReviewFlowDrawer,drawers/RequirementCoverageDrawer,modals/UserModal,datasets/DatasetTreeSidebar}.vue`、`api/{http,types}.ts`、`utils/loginReturn.ts`：角色落地、`/forbidden`、按 `roles` 的导航与守卫、`returnTo` 角色复核、`access` 能力位与灰度模式门控、Owner 团队概览/成员管理页、Admin 角色变更与开户角色选择、角色拒绝单飞刷新、用量范围提示与导航契约。
+- `frontend/tests/{roleAccess,navigationContract}.test.mjs`、`backend/api/tests/{conftest,test_usage,test_role_permissions,test_case_review_authorization,test_case_set_permissions,test_dispatch,test_users_validation}.py`、`backend/worker/tests/test_dataset_import.py`：角色契约、范围裁剪、权限回归与既有回归默认灰度 `off`。
+- 文档：API V2.105、PRD V1.103、README 入口分类、设计与数据库说明。无新增数据库迁移；生产默认 `ROLE_ENFORCEMENT_MODE=audit`。
