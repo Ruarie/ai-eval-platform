@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
+> 版本：V2.98 ｜ 审查日期：2026-12-17（智能体用例生成绑定回合模型，确认卡展示生成范围，分批执行保护截断结果并检查实际业务分支。契约见 API V2.105、PRD V1.103、设计 V1.39、Agent V1.7.27。）
+
 > 版本：V2.97 ｜ 审查日期：2026-12-17（历史轨迹优化。PostgreSQL 在最近 5,000 个事件内提取元数据，列表只聚合本页回合，详情保留目标回合的完整汇总。API V2.104、PRD V1.102、Agent V1.7.26 不变，无数据库迁移。）
 
 > 版本：V2.96 ｜ 审查日期：2026-12-17（用例任务按次核算已知用量，超限阻止重试，迟到回执只计用量。草稿评审与手动存版在截止时刻失效。版本列表和轨迹按需读取，历史尝试次数与 token 汇总修正。API V2.104、PRD V1.102、Agent V1.7.26。无新增 REST/WS 字段或迁移。）
@@ -1048,3 +1050,21 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 
 - `backend/api/app/routers/traces.py` 在 PostgreSQL 内一次展开顶层字段，减少重复读取大消息。先取最近事件，再按数值回合号选页，交错事件仍按原序汇总。非对象事件和非法回合号保留窗口位置，不参与汇总。
 - `backend/api/tests/test_traces.py` 覆盖交错顺序、数字字符串和关联回合号、异常记录、单页与详情一致性，复用 SQLite 和 PostgreSQL 的元数据投影验证。
+
+## V2.98 智能体用例生成与复核（2026-12-17）
+
+用例确认由平台绑定本回合模型。未确认不入队，模型改指、停用或个人归属失效不切到默认模型。不得把密钥或可复用连接配置放进任务、会话卡和报告。Worker 的单批重试与整单预算继续共用准入和实测记账。
+
+进度按实际回收顺序，候选按计划顺序。截断或部分失败要说明保留范围。不能以命中需求编号代替人工检查步骤和预期。质量提示不自动更改分类、编造结果或代替入库确认。无数据库迁移、运行时 Skill 或 MCP 变更。
+
+隔离验收使用合成需求。实际对话确认、默认模型变更、Worker 生成及草稿回读覆盖单批和多批。拒绝时按会话检查任务增量，预置的已确认示例不算新增草稿。编号、策略数量和规则自检都不能代替人工质量结论。
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/agent/loop_wiring.py` 与 `backend/api/app/harness/execution/worker_bridge.py` 绑定回合模型，核对确认前后的任务规格及执行资格。
+- `backend/shared/case_model_binding.py` 计算不含密钥的路由指纹。`backend/api/app/routers/tasks.py` 与 `backend/api/app/routers/reports.py` 过滤内部快照字段。
+- `backend/shared/casegen.py` 规划条数与策略，检查实际需求的 P0、闭区间、并列状态与免填例外，保留不同业务分支。
+- `backend/shared/case_preview.py` 和 `backend/worker/app/testcase.py` 处理并发顺序、截断、候选过滤、执行校验和部分草稿提示。
+- `backend/shared/case_compare_workbench.py` 标注新版双模型提示，`frontend/src/api/types.ts` 补全丢弃统计类型。
+- `frontend/src/agent/loop/taskPresentation.ts` 与 `frontend/src/components/agent/loop/ToolInteraction.vue` 展示模型、条数上限、文本长度、裁剪及确认结果。
+- `backend/api/tests/test_{loop_wiring,task_schema,case_batch_reliability}.py`、`backend/worker/tests/test_testcase.py`、`frontend/tests/agentLoop.test.mjs` 和 `frontend/tests/e2e/agentLoop.spec.ts` 覆盖授权、确认、批次、质量和回读。

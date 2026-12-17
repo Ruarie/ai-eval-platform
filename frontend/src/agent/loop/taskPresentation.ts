@@ -189,15 +189,22 @@ export function taskConfirmationRange(task: Data | null | undefined): string {
 }
 
 /** 冻结规格中的原文不放进确认卡参数详情；处理范围以 Worker 实际结果为准。 */
-export function taskConfirmationSummary(display: Data, task?: Data | null): { source: string; range: string; details: string } {
+export function taskConfirmationSummary(display: Data, task?: Data | null) {
   const spec = display.spec && typeof display.spec === 'object' && !Array.isArray(display.spec) ? display.spec : {}
   const caseSource = spec.case_source && typeof spec.case_source === 'object' && !Array.isArray(spec.case_source) ? spec.case_source : {}
-  const source = typeof caseSource.file_id === 'string' && caseSource.file_id.trim() ? '已上传需求文件'
-    : typeof caseSource.text === 'string' && caseSource.text.trim() ? '需求文本' : '未知'
+  const file = typeof caseSource.file_id === 'string' && caseSource.file_id.trim()
+  // 旧确认卡含正文，按码点计数以与 Worker 一致。文件未解析时不能预报裁剪。
+  const chars = typeof caseSource.text === 'string' ? Array.from(caseSource.text.trim()).length : caseSource.text_chars
+  const textChars = !file && Number.isSafeInteger(chars) && chars > 0 ? chars as number : null
+  const source = file ? '已上传需求文件' : textChars ? '需求文本' : '未知'
+  const model = typeof display.generation_model === 'string' ? display.generation_model.trim() : ''
   const safeSource = { ...caseSource }
   if ('text' in safeSource) safeSource.text = '（原文已省略）'
   const safeSpec = { ...spec, ...('case_source' in spec ? { case_source: safeSource } : {}) }
-  return { source, range: taskConfirmationRange(task), details: JSON.stringify({ ...display, spec: safeSpec }, null, 2) }
+  return {
+    source, model, textChars, willTruncate: textChars !== null && textChars > 20_000,
+    range: taskConfirmationRange(task), details: JSON.stringify({ ...display, spec: safeSpec }, null, 2),
+  }
 }
 
 /** 非法、缺失和越界进度均不渲染为完成，防止视觉状态先于 Worker 终态。 */

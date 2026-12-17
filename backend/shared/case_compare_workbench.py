@@ -13,7 +13,8 @@ from typing import Any
 
 from shared.casegen import MODEL_RESERVED_KEYS
 
-PROMPT_VERSION = "case-compare-evidence-v1"
+# 共用生成提示和分批策略已调整，历史双模型结果继续保留原版本。
+PROMPT_VERSION = "case-compare-evidence-v2"
 REQUIREMENT_LIMIT = 80
 _RULE_NO = re.compile(r"\b(?:FR|NFR|BR|SR)[-_ ]?\d{2,4}\b", re.IGNORECASE)
 _LIST = re.compile(r"^\s*(?:[-*+•]|\d+[.、．)])\s+")

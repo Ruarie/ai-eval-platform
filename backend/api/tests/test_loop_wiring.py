@@ -799,15 +799,22 @@ async def test_business_confirmation_revalidates_and_enqueues_in_transaction(wir
     def prepare(db, arguments, context):
         """记录确认前后两次复验。"""
         prepared.append(wired.entry.log.in_transaction)
-        return "testcase", {"topic": "test"}, None
+        assert arguments["profile_ids"] == ["profile"]
+        return "testcase", {"profile_ids": arguments["profile_ids"], "case_source": {"text": " 合成😃 "}}, None
 
     def enqueue(db, **kwargs):
         """不得自行提交或轮询 Worker。"""
         assert wired.entry.log.in_transaction and kwargs["commit"] is False
+        assert kwargs["generation_binding"] == loop_wiring._generation_route(wired.profile)
+        assert kwargs["spec"]["case_source"] == {"text": " 合成😃 "}
         return "task-id"
 
     async def confirm(entry, card):
         """模拟已通过 _respond 事务保存的确认选择。"""
+        assert card["display"]["generation_model"] == "deepseek-chat"
+        assert card["display"]["spec"]["case_source"] == {"text_chars": 3}
+        assert "test-only-key" not in str(card) and "example.test" not in str(card)
+        assert loop_wiring._generation_route(wired.profile) not in str(card)
         wired.session.pending_confirm["response"] = "confirm"
         return "confirm"
 
@@ -818,13 +825,47 @@ async def test_business_confirmation_revalidates_and_enqueues_in_transaction(wir
     deps, resources = await loop_wiring.build_dependencies(wired.service, wired.entry, "actor", {"content": "hi"})
     tool = next(t for t in deps.scheduler._by_name.values() if t.definition.name == "task.create")
     context = SimpleNamespace(session_id="session", user_id="actor")
-    result = await tool.callback(tool.definition, {}, context,
+    result = await tool.callback(tool.definition, {"profile_ids": ["forged"]}, context,
         {"session_id": "session", "turn": 1, "step": 1, "attempt_id": "a", "call_id": "c", "call_seq": 0})
     assert result.status == "succeeded" and "queued" in result.content
     assert prepared == [False, True]
     assert [event["type"] for event in wired.entry.log.events] == [
         "task_confirmation/requested", "task/queued", "task_confirmation/resolved"]
     await wired.service._close_resources(resources)
+
+
+@pytest.mark.asyncio
+async def test_business_confirmation_rejects_changed_route(wired, monkeypatch):
+    """相同档案 ID 原地修改模型时，旧确认不得触发扣费。"""
+    from app.harness.execution import task_tools, worker_bridge
+
+    async def change_route(entry, card):
+        """模拟等待用户确认期间更换模型，保留档案 ID。"""
+        changed = replace(wired.profile, config=replace(wired.profile.config, model="other"))
+        monkeypatch.setattr(loop_wiring, "authorized_profile", lambda *args: (changed, 100000))
+        wired.session.pending_confirm["response"] = "confirm"
+        return "confirm"
+
+    monkeypatch.setattr(task_tools, "prepare_task_request", lambda *args: ("testcase", {}, None))
+    enqueue = Mock()
+    monkeypatch.setattr(worker_bridge, "enqueue_long_task", enqueue)
+    monkeypatch.setattr(wired.service, "_wait_interaction", change_route)
+    deps, resources = await loop_wiring.build_dependencies(wired.service, wired.entry, "actor", {"content": "hi"})
+    tool = next(t for t in deps.scheduler._by_name.values() if t.definition.name == "task.create")
+    with pytest.raises(AppError) as error:
+        await tool.callback(tool.definition, {}, SimpleNamespace(session_id="session", user_id="actor"),
+            {"session_id": "session", "turn": 1, "step": 1, "attempt_id": "a", "call_id": "c", "call_seq": 0})
+    assert error.value.code == ErrorCode.CONCURRENCY
+    enqueue.assert_not_called()
+    assert wired.entry.log.events[-1]["data"]["decision"] == "failed"
+    await wired.service._close_resources(resources)
+
+
+@pytest.mark.parametrize("name", ["https://secret.invalid/", "sk-placeholder", "test-only-key", "model\nprivate"])
+def test_confirmation_never_displays_connection_strings(wired, name):
+    """非法模型显示名不可把地址、自身凭据或多行配置带入确认界面。"""
+    profile = replace(wired.profile, config=replace(wired.profile.config, model=name))
+    assert loop_wiring._generation_label(profile) == "当前对话模型"
 
 
 @pytest.mark.asyncio
