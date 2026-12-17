@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
+> 版本：V2.96 ｜ 审查日期：2026-12-17（用例任务按次核算已知用量，超限阻止重试，迟到回执只计用量。草稿评审与手动存版在截止时刻失效。版本列表和轨迹按需读取，历史尝试次数与 token 汇总修正。API V2.104、PRD V1.102、Agent V1.7.26。无新增 REST/WS 字段或迁移。）
+
 > 版本：V2.95 ｜ 审查日期：2026-12-17（前端工作台整理，恢复薄荷绿与深空蓝语义色，统一品牌、分档导航、登录、会话、用例与数据集操作区、生成抽屉及触屏入口。滚动效果改用原生浏览器能力。设计 V1.38，PRD V1.100、API V2.102 和 Agent 文档 V1.7.25 不变。无后端、数据库、运行时 Skill/MCP、REST 或 WS 增量。隔离验证见文末。）
 
 > 版本：V2.94 ｜ 审查日期：2026-12-16（创始人审计修复：沙箱子 userns、WS 会话失效与旧 WS 即时关闭、模型探活权限/并发闸门、上传闸门与严格 CSV、SQL 日志脱敏、生产不播种演示、Worker 停用账号复查、评审通知关闭、用例生成批次不超 max_count、grep/外部响应时限、容器日志轮转与 CI 契约。无新 REST/WS 路径、字段或数据库迁移；仅本地 Windows 验证，Linux 沙箱真测待 CI。）
@@ -1032,3 +1034,10 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 - `frontend/tests/e2e/{adminConsole,casesAudit,casesToolbarLayout,layoutResponsiveFixes,loginFlow,reportIntegration}.spec.ts` 补充窄屏、明暗主题、抽屉、键盘焦点、搜索后立即翻页、示例输入与真实点击回归。
 
 **本地验证**　Windows 隔离环境按锁文件全新安装，类型检查、生产构建及产物检查通过。单测 437/437，Chromium 全站 557/557，ESLint 0 错误、59 条既有警告。额外使用本机 Firefox 和 WebKit 对布局、用例工具栏、登录和管理台各跑 41 项，合计 82/82。临时副本仅适配测试运行器导入和本地拦截端口。构建仍提示 Mermaid 与 ECharts 分包大于 500 kB。仅使用前端测试夹具，未连接真实业务后端、生产或真实模型，未执行后端测试或发布。
+
+## V2.96 用例预算、评审期限及历史查询（2026-12-17）
+
+- `backend/worker/app/{task_budget,testcase}.py` 与 `backend/shared/case_preview.py` 按每次模型返回单独记账。调用前判断已知累计是否超限，线程使用独立短事务，同一任务串行更新台账。整批用量是否完整的原有标记保留。
+- `backend/shared/case_review_terminal.py`、`backend/api/app/routers/{cases,case_reviews}.py`、`backend/worker/app/{case_ai,main}.py` 统一确认期限，保留历史查看、原终态和评审诊断。版本列表和工作台跳过快照正文。
+- `backend/api/app/routers/{traces,usage}.py`、`backend/api/app/usage_facts.py` 按回合去重模型尝试，轨迹与用量中心共用 token 算法。轨迹查询只取元数据，保留可见性与事件窗口。
+- API 测试覆盖截止时刻、版本读取、轨迹和 PostgreSQL JSONB。Worker 测试覆盖截断重试、未知用量、并发回执、取消或接管、记账事务异常和迟到评分。保留现有权限规则与人工确认门禁，未回填历史数据。

@@ -1,11 +1,15 @@
 """历史轨迹查询回归（SQLite 功能验证）。"""
 
+import json
+import os
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import JSON, BigInteger, ForeignKeyConstraint, Integer, MetaData, create_engine
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -13,6 +17,7 @@ from app.db import get_db
 from app.deps import get_current_user
 from app.main import app
 from app.models import AgentEvent, Session, User
+from app.routers import traces, usage
 
 _NEEDED_MODELS = (User, Session, AgentEvent)
 
@@ -196,3 +201,133 @@ def test_trace_turn_validation(trace_case):
         "/api/sessions/session-1/trace/turns", params={"limit": 0}
     )
     assert response.status_code == 400
+
+
+@pytest.mark.parametrize(("retryable", "count"), [(False, 1), (True, 2)])
+@pytest.mark.asyncio
+async def test_real_attempts_are_counted_once(trace_case, retryable, count):
+    """真实智能体图写出的开始、失败和成功消息，轨迹次数必须等于适配器调用次数。"""
+    from tests.test_loop_runtime import (
+        Done,
+        LlmRequestError,
+        LoopSettings,
+        ScriptedAdapter,
+        TextDelta,
+        make_runtime,
+    )
+
+    adapter = ScriptedAdapter(
+        [LlmRequestError("模拟失败", code="provider", retryable=retryable)],
+        [TextDelta("正文仅测试"), Done("stop", {"prompt_tokens": 3, "completion_tokens": 2})],
+    )
+    runtime = await make_runtime(adapter, settings=LoopSettings(dsh_model_retry_delay_seconds=0))
+    try:
+        await runtime.start_turn("轨迹统计")
+        await runtime.wait()
+        events = runtime.log.read()
+    finally:
+        await runtime.close()
+    with trace_case.factory.begin() as db:
+        db.add(Session(id="retry", user_id="member", title="测试回合", engine_version="agent_loop_v2"))
+        for item in events:
+            db.add(AgentEvent(session_id="retry", seq=item["seq"], type=item["type"], envelope=item))
+
+    route = "/api/sessions/retry/trace/turns"
+    listing = trace_case.client.get(route)
+    assert listing.status_code == 200
+    summary, = listing.json()
+    detail = trace_case.client.get(f"{route}/{summary['turn']}", params={"limit": 1})
+    assert detail.status_code == 200
+    assert detail.json()["summary"] == summary
+    assert len(detail.json()["events"]) == 1
+    assert summary["model_attempts"] == len(adapter.requests) == count
+    assert summary["total_tokens"] == (5 if retryable else 0)
+
+
+@pytest.mark.parametrize(("events", "expected"), [
+    ([("attempt_start", "a"), ("attempt", "a"), ("attempt", "a")], 1),
+    ([("attempt", "a"), ("attempt_start", "b")], 2),
+    ([("attempt_start", None), ("attempt", None), ("attempt_start", None), ("message", None)], 2),
+    ([("attempt_start", "a"), ("attempt", None)], 1),
+    ([("attempt", None), ("message", None)], 2),
+])
+def test_trace_partial_or_legacy_attempts(events, expected):
+    """旧事件无 ID 时按可证实的次数计数，窗口中只剩开始或结束也要计入。"""
+    facts = [{"type": f"assistant/{kind}", "data": {"turn": turn, "attempt_id": value}}
+             for turn in (1, 2) for kind, value in events]
+    assert [row.model_attempts for row in traces._summaries(facts)] == [expected, expected]
+
+
+@pytest.mark.parametrize(("values", "expected"), [
+    ({"prompt_tokens": 3, "completion_tokens": 2}, (3, 2, 5)),
+    ({"input_tokens": 4, "output_tokens": 3}, (4, 3, 7)),
+    ({"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 8}, (3, 2, 8)),
+    ({"prompt_tokens": -3, "completion_tokens": 2, "total_tokens": True}, (0, 2, 2)),
+    ({"prompt_tokens": False, "output_tokens": "3", "total_tokens": 0}, (0, 0, 0)),
+    ({}, (0, 0, 0)),
+])
+def test_trace_and_usage_center_share_token_counts(values, expected):
+    """历史及新格式、有效零和异常分项均使用相同的 token 算法。"""
+    stats = {"usage": values}
+    assert traces._usage(stats) == traces._usage({"turn_stats": stats}) == expected
+    assert usage._usage(SimpleNamespace(turn_stats=stats)) == expected
+
+
+def _assert_projection(db, session_id):
+    """直接检查数据库返回的投影行，避免仅在序列化时去掉已送入应用的长正文。"""
+    marker = "不应出现在查询结果中" * 300
+    records = [
+        ("turn/start", {"turn": 99}),
+        ("assistant/attempt", {"error": {"code": "UPSTREAM", "message": marker}}),
+        ("assistant/attempt_start", {"attempt_id": "second", "history_selection": marker}),
+        ("assistant/message", {"attempt_id": "second", "content": marker,
+                               "turn_stats": {"usage": {"input_tokens": 3, "output_tokens": 2}}}),
+        ("tool/result", {"name": "read", "duration_ms": 18, "result": marker, "status": "succeeded"}),
+    ]
+    for i, (kind, data) in enumerate(records, start=1):
+        envelope = {"type": kind, "seq": i, "ts": float(i), "data": data,
+                    "correlation": {"turn": "7", "attempt_id": "first"}}
+        db.add(AgentEvent(session_id=session_id, seq=i, type=kind, envelope=envelope))
+    db.flush()
+    for fields in (traces._SUMMARY_FIELDS, traces._SUMMARY_FIELDS + traces._DETAIL_FIELDS):
+        rows = db.execute(traces._metadata_query(db, session_id, fields)).all()
+        assert len(rows) == 4
+        assert all(marker not in json.dumps(list(row), ensure_ascii=False) for row in rows)
+    events = traces._load_events(db, session_id, detail_turn=7)
+    assert [item["seq"] for item in events] == [2, 3, 4, 5]
+    assert traces._load_events(db, session_id, detail_turn=99) == []
+    summary, = traces._summaries(traces._load_events(db, session_id))
+    assert summary.turn == 7 and summary.total_tokens == 5 and summary.model_attempts == 2
+    assert traces._safe_event(events[0]).error_code == "UPSTREAM"
+    tool = traces._safe_event(events[-1])
+    assert tool.name == "read" and tool.status == "succeeded" and tool.duration_ms == 18
+
+
+def test_trace_projection_keeps_latest_window_and_order(trace_case, monkeypatch):
+    """SQLite 的事件窗口、嵌套错误码、关联回合与用量投影保持兼容。"""
+    monkeypatch.setattr(traces, "MAX_EVENTS", 4)
+    with trace_case.factory.begin() as db:
+        db.add(Session(id="window", user_id="member", title="测试窗口", engine_version="agent_loop_v2"))
+        _assert_projection(db, "window")
+
+
+def test_trace_jsonb_projection_postgres(monkeypatch):
+    """只在已迁移隔离库执行真实 JSONB 查询，用户、会话和事件随测试事务整体回滚。"""
+    url = os.getenv("LOOP_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("需要 LOOP_TEST_DATABASE_URL 指向已迁移的测试库")
+    parsed = make_url(url)
+    if not parsed.drivername.startswith("postgresql") or not (parsed.database or "").startswith("test_"):
+        pytest.fail("轨迹查询只允许连接名称以 test_ 开头的 PostgreSQL 测试库")
+    monkeypatch.setattr(traces, "MAX_EVENTS", 4)
+    engine = create_engine(url, connect_args={"connect_timeout": 3})
+    try:
+        with sessionmaker(engine)() as db:
+            key = uuid4().hex
+            db.add(User(id=key, username=key, password_hash="fixture"))
+            db.flush()
+            db.add(Session(id=key, user_id=key, title="测试窗口", engine_version="agent_loop_v2"))
+            db.flush()
+            _assert_projection(db, key)
+    finally:
+        engine.dispose()

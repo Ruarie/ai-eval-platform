@@ -6,9 +6,13 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+from itertools import islice
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import JSON, func, select, type_coerce
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from ..db import get_db
@@ -16,6 +20,7 @@ from ..deps import get_current_user
 from ..models import AgentEvent, User
 from ..schemas import TraceEventOut, TraceTurnDetailOut, TraceTurnOut
 from ..session_access import require_visible_session
+from ..usage_facts import token_counts
 
 router = APIRouter(prefix="/api/sessions/{session_id}/trace", tags=["traces"])
 
@@ -41,18 +46,10 @@ def _turn_of(envelope: dict[str, Any]) -> int | None:
 
 
 def _usage(data: dict[str, Any]) -> tuple[int, int, int]:
-    """提取 usage；只取数字，缺失不推断。"""
+    """兼容历史 turn_stats 和当前事件的 usage，统一分项及合计口径。"""
     stats = data.get("turn_stats")
     usage = stats.get("usage") if isinstance(stats, dict) else None
-    if not isinstance(usage, dict):
-        usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
-    prompt = usage.get("prompt_tokens", usage.get("input_tokens", 0))
-    completion = usage.get("completion_tokens", usage.get("output_tokens", 0))
-    total = usage.get("total_tokens", 0)
-    prompt = int(prompt) if isinstance(prompt, int | float) and not isinstance(prompt, bool) else 0
-    completion = int(completion) if isinstance(completion, int | float) and not isinstance(completion, bool) else 0
-    total = int(total) if isinstance(total, int | float) and not isinstance(total, bool) else prompt + completion
-    return prompt, completion, total
+    return token_counts(usage if isinstance(usage, dict) else data.get("usage"))
 
 
 def _error_code(data: dict[str, Any]) -> str:
@@ -124,22 +121,98 @@ def _safe_event(envelope: dict[str, Any]) -> TraceEventOut | None:
     )
 
 
-def _load_events(db: Session, session_id: str) -> list[dict[str, Any]]:
-    """按 seq 读取最近事件；上限防超大会话拖垮接口。"""
-    rows = (
-        db.query(AgentEvent.envelope)
-        .filter(AgentEvent.session_id == session_id)
+_SUMMARY_FIELDS = ("turn", "attempt_id", "reason", "usage")
+_DETAIL_FIELDS = (
+    "duration_ms", "error_code", "code", "name", "tool_name", "tool", "finish_reason", "status",
+)
+
+
+def _metadata_query(db: Session, session_id: str, fields: tuple[str, ...]):
+    """数据库只返回白名单元数据，正文、提示词、工具参数和返回值不出库。"""
+    envelope = AgentEvent.envelope
+    base = (
+        select(AgentEvent.seq, AgentEvent.type)
+        .where(AgentEvent.session_id == session_id)
         .order_by(AgentEvent.seq.desc())
         .limit(MAX_EVENTS)
-        .all()
     )
-    # 先取最近窗口，再回到正序，长会话不会只看到最早的事件。
-    return [row[0] for row in reversed(rows) if isinstance(row[0], dict)]
+    if db.get_bind().dialect.name == "sqlite":
+        # 单次多路径抽取保留 JSON 数字、布尔值与缺失值的区别。
+        paths = (
+            "$.ts", "$.correlation.turn", "$.correlation.attempt_id",
+            "$.data.turn_stats.usage", "$.data.error.code",
+            *(f"$.data.{key}" for key in fields),
+        )
+        return base.add_columns(type_coerce(func.json_extract(envelope, *paths), JSON))
+
+    # 先限定最近窗口并取出每条事件的 data，避免每个字段都重复解压整份 JSONB。
+    window = base.add_columns(
+        envelope["ts"].label("ts"), envelope["correlation"].label("correlation"),
+        envelope["data"].label("data"),
+    ).subquery()
+    data = window.c.data
+    metadata = func.jsonb_build_array(
+        window.c.ts, window.c.correlation["turn"], window.c.correlation["attempt_id"],
+        data[("turn_stats", "usage")], data[("error", "code")],
+        *(data[key] for key in fields), type_=JSONB,
+    )
+    return select(window.c.seq, window.c.type, metadata).order_by(window.c.seq.desc())
+
+
+def _load_events(
+    db: Session, session_id: str, *, detail_turn: int | None = None,
+) -> list[dict[str, Any]]:
+    """保留最近窗口及正序。详情先筛回合，避免为无关事件构造响应对象。"""
+    fields = _SUMMARY_FIELDS + (_DETAIL_FIELDS if detail_turn is not None else ())
+    rows = db.execute(_metadata_query(db, session_id, fields)).all()
+    events = []
+    for seq, kind, values in reversed(rows):
+        ts, turn, attempt_id, stats_usage, error_code, *items = values
+        data = {k: v for k, v in zip(fields, items, strict=True) if v is not None}
+        data.setdefault("turn", turn)
+        data.setdefault("attempt_id", attempt_id)
+        if isinstance(stats_usage, dict):
+            data["usage"] = stats_usage
+        if error_code and not (data.get("error_code") or data.get("code")):
+            data["error_code"] = error_code
+        event = {"seq": seq, "type": kind, "ts": ts, "data": data}
+        if detail_turn is None or _turn_of(event) == detail_turn:
+            events.append(event)
+    return events
+
+
+@dataclass
+class _Attempts:
+    """按回合匹配尝试的开始和结束，兼容旧记录缺少 ID 及最近窗口只截到一端。"""
+
+    starts: set[str] = field(default_factory=set)
+    ends: set[str] = field(default_factory=set)
+    unnamed_starts: int = 0
+    unnamed_ends: int = 0
+
+    def add(self, kind: str, attempt_id: object) -> None:
+        """成功消息和失败记录都是一次请求的结束，不能与对应的开始重复相加。"""
+        started = kind == "assistant/attempt_start"
+        if isinstance(attempt_id, str) and attempt_id.strip():
+            (self.starts if started else self.ends).add(attempt_id)
+        elif started:
+            self.unnamed_starts += 1
+        else:
+            self.unnamed_ends += 1
+
+    def count(self) -> int:
+        """明确的 ID 取并集，无 ID 时用开始数和结束数中较大的一方作为下界。"""
+        return max(
+            len(self.starts | self.ends),
+            len(self.starts) + self.unnamed_starts,
+            len(self.ends) + self.unnamed_ends,
+        )
 
 
 def _summaries(envelopes: list[dict[str, Any]]) -> list[TraceTurnOut]:
     """按回合聚合事件数量和用量，返回倒序摘要。"""
     buckets: dict[int, dict[str, Any]] = {}
+    attempts: dict[int, _Attempts] = {}
     for envelope in envelopes:
         turn = _turn_of(envelope)
         if turn is None:
@@ -168,8 +241,10 @@ def _summaries(envelopes: list[dict[str, Any]]) -> list[TraceTurnOut]:
         bucket["event_count"] += 1
         if kind == "tool/call":
             bucket["tool_calls"] += 1
-        if kind in {"assistant/attempt_start", "assistant/attempt"}:
-            bucket["model_attempts"] += 1
+        if kind in {"assistant/attempt_start", "assistant/attempt", "assistant/message"}:
+            if turn not in attempts:
+                attempts[turn] = _Attempts()
+            attempts[turn].add(kind, data.get("attempt_id"))
         if kind == "turn/end":
             bucket["status"] = str(data.get("reason") or "finished")[:40]
         elif kind == "runtime/error":
@@ -179,6 +254,8 @@ def _summaries(envelopes: list[dict[str, Any]]) -> list[TraceTurnOut]:
             bucket["prompt_tokens"] += prompt
             bucket["completion_tokens"] += completion
             bucket["total_tokens"] += total
+    for turn, counts in attempts.items():
+        buckets[turn]["model_attempts"] = counts.count()
     summaries = [
         TraceTurnOut(turn=turn, **values)
         for turn, values in sorted(buckets.items(), reverse=True)
@@ -208,12 +285,9 @@ def get_trace_turn(
 ) -> TraceTurnDetailOut:
     """事件按 seq 正序返回；不返回正文/工具结果/提示词。"""
     require_visible_session(db, session_id, user.id)
-    envelopes = _load_events(db, session_id)
-    summaries = {item.turn: item for item in _summaries(envelopes)}
-    events = [
-        event
-        for event in (_safe_event(envelope) for envelope in envelopes)
-        if event is not None and event.turn == turn
-    ][:limit]
-    summary = summaries.get(turn) or TraceTurnOut(turn=turn, event_count=0)
+    envelopes = _load_events(db, session_id, detail_turn=turn)
+    summaries = _summaries(envelopes)
+    safe = (_safe_event(envelope) for envelope in envelopes)
+    events = list(islice((event for event in safe if event is not None), limit))
+    summary = summaries[0] if summaries else TraceTurnOut(turn=turn, event_count=0)
     return TraceTurnDetailOut(turn=turn, summary=summary, events=events)

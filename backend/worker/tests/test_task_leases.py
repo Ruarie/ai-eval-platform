@@ -159,12 +159,13 @@ def test_old_executor_cannot_overwrite_recovered_failure(worker_db_factory):
     with worker_db_factory() as stale:
         cached = stale.get(Task, "task")
         assert cached.status == "running"
+        worker_id = cached.claimed_by_worker_id
         # 即使扫描尚未运行，过期执行器也没有终态写权限。
         assert task_state.claim_running_task_for_terminal_write(stale, "task") is None
         stale.rollback()
         with worker_db_factory() as recovery:
             assert task_state.recover_expired_task_leases(recovery) == 1
-        testcase._fail(stale, cached, "UPSTREAM", "迟到的供应商异常")
+        testcase._fail(stale, "task", worker_id, "UPSTREAM", "迟到的供应商异常")
         assert task_state.claim_running_task_for_terminal_write(stale, "task") is None
     with worker_db_factory() as db:
         assert db.get(Task, "task").result["error_code"] == "TIMEOUT"
