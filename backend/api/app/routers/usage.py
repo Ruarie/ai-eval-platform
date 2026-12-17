@@ -24,6 +24,7 @@ from ..db import get_db
 from ..deps import get_current_user
 from ..models import AgentEvent, Message, User
 from ..models import Session as AgentSession
+from ..permissions import ROLE_MEMBER, is_admin, is_owner, role_of
 from ..schemas import (
     UsageModelOut,
     UsageRecentOut,
@@ -63,11 +64,41 @@ def _day(value: datetime | None) -> str:
 
 
 def _recent_visible(meta: tuple[Any, ...], user: User) -> bool:
-    """最近记录只返回当前成员可查看且未删除的会话。"""
+    """最近记录只返回当前成员可见且未删除的会话；Admin 不获得他人私有会话例外。"""
     _title, owner_id, visibility, deleted_at = meta
     if deleted_at is not None:
         return False
-    return user.role == "admin" or owner_id == user.id or visibility == "team"
+    return owner_id == user.id or visibility == "team"
+
+
+def _usage_scope(user: User) -> str:
+    """按角色确定用量可见范围；未知角色 fail-closed 为 none。"""
+    if is_admin(user):
+        return "all"
+    if is_owner(user):
+        return "team"
+    if role_of(user) == ROLE_MEMBER:
+        return "self"
+    return "none"
+
+
+def _scope_query(query, session_column, scope: str, user: User, db: Session):
+    """在聚合查询层按范围收口，避免未授权会话只计入总数。"""
+    from sqlalchemy import false
+
+    if scope == "none":
+        return query.filter(false())
+    if scope == "self":
+        return query.join(AgentSession, AgentSession.id == session_column).filter(
+            AgentSession.user_id == user.id
+        )
+    if scope == "team":
+        return (
+            query.join(AgentSession, AgentSession.id == session_column)
+            .join(User, User.id == AgentSession.user_id)
+            .filter(User.disabled.is_(False))
+        )
+    return query
 
 
 @router.get("/summary", response_model=UsageSummaryOut, summary="Token 用量汇总")
@@ -76,7 +107,8 @@ def usage_summary(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> UsageSummaryOut:
-    """按指定时间窗聚合 assistant 消息的 token 用量。"""
+    """按指定时间窗聚合 assistant 消息的 token 用量，按角色裁剪范围。"""
+    scope = _usage_scope(user)
     now = datetime.now(UTC)
     start_day = (now - timedelta(days=days - 1)).date()
     start_at = datetime.combine(start_day, datetime.min.time(), tzinfo=UTC)
@@ -86,6 +118,7 @@ def usage_summary(
         Message.created_at >= start_at,
         Message.turn_stats.isnot(None),
     )
+    base_query = _scope_query(base_query, Message.session_id, scope, user, db)
     # 先取匹配总数：超过聚合上限时必须告知前端只统计了最近一段，
     # 不能让截断后的样本看起来像全量用量。
     # 只数主键。Query.count() 会把 content 放进子查询，计数本身就把正文读出来。
@@ -109,6 +142,7 @@ def usage_summary(
         AgentEvent.type == "assistant/message",
         AgentEvent.created_at >= start_at,
     )
+    event_query = _scope_query(event_query, AgentEvent.session_id, scope, user, db)
     event_matched = event_query.with_entities(func.count(AgentEvent.id)).scalar() or 0
     # 只抽出 usage / 模型名 / 事件号。事实正文留在 envelope 里，不进这次查询。
     event_id = AgentEvent.envelope["event_id"].as_string()
@@ -176,6 +210,7 @@ def usage_summary(
     )
     user_map: dict[str, dict[str, int]] = defaultdict(lambda: {"calls": 0, "total": 0})
     recent: list[UsageRecentOut] = []
+    recent_sessions: set[str] = set()
     calls = 0
 
     for row in facts:
@@ -211,7 +246,13 @@ def usage_summary(
         user_bucket["username"] = owner_name
 
         meta = session_meta.get(row.session_id)
-        if len(recent) < 50 and meta is not None and _recent_visible(meta, user):
+        if (
+            len(recent) < 50
+            and row.session_id not in recent_sessions
+            and meta is not None
+            and _recent_visible(meta, user)
+        ):
+            recent_sessions.add(row.session_id)
             recent.append(
                 UsageRecentOut(
                     created_at=row.created_at,
@@ -253,7 +294,8 @@ def usage_summary(
     by_model.sort(key=lambda item: (item.total_tokens, item.calls), reverse=True)
 
     by_user = []
-    for owner_id, value in user_map.items():
+    visible_members = scope in {"team", "all"}
+    for owner_id, value in (user_map.items() if visible_members else []):
         by_user.append(
             UsageUserOut(
                 user_id=owner_id,
@@ -266,6 +308,7 @@ def usage_summary(
 
     return UsageSummaryOut(
         days=days,
+        scope=scope,
         generated_at=now,
         calls=calls,
         sessions=len(session_ids),

@@ -16,7 +16,7 @@ async function mockShell(page: Page, guest = false) {
     const url = new URL(route.request().url())
     if (url.pathname === '/api/auth/me') return guest
       ? route.fulfill({ status: 401, json: { code: 'UNAUTHORIZED', message: '未登录' } })
-      : route.fulfill({ json: { id: 'member-1', username: '测试成员', display_name: '测试成员', role: 'member', disabled: false } })
+      : route.fulfill({ json: { id: 'member-1', username: '测试成员', display_name: '测试成员', role: 'member', role_enforcement_mode: 'audit', disabled: false } })
     if (url.pathname === '/api/notifications/unread-count') return route.fulfill({ json: { unread: 0 } })
     if (url.pathname === '/api/case-assets/stats') return route.fulfill({ json: { total: 1, source_sets: 1, modules: [{ module: '登录', count: 1 }], tags: [{ tag: '登录', count: 1 }] } })
     if (url.pathname === '/api/case-assets') return route.fulfill({ json: { items: [asset], total: 1, offset: 0, limit: 20 } })

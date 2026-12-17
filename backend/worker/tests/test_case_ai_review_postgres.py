@@ -55,6 +55,7 @@ def review_pg(monkeypatch):
             db.flush()
             db.add(CaseItem(id=ids["case"], case_set_id=ids["set"], name="测试用例", priority="HX", strategy="正向"))
             db.add(CaseAiJob(id=ids["job"], user_id=ids["user"], kind="review", status="running",
+                             required_capability="case_set:review",
                              payload={"case_set_id": ids["set"], "revision": 3},
                              claim_expires_at=utcnow() + timedelta(minutes=5)))
         monkeypatch.setattr(case_ai, "SessionLocal", factory)

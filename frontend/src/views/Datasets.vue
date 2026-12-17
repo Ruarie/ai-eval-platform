@@ -7,6 +7,7 @@
         :active-id="activeDatasetId"
         :search="treeSearch"
         :width="treeWidth"
+        :readonly="!canWriteDatasets"
         @update:search="treeSearch = $event"
         @select="requestSelectDataset"
         @toggle-folder="toggleFolderOpen"
@@ -40,7 +41,7 @@
             </div>
 
             <!-- 与当前集合相关的保存与发布操作始终成组。 -->
-            <div v-if="!isGoldQaActive" class="toolbar-action-group">
+            <div v-if="!isGoldQaActive && canWriteDatasets" class="toolbar-action-group">
               <!-- 保存修改按钮 -->
               <button
                 class="btn btn-compact btn-save btn-md"
@@ -68,7 +69,7 @@
             </div>
           </div>
           <div v-if="!isGoldQaActive" class="toolbar-tools">
-            <div class="action-btn-group">
+            <div v-if="canWriteDatasets" class="action-btn-group">
               <button class="btn btn-compact btn-secondary btn-md" aria-label="新增表格行" @click="addRow">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                 新增行
@@ -214,8 +215,8 @@
             </svg>
           </div>
           <h3>尚未选择或创建数据集</h3>
-          <p class="empty-desc">您可以上传现有的 JSONL / CSV 评测样本，或使用 AI 数据合成向导智能拓展测试问答。</p>
-          <div class="empty-buttons">
+          <p class="empty-desc">{{ canWriteDatasets ? '您可以上传现有的 JSONL / CSV 评测样本，或使用 AI 数据合成向导智能拓展测试问答。' : '当前为只读视图：团队负责人或管理员可创建、上传和维护数据集。' }}</p>
+          <div v-if="canWriteDatasets" class="empty-buttons">
             <button class="btn btn-compact btn-primary btn-md primary-cta" @click="createEmptyDataset(() => openAiGenDrawer())">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
               AI 数据合成向导
@@ -389,6 +390,7 @@ import { ref, computed, reactive, onMounted, onUnmounted, watch, nextTick } from
 import { onBeforeRouteLeave } from 'vue-router'
 import { useMessage, useDialog, type DropdownOption } from 'naive-ui'
 import { api, ApiError } from '../api/http'
+import { useViewer } from '../composables/useViewer'
 import {
   countPendingRows,
   nextRowNo as nextRowNoOf,
@@ -424,6 +426,14 @@ type CtxMenuType = 'file' | 'folder' | 'row'
 // ─── 右键菜单 SVG 图标辅助渲染 ───
 const message = useMessage()
 const dialog = useDialog()
+const viewer = useViewer()
+/** 灰度 enforce 下数据集读写仅 Owner/Admin 可写；读保持全员。 */
+const canWriteDatasets = computed(() => !viewer.enforced.value || viewer.isOwnerOrAdmin())
+function requireDatasetWrite(): boolean {
+  if (canWriteDatasets.value) return true
+  message.warning('仅团队负责人或管理员可维护数据集')
+  return false
+}
 const treeSearch = ref('')
 const gridSearch = ref('')
 const datasets = ref<Dataset[]>([])
@@ -993,6 +1003,7 @@ function requestSelectDataset(id: string, after?: () => void) {
 }
 
 function openUploadModal(dataset: Dataset | null) {
+  if (!requireDatasetWrite()) return
   const overwritesActive = dataset?.id === activeDatasetId.value
   if (overwritesActive && savingRows.value) {
     message.warning('当前修改正在保存，请稍后再覆盖上传')
@@ -1026,6 +1037,7 @@ async function handleUploadSuccess() {
 }
 
 function createEmptyDataset(after?: () => void) {
+  if (!requireDatasetWrite()) return
   const openCreateDialog = () => openNameDialog('新建空数据集', '数据集名称', '新数据集', async (val) => {
     const created = await api.datasets.create({ name: val })
     await loadDatasets()
@@ -1061,6 +1073,7 @@ function buildEmptyRow(): EditableDatasetRow {
 }
 
 function addRow() {
+  if (!requireDatasetWrite()) return
   const newRow = buildEmptyRow()
   sampleRows.value.push(newRow)
   hasUnsavedChanges.value = true
@@ -1084,6 +1097,7 @@ function deleteRow(index: number) {
 }
 
 async function persistRows(): Promise<boolean> {
+  if (!requireDatasetWrite()) return false
   if (!currentDataset.value || savingRows.value) return false
   if (showUploadModal.value && datasetForUpload.value?.id === currentDataset.value.id) return false
   if (loadedRowsVersion.value === null) {
@@ -1307,6 +1321,7 @@ function handleCtxSelect(key: string | number) {
 }
 
 async function handleFileCtxAction(key: string, targetId: string) {
+  if (!canWriteDatasets.value && !['copy-id', 'export'].includes(key)) { requireDatasetWrite(); return }
   const goldQa = goldQas.value.find(g => g.id === targetId)
   if (goldQa) {
     if (key === 'copy-id') {
@@ -1542,6 +1557,7 @@ function openRowEditModal(idx: number) {
 }
 
 function saveRowEdit() {
+  if (!requireDatasetWrite()) return
   const row = sampleRows.value[rowEdit.value.idx]
   if (!row) {
     rowEdit.value.show = false
@@ -1565,6 +1581,7 @@ function openAddColModal() {
 }
 
 async function confirmAddCol() {
+  if (!requireDatasetWrite()) return
   const ds = currentDataset.value
   if (!ds) return
   const key = addCol.value.key.trim().toLowerCase()
@@ -1602,6 +1619,7 @@ async function confirmAddCol() {
 }
 
 async function removeCustomCol(key: string) {
+  if (!requireDatasetWrite()) return
   const ds = currentDataset.value
   if (!ds) return
   const prevCols = customColsMap.value[ds.id] || []
@@ -1623,6 +1641,7 @@ const aiGenShow = ref(false)
 
 /** 打开合成向导：没有数据集时先建空集再打开。 */
 function openAiGenDrawer() {
+  if (!requireDatasetWrite()) return
   const target = currentDataset.value || datasets.value[0]
   if (!target) {
     createEmptyDataset(() => openAiGenDrawer())
@@ -1698,6 +1717,7 @@ function onAiCandidatesCommitted(candidates: { q: string; r: string; c: string; 
 
 /** 指标切换：先写回数据集对象再复用原有保存逻辑。 */
 function onMetricChange(value: string) {
+  if (!requireDatasetWrite()) return
   if (!currentDataset.value) return
   currentDataset.value.metric = value as typeof currentDataset.value.metric
   void saveMetric()
@@ -1714,6 +1734,7 @@ const aiFill = ref({
 })
 
 function openAiFillModal() {
+  if (!requireDatasetWrite()) return
   if (!currentDataset.value) return
   if (pendingCount.value === 0) {
     message.info('当前数据集样本格式完整，无需补全')

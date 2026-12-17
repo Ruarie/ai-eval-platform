@@ -11,7 +11,7 @@ async function setupLiveFailure(page: Page) {
     const path = new URL(route.request().url()).pathname
     if (!path.startsWith('/api/')) return route.continue()
     if (path === '/api/auth/me') {
-      return route.fulfill({ json: { id: 'u', username: '联调成员', role: 'member' } })
+      return route.fulfill({ json: { id: 'u', username: '联调成员', role: 'member', role_enforcement_mode: 'audit' } })
     }
     if (path.startsWith('/api/kb')) {
       kbReads++

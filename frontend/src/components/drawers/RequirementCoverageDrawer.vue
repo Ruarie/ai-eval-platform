@@ -66,10 +66,10 @@
             草稿状态还不能计算覆盖率。请先核对下方条目；确认后基线只读，并成为当前用例集的覆盖率分母。
           </p>
           <div class="req-draft-actions">
-            <button class="btn btn-primary btn-sm" :disabled="confirming" @click="confirmBaseline">
+            <button v-if="canManageBaseline" class="btn btn-primary btn-sm" :disabled="confirming" @click="confirmBaseline">
               {{ confirming ? '确认中…' : '确认基线' }}
             </button>
-            <span class="small tertiary">确认后条目不可修改；改版请新建基线。</span>
+            <span class="small tertiary">{{ canManageBaseline ? '确认后条目不可修改；改版请新建基线。' : '基线确认与改版仅团队负责人或管理员可操作。' }}</span>
           </div>
           <div class="req-table-wrap">
             <table class="req-table">
@@ -185,8 +185,8 @@
             <div class="req-section req-change">
               <div class="req-section-title row-between">
                 <span>需求变更分析</span>
-                <button v-if="!showChange" class="link-btn" @click="openChange">粘贴新版本需求</button>
-                <button v-else class="link-btn" @click="showChange = false">收起</button>
+                <button v-if="canManageBaseline && !showChange" class="link-btn" @click="openChange">粘贴新版本需求</button>
+                <button v-else-if="canManageBaseline || showChange" class="link-btn" @click="showChange = false">收起</button>
               </div>
 
               <div v-if="showChange && !changeTarget" class="req-change-form">
@@ -278,7 +278,7 @@
 
                 <div class="req-actions">
                   <button
-                    v-if="changeTarget.status === 'draft'"
+                    v-if="changeTarget.status === 'draft' && canManageBaseline"
                     class="btn btn-primary btn-sm"
                     :disabled="confirming"
                     @click="confirmChangeVersion"
@@ -296,9 +296,10 @@
 
           <div v-else class="req-unbound">
             <p>当前用例集尚未绑定这份基线。</p>
-            <button class="btn btn-primary btn-sm" :disabled="binding" @click="bindBaseline">
+            <button v-if="canEditCase" class="btn btn-primary btn-sm" :disabled="binding" @click="bindBaseline">
               {{ binding ? '绑定中…' : '绑定并计算覆盖率' }}
             </button>
+            <p v-else class="small tertiary">仅创建人、团队负责人或管理员可绑定基线；当前为只读视图。</p>
           </div>
 
           <div v-if="autoLinks.length" class="req-section req-candidates">
@@ -313,7 +314,7 @@
               <span class="small mono"><template v-if="link.confidence !== undefined">{{ Math.round(link.confidence * 100) }}% · </template>{{ link.reason }}</span>
             </label>
             <div class="req-actions">
-              <button class="btn btn-primary btn-sm" :disabled="linking || !selectedCandidateCount" @click="applyAutoLinks">
+              <button v-if="canEditCase" class="btn btn-primary btn-sm" :disabled="linking || !selectedCandidateCount" @click="applyAutoLinks">
                 {{ linking ? '保存中…' : `确认关联 ${selectedCandidateCount} 条` }}
               </button>
               <button class="btn btn-secondary btn-sm" @click="autoLinks = []">取消</button>
@@ -335,6 +336,7 @@ import { useMessage } from 'naive-ui'
 
 import { api } from '../../api/http'
 import { supplementSource, SUPPLEMENT_SOURCE_LIMIT } from '../../utils/caseSupplement'
+import { useViewer } from '../../composables/useViewer'
 import type {
   CaseCoverage,
   RequirementAutoLink,
@@ -349,6 +351,8 @@ const props = defineProps<{
   setId: string
   setName?: string
   baselineId?: string | null
+  /** 当前用例集是否可编辑（灰度 enforce 下绑定/关联按此与角色门控）。 */
+  canEdit?: boolean
   supplementEnabled?: boolean
   supplementing?: boolean
 }>()
@@ -360,6 +364,9 @@ const emit = defineEmits<{
 }>()
 
 const message = useMessage()
+const viewer = useViewer()
+const canManageBaseline = computed(() => !viewer.enforced.value || viewer.isOwnerOrAdmin())
+const canEditCase = computed(() => !viewer.enforced.value || Boolean(props.canEdit))
 
 const baselines = ref<RequirementBaseline[]>([])
 const selectedId = ref('')
@@ -547,6 +554,7 @@ async function createBaseline(): Promise<void> {
 
 async function confirmBaseline(): Promise<void> {
   if (!detail.value || confirming.value) return
+  if (!canManageBaseline.value) { message.warning('需求基线确认仅团队负责人或管理员可操作'); return }
   confirming.value = true
   try {
     detail.value = await api.requirements.confirmBaseline(detail.value.id)
@@ -571,6 +579,7 @@ function openChange(): void {
 
 async function createChangeVersion(): Promise<void> {
   if (!detail.value || changeCreating.value) return
+  if (!canManageBaseline.value) { message.warning('需求基线改版仅团队负责人或管理员可操作'); return }
   if (!changeForm.name.trim() || !changeForm.sourceText.trim()) {
     message.warning('请填写新版本名称与需求原文')
     return
@@ -599,6 +608,7 @@ async function createChangeVersion(): Promise<void> {
 
 async function confirmChangeVersion(): Promise<void> {
   if (!changeTarget.value || confirming.value) return
+  if (!canManageBaseline.value) { message.warning('需求基线确认仅团队负责人或管理员可操作'); return }
   confirming.value = true
   try {
     changeTarget.value = await api.requirements.confirmBaseline(changeTarget.value.id)
@@ -612,6 +622,7 @@ async function confirmChangeVersion(): Promise<void> {
 }
 
 async function bindBaseline(): Promise<void> {
+  if (!canEditCase.value) { message.warning('当前用例集只读，不能绑定需求基线'); return }
   const { setId } = props
   const baselineId = selectedId.value
   if (!setId || !baselineId || binding.value) return
@@ -678,6 +689,7 @@ function reviewStaleLinks(): void {
 }
 
 async function applyAutoLinks(): Promise<void> {
+  if (!canEditCase.value) { message.warning('当前用例集只读，不能调整需求关联'); return }
   const { setId } = props
   const baselineId = selectedId.value
   if (!setId || !baselineId || linking.value) return

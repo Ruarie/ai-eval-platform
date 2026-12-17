@@ -154,11 +154,17 @@ class KbGraphOut(ApiModel):
     engine: str = "lightrag"
 
 class CaseReviewRequestIn(ApiModel):
-    """发起评审：负责人缺省为当前成员，截止时间可选。"""
+    """发起评审：负责人可空（待负责人处理），截止时间可选。"""
 
     assignee_id: str | None = Field(default=None, max_length=64)
     due_at: Any | None = None
     note: str = Field(default="", max_length=2000)
+    expected_revision: int = Field(ge=0)
+
+class CaseReviewReassignIn(ApiModel):
+    """改派 pending 评审：新负责人必须是活跃成员且不能是请求发起人。"""
+
+    assignee_id: str = Field(min_length=1, max_length=64)
     expected_revision: int = Field(ge=0)
 
 class CaseReviewDecisionIn(ApiModel):
@@ -203,6 +209,7 @@ class CaseReviewRequestOut(ApiModel):
     created_by: str | None = None
     created_by_name: str = ""
     created_at: Any | None = None
+    decided_by: str | None = None
     decided_at: Any | None = None
     revision: int | None = None
     resolved_at: Any | None = None

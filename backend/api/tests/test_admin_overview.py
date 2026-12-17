@@ -157,7 +157,18 @@ def test_overview_counts(overview_case):
     assert resp.status_code == 200, resp.text
     data = resp.json()
 
-    assert data["users"] == {"total": 2, "new_7d": 1, "active_7d": 1, "disabled": 1}
+    assert data["users"] == {
+        "total": 2,
+        "new_7d": 1,
+        "active_7d": 1,
+        "disabled": 1,
+        "by_role": {
+            "admin": {"enabled": 1, "disabled": 0},
+            "owner": {"enabled": 0, "disabled": 0},
+            "member": {"enabled": 0, "disabled": 1},
+            "unknown": {"enabled": 0, "disabled": 0},
+        },
+    }
     # 3 条会话里 s-3 已软删除 → total=2；近 7 天新建且未删的只有 s-1
     assert data["sessions"] == {"total": 2, "new_7d": 1, "shared": 1}
     # 近 7 天只有 t-1/t-2；t-3 是 30 天前
@@ -170,6 +181,39 @@ def test_capability_center_is_removed(overview_case):
     assert overview_case.client.get("/api/resources").status_code == 404
     data = overview_case.client.get("/api/admin/overview").json()
     assert "resources" not in data
+
+
+def test_overview_role_distribution_splits_enabled_disabled_and_unknown(overview_case):
+    """角色分布固定输出四个桶，历史/未知角色归 unknown 且总和与数据库一致。"""
+    now = datetime.now(UTC)
+    with overview_case.factory.begin() as db:
+        db.add_all(
+            [
+                User(
+                    id="u-owner-on", username="owner-on", password_hash="x",
+                    role="owner", disabled=False, created_at=now,
+                ),
+                User(
+                    id="u-owner-off", username="owner-off", password_hash="x",
+                    role="owner", disabled=True, created_at=now,
+                ),
+                User(
+                    id="u-legacy", username="legacy", password_hash="x",
+                    role="engineer", disabled=False, created_at=now,
+                ),
+            ]
+        )
+    data = overview_case.client.get("/api/admin/overview").json()
+    assert data["users"]["by_role"] == {
+        "admin": {"enabled": 1, "disabled": 0},
+        "owner": {"enabled": 1, "disabled": 1},
+        "member": {"enabled": 0, "disabled": 1},
+        "unknown": {"enabled": 1, "disabled": 0},
+    }
+    assert data["users"]["total"] == sum(
+        bucket["enabled"] + bucket["disabled"]
+        for bucket in data["users"]["by_role"].values()
+    )
 
 
 def test_overview_audit_section(overview_case):

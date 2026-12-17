@@ -95,7 +95,8 @@ async function login(page, { user = USER, password = PASSWORD } = {}) {
   await page.getByPlaceholder('请输入用户名').fill(user)
   await page.getByPlaceholder('请输入密码').fill(password)
   await page.locator('.login-submit-btn').click()
-  await page.waitForURL(/\/agent$/, { timeout: 30000 })
+  // 三端登录落地不同：按实际角色首页等待，不假定管理员一定进入 /agent。
+  await page.waitForURL(/\/(agent|owner|admin)$/, { timeout: 30000 })
   await visible(page, '.sidebar', '登录后布局', 30000)
 }
 
@@ -167,8 +168,11 @@ define('auth-03', '认证', '错误口令给出错误提示且停留登录页', 
   must(/\/login/.test(page.url()), `错误口令后不应跳转，当前 ${page.url()}`)
 }, { fresh: true, allowHttp: [/\/api\/auth\/login$/, /\/api\/auth\/me$/] })
 
-define('auth-04', '认证', '正确口令登录成功进入智能体并显示账号信息', async page => {
+define('auth-04', '认证', '正确口令登录按角色落地并能进入智能体显示账号信息', async page => {
   await login(page)
+  const landed = new URL(page.url()).pathname
+  must(['/admin', '/owner', '/agent'].includes(landed), `登录落地页不符合角色规则：${landed}`)
+  await open(page, '/agent')
   await expectText(page, '智能体', '登录后侧栏')
   const sidebar = await page.locator('.sidebar').innerText()
   must(sidebar.includes(USER), `侧栏应显示账号 ${USER}`)

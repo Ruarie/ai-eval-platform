@@ -87,6 +87,7 @@ def enqueue_long_task(
         id=uuid4().hex,
         session_id=session_id,
         created_by=user_id,
+        required_capability="account:active",
         kind=kind,
         status="queued",
         config=config,

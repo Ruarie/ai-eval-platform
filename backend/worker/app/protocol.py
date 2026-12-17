@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from dataclasses import dataclass
 from http.client import HTTPException
@@ -28,7 +29,11 @@ from shared.reasoning_templates import (
     background_reasoning,
 )
 from shared.responses import response_body, response_text, response_usage
-from shared.safe_http import assert_not_link_local, open_no_redirect
+from shared.safe_http import (
+    assert_not_link_local,
+    assert_not_private_or_link_local,
+    open_no_redirect,
+)
 
 # 契约支持的两类协议（与 protocol_profiles 的 CHECK 约束一致）
 SUPPORTED_PROTOCOLS = ("openai_chat", "openai_responses", "anthropic_messages")
@@ -48,6 +53,25 @@ class ProtocolCallError(Exception):
         self.code = code
         self.message = message
         super().__init__(f"{code}: {message}")
+
+
+def _strict_private_block_enabled() -> bool:
+    """读取与 API 相同的 SSRF 严格模式开关（Compose 同时注入 api/worker）。"""
+    raw = os.getenv("MODEL_BLOCK_PRIVATE_ENDPOINTS", "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+
+
+def _allowed_private_hosts() -> set[str]:
+    """严格模式白名单：逗号分隔的精确主机名/IP，大小写不敏感。"""
+    raw = os.getenv("MODEL_ALLOWED_PRIVATE_HOSTS", "")
+    return {item.strip().lower() for item in raw.split(",") if item.strip()}
+
+
+def _assert_endpoint_target(host: str) -> None:
+    """按严格模式校验模型端点：默认仅拒链路本地；严格模式拒绝内网/回环（白名单除外）。"""
+    assert_not_link_local(host)
+    if _strict_private_block_enabled():
+        assert_not_private_or_link_local(host, allow_hosts=_allowed_private_hosts())
 
 
 @dataclass(frozen=True)
@@ -176,7 +200,7 @@ def call_protocol(
         parsed_url = urlsplit(url)
         if not parsed_url.hostname:
             raise ValueError("缺少主机名")
-        assert_not_link_local(parsed_url.hostname)
+        _assert_endpoint_target(parsed_url.hostname)
     except TemplateConfigError as exc:
         raise ProtocolCallError("VALIDATION", str(exc)) from exc
     except ValueError as exc:

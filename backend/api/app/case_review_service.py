@@ -22,6 +22,7 @@ from .models import (
     User,
     utcnow,
 )
+from .permissions import role_of
 
 
 def latest_version_number(db: Session, case_set_id: str) -> int:
@@ -158,11 +159,13 @@ def invalidate_review_for_edit(db: Session, case_set: CaseSet, user_id: str) -> 
     else:
         case_set.review_state = "draft"
     if pending or previous_state == "approved":
+        actor = db.get(User, user_id) if user_id else None
         db.add(AuditLog(
             user_id=user_id, action="case_review_invalidated", target_type="case_set",
             target_id=case_set.id,
             detail={"revision": case_set.revision, "requests": [item.id for item in pending],
-                    "previous_state": previous_state},
+                    "previous_state": previous_state,
+                    "actor_role": role_of(actor) or "unknown"},
         ))
 
 

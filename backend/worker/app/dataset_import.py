@@ -24,6 +24,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 
+from shared.authz import ROLE_OWNER, has_role
 from shared.dataset_import import (
     DATASET_IMPORT_MAX_ARTIFACTS,
     DATASET_IMPORT_RUNNING_STATUSES,
@@ -39,6 +40,7 @@ from .models import (
     DatasetImportRow,
     DatasetSourceArtifact,
     Setting,
+    User,
     utcnow,
 )
 
@@ -608,6 +610,15 @@ def run_dataset_import(import_id: str, lease_token: str) -> None:
         )
         if not job:
             return
+        # 消费前复查发起账号：与 testcase / 页面 AI 作业保持同一治理口径，
+        # 账号停用或删除后排队/在途导入不得继续下载外部制品并写入 staging。
+        actor = db.get(User, job.created_by)
+        if actor is None or actor.disabled:
+            raise ImportFailure("NOT_FOUND", "导入发起账号不可用，作业未执行")
+        if job.required_capability != "dataset:import":
+            raise ImportFailure("DENIED", "导入发起账号权限不足，作业未执行")
+        if not has_role(actor, ROLE_OWNER):
+            raise ImportFailure("DENIED", "导入发起账号权限不足，作业未执行")
         manifest = job.manifest or {}
         parser_kind = SUPPORTED_PARSERS.get(str(manifest.get("parser_id") or ""))
         if not parser_kind:
@@ -704,6 +715,19 @@ def run_dataset_import(import_id: str, lease_token: str) -> None:
         if locked is None:
             raise ImportFailure("CONCURRENCY", "导入租约已失效")
         job = locked
+        # 下载/解析可能持续数分钟：最终落 staging 前持锁复查当前账号与角色，
+        # 不能沿用消费前的内存对象，也不能在停用/降级后继续提交未审核数据。
+        actor = (
+            db.query(User)
+            .filter(User.id == job.created_by)
+            .populate_existing()
+            .with_for_update()
+            .first()
+        )
+        if actor is None or actor.disabled:
+            raise ImportFailure("NOT_FOUND", "导入发起账号不可用，作业未执行")
+        if job.required_capability != "dataset:import" or not has_role(actor, ROLE_OWNER):
+            raise ImportFailure("DENIED", "导入发起账号权限不足，作业未执行")
         db.query(DatasetImportRow).filter(DatasetImportRow.import_id == job.id).delete(
             synchronize_session=False
         )

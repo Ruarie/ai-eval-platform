@@ -5,14 +5,18 @@ from types import SimpleNamespace
 import pytest
 from shared.profile_env import PLATFORM_MODEL_PROFILE_ID
 
+from app.agent import loop_wiring
 from app.errors import AppError, ErrorCode
+from app.models import ProtocolProfile, User
 from app.profile_access import (
     assert_create_scope,
     can_check_profile,
     can_manage_profile,
+    can_use_profile,
     can_view_profile,
     require_checkable_profile,
 )
+from app.routers import profiles as profiles_router
 
 
 def _user(role: str = "member", user_id: str = "u1") -> SimpleNamespace:
@@ -35,7 +39,7 @@ def test_platform_profile_visible_to_all_but_managed_by_admin_only() -> None:
 
 
 def test_personal_profile_is_owner_scoped() -> None:
-    """个人模型只有属主与管理端可见可用，其他成员按不存在处理。"""
+    """个人模型仅属主可用/管理；Admin 可读元数据但不能使用、探活或改删。"""
     profile = _profile("personal", owner_id="u1")
     owner = _user("member", "u1")
     other = _user("member", "u2")
@@ -46,7 +50,9 @@ def test_personal_profile_is_owner_scoped() -> None:
     assert not can_view_profile(profile, other)
     assert not can_manage_profile(profile, other)
     assert can_view_profile(profile, admin)
-    assert can_manage_profile(profile, admin)
+    assert not can_manage_profile(profile, admin)
+    assert not can_use_profile(profile, admin)
+    assert can_use_profile(profile, owner)
 
 
 def test_create_scope_defaults_and_denies_member_platform_request() -> None:
@@ -64,9 +70,9 @@ def test_create_scope_defaults_and_denies_member_platform_request() -> None:
     # 普通成员可查看平台模型但不能探活/拉目录；管理员可以。
     ("platform", None, "member", "u1", False),
     ("platform", None, "admin", "u-admin", True),
-    # 个人模型允许属主和管理员；其他成员不可见更不可检测。
+    # 个人模型仅属主可探活；Admin 只能看元数据，不能借用凭据检测。
     ("personal", "u1", "member", "u1", True),
-    ("personal", "u1", "admin", "u-admin", True),
+    ("personal", "u1", "admin", "u-admin", False),
     ("personal", "u1", "member", "u2", False),
     # 角色缺失按非管理员 fail-closed。
     (None, None, None, "u1", False),
@@ -117,3 +123,35 @@ def test_require_checkable_profile_enforces_visibility_then_check_rights() -> No
     with pytest.raises(AppError) as hidden:
         require_checkable_profile(_SingleProfileDb(personal_profile), "p1", other)
     assert hidden.value.code == ErrorCode.NOT_FOUND
+
+
+def test_agent_profile_rejects_other_personal_model_before_reading_credentials(monkeypatch):
+    """Admin 指定他人个人模型时，归属复核必须先于连接/密钥环境读取。"""
+    profile = SimpleNamespace(
+        id="p1",
+        name="他人私有模型",
+        protocol="openai_chat",
+        base_url="https://private.invalid/v1",
+        model="unit",
+        usages=["agent"],
+        visibility="personal",
+        owner_id="owner",
+        encrypted_key=None,
+    )
+    admin = SimpleNamespace(id="admin", role="admin", disabled=False)
+
+    class _Db:
+        def get(self, model, key):
+            if model is ProtocolProfile:
+                return profile
+            if model is User:
+                return admin
+            return None
+
+    def _must_not_read(*_args, **_kwargs):
+        raise AssertionError("归属复核失败前不得读取模型连接凭据")
+
+    monkeypatch.setattr(profiles_router, "_profile_connection", _must_not_read)
+    with pytest.raises(AppError) as caught:
+        loop_wiring.authorized_profile(_Db(), {"profile_id": "p1"}, actor_id="admin")
+    assert caught.value.code == ErrorCode.DENIED

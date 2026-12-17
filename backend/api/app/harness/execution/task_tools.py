@@ -194,12 +194,14 @@ def cancel_task_safe(arguments: Mapping[str, object], context: object) -> dict:
     if not task_id:
         raise AppError(ErrorCode.VALIDATION, "缺少 task_id")
     from app.db import SessionLocal
-    from app.models import AuditLog, TaskEvent
+    from app.models import AuditLog, TaskEvent, User
+    from app.permissions import role_of
     from app.task_policy import lock_owned_task_for_cancel
 
     db = SessionLocal()
     try:
-        task = lock_owned_task_for_cancel(db, task_id, user_id)
+        actor = db.get(User, user_id)
+        task = lock_owned_task_for_cancel(db, task_id, user_id, actor=actor)
         if task.status in _TERMINAL_STATUSES:
             return {"task_id": task.id, "status": task.status, "kind": task.kind}
         now = datetime.now(UTC)
@@ -222,7 +224,7 @@ def cancel_task_safe(arguments: Mapping[str, object], context: object) -> dict:
                 action="task_cancel",
                 target_type="task",
                 target_id=task.id,
-                detail={"kind": task.kind},
+                detail={"kind": task.kind, "actor_role": role_of(actor)},
             )
         )
         db.commit()

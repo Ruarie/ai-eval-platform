@@ -16,7 +16,6 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..deps import get_current_user
 from ..errors import AppError, ErrorCode
 from ..models import (
     AuditLog,
@@ -28,6 +27,8 @@ from ..models import (
     Task,
     User,
 )
+from ..permissions import ROLE_ADMIN, ROLE_OWNER, role_of
+from ..role_guard import require_role_or_audit
 from ..schemas import (
     DispatchConfigUpdate,
     DispatchEventOut,
@@ -142,7 +143,10 @@ def _workloads(db: Session) -> dict[str, dict[str, int]]:
 
 
 @router.get("/overview", response_model=DispatchOverviewOut, summary="调度大盘指标")
-def get_overview(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def get_overview(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dispatch:overview:read", audit=False)),
+):
     """聚合 Worker 在线数、排队深度、平均调度耗时与今日已分配量。"""
     now = datetime.now(UTC)
     workers = db.query(DispatchWorker.state, DispatchWorker.last_heartbeat_at).all()
@@ -178,7 +182,10 @@ def get_overview(db: Session = Depends(get_db), user: User = Depends(get_current
 
 
 @router.get("/workers", summary="Worker 节点池状态列表")
-def list_workers(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def list_workers(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dispatch:workers:read", audit=False)),
+):
     """返回全部执行节点；current_task 关联任务表取短 ID 与类型。"""
     now = datetime.now(UTC)
     workers = db.query(DispatchWorker).order_by(DispatchWorker.id).all()
@@ -194,7 +201,7 @@ def create_worker(
     body: DispatchWorkerCreate,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_ADMIN, "dispatch:workers:create")),
 ):
     """登记节点，首个心跳到达之前展示离线；不预置离线维护。"""
     if db.query(DispatchWorker).filter(DispatchWorker.id == body.id).first():
@@ -207,7 +214,7 @@ def create_worker(
             action="dispatch_worker_register",
             target_type="dispatch_worker",
             target_id=body.id,
-            detail={"name": body.name, "caps": body.caps},
+            detail={"name": body.name, "caps": body.caps, "actor_role": role_of(user)},
             ip=request.client.host if request.client else None,
         )
     )
@@ -222,7 +229,7 @@ def update_worker(
     body: DispatchWorkerUpdate,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_ADMIN, "dispatch:workers:update")),
 ):
     """修改节点状态 / 权重 / 能力标签；进入 draining 时追加一条调度事件。"""
     # 与 Worker 心跳写入串行，避免治理状态在心跳读改写之间丢失。
@@ -256,7 +263,7 @@ def update_worker(
             action="dispatch_worker_update",
             target_type="dispatch_worker",
             target_id=worker.id,
-            detail=body.model_dump(exclude_none=True),
+            detail={**body.model_dump(exclude_none=True), "actor_role": role_of(user)},
             ip=request.client.host if request.client else None,
         )
     )
@@ -271,7 +278,7 @@ def update_config(
     body: DispatchConfigUpdate,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_ADMIN, "dispatch:config:update")),
 ):
     """策略与暂停标记写入 dispatch 设置键；并发容量与 admin 设置共享 max_running_tasks 键。"""
     if body.strategy is None and body.max_running_tasks is None and body.paused is None:
@@ -300,7 +307,7 @@ def update_config(
             user_id=user.id,
             action="dispatch_config_update",
             target_type="settings",
-            detail=body.model_dump(exclude_none=True),
+            detail={**body.model_dump(exclude_none=True), "actor_role": role_of(user)},
             ip=request.client.host if request.client else None,
         )
     )
@@ -313,7 +320,7 @@ def restart_worker(
     worker_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_ADMIN, "dispatch:workers:restart")),
 ):
     """把节点标为 restarting。空闲进程会退出，由容器重启策略重新拉起。
 
@@ -343,7 +350,7 @@ def restart_worker(
             action="dispatch_worker_restart",
             target_type="dispatch_worker",
             target_id=worker.id,
-            detail={"name": worker.name},
+            detail={"name": worker.name, "actor_role": role_of(user)},
             ip=request.client.host if request.client else None,
         )
     )
@@ -358,7 +365,7 @@ def list_events(
     after_id: int | None = Query(default=None, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dispatch:events:read", audit=False)),
 ):
     """按单调 id 升序增量返回；after_id 缺省时取最近一页（尾部 limit 条）。"""
     if after_id is not None:

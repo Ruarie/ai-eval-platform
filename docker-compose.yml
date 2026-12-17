@@ -74,6 +74,11 @@ services:
       DB_WRITER_POOL_SIZE: ${DB_WRITER_POOL_SIZE:-20}
       # 同步路由同时等待模型的上限（覆盖检查、AI 补全等），超出返回 429，避免占满请求线程池。
       SYNC_MODEL_CONCURRENCY: ${SYNC_MODEL_CONCURRENCY:-8}
+      # 三端角色收紧规则灰度（docs 三端角色需求文档 §8.2）：off / audit / enforce
+      ROLE_ENFORCEMENT_MODE: ${ROLE_ENFORCEMENT_MODE:-audit}
+      # 模型端点 SSRF 严格模式：API 与 Worker 同步注入，避免 Worker 侧绕过
+      MODEL_BLOCK_PRIVATE_ENDPOINTS: ${MODEL_BLOCK_PRIVATE_ENDPOINTS:-false}
+      MODEL_ALLOWED_PRIVATE_HOSTS: ${MODEL_ALLOWED_PRIVATE_HOSTS:-}
       # uvicorn 只信任这些来源的 X-Forwarded-For/Proto（取最右侧不可信地址为客户端 IP）。
       # 默认信任本机与私有网段（web/https 反代容器所在的 Compose 网络），使登录限流与审计
       # 记录真实客户端 IP；API 直连端口对公网开放时不受影响（公网地址不在信任列表内）。
@@ -289,6 +294,8 @@ services:
       PLATFORM_MODEL_BASE_URL: ${PLATFORM_MODEL_BASE_URL:-}
       PLATFORM_MODEL_API_KEY: ${PLATFORM_MODEL_API_KEY:-}
       PLATFORM_MODEL_ID: ${PLATFORM_MODEL_ID:-}
+      MODEL_BLOCK_PRIVATE_ENDPOINTS: ${MODEL_BLOCK_PRIVATE_ENDPOINTS:-false}
+      MODEL_ALLOWED_PRIVATE_HOSTS: ${MODEL_ALLOWED_PRIVATE_HOSTS:-}
       # 与 api 容器共享同一 Redis；Worker 后续按需消费任务事件。
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       # RAG 评测检索的 LightRAG 适配服务地址与内部口令（超时与 api 保持一致）。

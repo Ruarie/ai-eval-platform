@@ -144,7 +144,9 @@ def test_list_dataset_rows_returns_version_for_save_baseline():
     row = DatasetRow(id="r-1", dataset_id="d-1", row_no=1, question="问", reference="答")
     db = _FakeDb({Dataset: [dataset], DatasetRow: [row]})
 
-    result = list_dataset_rows("d-1", None, "active", None, None, None, None, db, SimpleNamespace(id="u-1"))
+    result = list_dataset_rows(
+        "d-1", None, None, "active", None, None, None, None, db, SimpleNamespace(id="u-1")
+    )
 
     assert result["version"] == 3
     assert result["items"][0]["question"] == "问"

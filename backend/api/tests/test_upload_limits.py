@@ -288,7 +288,9 @@ def test_dataset_upload_rejects_malformed_csv_and_keeps_existing_rows():
                 ("新问", "新答", "逗号,换行\n第二行")
             ]
             audit = db.query(AuditLog).filter_by(action="dataset_upload").one()
-            assert audit.detail == {"filename": "ok.csv", "row_count": 1, "version": 4}
+            assert audit.detail == {
+                "filename": "ok.csv", "row_count": 1, "version": 4, "actor_role": None,
+            }
     finally:
         app.dependency_overrides = old_overrides
         engine.dispose()

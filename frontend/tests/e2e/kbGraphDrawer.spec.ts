@@ -6,6 +6,7 @@ const USER = {
   display_name: '联调成员',
   email: null,
   role: 'member',
+  role_enforcement_mode: 'audit',
   disabled: false,
   must_change_password: false,
   last_login_at: null,

@@ -8,7 +8,7 @@
           </svg>
           <span>数据集资源</span>
         </div>
-        <div class="sidebar-actions">
+        <div v-if="!readonly" class="sidebar-actions">
           <button class="btn btn-ghost-subtle btn-xs" title="通过场景或模板自动合成数据集" aria-label="自动合成新数据集" @click="emit('ai-gen')">
             + 合成
           </button>
@@ -91,7 +91,7 @@
           <circle cx="11" cy="11" r="8" />
           <line x1="21" y1="21" x2="16.65" y2="16.65" />
         </svg>
-        <p>{{ search.trim() ? `无匹配结果「${search.trim()}」` : '暂无数据集，点击上方「+ 合成」或「上传」开始' }}</p>
+        <p>{{ search.trim() ? `无匹配结果「${search.trim()}」` : (readonly ? '暂无数据集' : '暂无数据集，点击上方「+ 合成」或「上传」开始') }}</p>
       </div>
     </div>
 
@@ -130,6 +130,8 @@ const props = defineProps<{
   activeId: string
   search: string
   width: number
+  /** 灰度 enforce 下非 Owner/Admin 只读，隐藏新建/上传入口。 */
+  readonly?: boolean
 }>()
 
 const emit = defineEmits<{

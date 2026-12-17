@@ -54,6 +54,7 @@ from shared.casegen import (
     validate_strategy_weights,
 )
 from shared.document_text import MAX_DOCUMENT_BYTES, DocumentTextError, extract_document_text
+from shared.role_notifications import notify_pending_case_confirm
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
@@ -213,6 +214,16 @@ def run_testcase(task_id: str) -> None:
             _fail(
                 db, task_id, worker_id, "NOT_FOUND", "任务发起账号不可用，任务未执行",
                 notify=user is not None,
+            )
+            return
+        if task.required_capability != "account:active":
+            _fail(
+                db,
+                task_id,
+                worker_id,
+                "DENIED",
+                "任务发起账号权限不足，任务未执行",
+                notify=True,
             )
             return
         config = task.config or {}
@@ -463,6 +474,18 @@ def run_testcase(task_id: str) -> None:
         if not task or task.claimed_by_worker_id != worker_id or is_lease_lost(task_id):
             logger.info("testcase task %s skipped persistence because it is no longer running", task_id)
             return
+        # 模型调用期间账号可能被停用/删除：最终落库前再次复查，不落共享草稿；
+        # 缺失用户行时不写通知，避免通知外键失败回滚任务终态。
+        actor = db.get(User, task.created_by)
+        if actor is None or actor.disabled:
+            _fail(
+                db,
+                task,
+                "NOT_FOUND",
+                "任务发起账号不可用，任务未执行",
+                notify=actor is not None,
+            )
+            return
         expires_at = utcnow() + timedelta(hours=CONFIRM_WINDOW_H)
         case_set = CaseSet(
             task_id=task.id,
@@ -512,6 +535,7 @@ def run_testcase(task_id: str) -> None:
                 dedupe_key=f"task:{task.id}:ready",
             )
         )
+        notify_pending_case_confirm(db, case_set)
         db.commit()
 
         progress_payload = {

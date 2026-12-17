@@ -15,8 +15,9 @@ from ..deps import get_current_user
 from ..errors import AppError, ErrorCode
 from ..models import AuditLog, Report, Task, TaskEvent, User
 from ..models import Session as AgentSession
+from ..permissions import can_view_task_source, role_of
 from ..schemas import TaskCreate, TaskDetailOut, TaskEventOut, TaskOut
-from ..session_access import require_visible_session
+from ..session_access import find_visible_session, require_visible_session
 from ..task_policy import (
     assert_task_creation_allowed,
     enforce_task_quota,
@@ -40,7 +41,13 @@ def _creator_name_map(db: Session, rows: list[Task]) -> dict[str, str]:
     return {user.id: user.username for user in users if user is not None}
 
 
-def _task_out(task: Task, creator_names: dict[str, str] | None = None, *, for_list: bool = False) -> dict:
+def _task_out(
+    task: Task,
+    creator_names: dict[str, str] | None = None,
+    *,
+    for_list: bool = False,
+    hide_source_text: bool = False,
+) -> dict:
     """将任务 ORM 对象统一转换为前端需要的公开字段。
 
     同步把 config 快照中的 dataset_id/kb_id 提升为顶层引用（API §3.10 列表
@@ -56,7 +63,7 @@ def _task_out(task: Task, creator_names: dict[str, str] | None = None, *, for_li
         payload["dataset_id"] = config.get("dataset_id")
         payload["kb_id"] = config.get("kb_id")
         projected = public_task_config(config)
-        if for_list:
+        if for_list or hide_source_text:
             source = projected.get("case_source")
             if isinstance(source, dict) and "text" in source:
                 source = dict(source)
@@ -160,6 +167,7 @@ def create_task(
         config=snapshot,
         progress={"done": 0, "total": 0, "message": "任务已入队"},
         created_by=user.id,
+        required_capability="account:active",
         status="queued",
     )
     db.add(task)
@@ -171,7 +179,7 @@ def create_task(
             action="task_create",
             target_type="task",
             target_id=task.id,
-            detail={"kind": task.kind},
+            detail={"kind": task.kind, "actor_role": role_of(user)},
             ip=request.client.host if request.client else None,
         )
     )
@@ -232,7 +240,12 @@ def get_task(
         .order_by(TaskEvent.ts, TaskEvent.id)
         .all()
     )
-    payload = _task_out(task, _creator_name_map(db, [task]))
+    can_read_source = can_view_task_source(task, user)
+    if not can_read_source and task.session_id:
+        can_read_source = find_visible_session(db, task.session_id, user.id) is not None
+    payload = _task_out(
+        task, _creator_name_map(db, [task]), hide_source_text=not can_read_source
+    )
     # 历史任务在确认入库后没有回写进度句。详情按当前用例集状态投影，不更新数据库。
     case_status = case_set_status_for_task(db, task)
     payload["progress"] = project_case_progress(payload.get("progress"), case_status)
@@ -253,7 +266,10 @@ def cancel_task(
     user: User = Depends(get_current_user),
 ):
     """取消非终态任务；M1 mock Worker 会在下一检查点停止。"""
-    task = lock_owned_task_for_cancel(db, task_id, user.id)
+    cancel_ip = request.client.host if request.client else None
+    task = lock_owned_task_for_cancel(
+        db, task_id, user.id, actor=user, ip=cancel_ip
+    )
     if task.status in TERMINAL_STATUSES:
         # REST 与 platform.tasks.task.cancel 保持幂等：重试取消不会把已完成、
         # 已失败或已取消的任务误报为业务错误。
@@ -269,8 +285,8 @@ def cancel_task(
             action="task_cancel",
             target_type="task",
             target_id=task.id,
-            detail={"kind": task.kind},
-            ip=request.client.host if request.client else None,
+            detail={"kind": task.kind, "actor_role": role_of(user)},
+            ip=cancel_ip,
         )
     )
     db.commit()
@@ -324,6 +340,7 @@ def rerun_task(
         config=snapshot,
         progress={"done": 0, "total": 0, "message": "重跑任务已入队"},
         created_by=user.id,
+        required_capability="account:active",
         status="queued",
     )
     db.add(rerun)
@@ -335,7 +352,7 @@ def rerun_task(
             action="task_rerun",
             target_type="task",
             target_id=rerun.id,
-            detail={"source_task_id": task.id},
+            detail={"source_task_id": task.id, "actor_role": role_of(user)},
             ip=request.client.host if request.client else None,
         )
     )

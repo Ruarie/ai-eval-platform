@@ -295,7 +295,7 @@ def list_trace_turns(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> list[TraceTurnOut]:
-    """只返回事件元数据与 token 汇总；私有会话仅属主/管理员可见。"""
+    """只返回事件元数据与 token 汇总；私有会话仅属主，team 会话所有可见成员可读。"""
     require_visible_session(db, session_id, user.id)
     return _summaries(_load_events(db, session_id, turn_limit=limit))
 
@@ -308,7 +308,7 @@ def get_trace_turn(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> TraceTurnDetailOut:
-    """事件按 seq 正序返回；不返回正文/工具结果/提示词。"""
+    """事件按 seq 正序返回；不返回正文/工具结果/提示词；私有会话仅属主，team 会话成员可读。"""
     require_visible_session(db, session_id, user.id)
     envelopes = _load_events(db, session_id, detail_turn=turn)
     summaries = _summaries(envelopes)

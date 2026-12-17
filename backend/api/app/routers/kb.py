@@ -47,7 +47,9 @@ from ..models import (
     User,
     uuid_str,
 )
-from ..profile_access import require_visible_profile
+from ..permissions import ROLE_OWNER, role_of
+from ..profile_access import require_profile_usable
+from ..role_guard import require_role_or_audit
 from ..schemas import (
     GoldQaDraftOut,
     GoldQaGenerateIn,
@@ -89,14 +91,19 @@ def _get_kb_or_404(db: Session, kb_id: str, *, lock: bool = False) -> KnowledgeB
     return kb
 
 
-def _get_doc_or_404(db: Session, kb_id: str, doc_id: str, *, include_text: bool = True) -> KbDocument:
+def _get_doc_or_404(
+    db: Session, kb_id: str, doc_id: str, *, include_text: bool = True, lock: bool = False
+) -> KbDocument:
     """读取属于指定知识库的文档或抛出 NOT_FOUND。
 
     删除路径不需要正文。``include_text=False`` 时推迟加载 text，避免为删一行把最多 20MB 正文读进内存。
+    ``lock=True`` 时行锁文档，与上传索引完成后的状态回写串行化。
     """
     query = db.query(KbDocument).filter(KbDocument.kb_id == kb_id, KbDocument.id == doc_id)
     if not include_text:
         query = query.options(defer(KbDocument.text))
+    if lock:
+        query = query.populate_existing().with_for_update()
     doc = query.first()
     if not doc:
         raise AppError(ErrorCode.NOT_FOUND, "文档不存在")
@@ -218,7 +225,7 @@ def create_kb(
     body: KbCreate,
     request: FastApiRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "kb:create")),
 ):
     """创建知识库；kind 仅允许 lightrag / external_chat。"""
     if body.kind not in {"lightrag", "external_chat"}:
@@ -237,7 +244,7 @@ def create_kb(
             action="kb_create",
             target_type="knowledge_base",
             target_id=kb.id,
-            detail={"name": kb.name, "kind": kb.kind},
+            detail={"name": kb.name, "kind": kb.kind, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -262,7 +269,7 @@ def update_kb(
     body: KbUpdate,
     request: FastApiRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "kb:update")),
 ):
     """更新知识库；is_core=true 时清除其它知识库的核心标记。"""
     kb = _get_kb_or_404(db, kb_id)
@@ -278,7 +285,11 @@ def update_kb(
             action="kb_update",
             target_type="knowledge_base",
             target_id=kb.id,
-            detail={"name": kb.name, "fields": sorted(body.model_fields_set)},
+            detail={
+                "name": kb.name,
+                "fields": sorted(body.model_fields_set),
+                "actor_role": role_of(user),
+            },
             ip=client_ip(request),
         )
     )
@@ -292,10 +303,12 @@ def delete_kb(
     kb_id: str,
     request: FastApiRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "kb:delete")),
 ):
     """删除知识库及其文档（含磁盘文件、LightRAG 索引）与黄金 QA。"""
-    kb = _get_kb_or_404(db, kb_id)
+    # 先锁知识库，再取文档快照并执行引擎/文件/数据库清理：与上传写入共用同一行锁，
+    # 避免上传在快照之后插入文档，造成引擎未删、数据库行却被级联删除的孤儿索引。
+    kb = _get_kb_or_404(db, kb_id, lock=True)
     # 删除只需要标识、状态和磁盘路径，不读正文。
     docs = (
         db.query(KbDocument.id, KbDocument.status, KbDocument.storage_path)
@@ -318,8 +331,7 @@ def delete_kb(
     for doc in docs:
         if doc.storage_path:
             Path(doc.storage_path).unlink(missing_ok=True)
-    # 与黄金 QA 上传共用知识库行锁：两者都必须先锁知识库再删子表，避免反向锁序死锁。
-    kb = _get_kb_or_404(db, kb_id, lock=True)
+    # 知识库行锁自开头持有至 commit：与上传/参考问答共用“先锁知识库再删子表”的锁序。
     db.query(KbDocument).filter(KbDocument.kb_id == kb.id).delete()
 
     qa_ids = [qa.id for qa in db.query(GoldQa).filter(GoldQa.kb_id == kb.id).all()]
@@ -333,7 +345,7 @@ def delete_kb(
             action="kb_delete",
             target_type="knowledge_base",
             target_id=kb.id,
-            detail={"name": kb.name},
+            detail={"name": kb.name, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -350,7 +362,7 @@ async def upload_doc(
     request: FastApiRequest,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "kb:doc_upload")),
 ):
     """保留原件并安全提取正文，受理索引不等于索引完成，失败明确返回。"""
     kb = _get_kb_or_404(db, kb_id)
@@ -382,6 +394,15 @@ async def upload_doc(
             failure_reason = str(exc)
     # 原件已落盘、正文已提取，释放原始字节引用，避免写库期间继续占用 20MB 内存。
     del content
+    # 解析可能耗时较长（期间让出事件循环）：入库前重新锁定知识库并复核，避免并发删除
+    # 知识库后仍插入孤儿文档行（外键失败/引擎残留）。
+    try:
+        kb = _get_kb_or_404(db, kb_id, lock=True)
+        if kb.kind != "lightrag":
+            raise AppError(ErrorCode.VALIDATION, "外部 Chat 知识库不支持本地文档上传")
+    except Exception:
+        storage_path.unlink(missing_ok=True)
+        raise
     # 先记 indexing：真实索引由 LightRAG 适配服务异步完成，状态回读后再收敛。
     # 没有可用正文（二进制或解码失败）时直接 failed，不做乐观标记。
     doc_status = "indexing" if text else "failed"
@@ -403,7 +424,7 @@ async def upload_doc(
             action="kb_doc_upload",
             target_type="kb_document",
             target_id=doc.id,
-            detail={"filename": filename, "kb_id": kb_id},
+            detail={"filename": filename, "kb_id": kb_id, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -430,10 +451,21 @@ async def upload_doc(
         try:
             # 只更新状态列：对象级赋值/refresh 会让该行整体重新加载。
             # synchronize_session=False 避免 update 反向同步会话对象时回表。
-            db.query(KbDocument).filter(KbDocument.id == doc_id).update(
-                {"status": doc_status}, synchronize_session=False
-            )
+            # 若索引期间文档/知识库已被删除，rowcount 为 0：补偿清理刚写入引擎的
+            # 索引与文件，避免产生孤儿召回。
+            updated = db.query(KbDocument).filter(
+                KbDocument.id == doc_id, KbDocument.kb_id == kb_id
+            ).update({"status": doc_status}, synchronize_session=False)
             db.commit()
+            if updated == 0:
+                try:
+                    await asyncio.to_thread(delete_documents, kb_id, [doc_id])
+                except Exception:
+                    logger.warning("补偿删除孤儿索引失败 kb_id=%s doc_id=%s", kb_id, doc_id)
+                storage_path.unlink(missing_ok=True)
+                raise AppError(ErrorCode.NOT_FOUND, "知识库或文档已被删除")
+        except AppError:
+            raise
         except Exception:
             db.rollback()
             logger.warning("文档索引状态回写失败 doc_id=%s", doc_id)
@@ -602,14 +634,17 @@ def delete_doc(
     doc_id: str,
     request: FastApiRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "kb:doc_delete")),
 ):
     """删除文档记录、磁盘文件与 LightRAG 索引。
 
     先删引擎再删库内记录：引擎删除失败时抛错中止，避免留下「库里已删、
     向量库里仍在」的脏召回。引擎未配置或空库场景由适配服务按幂等处理。
+    与上传保持「先锁知识库、再锁文档」的锁序；索引中的文档若在删除后才完成，
+    由上传侧按 rowcount=0 补偿清理引擎索引。
     """
-    doc = _get_doc_or_404(db, kb_id, doc_id, include_text=False)
+    _get_kb_or_404(db, kb_id, lock=True)
+    doc = _get_doc_or_404(db, kb_id, doc_id, include_text=False, lock=True)
     if not delete_documents(kb_id, [doc.id]):
         if doc.status == "indexed":
             raise AppError(ErrorCode.UPSTREAM, "LightRAG 索引删除失败，请稍后重试")
@@ -627,7 +662,7 @@ def delete_doc(
             action="kb_doc_delete",
             target_type="kb_document",
             target_id=doc.id,
-            detail={"filename": doc.filename, "kb_id": kb_id},
+            detail={"filename": doc.filename, "kb_id": kb_id, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -642,7 +677,7 @@ def _query_external_chat(db: Session, kb: KnowledgeBase, user: User, query: str,
     """按绑定协议档问一次外部 RAG。不回退到本地文档检索。"""
     if not kb.profile_id:
         raise AppError(ErrorCode.VALIDATION, "外部 Chat 知识库尚未绑定协议档")
-    profile = require_visible_profile(db, kb.profile_id, user)
+    profile = require_profile_usable(db, kb.profile_id, user.id)
     if profile.protocol != "openai_chat":
         raise AppError(ErrorCode.VALIDATION, "外部 Chat 知识库只支持 OpenAI Chat 协议档")
     base_url, model, api_key = _profile_connection(profile, allow_global_alias=False)
@@ -908,7 +943,7 @@ def generate_gold_qa(
     kb_id: str,
     body: GoldQaGenerateIn,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "kb:gold_qa_generate")),
 ):
     """根据已入库文档生成问答候选，不写入黄金 QA 表。
 
@@ -943,7 +978,7 @@ async def upload_gold_qa(
     file: UploadFile = File(...),
     name: str = Form(default=""),
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "kb:gold_qa_upload")),
 ):
     """上传黄金 QA（JSONL/CSV/JSON）；同名覆盖时 version 递增。"""
     _get_kb_or_404(db, kb_id)
@@ -1001,7 +1036,13 @@ async def upload_gold_qa(
             action="gold_qa_upload",
             target_type="gold_qa",
             target_id=qa.id,
-            detail={"name": qa_name, "kb_id": kb_id, "version": version, "rows": len(rows)},
+            detail={
+                "name": qa_name,
+                "kb_id": kb_id,
+                "version": version,
+                "rows": len(rows),
+                "actor_role": role_of(user),
+            },
             ip=client_ip(request),
         )
     )

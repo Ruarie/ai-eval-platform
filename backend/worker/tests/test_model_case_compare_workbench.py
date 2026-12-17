@@ -70,9 +70,9 @@ def test_bad_snapshot_or_same_profile_fails_before_caller(worker_db_factory, mon
         assert job.status == "failed" and job.error_code == code
 
 
-@pytest.mark.parametrize("user_id", ["owner", "admin"])
+@pytest.mark.parametrize("user_id", ["owner"])
 def test_success_preserves_evidence_actual_model_and_private_connection_in_memory(worker_db_factory, monkeypatch, user_id):
-    """属主/管理员按既有归属规则生成，真实连接只留在模型调用内存，不持久化回显。"""
+    """个人模型属主按归属规则生成，真实连接只留在模型调用内存，不持久化回显。"""
     prepared = _setup(worker_db_factory, user_id=user_id)
     calls = []
 
@@ -106,3 +106,15 @@ def test_success_preserves_evidence_actual_model_and_private_connection_in_memor
         assert db.get(ProtocolProfile, "a").model == "configured-a"
         assert db.get(ProtocolProfile, "b").base_url == "https://unit.invalid"
     assert len(calls) == 2 and calls[0][1:3] == calls[1][1:3]
+
+
+def test_admin_cannot_borrow_other_personal_profile_in_compare(worker_db_factory, monkeypatch):
+    """Q-T：Admin 仅可看他人个人模型元数据，不能用于对比或借用其凭据。"""
+    _setup(worker_db_factory, user_id="admin")
+    monkeypatch.setattr(case_ai, "_caller", lambda *_args: pytest.fail("不可借用他人个人模型"))
+    case_ai.run_case_ai_job("compare")
+    with worker_db_factory() as db:
+        job = db.get(CaseAiJob, "compare")
+        assert job.status == "failed"
+        assert job.error_code == "NOT_FOUND"
+        assert not job.result

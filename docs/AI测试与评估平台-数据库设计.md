@@ -1,5 +1,7 @@
 # AI 测试与评估平台数据库设计
 
+> ⚠️ **历史文档提示（2026-12-17）**：本文 V1.3 为 2026-09 的设计目标，已落后于当前实现。当前表结构、约束与索引以 `backend/shared/models.py` 与 `backend/api/migrations/`（54 个迁移，唯一 head `7f3c4d9e2a11`）为准。`users.role` 现为 `admin`/`owner`/`member`（无 CHECK 约束）；新增 `role_denial_counters`（三端角色 enforce 拒绝聚合）与 `tasks/case_ai_jobs/dataset_imports.required_capability` 能力码快照，以及 Owner 队列/评审组合索引。`dataset_folders`/`case_folders` 实际**没有** `created_by`；`cases`/`kbs`/`kb_docs`/`gold_qa` 实际表名为 `case_items`/`knowledge_bases`/`kb_documents`/`gold_qas`，`case_sets.version` 实为 `revision`；本文未收录 2026-10 之后的评审、版本、资产、采纳回执、通知、需求基线、目录导入等表。
+
 | 项目 | 内容 |
 | --- | --- |
 | 文档版本 | V1.3 |

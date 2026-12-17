@@ -155,6 +155,12 @@ function typeLabel(type: string): string {
     review_closed: '评审已关闭',
     review_approved: '评审通过',
     review_changes: '要求修改',
+    role_changed: '角色变更',
+    pending_case_confirm: '待确认入库',
+    review_unassigned: '待指派评审',
+    case_set_confirmed: '已入库',
+    case_set_cancelled: '已废弃',
+    case_set_deleted: '已删除',
   }
   return labels[type] || '通知'
 }
@@ -290,6 +296,11 @@ onMounted(load)
 .notif-type[data-type='review_requested'] { color: var(--accent-ai); background: var(--primary-weak); }
 .notif-type[data-type='review_approved'] { color: var(--c-success); background: var(--t-success); }
 .notif-type[data-type='review_changes'] { color: var(--c-danger); background: var(--t-danger); }
+.notif-type[data-type='role_changed'] { color: var(--accent-ai); background: var(--primary-weak); }
+.notif-type[data-type='pending_case_confirm'] { color: var(--c-warning); background: var(--t-warning); }
+.notif-type[data-type='review_unassigned'] { color: var(--accent-ai); background: var(--primary-weak); }
+.notif-type[data-type='case_set_confirmed'] { color: var(--c-success); background: var(--t-success); }
+.notif-type[data-type='case_set_cancelled'], .notif-type[data-type='case_set_deleted'] { color: var(--c-danger); background: var(--t-danger); }
 
 .notif-main {
   flex: 1;

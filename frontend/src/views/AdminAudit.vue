@@ -1,12 +1,51 @@
 <template>
   <div ref="pageRef" class="aa-page">
     <header class="aa-head">
-      <div><div class="aa-eyebrow">管理后台</div><h1 v-if="!inAppShell">审计日志</h1><p>查找操作记录，核对操作人、对象与变更明细。</p></div>
+      <div><div class="aa-eyebrow">{{ ownerMode ? '团队管理' : '管理后台' }}</div><h1 v-if="!inAppShell">{{ ownerMode ? '团队审计' : '审计日志' }}</h1><p>{{ ownerMode ? '查看业务与成员治理动作；不显示 IP、平台配置、提示词与灰度记录。' : '查找操作记录，核对操作人、对象与变更明细。' }}</p></div>
       <span class="aa-readonly">只读记录</span>
     </header>
 
-    <p v-if="!authorized" class="aa-notice" role="alert">审计日志仅供管理员查看。</p>
+    <p v-if="!authorized" class="aa-notice" role="alert">{{ ownerMode ? '团队审计仅供团队负责人与管理员查看。' : '审计日志仅供管理员查看。' }}</p>
     <template v-else>
+      <section v-if="!ownerMode" class="aa-enforcement" aria-label="角色收紧灰度状态">
+        <header>
+          <div>
+            <strong>角色收紧模式：{{ enforcementModeLabel }}</strong>
+            <p>audit 模式记录影响面；enforce 按 UTC 日与路由聚合拒绝次数，不逐条写业务审计。</p>
+          </div>
+          <n-button attr-type="button" :loading="enforcementLoading" @click="loadEnforcement">刷新灰度统计</n-button>
+        </header>
+        <p v-if="enforcementError" class="aa-form-error" role="alert">{{ enforcementError }}</p>
+        <template v-else-if="enforcement">
+          <div class="aa-enforcement-totals">
+            <span>audit would-deny <strong>{{ enforcement.audit.total }}</strong></span>
+            <span>enforce 拒绝 <strong>{{ enforcement.enforce.total }}</strong></span>
+            <span v-if="enforcement.audit.truncated || enforcement.enforce.truncated">统计已截断，仅展示最近样本</span>
+          </div>
+          <div class="aa-enforcement-grid">
+            <div>
+              <h3>audit 影响面（Top 8）</h3>
+              <p v-if="!enforcement.audit.by_route.length" class="aa-secondary">暂无 would-deny 记录。</p>
+              <ul v-else>
+                <li v-for="item in enforcement.audit.by_route.slice(0, 8)" :key="item.method + item.route_template + item.actor_role">
+                  <code>{{ item.method }} {{ item.route_template }}</code>
+                  <span>{{ item.actor_role }} → {{ item.required_role }} · {{ item.count }}</span>
+                </li>
+              </ul>
+            </div>
+            <div>
+              <h3>enforce 拒绝聚合（最近 8 组）</h3>
+              <p v-if="!enforcement.enforce.counters.length" class="aa-secondary">暂无 enforce 拒绝计数。</p>
+              <ul v-else>
+                <li v-for="item in enforcement.enforce.counters.slice(0, 8)" :key="item.day + item.method + item.route_template + item.actor_role">
+                  <code>{{ item.method }} {{ item.route_template }}</code>
+                  <span>{{ item.day }} · {{ item.actor_role }} → {{ item.required_role }} · {{ item.count }}</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </template>
+      </section>
       <form class="aa-filters" aria-label="审计日志筛选" @submit.prevent="submitQuery">
         <div class="aa-section-head"><h2>筛选记录</h2><span>所有条件点击查询后生效</span></div>
         <div class="aa-filter-grid">
@@ -69,14 +108,14 @@
         <template v-if="snapshot?.items.length">
           <div ref="tableScroll" class="aa-table-scroll" tabindex="0" role="region" aria-label="审计日志表格，可横向滚动">
             <table class="aa-table">
-              <thead><tr><th scope="col">发生时间</th><th scope="col">操作人</th><th scope="col">操作</th><th scope="col">操作对象</th><th scope="col">来源 IP</th><th scope="col">明细</th></tr></thead>
+              <thead><tr><th scope="col">发生时间</th><th scope="col">操作人</th><th scope="col">操作</th><th scope="col">操作对象</th><th v-if="!ownerMode" scope="col">来源 IP</th><th scope="col">明细</th></tr></thead>
               <tbody>
                 <tr v-for="row in snapshot.items" :key="row.id" :data-audit-id="row.id">
                   <td class="aa-time"><span>{{ auditTime(row.at || row.ts).date }}</span><span class="aa-secondary">{{ auditTime(row.at || row.ts).time }}</span></td>
                   <td class="aa-actor"><span :title="row.actor_id || undefined">{{ auditActor(row) }}</span></td>
                   <td class="aa-action"><strong>{{ auditActionLabel(row.action) }}</strong><code v-if="auditActionLabel(row.action) !== row.action" class="aa-secondary">{{ row.action }}</code></td>
                   <td class="aa-target"><span>{{ auditTargetLabel(auditTarget(row).type) }}</span><code class="aa-secondary" :title="auditTarget(row).id || undefined">{{ auditTarget(row).id ? auditShortId(auditTarget(row).id!) : '未记录 ID' }}</code></td>
-                  <td class="aa-ip"><code>{{ row.ip || '未记录' }}</code></td>
+                  <td v-if="!ownerMode" class="aa-ip"><code>{{ row.ip || '未记录' }}</code></td>
                   <td><n-button text class="aa-detail-button" :aria-label="'查看日志 #' + row.id + ' 详情'" @click="openDetails(row)">查看详情</n-button></td>
                 </tr>
               </tbody>
@@ -91,7 +130,7 @@
                   <div><dt>时间</dt><dd>{{ auditTime(row.at || row.ts).full }}</dd></div>
                   <div><dt>操作人</dt><dd>{{ auditActor(row) }}</dd></div>
                   <div><dt>对象</dt><dd>{{ auditTargetLabel(auditTarget(row).type) }}<code class="aa-secondary">{{ auditTarget(row).id ? auditShortId(auditTarget(row).id!) : '未记录 ID' }}</code></dd></div>
-                  <div><dt>来源 IP</dt><dd><code>{{ row.ip || '未记录' }}</code></dd></div>
+                  <div v-if="!ownerMode"><dt>来源 IP</dt><dd><code>{{ row.ip || '未记录' }}</code></dd></div>
                 </dl>
                 <n-button class="aa-card-details" :aria-label="'查看日志 #' + row.id + ' 详情'" @click="openDetails(row)">查看详情</n-button>
               </li>
@@ -119,7 +158,8 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
-import { adminConsole, type AuditActionOption, type AuditEntry, type AuditQuery } from '../api/adminConsole'
+import { adminConsole, ownerConsole, type AuditActionOption, type AuditEntry, type AuditQuery } from '../api/adminConsole'
+import type { RoleEnforcementReport } from '../api/types'
 import { ApiError } from '../api/http'
 import AuditLogDetailsDrawer from '../components/drawers/AuditLogDetailsDrawer.vue'
 import { useAuthStore } from '../stores/auth'
@@ -130,7 +170,9 @@ import { AUDIT_PAGE_SIZE, auditActionsValid, auditActor, auditEntrySnapshot, aud
 import { useTopbar } from '../composables/useTopbar'
 import { useScrollReveal } from '../composables/useScrollTimeline'
 
-const { inAppShell } = useTopbar('审计日志')
+const props = withDefaults(defineProps<{ mode?: 'admin' | 'owner' }>(), { mode: 'admin' })
+const ownerMode = computed(() => props.mode === 'owner')
+const { inAppShell } = useTopbar(() => (ownerMode.value ? '团队审计' : '审计日志'))
 const pageRef = ref<HTMLElement | null>(null)
 useScrollReveal(pageRef, '.aa-filters, .aa-results')
 
@@ -141,7 +183,12 @@ interface AuditSelection { entry: AuditEntry; readAt: string; epoch: number }
 
 const auth = useAuthStore()
 const identity = computed(() => auth.user ? [auth.user.id, auth.user.role, auth.user.disabled].join('|') : '')
-const authorized = computed(() => auth.user?.role === 'admin' && auth.user.disabled === false)
+const authorized = computed(() => Boolean(
+  auth.user && auth.user.disabled === false
+  && (ownerMode.value
+    ? auth.user.role === 'owner' || auth.user.role === 'admin'
+    : auth.user.role === 'admin'),
+))
 const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '浏览器本地时区'
 const draft = reactive<AuditFilters>(emptyAuditFilters())
 const submitted = ref<AuditFilters>(emptyAuditFilters())
@@ -154,6 +201,9 @@ const formError = ref('')
 const actionItems = ref<AuditActionOption[]>([])
 const actionsLoading = ref(false)
 const actionsError = ref('')
+const enforcement = ref<RoleEnforcementReport | null>(null)
+const enforcementLoading = ref(false)
+const enforcementError = ref('')
 const detailShow = ref(false)
 const selection = shallowRef<AuditSelection | null>(null)
 const tableScroll = ref<HTMLElement | null>(null)
@@ -177,10 +227,16 @@ const draftKey = computed(() => {
 })
 const draftChanged = computed(() => draftKey.value !== JSON.stringify(submitted.value))
 const queryInFlight = computed(() => loading.value && requestedPage.value === 1 && !draftChanged.value)
+const enforcementModeLabel = computed(() => {
+  const labels = { off: '关闭（off）', audit: '灰度观察（audit）', enforce: '强制拦截（enforce）' }
+  return enforcement.value ? labels[enforcement.value.mode] : '读取中'
+})
 let logEpoch = 0
 let actionsEpoch = 0
+let enforcementEpoch = 0
 let logController: AbortController | null = null
 let actionsController: AbortController | null = null
+let enforcementController: AbortController | null = null
 let activeQuery = ''
 let mounted = false
 let disposed = false
@@ -207,7 +263,8 @@ async function loadPage(filters: AuditFilters, page: number): Promise<void> {
   formError.value = ''
   const current = () => !disposed && epoch === logEpoch && owner === identity.value && authorized.value
   try {
-    const result = await adminConsole.audit(params, { signal: controller.signal })
+    const source = ownerMode.value ? ownerConsole : adminConsole
+    const result = await source.audit(params, { signal: controller.signal })
     if (!current() || controller.signal.aborted) return
     if (!auditPageValid(result)) {
       error.value = '日志返回格式异常，请重试。'
@@ -241,7 +298,8 @@ async function loadActions(): Promise<void> {
   actionsError.value = ''
   const current = () => !disposed && epoch === actionsEpoch && owner === identity.value && authorized.value
   try {
-    const items = await adminConsole.auditActions({ signal: controller.signal })
+    const source = ownerMode.value ? ownerConsole : adminConsole
+    const items = await source.auditActions({ signal: controller.signal })
     if (!current() || controller.signal.aborted) return
     if (!auditActionsValid(items)) { actionsError.value = '操作目录格式异常。'; return }
     actionItems.value = items
@@ -251,6 +309,38 @@ async function loadActions(): Promise<void> {
     else actionsError.value = '操作目录读取失败。'
   } finally {
     if (current()) { actionsLoading.value = false; actionsController = null }
+  }
+}
+
+/** 管理端独立读取角色灰度统计；失败保留旧快照并明确提示。 */
+async function loadEnforcement(): Promise<void> {
+  if (ownerMode.value || !authorized.value || enforcementLoading.value || disposed) return
+  const epoch = ++enforcementEpoch
+  const owner = identity.value
+  const controller = new AbortController()
+  enforcementController?.abort()
+  enforcementController = controller
+  enforcementLoading.value = true
+  enforcementError.value = ''
+  const current = () => !disposed && epoch === enforcementEpoch && owner === identity.value && authorized.value
+  try {
+    const result = await adminConsole.roleEnforcement({ signal: controller.signal })
+    if (!current() || controller.signal.aborted) return
+    if (!result || typeof result !== 'object' || !result.audit || !result.enforce
+      || !Array.isArray(result.audit.by_route) || !Array.isArray(result.enforce.counters)) {
+      enforcementError.value = '角色灰度统计返回格式异常，请重试。'
+      return
+    }
+    enforcement.value = result
+  } catch (err) {
+    if (!current() || controller.signal.aborted) return
+    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) rejectAccess()
+    else enforcementError.value = '角色灰度统计读取失败，请重试。'
+  } finally {
+    if (current()) {
+      enforcementLoading.value = false
+      enforcementController = null
+    }
   }
 }
 
@@ -287,19 +377,25 @@ function openDetails(entry: AuditEntry): void {
 function invalidate(): void {
   logEpoch += 1
   actionsEpoch += 1
+  enforcementEpoch += 1
   logController?.abort()
   actionsController?.abort()
+  enforcementController?.abort()
   logController = null
   actionsController = null
+  enforcementController = null
   loading.value = false
   actionsLoading.value = false
+  enforcementLoading.value = false
   activeQuery = ''
   snapshot.value = null
   actionItems.value = []
+  enforcement.value = null
   selection.value = null
   detailShow.value = false
   error.value = ''
   actionsError.value = ''
+  enforcementError.value = ''
   formError.value = ''
   submitted.value = emptyAuditFilters()
   Object.assign(draft, emptyAuditFilters())
@@ -310,7 +406,9 @@ function invalidate(): void {
 /** 即使本地身份未刷新，服务端 401/403 也不能继续展示旧日志或接受迟到结果。 */
 function rejectAccess(): void {
   invalidate()
-  error.value = '无权读取审计日志，历史记录已隐藏。请重新登录或刷新页面。'
+  error.value = ownerMode.value
+    ? '无权读取团队审计，历史记录已隐藏。请重新登录或刷新页面。'
+    : '无权读取审计日志，历史记录已隐藏。请重新登录或刷新页面。'
 }
 
 /** 换页/新筛选从首条开始阅读，同页刷新保留位置；失败不能移动旧快照。 */
@@ -323,13 +421,35 @@ watch(snapshot, (current, previous) => {
 
 watch(identity, () => {
   invalidate()
-  if (mounted && authorized.value) { void loadActions(); void loadPage(emptyAuditFilters(), 1) }
+  if (mounted && authorized.value) {
+    void loadActions()
+    void loadPage(emptyAuditFilters(), 1)
+    if (!ownerMode.value) void loadEnforcement()
+  }
 }, { flush: 'sync' })
 onMounted(() => {
   mounted = true
-  if (authorized.value) { void loadActions(); void loadPage(emptyAuditFilters(), 1) }
+  if (authorized.value) {
+    void loadActions()
+    void loadPage(emptyAuditFilters(), 1)
+    if (!ownerMode.value) void loadEnforcement()
+  }
 })
 onBeforeUnmount(() => { disposed = true; invalidate() })
 </script>
 
 <style scoped src="../styles/views/admin-audit.css"></style>
+<style scoped>
+.aa-enforcement { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-card); }
+.aa-enforcement header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.aa-enforcement h3 { margin: 0 0 8px; font-size: 16px; }
+.aa-enforcement p { margin: 4px 0 0; color: var(--text-secondary); font-size: 14px; line-height: 1.55; }
+.aa-enforcement-totals { display: flex; gap: 18px; flex-wrap: wrap; font-size: 15px; color: var(--text-secondary); }
+.aa-enforcement-totals strong { color: var(--text-primary); font-family: var(--font-mono); font-size: 18px; }
+.aa-enforcement-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.aa-enforcement-grid ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.aa-enforcement-grid li { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.aa-enforcement-grid code { overflow-wrap: anywhere; font-size: 13px; }
+.aa-enforcement-grid span { font-size: 13px; color: var(--text-tertiary); }
+@media (max-width: 760px) { .aa-enforcement-grid { grid-template-columns: 1fr; } }
+</style>

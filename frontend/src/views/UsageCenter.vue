@@ -22,6 +22,9 @@
     </div>
 
     <template v-else-if="data">
+      <div v-if="data.scope" class="panel" style="padding: 10px 14px; margin-bottom: 12px">
+        <span class="small tertiary">统计范围：{{ scopeLabel(data.scope) }}</span>
+      </div>
       <div v-if="!data.calls" class="panel usage-state">
         当前时间范围内没有可统计的模型调用。发送几轮 Agent 对话后再回来查看。
       </div>
@@ -37,7 +40,7 @@
         <section class="kpi-grid">
           <div class="kpi"><b>{{ data.calls }}</b><span>模型调用</span></div>
           <div class="kpi"><b>{{ data.sessions }}</b><span>会话数</span></div>
-          <div class="kpi"><b>{{ data.users }}</b><span>成员数</span></div>
+          <div v-if="data.scope !== 'self' && data.scope !== 'none'" class="kpi"><b>{{ data.users }}</b><span>成员数</span></div>
           <div class="kpi"><b>{{ formatTokens(data.total_tokens) }}</b><span>总 token</span></div>
           <div class="kpi"><b>{{ formatTokens(data.prompt_tokens) }}</b><span>输入 token</span></div>
           <div class="kpi"><b>{{ formatTokens(data.completion_tokens) }}</b><span>输出 token</span></div>
@@ -82,7 +85,7 @@
             </table>
           </section>
 
-          <section class="panel">
+          <section v-if="data.scope !== 'self' && data.scope !== 'none'" class="panel">
             <div class="panel-head"><h3>按成员</h3></div>
             <div v-if="!data.by_user.length" class="empty-inline">暂无成员用量。</div>
             <div v-for="item in data.by_user" :key="item.user_id" class="user-row">
@@ -143,6 +146,15 @@ const data = ref<UsageSummary | null>(null)
 const loading = ref(false)
 const error = ref('')
 let loadSeq = 0
+
+function scopeLabel(scope: string): string {
+  return {
+    self: '仅本人创建的会话',
+    team: '团队活跃成员聚合（不含他人私有会话标题与正文）',
+    all: '全部账号聚合（不含他人私有会话标题与正文）',
+    none: '当前角色不在允许范围，未展示用量',
+  }[scope] || '未知范围'
+}
 
 const hasSeries = computed(() => (data.value?.series || []).some((item) => item.total_tokens > 0))
 const maxTokens = computed(() => Math.max(1, ...(data.value?.series || []).map((item) => item.total_tokens)))

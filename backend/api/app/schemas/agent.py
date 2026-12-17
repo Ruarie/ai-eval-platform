@@ -254,6 +254,8 @@ class UsageSummaryOut(ApiModel):
     """
 
     days: int
+    # 用量范围：self（仅本人）/team（团队活跃账号）/all（全部账号）/none（未知角色）
+    scope: str = "self"
     generated_at: Any | None = None
     calls: int = 0
     sessions: int = 0

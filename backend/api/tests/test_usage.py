@@ -57,6 +57,8 @@ def usage_case():
             [
                 User(id="member", username="member", password_hash="test"),
                 User(id="other", username="other", password_hash="test"),
+                User(id="boss", username="boss", password_hash="test", role="owner"),
+                User(id="admin", username="admin", password_hash="test", role="admin"),
             ]
         )
         db.add_all(
@@ -123,9 +125,11 @@ def usage_case():
             ]
         )
 
+    current = {"id": "member"}
+
     def current_user():
         with factory() as db:
-            return db.get(User, "member")
+            return db.get(User, current["id"])
 
     def database():
         with factory() as db:
@@ -135,62 +139,89 @@ def usage_case():
     app.dependency_overrides[get_current_user] = current_user
     app.dependency_overrides[get_db] = database
     client = TestClient(app)
-    case = SimpleNamespace(factory=factory, client=client, engine=engine)
+    def as_user(user_id: str):
+        current["id"] = user_id
+
+    case = SimpleNamespace(factory=factory, client=client, engine=engine, as_user=as_user)
     try:
         yield case
     finally:
         app.dependency_overrides = old_overrides
 
 
-def test_usage_summary_aggregates(usage_case):
-    """总用量、按模型/用户与趋势对账。"""
+def test_usage_summary_member_scope_is_self(usage_case):
+    """成员仅聚合本人创建的会话，且不返回成员维度。"""
     response = usage_case.client.get("/api/usage/summary", params={"days": 30})
     assert response.status_code == 200, response.text
     data = response.json()
 
-    assert data["calls"] == 3
-    assert data["sessions"] == 2
-    assert data["users"] == 2
-    assert data["prompt_tokens"] == 230
-    assert data["completion_tokens"] == 50
-    assert data["total_tokens"] == 280
+    assert data["scope"] == "self"
+    assert data["calls"] == 2
+    assert data["sessions"] == 1
+    assert data["users"] == 1
+    assert data["prompt_tokens"] == 150
+    assert data["completion_tokens"] == 30
+    assert data["total_tokens"] == 180
     assert len(data["series"]) == 30
-    assert data["series"][-1]["total_tokens"] == 280
-
+    assert data["series"][-1]["total_tokens"] == 180
     models = {item["model_name"]: item for item in data["by_model"]}
     assert models["model-a"]["calls"] == 2
     assert models["model-a"]["sessions"] == 1
     assert models["model-a"]["total_tokens"] == 180
-    assert models["model-b"]["total_tokens"] == 100
+    assert data["by_user"] == []
+    assert [item["session_id"] for item in data["recent"]] == ["session-1"]
+    assert all("content" not in item for item in data["recent"])
+    assert data["truncated"] is False
+    assert data["scanned_messages"] == 2
+    assert data["sample_limit"] == 5000
 
+
+def test_usage_summary_owner_team_scope(usage_case):
+    """Owner 聚合团队活跃账号与成员维度，但 recent 仍不展示他人私有会话标题。"""
+    usage_case.as_user("boss")
+    response = usage_case.client.get("/api/usage/summary", params={"days": 30})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["scope"] == "team"
+    assert data["calls"] == 3
+    assert data["sessions"] == 2
+    assert data["users"] == 2
+    assert data["total_tokens"] == 280
     users = {item["username"]: item for item in data["by_user"]}
     assert users["member"]["total_tokens"] == 180
     assert users["other"]["total_tokens"] == 100
+    assert data["recent"] == []
 
-    assert len(data["recent"]) == 2
-    assert all(item["session_id"] != "session-2" for item in data["recent"])
-    assert all("content" not in item for item in data["recent"])
-    # 未超过扫描上限：必须明确告知前端这是全量样本
-    assert data["truncated"] is False
-    assert data["scanned_messages"] == 3
-    assert data["sample_limit"] == 5000
+
+def test_usage_summary_admin_scope_hides_private_titles(usage_case):
+    """Admin 可聚合全部账号，但 recent 不获得他人私有会话标题例外。"""
+    usage_case.as_user("admin")
+    response = usage_case.client.get("/api/usage/summary", params={"days": 30})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["scope"] == "all"
+    assert data["calls"] == 3
+    assert data["total_tokens"] == 280
+    assert len(data["by_user"]) == 2
+    assert data["recent"] == []
 
 
 def test_usage_recent_follows_visibility_and_soft_delete(usage_case):
     """最近记录不泄露他人私有/已删除会话；团队会话仍可见。"""
+    usage_case.as_user("boss")
     response = usage_case.client.get("/api/usage/summary", params={"days": 30})
     assert response.status_code == 200
-    assert {item["session_id"] for item in response.json()["recent"]} == {"session-1"}
+    assert {item["session_id"] for item in response.json()["recent"]} == set()
 
     with usage_case.factory.begin() as db:
         db.get(AgentSession, "session-2").visibility = "team"
     visible = usage_case.client.get("/api/usage/summary", params={"days": 30}).json()
-    assert {item["session_id"] for item in visible["recent"]} == {"session-1", "session-2"}
+    assert {item["session_id"] for item in visible["recent"]} == {"session-2"}
 
     with usage_case.factory.begin() as db:
         db.get(AgentSession, "session-2").deleted_at = datetime.now(UTC)
     deleted = usage_case.client.get("/api/usage/summary", params={"days": 30}).json()
-    assert {item["session_id"] for item in deleted["recent"]} == {"session-1"}
+    assert deleted["recent"] == []
 
 
 def test_usage_summary_marks_truncated_sample(usage_case, monkeypatch):
@@ -205,8 +236,8 @@ def test_usage_summary_marks_truncated_sample(usage_case, monkeypatch):
     assert data["truncated"] is True
     assert data["scanned_messages"] == 1
     assert data["sample_limit"] == 1
-    # 只统计最近一条（created_at 相同，按 SQLite 返回顺序取一条），总量应小于全量 280
-    assert data["total_tokens"] < 280
+    # 只统计本人最近一条（created_at 相同，按 SQLite 返回顺序取一条），总量应小于本人全量 180
+    assert data["total_tokens"] < 180
 
 
 def test_usage_summary_skips_message_body(usage_case):
@@ -271,9 +302,9 @@ def test_usage_summary_reads_loop_events_without_double_count(usage_case):
     response = usage_case.client.get("/api/usage/summary", params={"days": 30})
     assert response.status_code == 200, response.text
     data = response.json()
-    # 原有 280，加上尚未投影的 50；source-1 已在消息 turn_stats 里，不再加 1998。
-    assert data["total_tokens"] == 330
-    assert data["calls"] == 4
+    # 本人原有 180，加上尚未投影的 50；source-1 已在消息 turn_stats 里，不再加 1998。
+    assert data["total_tokens"] == 230
+    assert data["calls"] == 3
     models = {item["model_name"]: item for item in data["by_model"]}
     assert models["loop-model"]["total_tokens"] == 50
 

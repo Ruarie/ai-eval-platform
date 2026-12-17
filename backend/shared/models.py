@@ -12,6 +12,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Column,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -660,6 +661,10 @@ class DatasetImport(Base):
     error = Column(JSONB, nullable=False, default=dict)
     created_by = Column(String, ForeignKey("users.id"), nullable=False, index=True)
     reviewed_by = Column(String, ForeignKey("users.id"), nullable=True)
+    # Worker 能力码快照：不保存角色名，消费时按当前账号重新求值。
+    required_capability = Column(
+        String(64), nullable=False, default="dataset:import", server_default="dataset:import"
+    )
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 
@@ -788,6 +793,10 @@ class Task(Base):
     result = Column(JSONB, nullable=False, default=dict)
     report_id = Column(String, nullable=True)
     created_by = Column(String, ForeignKey("users.id"), nullable=False, index=True)
+    # 生成任务只要求活跃账号；能力码快照用于未来作业 fail-closed。
+    required_capability = Column(
+        String(64), nullable=False, default="account:active", server_default="account:active"
+    )
     claimed_by_worker_id = Column(String, nullable=True)
     claim_expires_at = Column(DateTime(timezone=True), nullable=True)
     attempt = Column(Integer, nullable=False, default=0)
@@ -830,7 +839,7 @@ class Report(Base):
 
 
 class Setting(Base):
-    """全员同权可维护的非敏感平台配置。"""
+    """非敏感平台配置；写接口按三端角色与具体键校验权限。"""
 
     __tablename__ = "settings"
 
@@ -877,6 +886,36 @@ class AuditLog(Base):
     detail = Column(JSONB, nullable=False, default=dict)
     ip = Column(String, nullable=True)
     ts = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class RoleDenialCounter(Base):
+    """三端角色 enforce 模式的拒绝计数聚合（R-AUD-03）。
+
+    不逐条写审计，按 UTC 自然日、实际角色、HTTP 方法、路由模板与所需角色
+    聚合；不保存查询串、请求体、资源正文或凭据。
+    """
+
+    __tablename__ = "role_denial_counters"
+    __table_args__ = (
+        UniqueConstraint(
+            "day",
+            "actor_role",
+            "method",
+            "route_template",
+            "required_role",
+            name="uq_role_denial_counter_scope",
+        ),
+        Index("ix_role_denial_counters_day", "day"),
+    )
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    day = Column(Date, nullable=False)
+    actor_role = Column(String(32), nullable=False, default="unknown")
+    method = Column(String(16), nullable=False, default="")
+    route_template = Column(String(255), nullable=False, default="")
+    required_role = Column(String(64), nullable=False, default="")
+    count = Column(Integer, nullable=False, default=0)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 
 
 class DispatchWorker(Base):
@@ -970,6 +1009,8 @@ class CaseSet(Base):
         CheckConstraint(
             "status IN ('generated', 'confirmed', 'cancelled')", name="ck_case_sets_status"
         ),
+        Index("ix_case_sets_created_status", "created_by", "status"),
+        Index("ix_case_sets_status_updated", "status", "updated_at"),
     )
 
     id = Column(String, primary_key=True, default=uuid_str)
@@ -1154,6 +1195,8 @@ class CaseReviewRequest(Base):
             "status IN ('pending', 'approved', 'changes_requested', 'cancelled')",
             name="ck_case_review_requests_status",
         ),
+        Index("ix_case_review_requests_assignee_status", "assignee_id", "status"),
+        Index("ix_case_review_requests_created_status", "created_by", "status"),
     )
 
     id = Column(String, primary_key=True, default=uuid_str)
@@ -1248,6 +1291,10 @@ class CaseAiJob(Base):
     id = Column(String, primary_key=True, default=uuid_str)
     user_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
     kind = Column(String, nullable=False)
+    # review=case_set:review；generate/compare=account:active。Worker 复核能力码。
+    required_capability = Column(
+        String(64), nullable=False, default="account:active", server_default="account:active"
+    )
     status = Column(String, nullable=False, default="queued")
     payload = Column(JSONB, nullable=False, default=dict)
     result = Column(JSONB, nullable=False, default=dict)

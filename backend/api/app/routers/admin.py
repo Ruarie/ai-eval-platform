@@ -1,4 +1,4 @@
-"""全员同权的运行时配置、压测白名单治理与审计查询接口。"""
+"""仅管理端可读写的运行时配置、压测白名单治理与审计查询接口。"""
 
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
@@ -46,6 +46,7 @@ from ..models import (
     User,
 )
 from ..models import Session as ChatSession
+from ..permissions import ROLES
 from ..profile_env import (
     ProfileEnvSnapshot,
     read_global_rag_env,
@@ -54,6 +55,7 @@ from ..profile_env import (
     write_global_rag_env,
     write_profile_env,
 )
+from ..role_guard import WOULD_DENY_ACTION, role_enforcement_report
 from ..schemas import (
     AdminOverviewOut,
     ApiModel,
@@ -793,12 +795,16 @@ def delete_whitelist(
 
 @router.get("/audit-actions")
 def list_audit_actions(
+    include_hidden: bool = Query(default=False),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """返回审计库中真实出现过的动作及次数，供管理端筛选下拉使用。"""
+    query = db.query(AuditLog.action, func.count(AuditLog.id))
+    if not include_hidden:
+        query = query.filter(AuditLog.action != WOULD_DENY_ACTION)
     rows = (
-        db.query(AuditLog.action, func.count(AuditLog.id))
+        query
         .group_by(AuditLog.action)
         .order_by(func.count(AuditLog.id).desc(), AuditLog.action.asc())
         .all()
@@ -810,6 +816,16 @@ def list_audit_actions(
             if action
         ]
     }
+
+
+@router.get("/role-enforcement")
+def get_role_enforcement(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """返回角色灰度模式、audit 期 would-deny 汇总与 enforce 拒绝计数。"""
+    _ = user
+    return role_enforcement_report(db)
 
 
 @router.get("/audit-logs")
@@ -889,6 +905,18 @@ def admin_overview(
     users_new7 = count(db.query(func.count(User.id)).filter(User.created_at >= since7))
     users_active7 = count(db.query(func.count(User.id)).filter(User.last_login_at >= since7))
     users_disabled = count(db.query(func.count(User.id)).filter(User.disabled.is_(True)))
+    role_rows = (
+        db.query(User.role, User.disabled, func.count(User.id))
+        .group_by(User.role, User.disabled)
+        .all()
+    )
+    # 固定输出四个桶；历史/未知角色归入 unknown，保证各桶之和可核对且未知值不报错。
+    users_by_role = {
+        role: {"enabled": 0, "disabled": 0} for role in (*ROLES, "unknown")
+    }
+    for raw_role, disabled, total in role_rows:
+        key = raw_role if raw_role in ROLES else "unknown"
+        users_by_role[key]["disabled" if disabled else "enabled"] += int(total)
 
     live_sessions = db.query(func.count(ChatSession.id)).filter(ChatSession.deleted_at.is_(None))
     sessions_total = count(live_sessions)
@@ -941,6 +969,7 @@ def admin_overview(
             new_7d=users_new7,
             active_7d=users_active7,
             disabled=users_disabled,
+            by_role=users_by_role,
         ),
         sessions=OverviewSessions(
             total=sessions_total, new_7d=sessions_new7, shared=sessions_shared

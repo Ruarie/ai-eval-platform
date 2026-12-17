@@ -31,7 +31,8 @@ from ..models import (
     WsEvent,
 )
 from ..models import Session as AgentSession
-from ..profile_access import can_view_profile
+from ..permissions import can_view_trace, is_admin
+from ..profile_access import can_use_profile
 from ..profile_env import profile_env_read_scope
 from ..schemas import (
     SessionCreate,
@@ -107,11 +108,11 @@ def _loop_ui(db: Session, user: User, request: Request, session=None) -> dict:
             "default_effort": default,
         }
 
-    # 只发布当前账号可用的模型：平台公共模型 + 本人私有模型（管理端可见全部）。
+    # 只发布当前账号真正可用的模型：平台公共模型 + 本人私有模型；Admin 不可借用他人个人模型。
     rows = [
         row
         for row in db.query(ProtocolProfile).order_by(ProtocolProfile.created_at.desc()).all()
-        if can_view_profile(row, user)
+        if can_use_profile(row, user)
     ]
     default_row = db.get(Setting, "agent_profile_id")
     default_id = default_row.value.strip() if default_row and isinstance(default_row.value, str) else None
@@ -158,10 +159,13 @@ def _loop_ui(db: Session, user: User, request: Request, session=None) -> dict:
     return {"version": 1, "enabled": True, "profile": profile_data, "profiles": profiles,
             "agent": selected_expert or default_expert_id(), "agents": list_experts(),
             "allowed_efforts": allowed, "default_effort": default, "unavailable_reason": error,
-            "permissions": {"write": True, "trace": session is None or session.user_id == user.id or user.role == "admin",
-                            "reasoning": session is None or session.user_id == user.id,
-                            "interactions": session is None or session.pending_confirm_author_id in (None, user.id),
-                            "settings": user.role == "admin"},
+            "permissions": {
+                "write": True,
+                "trace": session is None or can_view_trace(session, user),
+                "reasoning": session is None or session.user_id == user.id,
+                "interactions": session is None or session.pending_confirm_author_id in (None, user.id),
+                "settings": is_admin(user),
+            },
             "controller": {"active": bool(controller), "owned_by_actor": bool(controller and controller[0] == user.id)},
             "attachments": {"upload_suffixes": sorted(ALLOWED_SUFFIXES),
                             "inline_suffixes": sorted(TEXT_SUFFIXES | {".pdf", ".docx", ".xlsx"}),

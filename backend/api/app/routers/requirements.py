@@ -29,12 +29,14 @@ from ..models import (
     User,
     utcnow,
 )
+from ..permissions import ROLE_OWNER, can_edit_case_set, can_manage_baseline, role_of
 from ..requirement_change_service import (
     create_version,
     diff_baselines,
     impact_baselines,
     resolve_pair,
 )
+from ..role_guard import enforce_or_audit, require_role_or_audit
 from ..schemas import (
     CaseAutoLinkIn,
     CaseAutoLinkOut,
@@ -192,6 +194,7 @@ def create_requirement_baseline(
                 "name": baseline.name,
                 "source_kind": baseline.source_kind,
                 "requirement_count": len(parsed),
+                "actor_role": role_of(user),
             },
             ip=client_ip(request),
         )
@@ -264,6 +267,12 @@ def update_requirement_item(
 ) -> RequirementItemOut:
     """草稿基线可校对标题/描述/优先级/模块；确认后只读。"""
     baseline = _get_baseline_or_404(db, baseline_id, lock=True)
+    enforce_or_audit(
+        db, request, user, can_manage_baseline(user, baseline),
+        required=ROLE_OWNER, action="requirement:edit",
+        target_type="requirement_baseline", target_id=baseline.id,
+        message="只能校对本人创建的草稿基线；已确认基线由团队负责人维护",
+    )
     if baseline.status != "draft":
         raise AppError(ErrorCode.VALIDATION, "需求基线已确认，不可继续修改")
     item = (
@@ -289,7 +298,7 @@ def update_requirement_item(
             action="requirement_item_update",
             target_type="requirement_baseline",
             target_id=baseline.id,
-            detail={"requirement_id": item.id, "fields": sorted(values)},
+            detail={"requirement_id": item.id, "fields": sorted(values), "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -307,7 +316,7 @@ def confirm_requirement_baseline(
     baseline_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "requirement:confirm")),
 ) -> RequirementBaselineDetailOut:
     """确认后基线只读，并可作为覆盖率分母。重复确认幂等返回。"""
     baseline = _get_baseline_or_404(db, baseline_id, lock=True)
@@ -325,7 +334,11 @@ def confirm_requirement_baseline(
                 action="requirement_baseline_confirm",
                 target_type="requirement_baseline",
                 target_id=baseline.id,
-                detail={"name": baseline.name, "requirement_count": len(items)},
+                detail={
+                    "name": baseline.name,
+                    "requirement_count": len(items),
+                    "actor_role": role_of(user),
+                },
                 ip=client_ip(request),
             )
         )
@@ -345,7 +358,7 @@ def create_requirement_baseline_version(
     payload: RequirementBaselineCreate,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "requirement:version")),
 ) -> RequirementBaselineDetailOut:
     """新版本保留 parent_id，确认前仍可人工校对。"""
     base = _get_baseline_or_404(db, baseline_id, lock=True)
@@ -404,6 +417,12 @@ def bind_case_set_baseline(
     baseline = _get_baseline_or_404(db, baseline_id)
     _assert_confirmed(baseline)
     case_set = _get_case_set_or_404(db, set_id, lock=True)
+    enforce_or_audit(
+        db, request, user, can_edit_case_set(user, case_set),
+        required=ROLE_OWNER, action="case_set:requirement_bind",
+        target_type="case_set", target_id=case_set.id,
+        message="只能调整本人创建的草稿用例集归档",
+    )
     if case_set.status == "cancelled":
         raise AppError(ErrorCode.VALIDATION, "用例集已废弃，不能绑定需求基线")
 
@@ -419,7 +438,11 @@ def bind_case_set_baseline(
                 action="case_set_requirement_bind",
                 target_type="case_set",
                 target_id=case_set.id,
-                detail={"baseline_id": baseline_id, "baseline_revision": baseline.revision},
+                detail={
+                    "baseline_id": baseline_id,
+                    "baseline_revision": baseline.revision,
+                    "actor_role": role_of(user),
+                },
                 ip=client_ip(request),
             )
         )
@@ -591,6 +614,12 @@ def link_case_requirements(
     _assert_confirmed(baseline)
     # 按用例替换是读-删-写复合操作：锁住用例集行，避免两个并发替换把结果合并。
     case_set = _get_case_set_or_404(db, set_id, lock=True)
+    enforce_or_audit(
+        db, request, user, can_edit_case_set(user, case_set),
+        required=ROLE_OWNER, action="case_set:requirement_link",
+        target_type="case_set", target_id=case_set.id,
+        message="只能调整本人创建的草稿用例集归档需求关联",
+    )
     _assert_bound(case_set, baseline.id)
     if case_set.status == "cancelled":
         raise AppError(ErrorCode.VALIDATION, "用例集已废弃，不能调整需求关联")
@@ -668,6 +697,7 @@ def link_case_requirements(
                 "case_count": len(payload.links),
                 "link_count": sum(len(link.requirement_ids) for link in payload.links),
                 "reverify_only": payload.reverify_only,
+                "actor_role": role_of(user),
             },
             ip=client_ip(request),
         )

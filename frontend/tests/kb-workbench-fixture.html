@@ -22,7 +22,7 @@
     const params = new URLSearchParams(location.search)
     localStorage.setItem('data-theme', params.get('theme') === 'dark' ? 'dark' : 'light')
     localStorage.setItem('ae_data_mode', 'live')
-    let user = reactive({ id: 'kb-fixture-member', username: '隔离知识库成员', display_name: '隔离知识库成员', role: 'member',
+    let user = reactive({ id: 'kb-fixture-member', username: '隔离知识库成员', display_name: '隔离知识库成员', role: 'member', role_enforcement_mode: 'audit',
       disabled: false, must_change_password: false, email: null, created_at: '2026-12-04T00:00:00Z', last_login_at: null, last_login_ip: null })
     const state = reactive({ autoComplete: params.get('auto') !== '0', mounted: true,
       uploadStatus: 'indexing', uploadReason: 'PDF 未提取到文字层；暂不支持 OCR', candidateTruncated: true })

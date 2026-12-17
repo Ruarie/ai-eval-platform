@@ -3,7 +3,7 @@
     <header class="kb-head">
       <div><div class="kb-eyebrow">团队知识资产</div><h1 v-if="!inAppShell">知识库</h1><p>整理需求与业务资料，核对文档状态、检索来源和参考依据。</p></div>
       <div class="kb-actions"><n-button :loading="catalogLoading" :disabled="catalogLoading || mutationBusy" @click="loadKnowledgeBases">刷新知识库</n-button>
-        <n-button type="primary" :disabled="mutationBusy || !authorized" @click="showCreateKbModal = true">+ 新建知识库</n-button></div>
+        <n-button v-if="canWriteKb" type="primary" :disabled="mutationBusy || !authorized" @click="showCreateKbModal = true">+ 新建知识库</n-button></div>
     </header>
     <p v-if="!authorized" class="kb-notice tone-error" role="alert">{{ accessError || '请使用有效账号查看知识库。' }}</p>
     <template v-else>
@@ -16,10 +16,10 @@
             :input-props="{ 'aria-label': '当前知识库' }" aria-labelledby="kb-picker-label" @update:value="requestKb" /></div>
         <div v-if="currentKb" class="kb-current-meta"><span class="kb-badge">{{ currentKb.kind === 'lightrag' ? 'LightRAG · 原生检索' : '外部 Chat 服务' }}</span>
           <span v-if="currentKb.is_core" class="kb-badge tone-success">★ 核心知识库</span>
-          <n-button v-else :disabled="mutationBusy" :loading="markingCore" @click="markAsCore">★ 标为核心库</n-button></div>
+          <n-button v-else-if="canWriteKb" :disabled="mutationBusy" :loading="markingCore" @click="markAsCore">★ 标为核心库</n-button></div>
         <div v-if="currentKb?.kind === 'lightrag'" class="kb-actions">
           <n-button :disabled="mutationBusy" @click="showGraphDrawer = true">知识图谱</n-button>
-          <n-button type="primary" :disabled="mutationBusy" @click="showUploadDocModal = true">↑ 上传文档</n-button>
+          <n-button v-if="canWriteKb" type="primary" :disabled="mutationBusy" @click="showUploadDocModal = true">↑ 上传文档</n-button>
         </div>
       </section>
       <p v-if="linkError" class="kb-notice" role="status">{{ linkError }}</p>
@@ -45,12 +45,12 @@
                 <button class="kb-doc-select" type="button" :aria-pressed="activeDocId === doc.doc_id" :title="doc.filename + ' · ' + doc.doc_id" @click="activeDocId = doc.doc_id">
                   <span class="d-name">{{ doc.filename }}</span><span class="doc-meta"><span>{{ doc.size }}</span><span class="kb-badge" :class="'tone-' + kbDocStatus(doc.status).tone">{{ kbDocStatus(doc.status).label }}</span></span>
                 </button>
-                <button class="kb-doc-delete" type="button" :disabled="mutationBusy" :aria-label="'删除文档 ' + doc.filename" @click="handleDeleteDoc(doc)">删除</button>
+                <button v-if="canWriteKb" class="kb-doc-delete" type="button" :disabled="mutationBusy" :aria-label="'删除文档 ' + doc.filename" @click="handleDeleteDoc(doc)">删除</button>
               </article>
             </div>
             <div v-else-if="docsData && !docsLoading && !docsError" class="kb-empty"><h3>{{ docs.length ? '没有匹配的文档' : '当前库暂无文档' }}</h3>
               <p>{{ docs.length ? '调整文件名或索引状态筛选。' : '上传后由 LightRAG 处理索引；上传受理不等于索引完成。' }}</p>
-              <n-button v-if="docs.length" @click="clearDocFilters">清除文档筛选</n-button><n-button v-else :disabled="mutationBusy" @click="showUploadDocModal = true">↑ 上传文档</n-button>
+              <n-button v-if="docs.length" @click="clearDocFilters">清除文档筛选</n-button><n-button v-else-if="canWriteKb" :disabled="mutationBusy" @click="showUploadDocModal = true">↑ 上传文档</n-button>
             </div>
             <footer v-if="docsData" class="kb-doc-footer"><span>已读取 {{ docs.length }} 篇 · 本地筛选 {{ filteredDocs.length }} 篇</span>
               <div v-if="filteredDocs.length > KB_DOC_PAGE_SIZE" class="kb-actions"><n-button :disabled="docPage <= 1" @click="docPage--">上一页</n-button><span>{{ docPage }} / {{ docPages }}</span><n-button :disabled="docPage >= docPages" @click="docPage++">下一页</n-button></div>
@@ -129,8 +129,8 @@
             <div v-else id="kb-gold-panel" class="kb-tab-panel" role="tabpanel" aria-labelledby="kb-gold-tab">
               <div class="kb-section-head"><div><h2>参考问答集</h2><p>用于单问题检索核对；历史黄金 QA 保留，不恢复 RAG 评测。</p></div><div class="kb-actions">
                 <n-button :disabled="goldLoading || mutationBusy" @click="loadGoldQas">刷新问答目录</n-button>
-                <n-button v-if="currentKb.kind === 'lightrag'" :disabled="mutationBusy || !docs.length" @click="handleAiGenQa">AI 生成候选</n-button>
-                <n-button :disabled="mutationBusy" @click="showUploadGoldQaModal = true">上传参考问答</n-button></div></div>
+                <n-button v-if="canWriteKb && currentKb.kind === 'lightrag'" :disabled="mutationBusy || !docs.length" @click="handleAiGenQa">AI 生成候选</n-button>
+                <n-button v-if="canWriteKb" :disabled="mutationBusy" @click="showUploadGoldQaModal = true">上传参考问答</n-button></div></div>
               <p v-if="goldLoading" class="kb-notice" role="status">正在读取参考问答目录…</p>
               <div v-if="goldError" class="kb-notice tone-error" role="alert"><span>{{ goldError }}{{ goldData ? '；下方保留上次目录。' : '' }}</span><n-button :disabled="goldLoading" @click="loadGoldQas">重试问答目录</n-button></div>
               <div v-if="goldQas.length" class="kb-gold-list"><article v-for="gold in goldQas" :key="gold.id" class="kb-gold-card"><div class="kb-section-head"><h3>{{ gold.name }}</h3><span class="kb-badge">v{{ gold.version }}</span></div><p>{{ gold.row_count }} 条 · {{ gold.owner || '未记录创建人' }}</p><code>{{ gold.id }}</code></article></div>
@@ -142,7 +142,7 @@
           </section>
         </div>
       </template>
-      <div v-else-if="catalogData && !catalogLoading && !catalogError" class="kb-empty"><h2>暂无知识库</h2><p>新建知识库后添加团队的需求、规则或操作说明。</p><n-button type="primary" @click="showCreateKbModal = true">新建知识库</n-button></div>
+      <div v-else-if="catalogData && !catalogLoading && !catalogError" class="kb-empty"><h2>暂无知识库</h2><p>新建知识库后添加团队的需求、规则或操作说明。</p><n-button v-if="canWriteKb" type="primary" @click="showCreateKbModal = true">新建知识库</n-button></div>
     </template>
 
     <!-- 弹窗操作固定目标，在途操作与未保存候选保护切库和导航。 -->
@@ -181,6 +181,7 @@ import UploadKbDocModal from '../components/modals/UploadKbDocModal.vue'
 import UploadGoldQaModal from '../components/modals/UploadGoldQaModal.vue'
 import { useKbResource } from '../composables/useKbResource'
 import { useAuthStore } from '../stores/auth'
+import { useViewer } from '../composables/useViewer'
 import { getErrorMessage, getErrorStatus } from '../utils/error'
 import { KB_DOC_PAGE_SIZE, KB_QUERY_MODES, filterKbDocs, kbDocStatus, kbSourceLabel, kbTime } from '../utils/kbWorkbench'
 import { useTopbar } from '../composables/useTopbar'
@@ -210,6 +211,9 @@ function ownedWarning(options: Parameters<typeof dialog.warning>[0]) {
 const identity = computed(() => auth.user ? [auth.user.id, auth.user.role, auth.user.disabled].join('|') : '')
 const accessError = ref('')
 const authorized = computed(() => !!auth.user && !auth.user.disabled && !accessError.value)
+const viewer = useViewer()
+/** 灰度 enforce 下知识库写操作仅 Owner/Admin 可见；读与检索保持全员。 */
+const canWriteKb = computed(() => !viewer.enforced.value || viewer.isOwnerOrAdmin())
 let alive = true
 let mounted = false
 let contextEpoch = 0

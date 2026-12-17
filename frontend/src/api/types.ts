@@ -36,17 +36,23 @@ export const ERROR_MESSAGES: Record<ErrorCode | string, string> = {
   [ErrorCode.RATE_LIMITED]: '操作过于频繁，请稍后再试',
 }
 
-// 用户角色（PRD 2.1 冻结为单一角色 member，全员同权）
-export type Role = 'member' | 'admin' | 'engineer' | 'readonly'
+// 用户角色（API V2.104 / 三端角色需求文档）：member=成员(User)、owner=团队负责人、admin=管理员；
+// 服务端对未知历史角色统一输出 unknown，前端只读展示且不按 member 处理。
+export type Role = 'member' | 'owner' | 'admin' | 'unknown'
 
 export interface AuthUser {
   id: string
   username: string
   display_name?: string | null
+  email?: string | null
   role: Role
   disabled: boolean
   must_change_password?: boolean
+  last_login_at?: string | null
+  last_login_ip?: string | null
   created_at?: string
+  /** /api/auth/me 返回；off/audit 保持旧业务交互，enforce 启用角色门控。 */
+  role_enforcement_mode?: 'off' | 'audit' | 'enforce'
 }
 
 /** 账号页近 24 小时 KPI。shared_reports 在分享域落地前由服务端固定返回 0。 */
@@ -143,6 +149,10 @@ export interface Profile {
   owner_username?: string | null
   /** 当前账号是否可编辑/删除该模型。 */
   can_manage?: boolean
+  /** 当前账号是否可使用该模型；Admin 查看他人个人模型时为 false。 */
+  can_use?: boolean
+  /** 当前账号是否可探活/读取模型目录；他人个人模型与非 Admin 平台模型为 false。 */
+  can_check?: boolean
   /** 服务器环境变量内置模型；所有账号只读。 */
   is_builtin?: boolean
   created_at: string
@@ -664,6 +674,137 @@ export interface Dataset {
   rows?: DatasetRow[]
 }
 
+export type CatalogLicenseStatus = 'allowed' | 'review_required' | 'blocked'
+export type CatalogEntryStatus = 'draft' | 'active' | 'blocked' | 'deprecated' | 'archived'
+export type CatalogReleaseStatus = 'draft' | 'reviewing' | 'approved' | 'rejected' | 'blocked'
+export type CatalogImportStatus =
+  | 'queued'
+  | 'downloading'
+  | 'validating'
+  | 'parsing'
+  | 'review_ready'
+  | 'failed'
+  | 'rejected'
+  | 'published'
+
+export interface DatasetCatalogRelease {
+  id: string
+  catalog_entry_id: string
+  display_version: string
+  source_revision: string
+  manifest_hash: string
+  license?: Record<string, unknown>
+  license_status?: CatalogLicenseStatus | null
+  allowed_splits: string[]
+  parser_id: string
+  parser_version: string
+  task_family: 'multiple_choice' | 'generation' | 'instruction_following'
+  support_status: 'supported' | 'review_required' | 'planned'
+  risk_labels: string[]
+  estimated_rows?: number | null
+  status: CatalogReleaseStatus
+  submitter_id: string
+  approved_by?: string | null
+  created_at?: string | null
+  manifest?: Record<string, unknown>
+  filter_schema?: Record<string, unknown>
+}
+
+export interface DatasetCatalogItem {
+  id: string
+  name: string
+  upstream_owner: string
+  official_project_url: string
+  allowed_domains: string[]
+  purpose: string
+  evidence_refs?: string[]
+  status: CatalogEntryStatus
+  submitter_id: string
+  created_at?: string | null
+  releases: DatasetCatalogRelease[]
+}
+
+export interface DatasetCatalogManagePage {
+  items: DatasetCatalogItem[]
+  total: number
+  view: 'manage'
+}
+
+export interface CatalogEntryCreateIn {
+  name: string
+  upstream_owner: string
+  official_project_url: string
+  allowed_domains: string[]
+  purpose?: string
+  evidence_refs?: string[]
+}
+
+export interface CatalogReleaseCreateIn {
+  display_version: string
+  source_revision: string
+  manifest: Record<string, unknown>
+  license: Record<string, unknown>
+  allowed_splits: string[]
+  filter_schema: Record<string, unknown>
+  parser_id: string
+  parser_version: string
+  task_family: 'multiple_choice' | 'generation' | 'instruction_following'
+  support_status: 'supported' | 'review_required' | 'planned'
+  risk_labels: string[]
+}
+
+export interface CatalogImportCreateIn {
+  catalog_entry_id: string
+  release_id: string
+  splits: string[]
+  filter_schema_version: number
+  filters?: Record<string, unknown>
+  target_name?: string
+  target_dataset_id?: string
+  folder_id?: string
+}
+
+export interface CatalogImportCreated {
+  id: string
+  dataset_id: string
+  status: CatalogImportStatus
+  stage: string
+  attempt: number
+  manifest_hash: string
+  reused: boolean
+  created_at?: string | null
+}
+
+export interface CatalogImportDetail {
+  id: string
+  dataset_id: string
+  status: CatalogImportStatus
+  stage: string
+  attempt: number
+  max_attempts: number
+  manifest_hash: string
+  staging_revision?: number | null
+  summary: Record<string, unknown>
+  error: { code?: string; message?: string } | null
+  creator_id: string | null
+  reviewer_id: string | null
+}
+
+export interface CatalogImportPublishIn {
+  import_id: string
+  expected_staging_revision: number
+  accepted_row_ids: string[]
+  note: string
+}
+
+export interface CatalogStagingRow {
+  id: string
+  row_no: number
+  question: string
+  reference: string
+  row_status?: string
+}
+
 /** 结构自检的真实错误/提示，不能给 AI 评审伪造 level/code/message。 */
 export interface TestCaseStructuralCheck {
   level: 'error' | 'warning'
@@ -932,6 +1073,13 @@ export interface AgentGenerationScope {
   batches: Array<{ status: 'completed' | 'partial' | 'failed' | 'not_run'; candidate_count: number }>
 }
 
+export interface CaseSetAccess {
+  can_edit: boolean
+  can_confirm: boolean
+  can_cancel: boolean
+  can_delete: boolean
+}
+
 export interface CaseSet {
   id: string
   task_id?: string | null
@@ -946,6 +1094,11 @@ export interface CaseSet {
   requirement_baseline_id?: string | null
   review_state?: 'draft' | 'reviewing' | 'approved' | 'changes_requested'
   review_assignee_id?: string | null
+  /** 创建人（历史无归属行可能为空，仅 Owner/Admin 可写）。 */
+  created_by?: string | null
+  created_by_name?: string
+  /** 服务端计算的能力位；前端不自行以角色+状态拼权限。 */
+  access?: CaseSetAccess
   column_schema?: ColumnSchemaItem[]
   checks: TestCaseCheck[]
   cases?: TestCase[]
@@ -966,6 +1119,7 @@ export interface CaseReviewRequestItem {
   created_by?: string | null
   created_by_name: string
   created_at?: string
+  decided_by?: string | null
   decided_at?: string | null
   revision: number | null
   resolved_at?: string | null
@@ -1230,8 +1384,12 @@ export interface UsageRecent {
   total_tokens: number
 }
 
+export type UsageScope = 'self' | 'team' | 'all' | 'none'
+
 export interface UsageSummary {
   days: number
+  /** 服务端裁剪后的用量范围：self 本人 / team 团队 / all 全部 / none 未知角色。 */
+  scope?: UsageScope
   generated_at?: string | null
   calls: number
   sessions: number
@@ -1247,6 +1405,136 @@ export interface UsageSummary {
   by_model: UsageModel[]
   by_user: UsageUser[]
   recent: UsageRecent[]
+}
+
+// ─── 团队负责人工作台（/api/owner/*） ─────────────────────────────
+export interface OwnerCasegenWindow {
+  generated: number
+  confirmed: number
+  /** 入库/生成比（confirmed / generated），允许超过 100%，不是候选逐条采纳率。 */
+  confirmed_ratio: number
+  truncated: boolean
+}
+
+export interface OwnerUsageWindow {
+  calls: number
+  prompt_tokens: number
+  completion_tokens: number
+  total_tokens: number
+  truncated: boolean
+}
+
+export interface OwnerOverview {
+  generated_at: string
+  pending_case_sets: number
+  expired_case_sets: number
+  pending_reviews: number
+  unassigned_reviews: number
+  outstanding_reviews: number
+  casegen: { '7d': OwnerCasegenWindow; '30d': OwnerCasegenWindow }
+  usage: { '7d': OwnerUsageWindow; '30d': OwnerUsageWindow }
+  members: { active: number; disabled: number; total: number }
+  truncated: boolean
+}
+
+export interface OwnerGateReason {
+  code: string
+  message: string
+}
+
+export interface OwnerPendingCaseSet {
+  id: string
+  name: string
+  created_by?: string | null
+  created_by_name: string
+  updated_at?: string | null
+  case_count: number
+  revision: number
+  status: string
+  expires_at?: string | null
+  expired: boolean
+  task_id?: string | null
+  ai_review: {
+    state: 'valid' | 'stale' | 'missing' | 'in_progress'
+    score: number | null
+    revision: number | null
+    scored_at: string | null
+  }
+  human_review_state: string
+  outstanding_requests: number
+  pending_review_requests: number
+  gate: { blocked: boolean; reasons: OwnerGateReason[] }
+}
+
+export interface OwnerPendingPage {
+  items: OwnerPendingCaseSet[]
+  total: number
+  offset: number
+  limit: number
+  truncated: boolean
+  generated_at?: string | null
+}
+
+export interface OwnerReviewRequestItem {
+  id: string
+  case_set_id: string
+  case_set_name: string
+  created_by?: string | null
+  created_by_name: string
+  assignee_id?: string | null
+  assignee_name?: string | null
+  status: string
+  revision?: number | null
+  due_at?: string | null
+  created_at?: string | null
+  decided_by?: string | null
+  decided_by_name?: string | null
+  decided_at?: string | null
+  resolved_at?: string | null
+}
+
+export interface OwnerReviewRequestPage {
+  items: OwnerReviewRequestItem[]
+  total: number
+  offset: number
+  limit: number
+  truncated: boolean
+}
+
+export interface RoleDenialRouteSummary {
+  method: string
+  route_template: string
+  actor_role: string
+  required_role: string
+  count: number
+}
+
+export interface RoleDenialCounter {
+  day: string
+  actor_role: string
+  method: string
+  route_template: string
+  required_role: string
+  count: number
+  updated_at: string
+}
+
+export interface RoleEnforcementReport {
+  mode: 'off' | 'audit' | 'enforce'
+  generated_at: string
+  audit: {
+    action: string
+    total: number
+    truncated: boolean
+    scanned: number
+    by_route: RoleDenialRouteSummary[]
+    recent: Array<Record<string, unknown> & { at?: string }>
+  }
+  enforce: {
+    total: number
+    truncated: boolean
+    counters: RoleDenialCounter[]
+  }
 }
 
 // ─── 历史轨迹（N-09） ─────────────────────────────────────────────

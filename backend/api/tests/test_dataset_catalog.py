@@ -390,16 +390,21 @@ def test_entry_draft_records_identity_and_normalizes_domains(case):
 
 
 def test_draft_entry_update_is_limited_to_submitter(case):
-    """仅提报人可在 draft 阶段修订来源；其他成员（含管理员）不能改他人草稿。"""
+    """普通成员不能改他人草稿；Owner/Admin 的新增治理能力可修订 draft 来源。"""
     entry = case.create_entry()
-    for other in (THIRD, ADMIN):
-        case.login(other)
-        response = case.client.put(
-            f"/api/dataset-catalog-entries/{entry['id']}", json=_entry_body(name="被改写")
-        )
-        _assert_unified_error(response, ErrorCode.VALIDATION)
+    case.login(THIRD)
+    response = case.client.put(
+        f"/api/dataset-catalog-entries/{entry['id']}", json=_entry_body(name="被改写")
+    )
+    _assert_unified_error(response, ErrorCode.VALIDATION)
+    case.login(ADMIN)
+    governed = case.client.put(
+        f"/api/dataset-catalog-entries/{entry['id']}", json=_entry_body(name="管理员修订")
+    )
+    assert governed.status_code == 200, governed.text
+    assert governed.json()["name"] == "管理员修订"
     with case.factory() as db:
-        assert db.get(DatasetCatalogEntry, entry["id"]).name == "支付回归集"
+            assert db.get(DatasetCatalogEntry, entry["id"]).name == "管理员修订"
 
     case.login(MEMBER)
     response = case.client.put(
@@ -554,6 +559,38 @@ def test_public_catalog_groups_approved_releases_and_filters(case):
         {"unknown_param": "ignored"},
     ):
         assert case.client.get("/api/dataset-catalog", params=params).json()["total"] == 1, params
+
+
+def test_manage_view_shows_own_drafts_and_governance_sees_all(case):
+    """治理工作台默认不公开草稿；User 只看本人提报，Owner/Admin 可看全部。"""
+    case.login(MEMBER)
+    own_entry = case.create_entry(name="成员来源")
+    own_release = case.create_release(own_entry["id"], display_version="0.1.0")
+
+    case.login(THIRD)
+    other_entry = case.create_entry(name="另一成员来源")
+    other_release = case.create_release(other_entry["id"], display_version="0.2.0")
+
+    case.login(MEMBER)
+    own_view = case.client.get("/api/dataset-catalog", params={"view": "manage"})
+    assert own_view.status_code == 200, own_view.text
+    own_data = own_view.json()
+    assert own_data["view"] == "manage"
+    assert [item["id"] for item in own_data["items"]] == [own_entry["id"]]
+    assert own_data["items"][0]["releases"][0]["id"] == own_release["id"]
+    assert "manifest" in own_data["items"][0]["releases"][0]
+    assert own_data["items"][0]["releases"][0]["manifest"]["artifacts"] == _release_body()["manifest"]["artifacts"]
+    assert other_entry["id"] not in {item["id"] for item in own_data["items"]}
+
+    case.login(ADMIN)
+    admin_view = case.client.get("/api/dataset-catalog", params={"view": "manage"}).json()
+    assert {item["id"] for item in admin_view["items"]} == {own_entry["id"], other_entry["id"]}
+
+    # 草稿 release 仍不会进入默认公开目录。
+    case.login(MEMBER)
+    public = case.client.get("/api/dataset-catalog").json()
+    assert public == {"items": [], "total": 0}
+    assert other_release["status"] == "draft"
 
 
 def test_block_and_resolve_block_need_three_distinct_members(case):

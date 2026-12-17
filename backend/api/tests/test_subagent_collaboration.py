@@ -107,6 +107,45 @@ async def test_retired_experts_are_hidden_and_cannot_spawn(collaboration_db):
         assert db.query(AgentInstance).count() == 0
 
 
+@pytest.mark.asyncio
+async def test_spawn_cannot_borrow_another_users_personal_profile(collaboration_db):
+    """模型传入他人个人模型 ID 时按不存在拒绝，不能等子回合再读凭据。"""
+    with collaboration_db.begin() as db:
+        db.add(User(id="u2", username="subagent-other", password_hash="hash"))
+        db.add(ProtocolProfile(
+            id="p-other",
+            name="他人个人模型",
+            protocol="openai_chat",
+            base_url="https://other.invalid",
+            model="other-model",
+            usages=["agent"],
+            visibility="personal",
+            owner_id="u2",
+        ))
+    coordinator = CollaborationCoordinator(
+        SimpleNamespace(session_factory=collaboration_db),
+        SimpleNamespace(log=SimpleNamespace(session_id="s1")),
+        "u1",
+        {"content": "生成用例", "profile_id": "p1"},
+        TurnChildren(max_children=8),
+        ModelCallBudget(max_calls=80, max_concurrent=3, max_calls_per_run=20),
+    )
+    with pytest.raises(AppError) as error:
+        await coordinator._spawn(
+            {
+                "expert_id": "general",
+                "goal": "尝试借用个人模型",
+                "output_contract": "草稿",
+                "profile_id": "p-other",
+            },
+            {"turn": 1, "call_id": "borrow-personal"},
+        )
+    assert error.value.code == "NOT_FOUND"
+    with collaboration_db() as db:
+        assert db.query(AgentInstance).count() == 0
+        assert db.query(AgentRun).count() == 0
+
+
 def test_run_event_projection_removes_reasoning_and_protocol_state():
     """运行记录可展示成果摘要，但不能把原始思考或供应商 opaque 状态发给浏览器。"""
     projected = _safe_event({

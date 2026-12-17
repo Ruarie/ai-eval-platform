@@ -36,6 +36,8 @@ from ..models import (
     DatasetVersionRow,
     User,
 )
+from ..permissions import ROLE_OWNER, has_role, role_of
+from ..role_guard import enforce_or_audit, require_role_or_audit
 from ..schemas import (
     AiGenerateIn,
     DatasetCreate,
@@ -218,7 +220,7 @@ def create_dataset(
     body: DatasetCreate,
     request: FastApiRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dataset:create")),
 ):
     """创建空数据集，默认评判口径 contain。"""
     dataset = Dataset(name=body.name, metric=body.metric, created_by=user.id)
@@ -230,7 +232,7 @@ def create_dataset(
             action="dataset_create",
             target_type="dataset",
             target_id=dataset.id,
-            detail={"name": dataset.name},
+            detail={"name": dataset.name, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -336,7 +338,7 @@ def update_dataset(
     body: DatasetUpdate,
     request: FastApiRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dataset:update")),
 ):
     """按提供的字段更新数据集；column_schema 整体替换，已有报告不受影响。"""
     dataset = _get_dataset_or_404(db, dataset_id)
@@ -363,7 +365,11 @@ def update_dataset(
             action="dataset_update",
             target_type="dataset",
             target_id=dataset.id,
-            detail={"name": dataset.name, "fields": sorted(body.model_fields_set)},
+            detail={
+                "name": dataset.name,
+                "fields": sorted(body.model_fields_set),
+                "actor_role": role_of(user),
+            },
             ip=client_ip(request),
         )
     )
@@ -377,7 +383,7 @@ def delete_dataset(
     dataset_id: str,
     request: FastApiRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dataset:delete")),
 ):
     """删除数据集并级联清理其数据行；进行中的历史任务快照不受影响。"""
     dataset = _get_dataset_or_404(db, dataset_id)
@@ -393,7 +399,7 @@ def delete_dataset(
             action="dataset_delete",
             target_type="dataset",
             target_id=dataset_id,
-            detail={"name": dataset.name},
+            detail={"name": dataset.name, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -466,7 +472,7 @@ async def upload_dataset_file(
     request: FastApiRequest,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dataset:upload")),
 ):
     """JSONL/CSV 全量覆盖导入：解析校验 → 替换全部数据行 → version+1 并重算计数。"""
     dataset = _get_dataset_or_404(db, dataset_id)
@@ -520,7 +526,12 @@ async def upload_dataset_file(
                     action="dataset_upload",
                     target_type="dataset",
                     target_id=dataset.id,
-                    detail={"filename": filename, "row_count": dataset.row_count, "version": dataset.version},
+                    detail={
+                        "filename": filename,
+                        "row_count": dataset.row_count,
+                        "version": dataset.version,
+                        "actor_role": role_of(user),
+                    },
                     ip=client_ip(request),
                 )
             )
@@ -533,6 +544,7 @@ async def upload_dataset_file(
 @router.get("/{dataset_id}/rows")
 def list_dataset_rows(
     dataset_id: str,
+    request: FastApiRequest,
     pending_complete: bool | None = Query(default=None),
     view: str = Query(default="active"),
     import_id: str | None = Query(default=None),
@@ -542,8 +554,7 @@ def list_dataset_rows(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """读取正式行或指定导入 staging；staging 不会被评测 Worker 直接使用。支持可选分页查询。"""
-    _ = user
+    """读取正式行或指定导入 staging；staging 仅 Owner/Admin 可读，不会被 Worker 直接使用。支持可选分页查询。"""
     dataset = _get_dataset_or_404(db, dataset_id)
     if view == "staging":
         if not import_id:
@@ -555,6 +566,12 @@ def list_dataset_rows(
         )
         if not job:
             raise AppError(ErrorCode.NOT_FOUND, "导入作业不存在")
+        enforce_or_audit(
+            db, request, user, has_role(user, ROLE_OWNER),
+            required=ROLE_OWNER, action="dataset:staging_read",
+            target_type="dataset_import", target_id=job.id,
+            message="未审核导入 staging 仅团队负责人或管理员可读",
+        )
         if job.status not in {"review_ready", "published", "rejected"}:
             raise AppError(ErrorCode.VALIDATION, "当前导入作业没有可审核的 staging")
         staging_query = (
@@ -633,7 +650,7 @@ def save_dataset_rows(
     dataset_id: str,
     body: StagingRowsSave | RowsPayload,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dataset:rows_save")),
     view: str = "active",
     import_id: str | None = None,
     expected_version: int | None = Query(default=None, ge=1),
@@ -707,7 +724,11 @@ def save_dataset_rows(
                 action="dataset_import_staging_save",
                 target_type="dataset_import",
                 target_id=job.id,
-                detail={"dataset_id": dataset.id, "staging_revision": job.staging_revision},
+                detail={
+                    "dataset_id": dataset.id,
+                    "staging_revision": job.staging_revision,
+                    "actor_role": role_of(user),
+                },
             )
         )
         db.commit()
@@ -769,10 +790,9 @@ def save_dataset_rows(
 def ai_generate_rows(
     body: AiGenerateIn,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dataset:ai_generate")),
 ):
     """按模式调用 Agent 协议档生成候选问答样本；候选不落库，前端确认后经 rows 保存。"""
-    _ = user
     mode = body.mode
     if mode not in {"scene", "seed", "doc", "fill_missing"}:
         raise AppError(ErrorCode.VALIDATION, "不支持的生成模式")
@@ -867,7 +887,7 @@ def create_folder(
     body: FolderIn,
     request: FastApiRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dataset_folder:create")),
 ):
     """创建目录节点；parent_id 缺省表示根目录。"""
     if not body.name:
@@ -887,7 +907,7 @@ def create_folder(
             action="folder_create",
             target_type="dataset_folder",
             target_id=folder.id,
-            detail={"name": folder.name},
+            detail={"name": folder.name, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -902,7 +922,7 @@ def update_folder(
     body: FolderIn,
     request: FastApiRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dataset_folder:update")),
 ):
     """按提供的字段更新目录；移动时校验父目录存在且不构成环。"""
     folder = get_folder_or_404(db, DatasetFolder, folder_id)
@@ -928,7 +948,11 @@ def update_folder(
             action="folder_update",
             target_type="dataset_folder",
             target_id=folder.id,
-            detail={"name": folder.name, "fields": sorted(body.model_fields_set)},
+            detail={
+                "name": folder.name,
+                "fields": sorted(body.model_fields_set),
+                "actor_role": role_of(user),
+            },
             ip=client_ip(request),
         )
     )
@@ -942,7 +966,7 @@ def delete_folder(
     folder_id: str,
     request: FastApiRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dataset_folder:delete")),
 ):
     """删除空目录；仍含数据集或子目录时返回 VALIDATION。"""
     folder = get_folder_or_404(db, DatasetFolder, folder_id)
@@ -957,7 +981,7 @@ def delete_folder(
             action="folder_delete",
             target_type="dataset_folder",
             target_id=folder_id,
-            detail={"name": folder.name},
+            detail={"name": folder.name, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )

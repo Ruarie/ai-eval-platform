@@ -87,6 +87,7 @@ def dispatch_db(monkeypatch):
     """用真实 ORM 读写独立内存库，且不启动平台 lifespan。"""
     compiles(JSONB, "sqlite")(lambda *_args, **_kwargs: "JSON")
     monkeypatch.setattr(AuditLog.__table__.c.id, "type", Integer())
+    monkeypatch.setattr(DispatchEvent.__table__.c.id, "type", Integer())
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool,
     )
@@ -155,3 +156,90 @@ def test_registered_worker_can_join_and_heartbeat_is_separate_from_governance(di
     assert node["state"] == "draining"
     assert node["heartbeat_alive"] is False
     assert node["current_task_id"] is None and node["current_task"] is None
+
+
+_WRITE_CALLS = [
+    ("POST", "/api/dispatch/workers", {"id": "w-guard", "name": "守卫测试节点"}),
+    ("PUT", "/api/dispatch/workers/w-guard", {"state": "draining"}),
+    ("PUT", "/api/dispatch/config", {"paused": True}),
+    ("POST", "/api/dispatch/workers/w-guard/restart", None),
+]
+
+
+def test_dispatch_writes_and_reads_require_roles_in_enforce_mode(dispatch_db, monkeypatch):
+    """enforce 模式下调度读写收口：普通成员写与读均为 403 DENIED（R-PLAT-02/B-60）。"""
+    from app.config import settings
+
+    _, client = dispatch_db
+    monkeypatch.setattr(settings, "role_enforcement_mode", "enforce")
+    for method, path, body in _WRITE_CALLS:
+        resp = client.request(method, path, json=body)
+        assert resp.status_code == 403, (method, path, resp.text)
+        assert resp.json()["code"] == "DENIED"
+    for path in ("/api/dispatch/overview", "/api/dispatch/workers", "/api/dispatch/events"):
+        resp = client.get(path)
+        assert resp.status_code == 403, (path, resp.text)
+        assert resp.json()["code"] == "DENIED"
+
+
+def test_admin_can_write_dispatch_in_enforce_mode(dispatch_db, monkeypatch):
+    """Admin 在 enforce 模式下可登记节点、改配置、治理与重启节点。"""
+    from app.config import settings
+
+    _, client = dispatch_db
+    monkeypatch.setattr(settings, "role_enforcement_mode", "enforce")
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: SimpleNamespace(id="ops", role="admin"))
+    created = client.post("/api/dispatch/workers", json={"id": "w-admin", "name": "管理员节点"})
+    assert created.status_code == 201, created.text
+    configured = client.put("/api/dispatch/config", json={"paused": True, "max_running_tasks": 2})
+    assert configured.status_code == 200, configured.text
+    assert configured.json()["max_running_tasks"] == 2
+    updated = client.put("/api/dispatch/workers/w-admin", json={"state": "draining"})
+    assert updated.status_code == 200, updated.text
+    restarted = client.post("/api/dispatch/workers/w-admin/restart")
+    assert restarted.status_code == 200, restarted.text
+
+
+def test_audit_mode_records_would_deny_but_allows_request(dispatch_db, monkeypatch):
+    """audit 模式下普通成员写请求放行并写 role_guard_would_deny（R-AUD-02）。"""
+    from app.config import settings
+
+    db, client = dispatch_db
+    monkeypatch.setattr(settings, "role_enforcement_mode", "audit")
+    resp = client.post("/api/dispatch/workers", json={"id": "w-audit", "name": "审计节点"})
+    assert resp.status_code == 201, resp.text
+    db.expire_all()
+    rows = db.query(AuditLog).filter(AuditLog.action == "role_guard_would_deny").all()
+    assert len(rows) == 1
+    assert rows[0].target_type == "route"
+    assert rows[0].target_id == "/api/dispatch/workers"
+    assert rows[0].detail["actor_role"] == "unknown"
+    assert rows[0].detail["method"] == "POST"
+    assert rows[0].detail["route_template"] == "/api/dispatch/workers"
+    assert rows[0].detail["resource_type"] == "route"
+    assert rows[0].detail["required_role"] == "admin"
+    assert rows[0].detail["mode"] == "audit"
+    assert rows[0].detail["ts"]
+
+
+def test_off_mode_allows_without_audit(dispatch_db, monkeypatch):
+    """off 模式保持旧行为且不写 would-deny 审计。"""
+    from app.config import settings
+
+    db, client = dispatch_db
+    monkeypatch.setattr(settings, "role_enforcement_mode", "off")
+    resp = client.post("/api/dispatch/workers", json={"id": "w-off", "name": "关闭模式节点"})
+    assert resp.status_code == 201, resp.text
+    db.expire_all()
+    assert db.query(AuditLog).filter(AuditLog.action == "role_guard_would_deny").count() == 0
+
+
+def test_unknown_role_enforcement_mode_fails_closed(dispatch_db, monkeypatch):
+    """非法 ROLE_ENFORCEMENT_MODE 按 enforce 处理，不能因配置拼写错误放开权限。"""
+    from app.config import settings
+
+    _, client = dispatch_db
+    monkeypatch.setattr(settings, "role_enforcement_mode", "bogus")
+    resp = client.post("/api/dispatch/workers", json={"id": "w-typo", "name": "错误配置"})
+    assert resp.status_code == 403, resp.text
+    assert resp.json()["code"] == "DENIED"

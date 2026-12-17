@@ -1,5 +1,9 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
+> 版本：V3.01 ｜ 审查日期：2026-12-17（三端角色开发评审修订：补齐 Owner/Admin 任务取消列表与待确认草稿联动通知/审计、Owner 成员审计白名单、管理概览角色分布、个人模型元数据裁剪与凭据读取前置归属校验、Worker 最终持锁复查、目录工作台导入/发布入口及解析器 ID；无新迁移。契约见 API V2.107、PRD V1.105。）
+
+> 版本：V3.00 ｜ 审查日期：2026-12-17（三端角色完整落地：Admin/Owner/User 权限矩阵、Owner 概览/成员/审计、评审改派与通知、角色灰度计数与 `/api/admin/role-enforcement`、MCP 健康检查限流审计、数据集目录治理工作台、Worker 能力码快照、Admin 个人模型仅元数据；迁移 `7f3c4d9e2a11` 接 `e596cd73d8ce`。契约见 API V2.106、PRD V1.104、设计 V1.40。验证结果见文末。）
+
 > 版本：V2.99 ｜ 审查日期：2026-12-17（重构现行 PRD 与历史归档，抽离用例工作台纯数据规则并补充单测。契约版本仍为 API V2.105、PRD V1.103 编排修订 r1、设计 V1.39、Agent V1.7.27；无后端、数据库、运行时 Skill/MCP、REST/WS 或入库门禁变化。隔离验证见文末。）
 
 > 版本：V2.98 ｜ 审查日期：2026-12-17（智能体用例生成绑定回合模型，确认卡展示生成范围，分批执行保护截断结果并检查实际业务分支。契约见 API V2.105、PRD V1.103、设计 V1.39、Agent V1.7.27。）
@@ -296,7 +300,7 @@
 | 历史轨迹 | MVP 已交付：按回合聚合 AgentEvent，展示计时/工具/模型/token 与脱敏事件；无正文与工具结果 | `backend/api/app/routers/traces.py`、`frontend/src/components/drawers/TraceHistoryDrawer.vue` |
 | 用量中心 | MVP 已交付：按天/模型/成员聚合 token 与调用；只读、无费用估算 | `backend/api/app/routers/usage.py`、`frontend/src/views/UsageCenter.vue` |
 | MCP 中心 | 管理端只读默认注册目录、显式注册/目录检查与当前 API 进程调用观察，完整 JSON 契约和本地筛选；不执行工具、不提供任意第三方接入、不改运行时权限，媒体配置沿用既有表单 | `frontend/src/views/McpCenter.vue`、`utils/mcpCenter.ts`、`components/drawers/McpToolDetailsDrawer.vue` |
-| 知识库工作台 | 全员同权文档目录、受限安全解析/真实索引状态、字符正文预览、显式检索/参考依据和候选确认保存；真实引擎/文档来源、未知指标与只读图谱，不恢复 RAG 评测任务、不自动认定金标或用例质量 | `backend/api/app/routers/kb.py`、`backend/shared/kb.py`、`frontend/src/views/Kb.vue`、`composables/useKbResource.ts` |
+| 知识库工作台 | 全员只读目录、受限安全解析/真实索引状态、字符正文预览、显式检索/参考依据和候选确认保存；Owner/Admin 写入与维护；真实引擎/文档来源、未知指标与只读图谱，不恢复 RAG 评测任务、不自动认定金标或用例质量 | `backend/api/app/routers/kb.py`、`backend/shared/kb.py`、`frontend/src/views/Kb.vue`、`composables/useKbResource.ts` |
 | 全局搜索 | MVP 已交付：八类实体只读检索，私有会话/工作区/记忆按属主过滤 | `backend/api/app/routers/search.py`、`frontend/src/components/search/GlobalSearch.vue` |
 | rag 知识库评测 | 已停用；执行器已从 Worker 移除，保留历史报告只读 | `backend/shared/kb.py` |
 | stress 压测 | 已停用；执行器与停止重试已从 Worker 移除，遗留任务直接取消（引擎容器已下线，不再发停止请求） | — |
@@ -1079,3 +1083,39 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 - `frontend/tests/caseWorkbench.test.mjs` 锁定字段保留、临时 ID、旧策略别名、截止时刻与指纹碰撞边界。
 
 隔离验证：`git diff --check`、类型检查、生产构建与产物扫描通过；前端单测 446/446，ESLint 0 error/59 条既有 warning；用例相关 Chromium 回归 147/147。`python tools/check-doc-links.py` 未新增报告项，本轮新增/修改文档的站内 Markdown 相对链接逐项核对可达。未连接真实业务后端、生产或真实模型，不涉及后端、数据库、迁移、运行时 Skill/MCP、REST 或 WS。
+
+## V3.00 三端角色完整落地与治理闭环（2026-12-17）
+
+### 范围与决策
+
+- 按《三端角色需求文档》V0.3 默认方案实现 P0 + P1 默认范围：`admin`/`owner`/`member`，能力逐级包含；未知角色输出 `unknown` 且 fail-closed；Admin 保留业务超集，Owner 不取得平台配置/角色任命权，User 收敛为本人草稿与团队只读。
+- 始终强制：角色枚举/输入白名单、Owner 仅管理 `member`、成员目录三档脱敏、角色变更与 `role_change` 审计/通知/会话失效、最后活跃 Admin 保护、引导账号仅无活跃 Admin 时恢复、个人域隔离、Owner 审计白名单、Admin 对他人个人模型只能看元数据。
+- 灰度控制：`ROLE_ENFORCEMENT_MODE=off|audit|enforce`（默认 `audit`，非法值按 `enforce`）。`audit` 写 `role_guard_would_deny`（固定字段、无 IP/正文/凭据）；`enforce` 返回 403 `DENIED` + `details.scope=role` 并聚合到 `role_denial_counters`。
+- 范围保留：远程 SSH 主机/命令权限（Q-N）、KB 重建索引、预览视角/目录撤销/批量成员导入导出不纳入本轮；不将其描述为已实现。
+
+### 关键实现
+
+- **权限与灰度**：`backend/shared/authz.py`、`backend/api/app/permissions.py`、`role_guard.py`、`_common.py` 统一权限判定、安全审计投影与拒绝计数；新增 `/api/admin/role-enforcement` 与隐藏动作过滤。
+- **账号与 Owner**：`routers/users.py` 角色任命/通知；`routers/owner.py` 新增 `audit-logs`/`audit-actions`，补充白名单、脱敏、无 IP；概览把 `confirmed/generated` 改为 `confirmed_ratio`，不再称候选采纳率。
+- **评审与通知**：`routers/case_reviews.py` 新增 `reassign`、未指派通知、改派/终态通知；`shared/role_notifications.py` 统一 `role_changed`/`pending_case_confirm`/`review_unassigned`/确认/废弃/删除通知及去重，savepoint 失败不阻断主流程。
+- **业务与 Workers**：需求/知识库/数据集/调度审计补 `actor_role`；`shared/models.py` 与迁移 `7f3c4d9e2a11` 增加 `role_denial_counters`、Owner 查询索引和 `required_capability`；Worker 消费/最终写入前按能力码与当前账号复查，到期评审保持 `TIMEOUT`。
+- **目录与 MCP**：`routers/dataset_catalog.py` 增加 `view=manage`（User 仅本人来源，Owner/Admin 全部，附 manifest）；`routers/mcp.py` 健康检查 5 次/分钟、进程内单飞与审计；`profile_access.py` 收紧 Admin 对他人个人模型为仅元数据。
+- **前端**：新增 `/owner/audit`、`/datasets/catalog`、`DatasetCatalog.vue`；`AdminAudit.vue` 参数化 Owner 模式并展示灰度统计；`OwnerOverview.vue` 修正比值口径；评审抽屉增加改派；通知中心与审计动作映射同步。
+- **文档**：PRD V1.104（角色矩阵、Q-T、验收 AC-11/12、D-01/D-02/D-04 关闭）、API V2.106（完整端点/字段/迁移/灰度）、设计 V1.40、数据库历史横幅更新到 54 个迁移/新 head。
+
+### 本地验证
+
+- 前端：`npm run typecheck`、`npm test`（453/453）、`npm run lint`（0 error/59 条既有 warning）、`npm run build` 与产物扫描通过；Chromium 夹具回归 `rolePortal.spec.ts` 6/6、`adminConsole.spec.ts` 3/3、`loginFlow.spec.ts` 16/16 通过。
+- 后端：API `ruff`、Worker `ruff`、shared `ruff` 全部通过；Worker 全量 189 passed/9 skipped；API 全量（排除 3 个需外部 PostgreSQL 的专项文件）3586 passed/123 skipped，18 failed 均为 Windows 缺少 `os.O_DIRECTORY` 或文件符号链接/暂存语义限制（`test_agent_attachments`、`test_document_text`、`test_harness_skills`、`test_loop_wiring`、`test_sandbox_review_fixes`、`test_workspace_audit`），与三端角色无关，待 Linux CI 复核。
+- 迁移：唯一 head `7f3c4d9e2a11`（54 个迁移）；`alembic upgrade e596cd73d8ce:7f3c4d9e2a11 --sql` 生成 PostgreSQL SQL 成功。
+- 未验证项：Linux/PostgreSQL 并发集成、真实浏览器全站环境与生产部署尚未执行；本地无 Docker daemon，不声明上线通过。`tools/check-doc-links.py` 仍报告 56 个既有历史链接问题，本次新增文档链接未进入报告。
+
+## V3.01 三端角色开发评审修订（2026-12-17）
+
+- **任务取消闭环**：`task_policy.lock_owned_task_for_cancel` 统一 REST/Agent 取消副作用；Owner/Admin 取消 `awaiting_case_confirm` 任务时同事务废弃草稿、关闭评审、写 `case_set_cancel` 审计并发送 `case_set_cancelled` 通知。生成记录列表 `can_cancel` 对 Owner/Admin 放开，重跑仍仅创建者。
+- **审计隔离**：新增 `backend/api/app/audit_scope.py`，Owner 审计与 `/api/users/{id}/audit-logs` 共用白名单，避免 Owner 经成员审计读到平台配置/灰度/恢复记录。
+- **概览与账号**：`/api/admin/overview.users.by_role` 输出 `admin/owner/member/unknown` 的启用/停用计数；`/owner/members` 开户提交邮箱。
+- **个人模型边界**：`ProfileOut` 增加 `can_use/can_check`；`_profile_out` 对不可用模型只返回元数据，不读取环境文件；`authorized_profile(actor_id=...)` 在读取连接配置前复核归属。
+- **Worker 最终复查**：页面 AI 生成/对比在成功事务持锁复查账号/角色；数据集导入在写 staging 前持锁复查账号、能力码和 Owner/Admin 角色。
+- **目录工作台**：解析器选项改为 `jsonl-qa-v1/csv-qa-v1`；Owner/Admin 可创建、查询、重试、拒绝导入并加载 staging 行后发布。
+- **验证**：API 全量 `3592 passed / 133 skipped / 18 failed`（18 项均为既有 Windows `O_DIRECTORY`、符号链接/暂存语义限制，无新增失败）；Worker 全量 `191 passed / 9 skipped`；ruff 与 `git diff --check` 通过。前端 typecheck、lint 0 error/59 条既有 warning、单测 453/453、build 与产物扫描通过；Playwright 全量 `564 passed / 1 failed`，唯一失败为 `datasetsAudit` 历史夹具缺少 `/api/auth/me` 身份（已补管理员身份，受影响 spec 重跑 25/25 通过），`rolePortal.spec.ts`、`adminConsole.spec.ts` 9/9 通过。迁移 head `7f3c4d9e2a11`（54 个迁移），PostgreSQL 静态 SQL 生成成功。仍待 Linux/PostgreSQL 并发与线上环境复核。

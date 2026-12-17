@@ -1555,8 +1555,9 @@ def test_paginated_directory_uses_unique_order_for_same_created_time(cases_db):
     db.add_all([CaseSet(id=value, name="排序目标", created_by="owner", created_at=created)
                 for value in ("order-a", "order-c", "order-b")])
     db.commit()
-    first = routes.list_case_sets(db, _actor(), page=1, page_size=2, q="排序目标")
-    second = routes.list_case_sets(db, _actor(), page=2, page_size=2, q="排序目标")
+    filters = {"status": None, "created_by": None, "review_state": None}
+    first = routes.list_case_sets(db, _actor(), page=1, page_size=2, q="排序目标", **filters)
+    second = routes.list_case_sets(db, _actor(), page=2, page_size=2, q="排序目标", **filters)
     assert [row.id for row in first["items"]] == ["order-c", "order-b"]
     assert [row.id for row in second["items"]] == ["order-a"]
     assert first["total"] == second["total"] == 3
@@ -1569,10 +1570,11 @@ def test_directory_pages_and_search_include_501st_set(cases_db):
     db.add_all([CaseSet(id=f"old-{index:03}", name=f"历史集合{index:03}", created_by="owner", created_at=created)
                 for index in range(501)])
     db.commit()
-    last = routes.list_case_sets(db, _actor(), page=11, page_size=50, q="历史集合")
+    filters = {"status": None, "created_by": None, "review_state": None}
+    last = routes.list_case_sets(db, _actor(), page=11, page_size=50, q="历史集合", **filters)
     assert last["total"] == 501
     assert [row.id for row in last["items"]] == ["old-000"]
-    found = routes.list_case_sets(db, _actor(), page=1, page_size=50, q="历史集合000")
+    found = routes.list_case_sets(db, _actor(), page=1, page_size=50, q="历史集合000", **filters)
     assert [row.id for row in found["items"]] == ["old-000"]
     assert routes.get_case_set("old-000", db, _actor()).id == "old-000"
 

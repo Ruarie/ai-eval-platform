@@ -77,7 +77,7 @@
                 </button>
 
                 <!-- 主操作 CTA：确认入库 -->
-                <button class="btn btn-compact btn-primary btn-md primary-cta" :disabled="!canEditCases" aria-label="确认入库用例集" @click="confirmCaseSet()">
+                <button class="btn btn-compact btn-primary btn-md primary-cta btn-success-solid" :disabled="!canConfirmSet" :title="!canConfirmSet && canEditCases ? '需团队负责人或管理员确认入库；暂无负责人请联系管理员' : undefined" aria-label="确认入库用例集" @click="confirmCaseSet()">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <polyline points="20 6 9 17 4 12" />
                   </svg>
@@ -129,6 +129,8 @@
               </button>
               <button
                 class="btn btn-compact btn-secondary btn-md"
+                :disabled="!canEditCases"
+                :title="!canEditCases ? '仅创建人、团队负责人或管理员可对可编辑草稿发起 AI 评审' : undefined"
                 aria-label="AI 评审当前用例集"
                 @click="reviewOpen = true"
               >
@@ -546,6 +548,7 @@
       :case-set-status="currentSet?.status"
       :cases="cases"
       :set-revision="loadedRevision"
+      :access="currentSet?.access"
       :has-unsaved-changes="hasUnsavedChanges"
       :busy="savingCases || loadingCases || confirmingSet"
       @restored="onReviewRestored"
@@ -556,6 +559,7 @@
       :set-id="currentSet?.id || ''"
       :set-name="currentSet?.name"
       :baseline-id="currentSet?.requirement_baseline_id"
+      :can-edit="canEditCases"
       :supplement-enabled="canSupplementBaseline"
       :supplementing="aiGen.supplementing"
       @linked="onRequirementLinked"
@@ -728,6 +732,7 @@ import CaseGenerationWizard from '../components/cases/CaseGenerationWizard.vue'
 import CaseTableFooter from '../components/cases/CaseTableFooter.vue'
 import AgentGenerationScopePanel from '../components/cases/AgentGenerationScopePanel.vue'
 import PendingAdoptionRecovery from '../components/cases/PendingAdoptionRecovery.vue'
+import { useViewer } from '../composables/useViewer'
 import { getErrorMessage, getErrorStatus, getErrorFields } from '../utils/error'
 import { readStorage } from '../utils/storage'
 import { isLoggingOut } from '../utils/logoutState'
@@ -936,6 +941,15 @@ const nowMs = ref(Date.now())
 const expiryTimer = window.setInterval(() => { nowMs.value = Date.now() }, 1000)
 
 const confirmationExpired = computed(() => confirmationDeadlinePassed(currentSet.value, nowMs.value))
+const viewer = useViewer()
+/** 灰度 enforce 下以服务端下发的 access 能力位为准；非 enforce 保持旧交互。 */
+function setAccessAllowed(set: CaseSet | undefined, key: 'can_edit' | 'can_confirm' | 'can_cancel' | 'can_delete'): boolean {
+  if (!viewer.enforced.value) return true
+  // 旧后端/滚动升级响应尚未携带 access 时保持旧交互；服务端仍为权威。
+  if (!set?.access) return true
+  return Boolean(set.access[key])
+}
+const canConfirmSet = computed(() => setAccessAllowed(currentSet.value, 'can_confirm') && canEditCases.value)
 // 跨过确认期限的瞬间关闭仍打开的单元格编辑器，避免继续输入无法保存的内容。
 watch(confirmationExpired, (expired) => {
   if (expired && editingCell.value) {
@@ -945,12 +959,16 @@ watch(confirmationExpired, (expired) => {
 })
 const canEditCases = computed(() => currentSet.value?.status === 'generated'
   && !confirmationExpired.value
+  && setAccessAllowed(currentSet.value, 'can_edit')
   && loadedSetId.value === activeSetId.value && !loadingCases.value && !confirmingSet.value)
 const readonlyHint = computed(() => {
   if (!currentSet.value || canEditCases.value) return null
   if (currentSet.value.status === 'cancelled') return { label: '已废弃只读', title: '已废弃的草稿只读，不能再确认入库' }
   if (confirmationExpired.value) return { label: '确认已超时', title: '确认期限已过，不能再入库或废弃，请重新生成' }
   if (currentSet.value.status === 'confirmed') return { label: '已入库只读', title: '已确认入库的用例集为只读；如需修改请重新生成或导入草稿' }
+  if (viewer.enforced.value && currentSet.value.status === 'generated' && !setAccessAllowed(currentSet.value, 'can_edit')) {
+    return { label: '仅创建人可编辑', title: '仅创建人、团队负责人或管理员可修改该草稿；你仍可导出或发起评审协作' }
+  }
   return null
 })
 
@@ -1557,6 +1575,10 @@ async function persistCases(recover = false): Promise<boolean> {
 
 async function confirmCaseSet(reason = '') {
   if (!currentSet.value || !canEditCases.value) return
+  if (!setAccessAllowed(currentSet.value, 'can_confirm')) {
+    message.warning('需团队负责人或管理员确认入库，可先发起人工评审')
+    return
+  }
   const set = currentSet.value
   confirmingSet.value = true
   try {
@@ -1778,15 +1800,15 @@ const ctxMenuOptions = computed<DropdownOption[]>(() => {
   if (ctxMenu.value.type === 'file') {
     const s = caseSets.value.find((item: any) => item.id === ctxMenu.value.targetId)
     return [
-      { label: '确认入库', key: 'confirm-set', disabled: s?.status !== 'generated' || confirmationDeadlinePassed(s, nowMs.value), icon: renderIcon('M20 6L9 17l-5-5', '#15803D') },
+      { label: '确认入库', key: 'confirm-set', disabled: !setAccessAllowed(s, 'can_confirm') || s?.status !== 'generated' || confirmationDeadlinePassed(s, nowMs.value), icon: renderIcon('M20 6L9 17l-5-5', '#15803D') },
       { type: 'divider', key: 'd1' },
       { label: '导出 Excel', key: 'export-excel', icon: renderIcon(['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M7 10l5 5 5-5', 'M12 15V3']) },
       { label: '导出 XMind', key: 'export-xmind', icon: renderIcon(['M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9', 'M13.73 21a2 2 0 0 1-3.46 0']) },
-      { label: '重命名', key: 'rename', icon: renderIcon('M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z') },
+      { label: '重命名', key: 'rename', disabled: !setAccessAllowed(s, 'can_edit'), icon: renderIcon('M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z') },
       { label: '复制用例集 ID', key: 'copy-id', icon: renderIcon(['M8 4v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7.242a2 2 0 0 0-.602-1.43L16.083 2.57A2 2 0 0 0 14.685 2H10a2 2 0 0 0-2 2z', 'M16 18v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2']) },
       { type: 'divider', key: 'd2' },
-      { label: '废弃草稿用例集', key: 'delete-set', disabled: s?.status !== 'generated' || confirmationDeadlinePassed(s, nowMs.value), props: { style: 'color: #DC2626' }, icon: renderIcon(['M3 6h18', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'], '#DC2626') },
-      { label: '删除用例集', key: 'remove-set', props: { style: 'color: #DC2626' }, icon: renderIcon(['M3 6h18', 'M8 6V4h8v2', 'M6 6l1 14h10l1-14'], '#DC2626') },
+      { label: '废弃草稿用例集', key: 'delete-set', disabled: !setAccessAllowed(s, 'can_cancel') || s?.status !== 'generated' || confirmationDeadlinePassed(s, nowMs.value), props: { style: 'color: #DC2626' }, icon: renderIcon(['M3 6h18', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'], '#DC2626') },
+      { label: '删除用例集', key: 'remove-set', disabled: !setAccessAllowed(s, 'can_delete'), props: { style: 'color: #DC2626' }, icon: renderIcon(['M3 6h18', 'M8 6V4h8v2', 'M6 6l1 14h10l1-14'], '#DC2626') },
     ]
   }
   if (ctxMenu.value.type === 'folder') {
@@ -1820,6 +1842,12 @@ function handleCtxSelect(key: string | number) {
 async function handleFileCtxAction(key: string, targetId: string) {
   const s = caseSets.value.find((item: any) => item.id === targetId)
   if (!s) return
+  if (viewer.enforced.value) {
+    if (key === 'rename' && !setAccessAllowed(s, 'can_edit')) { message.warning('仅创建人、团队负责人或管理员可编辑该草稿'); return }
+    if (key === 'confirm-set' && !setAccessAllowed(s, 'can_confirm')) { message.warning('需团队负责人或管理员确认入库，可先发起人工评审'); return }
+    if (key === 'delete-set' && !setAccessAllowed(s, 'can_cancel')) { message.warning('只能废弃本人创建的未入库草稿，或由团队负责人处理'); return }
+    if (key === 'remove-set' && !setAccessAllowed(s, 'can_delete')) { message.warning('只能删除本人创建的草稿，或由团队负责人处理'); return }
+  }
   switch (key) {
     case 'confirm-set':
       // 右键菜单打开后可能跨过确认期限，点击时复验并给出明确提示。
@@ -1858,6 +1886,10 @@ async function handleFileCtxAction(key: string, targetId: string) {
 }
 
 function confirmDeleteCaseSet(s: CaseSet) {
+  if (viewer.enforced.value && !setAccessAllowed(s, 'can_cancel')) {
+    message.warning('只能废弃本人创建的未入库草稿，或由团队负责人处理')
+    return
+  }
   if (s.status !== 'generated') return
   // 右键菜单打开后可能跨过确认期限，点击时按当前时间复验，避免发出必被拒绝的废弃请求。
   if (confirmationDeadlinePassed(s)) {
@@ -1887,6 +1919,10 @@ function confirmDeleteCaseSet(s: CaseSet) {
 
 /** 删除用例集：草稿不可恢复，已入库只归档隐藏（版本与评审记录保留）。 */
 function confirmRemoveCaseSet(s: CaseSet) {
+  if (viewer.enforced.value && !setAccessAllowed(s, 'can_delete')) {
+    message.warning('只能删除本人创建的草稿，或由团队负责人处理')
+    return
+  }
   const draft = s.status === 'generated' || s.status === 'cancelled'
   dialog.warning({
     title: '删除用例集',

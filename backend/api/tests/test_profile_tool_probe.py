@@ -264,5 +264,7 @@ def test_saved_tool_status_invalidates_with_credentials_or_template(monkeypatch,
                                          SimpleNamespace(), db, SimpleNamespace(id="unit-user", role="admin"))
         assert profile.reasoning_probe is None
     else:
-        result = profiles._profile_out(profile)
+        result = profiles._profile_out(
+            profile, user=SimpleNamespace(id="unit-user", role="admin", disabled=False)
+        )
     assert result.tool_probe_status == ("passed" if change == "none" else "unverified")

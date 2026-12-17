@@ -11,6 +11,13 @@ from pydantic import Field
 from .accounts import ApiModel
 
 
+class OverviewRoleCount(ApiModel):
+    """单个角色的启用/停用账号数；启用表示未停用，不等同于近 7 天登录。"""
+
+    enabled: int = 0
+    disabled: int = 0
+
+
 class OverviewUsers(ApiModel):
     """成员口径：active_7d 以最近登录计算，disabled 单独列出。"""
 
@@ -18,6 +25,7 @@ class OverviewUsers(ApiModel):
     new_7d: int
     active_7d: int
     disabled: int
+    by_role: dict[str, OverviewRoleCount] = Field(default_factory=dict)
 
 
 class OverviewSessions(ApiModel):

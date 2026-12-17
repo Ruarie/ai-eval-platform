@@ -38,8 +38,17 @@
 
       <div class="field">
         <label class="field-label">角色权限</label>
-        <n-input value="平台成员 (全员同权)" readonly disabled />
+        <n-select
+          v-if="allowRole"
+          v-model:value="form.role"
+          :options="roleOptions"
+          aria-label="选择新账号角色"
+        />
+        <n-input v-else value="成员（默认；角色任命由管理员在账号管理中操作）" readonly disabled />
       </div>
+      <p v-if="allowRole && form.role !== 'member'" class="small tertiary">
+        高权限角色仅管理员可开户；请确认任职范围后再提交。
+      </p>
     </div>
 
     <template #footer>
@@ -59,6 +68,8 @@ import { getErrorFields, getErrorMessage } from '../../utils/error'
 
 const props = defineProps<{
   show: boolean
+  /** 管理端账号页允许直接选择创建角色；默认仅创建成员。 */
+  allowRole?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -68,14 +79,19 @@ const emit = defineEmits<{
 
 const message = useMessage()
 const saving = ref(false)
-const form = ref({ username: '', password: '', displayName: '' })
+const form = ref({ username: '', password: '', displayName: '', role: 'member' as 'member' | 'owner' | 'admin' })
+const roleOptions = [
+  { label: '成员（User）', value: 'member' },
+  { label: '团队负责人（Owner）', value: 'owner' },
+  { label: '管理员（Admin）', value: 'admin' },
+]
 const fieldErrors = ref<Record<string, string>>({})
 
 watch(
   () => props.show,
   (val) => {
     if (val) {
-      form.value = { username: '', password: '', displayName: '' }
+      form.value = { username: '', password: '', displayName: '', role: 'member' }
       fieldErrors.value = {}
     }
   },
@@ -94,11 +110,12 @@ async function handleSave() {
   saving.value = true
   fieldErrors.value = {}
   try {
-    // 全员同权：服务端恒写 member，契约外字段会被 extra=forbid 拒绝，不能带 role。
+    // 默认创建 member；仅管理端显式选择高权限角色时才提交 role。
     await api.users.create({
       username: form.value.username.trim(),
       password: form.value.password,
       display_name: form.value.displayName.trim() || undefined,
+      ...(props.allowRole && form.value.role !== 'member' ? { role: form.value.role } : {}),
     })
     message.success('成员账号已开通')
     emit('update:show', false)

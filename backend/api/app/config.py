@@ -126,6 +126,10 @@ class Settings(BaseSettings):
     model_block_private_endpoints: bool = False
     # 严格模式下的内网端点白名单：逗号分隔的精确主机名/IP（不做 CIDR 展开）。
     model_allowed_private_hosts: str = ""
+    # 三端角色收紧规则的灰度开关（三端角色需求文档 §8.2）：
+    # off=不拦截不记录；audit=记录 would-deny 后放行；enforce=403 拒绝；
+    # 未知取值按 enforce fail-closed 处理。始终强制的新能力不走该开关。
+    role_enforcement_mode: str = "audit"
     # P3：检查点引擎。默认 memory（每回合独立 thread_id）；postgres 需单独评审
     # 多副本粘性路由后再开，禁止把 Observation 全文写入检查点。
     agent_checkpointer: str = "memory"

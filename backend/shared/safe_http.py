@@ -21,25 +21,60 @@ class NoRedirectHandler(HTTPRedirectHandler):
         return None
 
 
-def assert_not_link_local(host: str) -> None:
-    """拒绝链路本地、未指定与多播地址；域名解析失败保持交由连接阶段处理。"""
+def _resolved_addresses(host: str) -> set[str] | None:
+    """把主机名解析为地址集合；IP 字面量直接返回，解析失败返回 None。"""
     try:
-        addresses = {host}
         ipaddress.ip_address(host)
+        return {host}
     except ValueError:
         try:
-            addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
+            return {info[4][0] for info in socket.getaddrinfo(host, None)}
         except OSError:
-            return
+            return None
+
+
+def _normalized_ip(raw: str):
+    """解析并规范化地址（IPv4 映射 IPv6 还原为 IPv4）；非法值返回 None。"""
+    try:
+        addr = ipaddress.ip_address(raw)
+    except ValueError:
+        return None
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return addr.ipv4_mapped
+    return addr
+
+
+def assert_not_link_local(host: str) -> None:
+    """拒绝链路本地、未指定与多播地址；域名解析失败保持交由连接阶段处理。"""
+    addresses = _resolved_addresses(host)
+    if addresses is None:
+        return
     for raw in addresses:
-        try:
-            addr = ipaddress.ip_address(raw)
-        except ValueError:
+        addr = _normalized_ip(raw)
+        if addr is None:
             continue
-        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-            addr = addr.ipv4_mapped
         if addr.is_link_local or addr.is_unspecified or addr.is_multicast:
             raise ValueError("禁止访问链路本地/元数据地址")
+
+
+def assert_not_private_or_link_local(host: str, *, allow_hosts: set[str] | None = None) -> None:
+    """严格模式：拒绝链路本地/元数据与回环/内网/保留地址。
+
+    ``allow_hosts`` 为精确主机名/IP 白名单（大小写不敏感）：命中时允许内网与回环，
+    但链路本地/元数据、未指定与多播地址仍无条件拒绝。解析失败交由连接阶段报错。
+    """
+    addresses = _resolved_addresses(host)
+    if addresses is None:
+        return
+    allowed = bool(allow_hosts) and host.strip().lower() in allow_hosts
+    for raw in addresses:
+        addr = _normalized_ip(raw)
+        if addr is None:
+            continue
+        if addr.is_link_local or addr.is_unspecified or addr.is_multicast:
+            raise ValueError("禁止访问链路本地/元数据地址")
+        if not allowed and not addr.is_global:
+            raise ValueError("禁止访问内网/回环地址")
 
 
 def open_no_redirect(request: Request, *, timeout: float):

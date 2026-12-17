@@ -288,6 +288,7 @@ import DispatchAuditDock from '../components/dispatch/DispatchAuditDock.vue'
 import DispatchStarMap from '../components/dispatch/DispatchStarMap.vue'
 import type { DispatchConfig, DispatchOverview, DispatchWorker, Task, TaskKind, TaskStatus } from '../api/types'
 import { getErrorMessage } from '../utils/error'
+import { roleHasAccess } from '../utils/roleAccess'
 import { taskRecordLocation } from '../utils/generationRecords'
 
 const message = useMessage()
@@ -1147,9 +1148,11 @@ const reads = [overviewRead, workersRead, tasksRead, recentRead, eventsRead]
 const refreshing = computed(() => reads.some(read => read.pending))
 const accessBlocked = ref(false)
 const validIdentity = computed(() => !liveMode || !!auth.user && !auth.user.disabled)
-const canConfigure = computed(() => validIdentity.value && overviewReady.value && !accessBlocked.value
+// 调度写接口在三端目标中仅 Admin 可用；Owner 只读、User 不可见（后端由 ROLE_ENFORCEMENT_MODE 灰度执行）。
+const isAdmin = computed(() => roleHasAccess(auth.user?.role, ['admin']))
+const canConfigure = computed(() => isAdmin.value && validIdentity.value && overviewReady.value && !accessBlocked.value
   && !schedulerBusy.value && !overviewRead.error && !writeUncertain.value)
-const canManageWorkers = computed(() => validIdentity.value && (!liveMode || !!workersRead.at)
+const canManageWorkers = computed(() => isAdmin.value && validIdentity.value && (!liveMode || !!workersRead.at)
   && !accessBlocked.value && !workersRead.error && !schedulerBusy.value && !writeUncertain.value)
 const canRestartWorker = computed(() => {
   const current = workerPool.value.find(w => w.id === selectedWorker.value?.id)

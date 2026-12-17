@@ -126,7 +126,7 @@
               <span class="vendor-name">{{ group.name }}</span>
               <span class="vendor-count-badge">{{ group.profiles.length }}</span>
             </div>
-            <div class="vendor-url mono" :title="group.base_url">{{ group.base_url }}</div>
+            <div class="vendor-url mono" :title="group.base_url">{{ group.base_url || '仅元数据（不显示连接地址）' }}</div>
           </div>
           <button
             class="btn btn-secondary btn-xs"
@@ -156,24 +156,26 @@
               </div>
 
               <!-- 探活按钮 -->
-              <button
-                v-if="pingStates[p.id]"
-                class="ping-badge"
-                :class="pingStates[p.id].ok ? 'ok' : 'err'"
-                :disabled="pinging[p.id]"
-                title="点击重新测试连通性"
-                @click="handlePing(p)"
-              >
-                {{ pingStates[p.id].ok ? `${pingStates[p.id].latencyMs ?? '—'}ms` : '测试未通过' }}
-              </button>
-              <button
-                v-else
-                class="link-btn small"
-                :disabled="pinging[p.id]"
-                @click="handlePing(p)"
-              >
-                {{ pinging[p.id] ? '探活中…' : '探活' }}
-              </button>
+              <template v-if="p.can_check !== false">
+                <button
+                  v-if="pingStates[p.id]"
+                  class="ping-badge"
+                  :class="pingStates[p.id].ok ? 'ok' : 'err'"
+                  :disabled="pinging[p.id]"
+                  title="点击重新测试连通性"
+                  @click="handlePing(p)"
+                >
+                  {{ pingStates[p.id].ok ? `${pingStates[p.id].latencyMs ?? '—'}ms` : '测试未通过' }}
+                </button>
+                <button
+                  v-else
+                  class="link-btn small"
+                  :disabled="pinging[p.id]"
+                  @click="handlePing(p)"
+                >
+                  {{ pinging[p.id] ? '探活中…' : '探活' }}
+                </button>
+              </template>
             </div>
 
             <div class="model-chip-meta">
@@ -264,7 +266,7 @@
               <span class="mono window-tag">{{ formatContextWindow(p.context_window) }}</span>
             </td>
             <td>
-              <span class="mono" style="font-size: var(--font-size-xs); color: var(--text-secondary)">{{ p.base_url }}</span>
+              <span class="mono" style="font-size: var(--font-size-xs); color: var(--text-secondary)">{{ p.can_use === false ? '仅元数据' : p.base_url }}</span>
               <span v-if="p.full_url" class="url-mode-tag">完整 URL</span>
             </td>
             <td>
@@ -275,23 +277,26 @@
               </div>
             </td>
             <td>
-              <button
-                v-if="pingStates[p.id]"
-                class="ping-badge"
-                :class="pingStates[p.id].ok ? 'ok' : 'err'"
-                :disabled="pinging[p.id]"
-                title="点击重新探活"
-                @click="handlePing(p)"
-              >
-                {{ pingStates[p.id].ok ? `${pingStates[p.id].latencyMs ?? '—'}ms` : '失败' }}
-              </button>
-              <button v-else class="link-btn small" :disabled="pinging[p.id]" @click="handlePing(p)">
-                {{ pinging[p.id] ? '探活中…' : '探活' }}
-              </button>
+              <template v-if="p.can_check !== false">
+                <button
+                  v-if="pingStates[p.id]"
+                  class="ping-badge"
+                  :class="pingStates[p.id].ok ? 'ok' : 'err'"
+                  :disabled="pinging[p.id]"
+                  title="点击重新探活"
+                  @click="handlePing(p)"
+                >
+                  {{ pingStates[p.id].ok ? `${pingStates[p.id].latencyMs ?? '—'}ms` : '失败' }}
+                </button>
+                <button v-else class="link-btn small" :disabled="pinging[p.id]" @click="handlePing(p)">
+                  {{ pinging[p.id] ? '探活中…' : '探活' }}
+                </button>
+              </template>
+              <span v-else class="small tertiary">仅元数据</span>
             </td>
             <td style="text-align: right">
               <div class="row" style="justify-content: flex-end; gap: 4px">
-                <button class="link-btn small" :disabled="checkingId === p.id" @click="handleCheck(p)">
+                <button v-if="p.can_check !== false" class="link-btn small" :disabled="checkingId === p.id" @click="handleCheck(p)">
                   {{ checkingId === p.id ? '检测中…' : '详情' }}
                 </button>
                 <button v-if="p.usages?.includes('agent') && p.visibility !== 'personal'" class="link-btn small" @click="emit('open-agent-prompt', p)">提示词</button>
@@ -536,7 +541,7 @@ async function handleUpdateAgentProfile(profileId: string) {
 }
 
 async function handlePing(p: Profile) {
-  if (pinging.value[p.id]) return
+  if (pinging.value[p.id] || p.can_check === false) return
   pinging.value[p.id] = true
   try {
     const res = await api.profiles.check(p.id)
@@ -557,6 +562,7 @@ async function handlePing(p: Profile) {
 let checkRequestId = 0
 
 async function handleCheck(p: Profile) {
+  if (p.can_check === false) return
   safeBlur()
   const requestId = ++checkRequestId
   checkingId.value = p.id

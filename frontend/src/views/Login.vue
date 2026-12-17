@@ -311,6 +311,7 @@ import { ref, reactive, onMounted, nextTick } from 'vue'
 import BrandMark from '../components/common/BrandMark.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { safeLoginReturn } from '../utils/loginReturn'
+import { pathAllowedForRole, roleHome } from '../utils/roleAccess'
 import { useMessage, NModal, NButton } from 'naive-ui'
 import { useAuthStore } from '../stores/auth'
 import { ApiError } from '../api/http'
@@ -489,7 +490,11 @@ async function submitLogin() {
     await wait(160)
     isSuccessExit.value = true
     await wait(300)
-    void router.push(safeLoginReturn(route.query.returnTo) || '/agent')
+    const requested = safeLoginReturn(route.query.returnTo)
+    const destination = requested && pathAllowedForRole(requested, user.role)
+      ? requested
+      : roleHome(user.role)
+    void router.push(destination)
   } catch (error) {
     loading.value = false
     isLoginSuccess.value = false
