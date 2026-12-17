@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
+> 版本：V2.95 ｜ 审查日期：2026-12-17（三端角色底座与上线前加固：共享权限模块、`owner` 角色与角色变更端点、Owner 管 member 与成员目录分级、`ROLE_ENFORCEMENT_MODE` 灰度下的调度/人工评审/用例集终态授权、评审到期门禁与通知收敛、Worker 账号复查补全、KB 并发锁与孤儿索引补偿、模型端点 SSRF 严格开关透传到 Worker。新增 1 个 REST 路径 `PUT /api/users/{user_id}/role`，无 WS 事件或数据库迁移。）
+
 > 版本：V2.94 ｜ 审查日期：2026-12-16（创始人审计修复：沙箱子 userns、WS 会话失效与旧 WS 即时关闭、模型探活权限/并发闸门、上传闸门与严格 CSV、SQL 日志脱敏、生产不播种演示、Worker 停用账号复查、评审通知关闭、用例生成批次不超 max_count、grep/外部响应时限、容器日志轮转与 CI 契约。无新 REST/WS 路径、字段或数据库迁移；仅本地 Windows 验证，Linux 沙箱真测待 CI。）
 
 > 版本：V2.93 ｜ 审查日期：2026-12-16（确认入库或废弃后，智能体任务卡仍打开对应用例集；确认期限已过的草稿与接口一致，不再允许编辑、确认或废弃；已废弃集合的只读说明不再写成已入库。质量 warning 仍不阻断入库；AI 评审是否过期按当前修订、显式整数 `case_count` 与在途评审门禁判定。契约见 API V2.102、PRD V1.100、设计 V1.37、Agent 文档 V1.7.25。无新 REST/WS 路径、数据库迁移或运行时 Skill/MCP 改动。）
@@ -1016,3 +1018,14 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 - **部署/CI**：Compose 日志轮转 10m×3、lightrag 停机宽限 45s；工作流增加 `timeout-minutes`、CI 库 `test_agentloop_ci` 与 6 个 PG 测试变量、runner/worker 锁定 pytest/ruff、agent-eval 锁定 `requests==2.34.2`；`classify_changes.py` 补触发路径。
 
 隔离验证：API 3400 passed/17 既有 Windows 失败/131 skipped；Worker 147/8 skipped；Runner 48/4 skipped；LightRAG 47；media 12；部署单测 118 项通过；迁移唯一 head `e596cd73d8ce`；前端 typecheck/build、437 单测通过、lint 0 error/59 warning；全站 E2E 542/542 通过（12.1 分钟）。未在本机验证：Linux userns 真测、Docker、PostgreSQL 并发用例、真实模型与生产。残留：`worker-jobs-budget-4`、`perf-cost-4` 未完成；userns 降权对非 root 属主挂载/低端口/raw socket 的影响、单进程上传闸门多副本计数待 CI 确认。
+
+## V2.95 三端角色底座与上线前加固（2026-12-17）
+
+- **角色与权限唯一事实源**：新增 `backend/api/app/permissions.py`（角色层级 `member` < `owner` < `admin`、能力码表、资源判定，未知角色 fail-closed）与 `backend/api/app/role_guard.py`（`ROLE_ENFORCEMENT_MODE=off/audit/enforce`，默认 `audit`，非法值按 `enforce`；`audit` 写 `role_guard_would_deny` 审计，只含动作/所需与实际角色/方法/路径）。`deps.py` 的 `require_admin` 接入统一判定并新增 `require_owner`。
+- **角色契约与账号管理**：`schemas/accounts.py` 角色枚举改为 `member/owner/admin`，`POST /api/users` 支持可选 `role`（Admin 任意、Owner 仅 `member`）；新增 `PUT /api/users/{user_id}/role`（仅 Admin、不可改自己、活跃账号行锁保护最后一名 Admin、递增 `auth_version` 并断开旧连接、审计 `role_change`）。Owner 可管理 `member` 账号与查看 `member` 范围的活动统计/审计轨迹；成员目录按查看者分级（Owner 见邮箱与最近登录时间、不含 IP；User 看他人三字段 null）；账号写审计补 `actor_role`。
+- **灰度收紧入口**：`routers/dispatch.py` 读写（读 Owner/Admin、写 Admin）；`routers/case_reviews.py` 发起/决策/撤回（本人草稿或 Owner/Admin、被指派人或 Owner/Admin、禁止自审、原评审人/Owner 撤回修改意见；`enforce` 下未指派为 null 且禁止自指派；结束关闭原待评审通知为 `review_decided`）；`routers/cases.py` 的确认/废弃/删除（确认仅 Owner/Admin；User 仅本人未入库草稿）。人工评审写接口补到期门禁（`expires_at` 已过返回 400）。
+- **Worker 与并发/SSRF**：`worker/app/{testcase,case_ai,dataset_import}.py` 在消费前、模型调用后最终写入前复查发起账号（`dataset_import` 补停用/缺失复查）；`routers/kb.py` 上传/删除共用知识库/文档行锁，索引完成回写 rowcount=0 时补偿删除引擎索引与文件；`shared/safe_http.py` 新增严格地址校验，`worker/app/protocol.py` 读取与 API 相同的 `MODEL_BLOCK_PRIVATE_ENDPOINTS`/`MODEL_ALLOWED_PRIVATE_HOSTS`；`docker-compose.yml` 与 `.env.example` 透传/记录 `ROLE_ENFORCEMENT_MODE` 与 SSRF 开关。
+- **前端**：`api/types.ts` 角色类型改为 `member/owner/admin`；`MainLayout.vue` 角色文案、`AdminUsers.vue` 角色列、`UserModal.vue` 文案与 `Dispatch.vue` 写控件仅 Admin 可用；`dispatch-integration-fixture.html` 改用 Admin 身份。
+- **文档**：`docs/AI测试与评估平台-三端角色需求文档.md` V0.2（附录 A/B/C、工期估算、Q-N～Q-T）；`API.md` V2.104；`PRD.md` V1.102；数据库设计加历史横幅；设计规范加视觉基线提示；`README.md` 角色入口说明。
+- **测试（新增/修改，待在 Python/Linux CI 实跑）**：API `test_role_permissions.py`、`test_case_review_authorization.py`、`test_case_set_permissions.py`、`test_users_validation.py`、`test_dispatch.py`；Worker `test_dataset_import.py`、`test_disabled_account_jobs.py`。本机无 Python/Docker：前端 `npm run typecheck`、单测 437/437 通过；后端通过 pyright 1.1.390 静态检查（无新增未定义/语法错误），未运行 pytest、PostgreSQL 并发与 E2E。
+- **未完成/残留**：知识库、数据集与目录导入发布、需求基线、用例资产标签/回填、他人任务取消/重跑、非终态用例编辑尚未接入三端授权（M2）；`/owner*` 页面、按角色落地页/导航/按钮门控与 `returnTo` 角色校验未实现（M3）；远程 SSH 命令审批、MCP 只读 API 收口、Admin 个人模型口径、用量/轨迹范围、SOAR 严格默认与性能/CI 项见 PRD V1.102 与需求文档。

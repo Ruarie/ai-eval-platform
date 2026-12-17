@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — 设计规范
 
+> ⚠️ **视觉基线提示（2026-12-17）**：V1.37 的配色、字阶与布局章节已被根目录 `DESIGN.md`（Taste-Design / Linen Liquid Glass，e8671b6e 重构）取代；当前视觉令牌以 `DESIGN.md` 与 `frontend/src/styles/tokens.css` 为准。三端角色相关的导航分区、Owner 工作台与按钮门控设计尚未落地，待后续设计修订。
+
 | 项目 | 内容 |
 | --- | --- |
 | 文档版本 | V1.37 |

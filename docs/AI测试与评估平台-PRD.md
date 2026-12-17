@@ -6,11 +6,11 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V1.101 |
-| 本轮审查日期 | 2026-12-16（创始人审计修复批次：预览种子仅开发/测试、成员目录脱敏、确认期限响应式到期与登出放行、Worker 停用账号复查；治理待决策项如实标注为未解决） |
+| 文档版本 | V1.102 |
+| 本轮审查日期 | 2026-12-17（三端角色底座：admin/owner/member 角色与集中权限判定、角色变更端点、Owner 管 member 与目录分级、调度/人工评审/用例集终态灰度授权、Worker 账号复查补全、KB 上传删除并发与模型端点 SSRF 透传；无数据库迁移） |
 | 文档状态 | V1.31 已实现三类准备专家与受控草稿；V1.30 的完整计划/报告连接仍待实现，后台恢复与专家通讯仍待 P2/P3 |
 | 撰写日期 | 2026-08-17 |
-| 本轮修订 | 2026-12-16（V1.101）：创始人审计修复批次——预览种子仅开发/测试环境播种；成员目录非管理员脱敏；确认期限页面响应式到期与登出放行离开守卫；Worker 停用账号不消费排队作业；拒绝自审等治理事项未解决并如实列入「已知风险与待决策」。2026-12-16（V1.100）：用例任务确认入库或废弃后仍打开对应用例集；确认期限已过与已废弃只读文案对齐，AI 评审过期按当前修订、显式整数用例条数与在途评审门禁判定。2026-12-15：全面审查修复安全、数据一致性、Worker 租约与前端可靠性缺陷；不改变测试用例生成产品边界、人工确认入库与质量门禁。 |
+| 本轮修订 | 2026-12-17（V1.102）：三端角色底座——新增 `owner`（团队负责人）与共享权限模块（Admin ⊇ Owner ⊇ User，未知角色 fail-closed）；`POST /api/users` 支持可选 role、新增 `PUT /api/users/{id}/role`（仅 Admin、不可改自己、末位 Admin 保护、变更使旧会话失效）；Owner 仅能管理 `member` 账号与查看 member 范围活动/审计；成员目录按角色分级（Owner 见邮箱与最近登录时间、不见 IP）；`ROLE_ENFORCEMENT_MODE=off/audit/enforce`（默认 audit）控制调度读写、人工评审、用例集确认/废弃/删除的收紧；Worker 对 `dataset_import` 补账号复查并在模型调用后最终写入前再次复查；KB 上传/删除共用行锁并补偿孤儿索引；API 与 Worker 透传模型端点 SSRF 严格开关。知识库/数据集/需求基线/用例资产写权限与远程 SSH 命令审批仍待后续批次，见文末 V1.102 残留。 |
 | 最近修订 | 2026-12-07：用例生成在原结构自检上增加质量提示。同一分支仅措辞不同的条目会整理掉；标题与预期矛盾、原文没有的节点、必填缺项和「只约束某一类」的例外缺口以警告显示，不单独阻断入库。 |
 | 最近修订 | 2026-08-31：V1.17 增加危险 bash 的 LangGraph 人在回路：风险命令必须弹出确认卡，原发起成员确认后才进入 bwrap 沙箱；拒绝不执行。思考卡只呈现过程摘要，禁止显示会与工具真实结果冲突的原始推理。2026-08-30：V1.16 增加受控 Agent 技能文件与协议档专属补充提示词管理；技能正文遵循渐进式披露，核心安全提示词不可覆盖。2026-08-28：V1.15 统一基准目录治理、独立导入队列、staging 并发发布、成员同权双人复核与 M3 里程碑；冻结任务必须锁定数据集/黄金集版本。2026-08-28：V1.14 新增基准数据集目录、异步导入、staging 表格和发布门禁；下载/解析仅由 Worker 执行，未审核行不得评测。2026-08-24：补充 Agent 多附件交互：支持图片（PNG/JPG/JPEG/WEBP/GIF）、Markdown/TXT/HTML/JSON/YAML、PDF、Word（DOC/DOCX）、Excel（XLS/XLSX）、CSV/JSONL 与音频；输入区支持文件选择和拖拽上传，图片显示缩略图，PDF/文本支持预览，Office 文件显示类型卡片并可打开/下载。2026-08-23：补齐 Gemini OpenAI 兼容端点的思考摘要请求与增量归一化；增加 Agent 思考摘要开关与思考强度设置；将用户回显固定为 `user_message`，将完成信号固定为 `response.completed`，明确 `thought` 不承载助手正文；协议档增加可选 Embedding / Reranker 独立端点配置，三类 Key 均按 profile 写入受控环境文件 |
 | 适用版本 | 平台 V1.0 |
@@ -20,6 +20,7 @@
 
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
+| V1.102 | 2026-12-17 | 三端角色底座与首批收紧：角色 `admin`/`owner`/`member`（Admin ⊇ Owner ⊇ User，未知角色 fail-closed）；角色变更仅 Admin 且使旧会话失效；Owner 管理 member 账号与 member 范围活动/审计；成员目录分级（Owner 见邮箱与最近登录时间、不含 IP）；`ROLE_ENFORCEMENT_MODE` 灰度（默认 audit）控制调度、人工评审与用例集终态授权；Worker 对 `dataset_import` 补账号复查并在最终写入前再次复查；KB 并发安全与 SSRF 严格开关透传。知识库/数据集/需求/资产写权限与远程 SSH 命令审批仍在后续批次。无数据库迁移 |
 | V1.101 | 2026-12-16 | 创始人审计修复批次：预览种子仅开发/测试环境播种；成员目录非管理员查看他人记录时隐藏邮箱、最近登录时间与登录 IP（键保留）；确认期限到点即只读并关闭未完成编辑，过期未保存离开可明确放弃，退出登录放行未保存守卫；Worker 消费前复查发起账号，停用或删除后排队中的用例任务与页面生成/评审不调用模型并以 NOT_FOUND 结束（已开始的调用不中断）。拒绝自审、调度写权限与全员同权边界等治理问题未解决，见文末「已知风险与待决策」 |
 | V1.100 | 2026-12-16 | 用例任务确认入库或废弃后，智能体任务卡仍打开对应用例集；失败仍去生成记录，取代 V1.88 中 succeeded/cancelled 用例任务进入生成记录的旧口径。确认期限已过、扫描尚未改状态时，用例页不再允许编辑、确认或废弃，并标明确认已超时。已废弃集合的只读说明写「已废弃」，不写成已入库。质量警告仍不单独阻断入库；AI 评审是否过期按当前修订、显式整数 case_count 与在途评审门禁判定 |
 | V1.99 | 2026-12-15 | 全项目深度审查修复：模型端点与外部请求重定向/SSRF 防护、登录限流与权限边界、评审意见不可通过重排绕过、目录与 QA 并发一致性、Worker 租约/心跳与 SQLite 兼容；前端未保存离开保护、跨目标迟到响应隔离、上传重试复用与生产产物去演示数据。不改产品范围、人工确认入库和质量门禁 |
@@ -175,27 +176,31 @@ WebSocket 短票
 
 ## 2. 用户、权限与账号
 
-### 2.1 角色架构（管理端 `admin` + 成员 `member`）
+### 2.1 角色架构（管理员 `admin` + 团队负责人 `owner` + 成员 `member`）
 
-平台保留两个角色：**管理端（admin）**与**成员（member）**。成员可正常使用 Agent、用例、资产与个人模型；管理端额外维护账号与平台配置。平台内置模型由服务器环境变量配置，页面只读；旧平台模型保留兼容治理。业务资产仍按属主隔离，不引入更细的 RBAC。
+平台角色为三档：**管理员（admin）**、**团队负责人（owner）**、**成员（member，界面称 User）**，能力包含关系 Admin ⊇ Owner ⊇ User；未知或缺失角色按无权限处理（fail-closed）。服务端以 `app/permissions.py` 为唯一判定，禁止在路由散落角色字面量。平台内置模型由服务器环境变量配置，页面只读；旧平台模型保留兼容治理。
+
+V1.102 已落地的收紧范围（受 `ROLE_ENFORCEMENT_MODE` 控制，默认 `audit`：记录 `role_guard_would_deny` 后放行；`enforce` 拒绝；`off` 放行不记录）：
 
 | 权限范围 | 权限能力说明 | 审计与约束 |
 | --- | --- | --- |
-| **Agent 与任务** | 成员与管理员均可交互、创建或重跑用例生成任务、取消任务；历史评测任务只读查询 | 任务创建与取消均记录审计日志 |
-| **资产与工作台** | 用例草稿保存、审核确认与导出；历史数据集及知识库资产按现有权限维护 | 旧用例到评测数据集的映射入口停用 |
-| **模型配置** | 内置平台模型由服务器配置，所有账号只读；成员及管理员均可添加自己的私有模型，管理端保留 RAG 全局模型与旧协议档治理 | 新增只填 URL、Key、Model ID，默认 OpenAI 兼容协议；个人模型仅属主可用；API Key 只写不回显 |
-| **配置与治理** | 管理端维护协议档与连通性检查、账号、审计与调度配置；历史压测配置仅供查看 | 新发压及压测会签停用 |
-| **账号与成员** | 管理端开户、停用账号、重置密码；成员修改个人凭据 | 强制保护：不可停用系统中最后一名正常账号 |
+| **Agent 与任务** | 成员、Owner 与管理员均可交互、创建或重跑本人用例生成任务、取消本人任务；历史评测任务只读查询；Owner/Admin 取消/重跑他人任务仍待 Q-D | 任务创建与取消记录审计 |
+| **资产与工作台** | 草稿创建/编辑仍归属本人；**确认入库**与**任意草稿废弃/删除、已入库集合软删除**仅 Owner/Admin（灰度）；知识库、数据集、需求基线、用例资产维护与远程 SSH 仍按 V1.101 现状开放，后续按三端需求 M2 收口 | 仅用例集确认/废弃/删除审计带 `actor_role`；其余业务域写入待后续批次 |
+| **模型配置** | 内置平台模型由服务器配置，所有账号只读；成员、Owner、管理员均可添加自己的私有模型，管理端保留 RAG 全局模型与旧协议档治理 | 个人模型仅属主可用；API Key 只写不回显；Admin 使用/改删他人个人模型口径待 Q-T |
+| **配置与治理** | 调度读 Owner/Admin、写 Admin（灰度）；管理端维护协议档与连通性检查、账号与角色、审计；历史压测配置仅供查看 | 新发压及压测会签停用；调度写 `audit` 模式写 would-deny |
+| **账号与成员** | Admin 可创建任意角色、任命/撤销角色（不可改自己、不可降级/停用最后一名 Admin）；Owner 可开户、改资料、启停、重置仅限 `member` 账号；成员修改个人凭据 | 角色变更递增目标 `auth_version` 并断开旧连接；写 `role_change`；重置他人密码须请求者本人密码确认 |
 
-成员目录 `GET /api/users` 仍对登录成员开放；非管理员查看他人记录时 `email`、`last_login_at`、`last_login_ip` 返回 null（键保留），管理员与本人返回实际值。
+成员目录 `GET /api/users` 仍对登录成员开放；Admin 与本人见实际 `email`/`last_login_at`/`last_login_ip`，Owner 查看他人见实际 `email` 与 `last_login_at`（`last_login_ip` 为 null），User 与未知角色查看他人三字段均为 null（键保留）。
 
-管理员停用或删除账号后，尚未开始执行的排队用例生成任务与本人页面生成/评审作业不再调用模型，以 `NOT_FOUND` 结束（用例任务「任务发起账号不可用，任务未执行」；页面生成/评审「发起账号不可用，作业未执行」，缺失用户行时不写失败通知）；已进入模型调用的作业不中断，对比作业沿用既有账号校验与文案。
+管理员停用或删除账号后，尚未开始执行的排队用例生成任务、页面生成/评审作业与**数据集导入作业**不再调用模型/下载制品，以 `NOT_FOUND` 结束（用例任务「任务发起账号不可用，任务未执行」；页面生成/评审「发起账号不可用，作业未执行」；导入「导入发起账号不可用，作业未执行」，缺失用户行时不写失败通知）；模型调用期间被停用的作业在最终写入共享结果前再次复查，不落草稿/评分/导入 staging。
 
 首次部署：环境变量创建初始成员账号。密码 ≥8 位，含字母和数字。浏览器会话使用 HttpOnly Cookie（12h 可续）。WebSocket 连接使用 5 分钟短票（ticket），见 F-AGT-01。（V1.19 修订：不再强制首次改密——账号可自主在右上角「修改密码」更新凭据。）
 
 #### 2.1.1 数据资产治理（不新增 RBAC）
 
 目录、release、导入和发布仍由同一个 `member` 角色执行；“提报人”“审核人”是某一次操作的审计身份，不是永久角色或权限等级。这样既保持全员同权，也避免同一人对自己的来源、许可证和数据行作无复核发布。
+
+> V1.102 说明：三端角色草案提出「数据集维护发布归 Owner/Admin、目录提报按 Q-A 决策」。该域尚未在本次代码收口，仍按本节现行规则执行；待 Q-A 与契约确认后按 M2 单独修订本节与接口权限。已发布的既有「提报人 ≠ 审核人」隔离保持不变。
 
 | 治理动作 | 执行规则 | 必须记录的审计信息 |
 | --- | --- | --- |
@@ -208,9 +213,7 @@ WebSocket 短票
 
 ### 2.2 团队协同原则
 
-团队全员同权，通过全局顶栏「大模型 / RAG」双模式与统一任务工作台实现高效无阻碍协同。
-
-Agent 会话采用以下更细的资产边界，不把「全员同权」误解为默认公开历史：
+团队协作基线仍以共享为主；关键治理动作自 V1.102 起按三端角色与 `ROLE_ENFORCEMENT_MODE` 灰度收口（见 §2.1），不再表述为「任意成员对任意资产可写」。Agent 会话采用以下更细的资产边界，不把团队协作误解为默认公开历史：
 
 - 新会话默认 `private`，仅会话创建者可浏览、发送消息、连接 WS、压缩上下文、设置共享或软删除；
 - 创建者可切为 `team`，表示当前单一内部团队的正常成员均可浏览历史、发送消息并看到在线协作者产生的 AI **正文**流式增量；本期不是邀请制成员表；
@@ -2100,3 +2103,25 @@ AI 评审仍由成员选择发起，只对可编辑草稿有效。相同修订�
 - 后端：`backend/api/app/{upload_guard,errors,main,seed,workspace_service,case_review_service,profile_access}.py`、`routers/{cases,datasets,kb,user_workspaces,case_reviews,profiles,users,auth,ws,ws_v2}.py`、`agent/{ws_connection,events,loop_service,ws_event_poller}.py`、`harness/execution/{dispatch,dispatch_web,grep_worker}.py`、`backend/shared/{casegen,case_review_terminal,safe_http,sandbox_kernel}.py`、`backend/worker/app/{testcase,case_ai,dataset_import}.py`。
 - 前端：`frontend/src/views/{Cases,Datasets,UserWorkspaces,AdminProfiles}.vue`、`layouts/MainLayout.vue`、`stores/auth.ts`、`utils/{logoutState,error,loginReturn}.ts`、`agent/loop/attachmentHydration.ts`、`components/agent/loop/{AgentWorkspace,InteractionDrawer}.vue`、`components/compare/ModelCaseCompareWorkbench.vue`、`components/modals/UploadDatasetModal.vue`、`components/admin/RuntimeGovernancePanel.vue`、`api/{http,types}.ts`；删除 `components/drawers/{BenchmarkLaunchDrawer,RagLaunchDrawer}.vue`、`schemas/confirmCard.ts`、`stores/mode.ts`。
 - 部署与测试：`docker-compose.yml`、`.github/workflows/{ci,deploy,agent-eval}.yml`、`deploy/{classify_changes.py,server-setup.sh,check-runner-isolation.sh}`、`deploy/tests/` 与 API/Worker/Runner/前端回归测试；接口细节见 API.md 本批修订，本批未改数据库迁移。
+
+## V1.102 三端角色底座与首批授权收紧（2026-12-17）
+
+本次在不引入数据库迁移的前提下落地三端角色底座与第一批收紧：
+
+- **角色与集中判定**：`member` / `owner` / `admin` 三档，能力 Admin ⊇ Owner ⊇ User；`backend/api/app/permissions.py` 为唯一纯函数策略，未知/缺失角色 fail-closed；`UserOut.role` 与前端 `Role` 同步移除历史 `engineer`/`readonly`。上线前须确认存量 `users.role` 仅含 `member`/`admin`。
+- **账号与角色管理**：`POST /api/users` 支持可选 `role`（Admin 任意，Owner 仅 `member`）；新增 `PUT /api/users/{id}/role`（仅 Admin、不可改自己、不可降级最后一名正常 Admin、递增 `auth_version` 并断开旧连接、审计 `role_change`）；Owner 仅能管理 `member` 账号与查看 `member` 范围的活动/审计；成员目录按角色分级（Admin/本人全部、Owner 见邮箱与最近登录时间、User 见 null；键保留）。
+- **灰度开关**：`ROLE_ENFORCEMENT_MODE`（`off` / `audit` / `enforce`，默认 `audit`；非法值按 `enforce`）。`enforce` 下以下收紧生效，`audit` 放行并写 `role_guard_would_deny` 审计：
+  - 调度中心：读 Owner/Admin、写 Admin；
+  - 人工评审：仅本人未入库草稿或 Owner/Admin 可发起；仅被指派人或 Owner/Admin 可决策，任何人不得决策自己发起的请求；`changes_requested` 意见仅原评审人或 Owner/Admin 可撤回；未指派请求进入待负责人处理（`enforce` 下缺省 `assignee_id` 为 null，且不允许把自己设为评审人）；评审结束关闭原待评审通知为 `review_decided`；
+  - 用例集终态：确认入库仅 Owner/Admin；User 仅可废弃/删除/拒绝本人未入库草稿；已入库集合仅 Owner/Admin 可软删除。
+- **到期门禁补全**：确认期限已过的草稿拒绝评审发起/决策/撤回、创建版本与评论（400 VALIDATION），不再生成 `review_approved` 快照。
+- **Worker 与外部调用**：页面 AI `generate`/`review`/`compare` 与 `dataset_import` 在消费前及最终写入前复查发起账号；`testcase` 在最终写用例集前再次复查；KB 上传/删除共用行锁并在索引完成回写 rowcount=0 时补偿清理引擎索引与文件；Compose 同时向 API 与 Worker 注入模型端点 SSRF 严格开关，Worker 协议调用严格模式下拒绝回环/RFC1918（白名单精确放行，链路本地始终拒绝）。
+- **审计**：角色变更、Owner 账号写操作、用例确认/废弃/删除、评审决策/撤回的审计 detail 记录 `actor_role`；`audit` 模式新增 `role_guard_would_deny`（只含动作、所需/实际角色、方法、路径）。
+
+### 已知风险与残留（V1.102 未解决）
+
+- **业务域全员可写仍存在**：知识库、数据集与目录导入发布、需求基线确认/派生、用例资产标签/回填、任务取消/重跑他人任务、用例编辑（非终态接口）等尚未接入三端授权；按三端角色需求文档 M2 逐域收口前，`ROLE_ENFORCEMENT_MODE` 不会改变这些接口。远程 SSH 主机白名单与两阶段命令确认仍为同一发起人可确认（Q-N 待决）。
+- **默认 `audit` 不拦截**：首个发布默认只观察不拒绝；须先指派 Owner、观察 ≥7 天再切 `enforce`。`audit` 期间成员自审/调度写等仍会成功。
+- **前端三端入口未完成**：`/owner`、`/owner/members`、`/owner/audit` 页面、按角色落地页与导航分区、按钮级门控、`returnTo` 角色校验、403 刷新当前账号与角色任命 UI 尚未实现；当前仅更新角色类型/文案与调度写按钮为 Admin 可见。
+- **历史测试与夹具**：部分 API 测试以单成员自审/任意成员写为前提，在 `enforce` 下会按新契约失败；本次新增了 `enforce` 专项回归，完整测试矩阵与 E2E 三角色回归待后续批次与 Linux/PostgreSQL CI 验证。
+- **其他存量**：上传并发闸门为单 API 进程容量 1；Linux userns 真测、`worker-jobs-budget-4`、`perf-cost-4` 未见本批关闭。
