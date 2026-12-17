@@ -1,6 +1,6 @@
 # AI 测试与评估平台 PRD
 
-> **历史归档说明（2026-12-17）**：本文件仅保留 V1.103 的原追加式全文用于追溯（仅将迁移后的站内相对链接改为上级目录定位），不再直接作为现行规范阅读。当前有效需求见 [AI 测试与评估平台 PRD（现行版）](../AI测试与评估平台-PRD.md)；两者冲突时以现行版及其中列明的决策台账规则为准。
+> **历史归档说明（2026-12-17）**：本文件仅保留 V1.103 的原追加式全文用于追溯（仅将迁移后的站内相对链接改为上级目录定位，并把 Markdown 硬换行改为等价 `<br>` 以清除尾随空格），不再直接作为现行规范阅读。当前有效需求见 [AI 测试与评估平台 PRD（现行版）](../AI测试与评估平台-PRD.md)；两者冲突时以现行版及其中列明的决策台账规则为准。
 >
 > ⚠️ **当前产品边界（2026-09-28）**：平台已转向测试用例生成 Agent，只新建用例生成任务；Benchmark、RAG 评测及压测全部停用，历史任务与报告只读保留。下文旧评测功能表和里程碑保留为历史设计，不构成当前可执行需求；用例生成、草稿审核及停用行为以 V1.51–V1.55 修订为准。
 >
@@ -583,16 +583,16 @@ V1 压测内核：**go-stress-testing**（Apache-2.0）扩展，独立 `stress` 
 
 ### 5.9 REST 一览（V1，均需登录）
 
-`POST /api/auth/login` `POST /api/auth/logout`  
-`GET/POST /api/users`（管理）  
-`GET/POST /api/files`  
-`CRUD /api/profiles`（Key 只写）  
-`CRUD /api/datasets` `CRUD /api/case-sets` `POST .../confirm`  
-`CRUD /api/kb` `POST /api/kb/{id}/docs` `CRUD /api/gold-qa`  
-`POST /api/tasks` `GET /api/tasks` `GET /api/tasks/{id}` `POST /api/tasks/{id}/cancel` `POST /api/tasks/{id}/rerun`  
+`POST /api/auth/login` `POST /api/auth/logout`<br>
+`GET/POST /api/users`（管理）<br>
+`GET/POST /api/files`<br>
+`CRUD /api/profiles`（Key 只写）<br>
+`CRUD /api/datasets` `CRUD /api/case-sets` `POST .../confirm`<br>
+`CRUD /api/kb` `POST /api/kb/{id}/docs` `CRUD /api/gold-qa`<br>
+`POST /api/tasks` `GET /api/tasks` `GET /api/tasks/{id}` `POST /api/tasks/{id}/cancel` `POST /api/tasks/{id}/rerun`<br>
 `GET /api/reports/{id}` `POST /api/reports/{id}/share`
 `GET /api/admin/overview`（后台聚合）
-`GET /api/admin/settings` `PUT /api/admin/settings`  
+`GET /api/admin/settings` `PUT /api/admin/settings`<br>
 `POST /api/auth/ws-ticket` `GET /ws/agent?ticket=`
 
 ---
