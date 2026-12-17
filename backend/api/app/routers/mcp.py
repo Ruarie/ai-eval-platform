@@ -30,7 +30,9 @@ from ..errors import AppError, ErrorCode
 from ..harness.execution import ToolCatalog, build_default_registry
 from ..harness.execution.mcp import StreamableHttpProvider, get_default_metrics
 from ..models import User
+from ..permissions import ROLE_ADMIN
 from ..profile_env import read_media_mcp_env, restore_snapshot, write_media_mcp_env
+from ..role_guard import require_role_or_audit
 from ..schemas import MediaMcpConfigOut, MediaMcpConfigUpdate
 from ._common import write_audit
 
@@ -433,8 +435,8 @@ def _project_native_def(def_: object) -> dict[str, object]:
     }
 
 
-@router.get("/tools", summary="MCP 工具注册清单（只读）")
-def list_tools(user: User = Depends(get_current_user)):
+@router.get("/tools", summary="MCP 工具注册清单（只读，仅管理端）")
+def list_tools(user: User = Depends(require_role_or_audit(ROLE_ADMIN, "mcp:read_tools"))):
     """平台 allowlist 的 MCP 扩展目录（只读；无扩展时返回真实空清单）。"""
     _ = user
     items = [_project(descriptor) for descriptor in _get_default_catalog().all_descriptors()]
@@ -442,7 +444,7 @@ def list_tools(user: User = Depends(get_current_user)):
 
 
 @router.get("/all-tools", summary="全量工具清单（原生 ToolCall + MCP 扩展，含完整 Schema 与代码详情）")
-def list_all_tools(user: User = Depends(get_current_user)):
+def list_all_tools(user: User = Depends(require_role_or_audit(ROLE_ADMIN, "mcp:read_all_tools"))):
     """返回平台所有已注册工具（含 transport=native 与 transport=mcp）的完备元数据契约。
 
     - ``transport=native`` (原生基础工具)：read/write/edit/bash/web_search/web_fetch/task，
@@ -466,7 +468,7 @@ def list_all_tools(user: User = Depends(get_current_user)):
 
 
 @router.get("/health-check", summary="ToolCall 与 MCP 通道连通性与健康自检")
-async def health_check(user: User = Depends(get_current_user)):
+async def health_check(user: User = Depends(require_role_or_audit(ROLE_ADMIN, "mcp:read_health_check"))):
     """检查原生、内部 MCP 与已启用媒体 Streamable HTTP MCP 的真实可达性。"""
     _ = user
     start_time = time.perf_counter()
@@ -565,7 +567,7 @@ async def health_check(user: User = Depends(get_current_user)):
 
 
 @router.get("/metrics", summary="MCP 工具度量与熔断状态（只读）")
-def tool_metrics(user: User = Depends(get_current_user)):
+def tool_metrics(user: User = Depends(require_role_or_audit(ROLE_ADMIN, "mcp:read_metrics"))):
     """内部 MCP Host 调用度量与服务器熔断状态（P4-2，进程内快照）。
 
     按 ``tool_id`` 的调用计数/耗时与按 ``server_id`` 的熔断状态，只读展示，

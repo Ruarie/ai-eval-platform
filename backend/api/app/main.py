@@ -18,7 +18,7 @@ from .harness.orchestration.agents import (
 )
 from .harness.skills.registry import SKILL_CATALOG
 from .harness.skills.storage import ensure_skill_files
-from .models import ProtocolProfile, User
+from .models import AuditLog, ProtocolProfile, User
 from .platform_model import bootstrap_platform_model
 from .routers import (
     admin,
@@ -38,6 +38,7 @@ from .routers import (
     mcp,
     metrics,
     notifications,
+    owner,
     profiles,
     reports,
     requirements,
@@ -55,6 +56,7 @@ from .routers import (
 from .security import hash_password, verify_password
 from .security_headers import SecurityHeadersMiddleware
 from .seed import bootstrap_preview_data, preview_seed_allowed
+from .session_connections import SESSION_CONNECTION_HUB
 from .startup_security import (
     bootstrap_admin_finding,
     collect_config_findings,
@@ -109,9 +111,38 @@ def _bootstrap_admin() -> None:
             db.commit()
             logger.info("已创建引导管理端账号 %s", settings.bootstrap_admin_username)
         elif existing.role != "admin":
-            existing.role = "admin"
-            db.commit()
-            logger.info("已将引导账号 %s 提升为管理端", settings.bootstrap_admin_username)
+            # R-ROLE-10：仅在系统中没有其他活跃 Admin 时才恢复引导账号为管理员，
+            # 避免重启把显式设置的 owner/member 静默改回 admin。
+            has_active_admin = (
+                db.query(User.id)
+                .filter(User.role == "admin", User.disabled.is_(False))
+                .first()
+                is not None
+            )
+            if not has_active_admin:
+                old_role = existing.role
+                existing.role = "admin"
+                existing.auth_version += 1
+                db.add(
+                    AuditLog(
+                        user_id=existing.id,
+                        action="bootstrap_admin_restore",
+                        target_type="user",
+                        target_id=existing.id,
+                        detail={
+                            "actor_id": existing.id,
+                            "actor_role": "system",
+                            "target_id": existing.id,
+                            "old_role": old_role,
+                            "new_role": "admin",
+                        },
+                    )
+                )
+                db.commit()
+                SESSION_CONNECTION_HUB.revoke_user(existing.id)
+                logger.info("已将引导账号 %s 恢复为管理端", settings.bootstrap_admin_username)
+            else:
+                logger.info("引导账号 %s 保持显式角色 %s", settings.bootstrap_admin_username, existing.role)
     finally:
         db.close()
 
@@ -317,6 +348,7 @@ app.include_router(notifications.router)
 app.include_router(collaborations.router)
 app.include_router(cases.folders_router)
 app.include_router(admin.router)
+app.include_router(owner.router)
 # P0-1：结果未知的工作区执行隔离需要可审计的人工解除入口（API.md §3.13）。
 app.include_router(workspace_guards.router)
 app.include_router(user_workspaces.router)

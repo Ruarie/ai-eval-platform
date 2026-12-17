@@ -20,6 +20,8 @@ from ..db import get_db
 from ..deps import get_current_user
 from ..errors import AppError, ErrorCode
 from ..models import AuditLog, CaseAsset, CaseSet, User
+from ..permissions import ROLE_OWNER, role_of
+from ..role_guard import require_role_or_audit
 from ..schemas import (
     CaseAssetBackfillOut,
     CaseAssetListOut,
@@ -105,7 +107,7 @@ def set_case_asset_tags(
     payload: CaseAssetTagsIn,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "case_asset:tags_update")),
 ):
     """覆盖式更新标签；最多 10 个、单标签 20 字。"""
     asset = _get_asset(db, asset_id)
@@ -117,7 +119,11 @@ def set_case_asset_tags(
             action="case_asset_tags_update",
             target_type="case_asset",
             target_id=asset.id,
-            detail={"before": before, "after": list(updated.tags or [])},
+            detail={
+                "before": before,
+                "after": list(updated.tags or []),
+                "actor_role": role_of(user),
+            },
             ip=client_ip(request),
         )
     )
@@ -139,7 +145,7 @@ def find_similar_assets(
 def backfill_case_assets(
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "case_asset:backfill")),
 ) -> CaseAssetBackfillOut:
     """为最近 100 个已确认用例集补资产；幂等。"""
     scanned, created = backfill_assets(db)
@@ -149,7 +155,11 @@ def backfill_case_assets(
             action="case_asset_backfill",
             target_type="case_asset",
             target_id="backfill",
-            detail={"scanned_sets": scanned, "created_assets": created},
+            detail={
+                "scanned_sets": scanned,
+                "created_assets": created,
+                "actor_role": role_of(user),
+            },
             ip=client_ip(request),
         )
     )

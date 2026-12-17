@@ -22,6 +22,7 @@ from shared.case_preview import (
     generate_candidates,
     run_compare,
 )
+from shared.authz import can_edit_case_set, case_set_is_editable, is_admin
 from shared.casegen import MAX_COUNT, build_review_prompt, parse_review
 from sqlalchemy.orm import Session
 
@@ -315,7 +316,7 @@ def _run_compare(db: Session, payload: dict[str, Any], user_id: str) -> dict[str
     if user is None or user.disabled:
         raise PreviewError("NOT_FOUND", "对比发起账号不可用")
     for profile in profiles:
-        if profile.visibility == "personal" and profile.owner_id != user_id and user.role != "admin":
+        if profile.visibility == "personal" and profile.owner_id != user_id and not is_admin(user):
             raise PreviewError("NOT_FOUND", "对比模型当前不可用")
     source = str(payload.get("source_text") or "")
     requirements = payload.get("confirmed_requirements", [])
@@ -376,6 +377,11 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str, job_id: str,
     revision = payload.get("revision")
     if type(revision) is not int or revision != case_set.revision:
         raise PreviewError("CONCURRENCY", "用例已变化，请对当前修订重新发起 AI 评审")
+    actor = db.get(User, user_id)
+    if actor is None or actor.disabled:
+        raise PreviewError("NOT_FOUND", "发起账号不可用，作业未执行")
+    if not case_set_is_editable(case_set) or not can_edit_case_set(actor, case_set):
+        raise PreviewError("DENIED", "发起账号权限不足，作业未执行")
     _lock_review_job(db, job_id, payload, user_id)
     items = (
         db.query(CaseItem)
@@ -444,10 +450,12 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str, job_id: str,
     if case_set.revision != revision:
         raise PreviewError("CONCURRENCY", "评审期间用例已更新，旧评审结果未应用，请重新评审")
     job = _lock_review_job(db, job_id, payload, user_id)
-    # 模型调用期间账号可能被停用/删除：写入共享 checks/CaseReviewRun 前再次复查。
+    # 模型调用期间账号可能被停用/删除或降级：写入共享 checks/CaseReviewRun 前再次复查。
     actor = db.get(User, user_id)
     if actor is None or actor.disabled:
         raise PreviewError("NOT_FOUND", "发起账号不可用，作业未执行")
+    if not case_set_is_editable(case_set) or not can_edit_case_set(actor, case_set):
+        raise PreviewError("DENIED", "发起账号权限不足，作业未执行")
     checks = [
         check for check in (case_set.checks or [])
         if not (isinstance(check, dict) and check.get("kind") == "ai_review")

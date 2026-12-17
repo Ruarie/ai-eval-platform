@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ApiModel(BaseModel):
@@ -35,8 +35,9 @@ class ChangePasswordRequest(ApiModel):
     new_password: str = Field(min_length=8, max_length=512)
 
 # 三端角色取值（PRD V1.102 / API V2.104）：member=成员（User）、owner=团队负责人、
-# admin=管理员。未知取值在权限判定中 fail-closed；响应模型不再保留历史 engineer/readonly。
-Role = Literal["member", "owner", "admin"]
+# admin=管理员。输入模型只接受三值；响应遇到未知/历史值归一为 unknown（无权限且不 500）。
+InputRole = Literal["member", "owner", "admin"]
+Role = Literal["member", "owner", "admin", "unknown"]
 
 class UserCreate(ApiModel):
     """创建成员账号的输入字段；role 缺省 member，仅 Admin 可传入 owner/admin。"""
@@ -47,7 +48,7 @@ class UserCreate(ApiModel):
     password: str = Field(min_length=8, max_length=512)
     # V1.83 起机制废除：字段仅保留请求兼容，服务端恒写 False（不再强制首次改密）。
     must_change_password: bool = False
-    role: Role = "member"
+    role: InputRole = "member"
 
 class UserUpdate(ApiModel):
     """可修改的成员资料，不暴露角色变更能力（角色变更走专用端点）。"""
@@ -58,7 +59,7 @@ class UserUpdate(ApiModel):
 class UserRoleUpdate(ApiModel):
     """角色任命/撤销请求；仅 Admin 可调用，且不可修改自己的角色。"""
 
-    role: Role
+    role: InputRole
 
 class UserStatusUpdate(ApiModel):
     """成员启用或停用请求。"""
@@ -88,6 +89,12 @@ class UserOut(OrmOut):
     last_login_at: Any | None = None
     last_login_ip: str | None = None
     created_at: Any
+
+    @field_validator("role", mode="before")
+    @classmethod
+    def normalize_unknown_role(cls, value: Any) -> str:
+        """历史/未知存储角色归一输出 unknown，避免登录与成员列表序列化 500。"""
+        return value if value in {"member", "owner", "admin"} else "unknown"
 
 class MeOut(UserOut):
     """当前成员信息（/api/auth/me）：附带角色收紧模式，供前端按模式决定按钮门控（R-PORTAL-09）。"""

@@ -153,6 +153,14 @@ class CaseSetUpdate(ApiModel):
                 raise ValueError("column_schema 中存在重复 key")
         return self
 
+class CaseSetAccessOut(ApiModel):
+    """服务端计算的用例集能力位（R-BIZ-13 / R-PORTAL-05）；前端只读，不自行推导授权。"""
+
+    can_edit: bool = False
+    can_confirm: bool = False
+    can_cancel: bool = False
+    can_delete: bool = False
+
 class CaseSetOut(OrmOut):
     """用例集列表项响应（API §3.8）；expires_at 由任务域写入，此处原样返回。"""
 
@@ -171,6 +179,9 @@ class CaseSetOut(OrmOut):
     checks: list[dict[str, Any]] = Field(default_factory=list)
     p0_waiver_reason: str | None = None
     expires_at: Any | None = None
+    created_by: str | None = None
+    created_by_name: str = ""
+    access: CaseSetAccessOut = Field(default_factory=CaseSetAccessOut)
     created_at: Any
     updated_at: Any | None = None
 

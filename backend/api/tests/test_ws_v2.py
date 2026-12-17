@@ -298,8 +298,8 @@ def test_authorize_limits_interaction_cards_to_their_author():
     asyncio.run(scenario())
 
 
-def test_member_cannot_subscribe_trace_but_admin_gets_diagnostics():
-    """普通成员订阅诊断被拒绝；管理员可读 trace；两者都看不到属主的思考增量。"""
+def test_team_members_and_admin_get_trace_diagnostics_but_not_owner_reasoning():
+    """team 会话所有可见成员与管理员可读 trace；思考增量仍只给属主。"""
     async def scenario():
         """三种身份各自建立连接，对照同一会话的输出。"""
         real = LoopService(_access_factory())
@@ -307,13 +307,10 @@ def test_member_cannot_subscribe_trace_but_admin_gets_diagnostics():
         member_service = RealAccessService(real)
         member, member_connection, member_task = await open_connection(member_service, THIRD)
         await member.push("trace.subscribe", {}, request_id="trace-member")
-        await until(lambda: _sent(member, "command.rejected"))
-        rejected = _sent(member, "command.rejected")[-1]
-        assert rejected["data"] == {
-            "code": "UNAUTHORIZED", "message": "当前账号没有操作该会话的权限"
-        }
-        assert rejected["request_id"] == "trace-member"
-        assert not member_connection.trace_enabled
+        await until(lambda: _sent(member, "trace.event"))
+        assert _sent(member, "command.accepted")[-1]["request_id"] == "trace-member"
+        assert member_connection.trace_enabled
+        assert _sent(member, "trace.event")[-1]["data"]["event"]["seq"] == 0
 
         admin_service = RealAccessService(real)
         admin, admin_connection, admin_task = await open_connection(admin_service, ADMIN)
@@ -342,11 +339,11 @@ def test_member_cannot_subscribe_trace_but_admin_gets_diagnostics():
         assert len(_sent(member, "assistant.text.delta")) == 1
         assert len(_sent(admin, "assistant.text.delta")) == 1
         assert len(_sent(owner, "assistant.text.delta")) == 1
-        # 思考增量只发给属主；诊断帧只发给有诊断权的管理员。
+        # 思考增量只发给属主；未订阅诊断的属主不收 trace 帧，已订阅的成员与管理员可收。
         assert not _sent(member, "assistant.reasoning.delta")
         assert not _sent(admin, "assistant.reasoning.delta")
         assert len(_sent(owner, "assistant.reasoning.delta")) == 1
-        assert not _sent(member, "trace.event") and not _sent(owner, "trace.event")
+        assert _sent(member, "trace.event") and not _sent(owner, "trace.event")
         for socket, task in ((member, member_task), (admin, admin_task), (owner, owner_task)):
             await disconnect(socket, task)
     asyncio.run(scenario())

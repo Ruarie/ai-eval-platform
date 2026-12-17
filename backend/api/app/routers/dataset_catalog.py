@@ -34,6 +34,8 @@ from ..models import (
     utcnow,
     uuid_str,
 )
+from ..permissions import ROLE_OWNER, can_manage_catalog_submission, has_role
+from ..role_guard import enforce_or_audit, require_role_or_audit
 from ..schemas import (
     CatalogEntryIn,
     CatalogReleaseIn,
@@ -371,9 +373,15 @@ def update_catalog_entry(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """仅允许提报成员在 draft 阶段修订来源身份，避免破坏已审核 release。"""
+    """仅允许提报成员或 Owner/Admin 在 draft 阶段修订来源身份，避免破坏已审核 release。"""
     entry = _entry_or_404(db, entry_id, lock=True)
-    if entry.submitted_by != user.id or entry.status != "draft":
+    enforce_or_audit(
+        db, request, user, can_manage_catalog_submission(user, entry.submitted_by),
+        required=ROLE_OWNER, action="dataset_catalog:entry_update",
+        target_type="dataset_catalog_entry", target_id=entry.id,
+        message="仅提报成员可修改 draft 来源",
+    )
+    if entry.status != "draft":
         raise AppError(ErrorCode.VALIDATION, "仅提报成员可修改 draft 来源")
     _validate_https_url(body.official_project_url, field_name="official_project_url")
     entry.name = body.name.strip()
@@ -415,6 +423,12 @@ def create_catalog_release(
 ):
     """登记带 SHA-256 的固定 release 草稿，禁止浮动 revision 和任意制品地址。"""
     entry = _entry_or_404(db, entry_id, lock=True)
+    enforce_or_audit(
+        db, request, user, can_manage_catalog_submission(user, entry.submitted_by),
+        required=ROLE_OWNER, action="dataset_catalog:release_create",
+        target_type="dataset_catalog_entry", target_id=entry.id,
+        message="仅来源提报人或团队负责人可创建 release",
+    )
     if entry.status == "archived":
         raise AppError(ErrorCode.VALIDATION, "已归档来源不能新增 release")
     manifest_hash = _validate_release_payload(entry, body)
@@ -474,7 +488,13 @@ def update_catalog_release(
 ):
     """草稿修订会重算 manifest 哈希；提交审核后必须新建 release。"""
     release = _release_or_404(db, release_id, lock=True)
-    if release.submitted_by != user.id or release.status != "draft":
+    enforce_or_audit(
+        db, request, user, can_manage_catalog_submission(user, release.submitted_by),
+        required=ROLE_OWNER, action="dataset_catalog:release_update",
+        target_type="dataset_catalog_release", target_id=release.id,
+        message="仅提报成员可修改 draft release",
+    )
+    if release.status != "draft":
         raise AppError(ErrorCode.VALIDATION, "仅提报成员可修改 draft release")
     entry = _entry_or_404(db, release.catalog_entry_id, lock=True)
     manifest_hash = _validate_release_payload(entry, body)
@@ -529,7 +549,13 @@ def submit_release_review(
 ):
     """将自己的草稿提交复核，提交后不允许原地修改 manifest。"""
     release = _release_or_404(db, release_id, lock=True)
-    if release.submitted_by != user.id or release.status != "draft":
+    enforce_or_audit(
+        db, request, user, can_manage_catalog_submission(user, release.submitted_by),
+        required=ROLE_OWNER, action="dataset_catalog:release_submit",
+        target_type="dataset_catalog_release", target_id=release.id,
+        message="仅提报成员可提交处于 draft 的 release",
+    )
+    if release.status != "draft":
         raise AppError(ErrorCode.VALIDATION, "仅提报成员可提交处于 draft 的 release")
     entry = _entry_or_404(db, release.catalog_entry_id, lock=True)
     release.status = "reviewing"
@@ -562,7 +588,7 @@ def approve_release(
     body: ReviewNoteIn,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dataset_catalog:approve")),
 ):
     """非提报成员复核 release；许可证未允许时不得批准为可导入。"""
     release = _release_or_404(db, release_id, lock=True)
@@ -642,7 +668,7 @@ def resolve_release_block(
     body: ResolveBlockIn,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dataset_catalog:resolve_block")),
 ):
     """封禁解除必须由不同成员复核；恢复时再次执行许可证与能力门禁。"""
     release = _release_or_404(db, release_id, lock=True)
@@ -753,7 +779,7 @@ def create_import(
     body: DatasetImportCreate,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dataset:import_create")),
 ):
     """按固定 release 创建幂等导入作业，绝不接收浏览器给出的下载地址。
 
@@ -877,11 +903,17 @@ def create_import(
 @router.get("/dataset-imports/{import_id}")
 def get_import(
     import_id: str,
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """轮询独立导入作业；错误仅返回归一错误码和安全摘要。"""
-    _ = user
+    """轮询独立导入作业；详情仅 Owner/Admin 可读，错误仅返回归一错误码和安全摘要。"""
+    enforce_or_audit(
+        db, request, user, has_role(user, ROLE_OWNER),
+        required=ROLE_OWNER, action="dataset:import_read",
+        target_type="dataset_import", target_id=import_id,
+        message="导入作业详情仅团队负责人或管理员可读",
+    )
     job = db.query(DatasetImport).filter(DatasetImport.id == import_id).first()
     if not job:
         raise AppError(ErrorCode.NOT_FOUND, "导入作业不存在")
@@ -908,7 +940,7 @@ def retry_import(
     import_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dataset:import_retry")),
 ):
     """仅允许对可恢复的上游/超时/内部失败重新排队，保持原 manifest 与指纹不变。"""
     job = db.query(DatasetImport).filter(DatasetImport.id == import_id).with_for_update().first()
@@ -944,7 +976,7 @@ def reject_import(
     body: ReviewNoteIn,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dataset:import_reject")),
 ):
     """非提报成员可拒绝 staging；拒绝不会修改任何已发布数据集版本。"""
     job = db.query(DatasetImport).filter(DatasetImport.id == import_id).with_for_update().first()
@@ -969,7 +1001,7 @@ def publish_import(
     body: PublishImportIn,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "dataset:import_publish")),
 ):
     """以 import/revision/稳定行 ID 三重门禁原子发布不可变数据集版本。"""
     dataset = db.query(Dataset).filter(Dataset.id == dataset_id).with_for_update().first()

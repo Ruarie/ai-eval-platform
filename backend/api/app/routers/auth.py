@@ -176,7 +176,7 @@ def _set_access_cookie(response: Response, user: User, *, remember: bool = True)
     response.set_cookie(COOKIE_NAME, token, **cookie_kwargs)
 
 
-@router.post("/login", response_model=UserOut)
+@router.post("/login", response_model=MeOut)
 def login(
     body: LoginRequest,
     request: Request,
@@ -225,7 +225,7 @@ def login(
     db.commit()
     db.refresh(user)
     _set_access_cookie(response, user, remember=body.remember)
-    return user
+    return _current_user_out(user)
 
 
 @router.post("/logout")
@@ -235,13 +235,18 @@ def logout(response: Response):
     return {"ok": True}
 
 
-@router.get("/me", response_model=MeOut)
-def me(user: User = Depends(get_current_user)):
-    """供 SPA 刷新后恢复身份的当前成员接口；附带当前角色收紧模式（off/audit/enforce）。"""
+def _current_user_out(user: User) -> MeOut:
+    """登录与 /me 共用的当前账号响应：附带归一后的角色收紧模式。"""
     return MeOut(
         **UserOut.model_validate(user).model_dump(),
         role_enforcement_mode=enforcement_mode(),
     )
+
+
+@router.get("/me", response_model=MeOut)
+def me(user: User = Depends(get_current_user)):
+    """供 SPA 刷新后恢复身份的当前成员接口；附带当前角色收紧模式（off/audit/enforce）。"""
+    return _current_user_out(user)
 
 
 @router.post("/change-password")

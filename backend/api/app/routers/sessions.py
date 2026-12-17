@@ -31,6 +31,7 @@ from ..models import (
     WsEvent,
 )
 from ..models import Session as AgentSession
+from ..permissions import can_view_trace, is_admin
 from ..profile_access import can_view_profile
 from ..profile_env import profile_env_read_scope
 from ..schemas import (
@@ -158,10 +159,13 @@ def _loop_ui(db: Session, user: User, request: Request, session=None) -> dict:
     return {"version": 1, "enabled": True, "profile": profile_data, "profiles": profiles,
             "agent": selected_expert or default_expert_id(), "agents": list_experts(),
             "allowed_efforts": allowed, "default_effort": default, "unavailable_reason": error,
-            "permissions": {"write": True, "trace": session is None or session.user_id == user.id or user.role == "admin",
-                            "reasoning": session is None or session.user_id == user.id,
-                            "interactions": session is None or session.pending_confirm_author_id in (None, user.id),
-                            "settings": user.role == "admin"},
+            "permissions": {
+                "write": True,
+                "trace": session is None or can_view_trace(session, user),
+                "reasoning": session is None or session.user_id == user.id,
+                "interactions": session is None or session.pending_confirm_author_id in (None, user.id),
+                "settings": is_admin(user),
+            },
             "controller": {"active": bool(controller), "owned_by_actor": bool(controller and controller[0] == user.id)},
             "attachments": {"upload_suffixes": sorted(ALLOWED_SUFFIXES),
                             "inline_suffixes": sorted(TEXT_SUFFIXES | {".pdf", ".docx", ".xlsx"}),

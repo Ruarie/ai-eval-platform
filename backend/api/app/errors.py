@@ -195,11 +195,14 @@ class AppError(Exception):
         *,
         status_code: int | None = None,
         fields: dict[str, Any] | None = None,
+        details: dict[str, Any] | None = None,
     ) -> None:
         self.code = code
         self.message = message
         self.status_code = status_code if status_code is not None else _CODE_STATUS[code]
         self.fields = fields
+        # 可选结构化细节（如 {"scope": "role", "required_role": "owner"}）；仅放安全短字段。
+        self.details = details
         super().__init__(message or code.value)
 
 
@@ -212,6 +215,8 @@ def register_error_handlers(app: FastAPI) -> None:
         body: dict[str, Any] = {"code": exc.code.value, "message": exc.message}
         if exc.fields:
             body["fields"] = exc.fields
+        if exc.details:
+            body["details"] = exc.details
         return JSONResponse(status_code=exc.status_code, content=body)
 
     @app.exception_handler(StarletteHTTPException)

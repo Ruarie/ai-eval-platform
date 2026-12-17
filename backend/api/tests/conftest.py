@@ -12,6 +12,12 @@ from app.main import app
 from tests._helpers import enable_hybrid_engine
 
 
+@pytest.fixture(autouse=True)
+def _legacy_role_enforcement_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """既有回归按旧行为运行；三端权限用例自行切换到 audit/enforce。"""
+    monkeypatch.setattr(settings, "role_enforcement_mode", "off")
+
+
 @pytest.fixture
 def client() -> TestClient:
     """真实 app 的 HTTP 客户端（未登录态，用于鉴权与契约测试）。"""

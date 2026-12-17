@@ -16,6 +16,7 @@ from app.harness.execution.approval import ApprovalBroker
 from app.harness.memory.agent_events import SessionLog
 from app.harness.memory.agent_recovery import recovery_events
 from app.models import Session, User
+from app.permissions import can_view_trace
 from app.routers.ws_v2 import CommandReceipt, StreamSnapshot, WsAccess, WsPrincipal
 from app.session_access import require_visible_session
 
@@ -107,7 +108,7 @@ class LoopService:
                 raise AppError(ErrorCode.VALIDATION, "请使用该会话对应的旧协议入口")
             owner = session.user_id == actor_id
             interactive = session.pending_confirm_author_id in (None, actor_id)
-            return WsAccess(write=True, trace=owner or user.role == "admin", reasoning=owner,
+            return WsAccess(write=True, trace=can_view_trace(session, user), reasoning=owner,
                             interactions=interactive)
 
     async def attach(

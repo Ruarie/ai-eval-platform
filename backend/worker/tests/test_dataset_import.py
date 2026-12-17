@@ -108,7 +108,7 @@ def test_run_dataset_import_renews_lease_per_artifact(tmp_path, monkeypatch):
         "catalog_entry": {"allowed_domains": ["data.example"]},
     }
     with factory.begin() as db:
-        db.add(User(id="owner", username="owner", password_hash="x"))
+        db.add(User(id="owner", username="owner", password_hash="x", role="owner"))
         db.add(DatasetImport(
             id="import-1", dataset_id="ds", catalog_release_id="rel",
             request_fingerprint="fp", manifest=manifest, manifest_hash="hash",
@@ -170,7 +170,7 @@ def test_run_dataset_import_heartbeat_keeps_lease_alive_during_download(tmp_path
         "catalog_entry": {"allowed_domains": ["data.example"]},
     }
     with factory.begin() as db:
-        db.add(User(id="owner", username="owner", password_hash="x"))
+        db.add(User(id="owner", username="owner", password_hash="x", role="owner"))
         db.add(DatasetImport(
             id="import-hb", dataset_id="ds", catalog_release_id="rel",
             request_fingerprint="fp", manifest=manifest, manifest_hash="hash",
@@ -363,7 +363,7 @@ def test_run_dataset_import_rejects_malformed_csv_without_staging(tmp_path, monk
         "catalog_entry": {"allowed_domains": ["data.example"]},
     }
     with factory.begin() as db:
-        db.add(User(id="owner", username="owner", password_hash="x"))
+        db.add(User(id="owner", username="owner", password_hash="x", role="owner"))
         db.add(DatasetImport(
             id="import-bad", dataset_id="ds", catalog_release_id="rel",
             request_fingerprint="fp", manifest=manifest, manifest_hash="hash",

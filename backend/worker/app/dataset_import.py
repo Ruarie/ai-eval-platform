@@ -24,6 +24,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 
+from shared.authz import ROLE_OWNER, has_role
 from shared.dataset_import import (
     DATASET_IMPORT_MAX_ARTIFACTS,
     DATASET_IMPORT_RUNNING_STATUSES,
@@ -614,6 +615,8 @@ def run_dataset_import(import_id: str, lease_token: str) -> None:
         actor = db.get(User, job.created_by)
         if actor is None or actor.disabled:
             raise ImportFailure("NOT_FOUND", "导入发起账号不可用，作业未执行")
+        if not has_role(actor, ROLE_OWNER):
+            raise ImportFailure("DENIED", "导入发起账号权限不足，作业未执行")
         manifest = job.manifest or {}
         parser_kind = SUPPORTED_PARSERS.get(str(manifest.get("parser_id") or ""))
         if not parser_kind:

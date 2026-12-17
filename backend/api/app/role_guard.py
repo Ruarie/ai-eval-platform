@@ -100,7 +100,11 @@ def enforce_or_audit(
         return
     mode = enforcement_mode()
     if mode == "enforce":
-        raise AppError(ErrorCode.DENIED, message or f"需要{required_role_label(required)}权限")
+        raise AppError(
+            ErrorCode.DENIED,
+            message or f"需要{required_role_label(required)}权限",
+            details={"scope": "role", "required_role": required},
+        )
     if mode == "audit" and audit:
         db.add(
             _would_deny_row(
@@ -134,7 +138,11 @@ def require_role_or_audit(
             return user
         mode = enforcement_mode()
         if mode == "enforce":
-            raise AppError(ErrorCode.DENIED, f"需要{required_role_label(required)}权限")
+            raise AppError(
+                ErrorCode.DENIED,
+                f"需要{required_role_label(required)}权限",
+                details={"scope": "role", "required_role": required},
+            )
         if mode == "audit" and audit:
             db.add(
                 _would_deny_row(

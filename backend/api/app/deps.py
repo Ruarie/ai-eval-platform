@@ -32,14 +32,22 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
 def require_admin(user: User = Depends(get_current_user)) -> User:
     """管理端接口守卫：仅 role=admin 的账号可访问；未知角色 fail-closed。"""
     if not is_admin(user):
-        raise AppError(ErrorCode.DENIED, "仅管理端账号可执行此操作")
+        raise AppError(
+            ErrorCode.DENIED,
+            "仅管理端账号可执行此操作",
+            details={"scope": "role", "required_role": "admin"},
+        )
     return user
 
 
 def require_owner(user: User = Depends(get_current_user)) -> User:
     """团队治理接口守卫：Owner 或 Admin 可访问；未知角色 fail-closed。"""
     if not is_owner_or_admin(user):
-        raise AppError(ErrorCode.DENIED, "需要团队负责人或管理员权限")
+        raise AppError(
+            ErrorCode.DENIED,
+            "需要团队负责人或管理员权限",
+            details={"scope": "role", "required_role": "owner"},
+        )
     return user
 
 

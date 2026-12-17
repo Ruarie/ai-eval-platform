@@ -131,6 +131,7 @@ def _request_out(request: CaseReviewRequest, names: dict[str, str]) -> CaseRevie
         created_by=request.created_by,
         created_by_name=names.get(request.created_by or "", ""),
         created_at=request.created_at,
+        decided_by=request.decided_by,
         decided_at=request.decided_at,
         revision=request.revision,
         resolved_at=request.resolved_at,
@@ -220,8 +221,11 @@ def _workspace(db: Session, case_set: CaseSet) -> CaseReviewWorkspaceOut:
             latest.created_by if latest else None,
             active.assignee_id if active else None,
             active.created_by if active else None,
+            active.decided_by if active else None,
+            latest.decided_by if latest else None,
             *(item.assignee_id for item in outstanding),
             *(item.created_by for item in outstanding),
+            *(item.decided_by for item in outstanding),
             *(comment.author_id for comment in comments),
             *(version.created_by for version in versions),
         ],
@@ -326,7 +330,8 @@ def create_review_request(
             target_type="case_set",
             target_id=case_set.id,
             detail={"request_id": review.id, "assignee_id": assignee_id or "",
-                    "due_at": str(review.due_at or ""), "revision": case_set.revision},
+                    "due_at": str(review.due_at or ""), "revision": case_set.revision,
+                    "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -614,7 +619,8 @@ def add_review_comment(
             action="case_review_comment",
             target_type="case_set",
             target_id=case_set.id,
-            detail={"comment_id": comment.id, "case_item_id": case_item_id},
+            detail={"comment_id": comment.id, "case_item_id": case_item_id,
+                    "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -655,6 +661,12 @@ def create_case_version(
     if case_set.status != "generated":
         raise AppError(ErrorCode.VALIDATION, "只有草稿用例集可以手动创建版本")
     _assert_review_window(case_set)
+    enforce_or_audit(
+        db, request, user, can_edit_case_set(user, case_set),
+        required=ROLE_OWNER, action="case_review:version_create",
+        target_type="case_set", target_id=case_set.id,
+        message="只能对本人未入库草稿手动存版，或联系团队负责人",
+    )
     if case_set.generated_count < 1:
         raise AppError(ErrorCode.VALIDATION, "空用例集不能创建版本")
     version = create_version(db, case_set, user_id=user.id, reason=body.reason or "手动存版")
@@ -664,7 +676,7 @@ def create_case_version(
             action="case_set_version_create",
             target_type="case_set",
             target_id=case_set.id,
-            detail={"version": version.version, "reason": version.reason},
+            detail={"version": version.version, "reason": version.reason, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )

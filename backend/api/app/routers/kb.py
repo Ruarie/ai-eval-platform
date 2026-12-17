@@ -47,7 +47,9 @@ from ..models import (
     User,
     uuid_str,
 )
+from ..permissions import ROLE_OWNER
 from ..profile_access import require_visible_profile
+from ..role_guard import require_role_or_audit
 from ..schemas import (
     GoldQaDraftOut,
     GoldQaGenerateIn,
@@ -223,7 +225,7 @@ def create_kb(
     body: KbCreate,
     request: FastApiRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "kb:create")),
 ):
     """创建知识库；kind 仅允许 lightrag / external_chat。"""
     if body.kind not in {"lightrag", "external_chat"}:
@@ -267,7 +269,7 @@ def update_kb(
     body: KbUpdate,
     request: FastApiRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "kb:update")),
 ):
     """更新知识库；is_core=true 时清除其它知识库的核心标记。"""
     kb = _get_kb_or_404(db, kb_id)
@@ -297,7 +299,7 @@ def delete_kb(
     kb_id: str,
     request: FastApiRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "kb:delete")),
 ):
     """删除知识库及其文档（含磁盘文件、LightRAG 索引）与黄金 QA。"""
     # 先锁知识库，再取文档快照并执行引擎/文件/数据库清理：与上传写入共用同一行锁，
@@ -356,7 +358,7 @@ async def upload_doc(
     request: FastApiRequest,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "kb:doc_upload")),
 ):
     """保留原件并安全提取正文，受理索引不等于索引完成，失败明确返回。"""
     kb = _get_kb_or_404(db, kb_id)
@@ -628,7 +630,7 @@ def delete_doc(
     doc_id: str,
     request: FastApiRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "kb:doc_delete")),
 ):
     """删除文档记录、磁盘文件与 LightRAG 索引。
 
@@ -937,7 +939,7 @@ def generate_gold_qa(
     kb_id: str,
     body: GoldQaGenerateIn,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "kb:gold_qa_generate")),
 ):
     """根据已入库文档生成问答候选，不写入黄金 QA 表。
 
@@ -972,7 +974,7 @@ async def upload_gold_qa(
     file: UploadFile = File(...),
     name: str = Form(default=""),
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "kb:gold_qa_upload")),
 ):
     """上传黄金 QA（JSONL/CSV/JSON）；同名覆盖时 version 递增。"""
     _get_kb_or_404(db, kb_id)

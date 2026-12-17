@@ -87,9 +87,15 @@ from ..models import (
     utcnow,
     uuid_str,
 )
-from ..permissions import ROLE_OWNER, can_edit_case_set, is_owner_or_admin, role_of
+from ..permissions import (
+    ROLE_OWNER,
+    can_edit_case_set,
+    case_set_is_editable,
+    is_owner_or_admin,
+    role_of,
+)
 from ..profile_access import require_visible_profile
-from ..role_guard import enforce_or_audit
+from ..role_guard import enforce_or_audit, require_role_or_audit
 from ..schemas import (
     CaseAiCompareIn,
     CaseAiFillIn,
@@ -101,6 +107,7 @@ from ..schemas import (
     CaseCoverageIn,
     CaseIn,
     CaseMapIn,
+    CaseSetAccessOut,
     CaseSetCreate,
     CaseSetDetailOut,
     CaseSetFromCandidatesIn,
@@ -477,6 +484,51 @@ def _parsed_row_to_case_in(item: dict[str, Any]) -> CaseIn:
 
 
 
+def _case_creator_names(db: Session, rows: list[CaseSet]) -> dict[str, str]:
+    """批量解析用例集创建人显示名；缺失/已删账号返回空串（前端显示未知）。"""
+    ids = {row.created_by for row in rows if row.created_by}
+    if not ids:
+        return {}
+    users = db.query(User.id, User.display_name, User.username).filter(User.id.in_(ids)).all()
+    return {row.id: (row.display_name or row.username or "") for row in users}
+
+
+def _case_set_access(case_set: CaseSet, user: User) -> CaseSetAccessOut:
+    """按当前调用者与集合状态计算能力位（R-BIZ-13）；仅作前端体验层，服务端仍复核。"""
+    if case_set.deleted_at is not None:
+        return CaseSetAccessOut()
+    editable = case_set_is_editable(case_set)
+    can_edit = editable and can_edit_case_set(user, case_set)
+    owner_or_admin = is_owner_or_admin(user)
+    creator = bool(case_set.created_by and case_set.created_by == user.id)
+    return CaseSetAccessOut(
+        can_edit=can_edit,
+        can_confirm=editable and owner_or_admin,
+        can_cancel=editable and (owner_or_admin or can_edit),
+        can_delete=owner_or_admin or (creator and case_set.status == "generated"),
+    )
+
+
+def _case_set_out(case_set: CaseSet, user: User, names: dict[str, str]) -> CaseSetOut:
+    """构造带创建人与能力位的列表响应项。"""
+    out = CaseSetOut.model_validate(case_set)
+    out.created_by_name = names.get(case_set.created_by or "", "")
+    out.access = _case_set_access(case_set, user)
+    return out
+
+
+def _enforce_case_edit(
+    db: Session, request: FastApiRequest | None, user: User, case_set: CaseSet,
+    action: str = "case_set:edit",
+) -> None:
+    """编辑类写接口统一按本人草稿/Owner/Admin 判定；受 ROLE_ENFORCEMENT_MODE 灰度。"""
+    enforce_or_audit(
+        db, request, user, can_edit_case_set(user, case_set),
+        required=ROLE_OWNER, action=action, target_type="case_set", target_id=case_set.id,
+        message="只能修改本人创建的未入库草稿；已入库或他人集合由团队负责人维护",
+    )
+
+
 @router.get("")
 def list_case_sets(
     db: Session = Depends(get_db),
@@ -484,14 +536,26 @@ def list_case_sets(
     page: int | None = Query(default=None, ge=1, description="当前页码（从1开始）"),
     page_size: int | None = Query(default=None, ge=1, le=500, description="每页条数"),
     q: str | None = Query(default=None, description="用例集名称检索关键字"),
+    status: str | None = Query(default=None, description="按状态过滤：generated/confirmed/cancelled"),
+    created_by: str | None = Query(default=None, max_length=128, description="按创建人过滤"),
+    review_state: str | None = Query(default=None, description="按评审状态过滤"),
 ):
-    """列出全部用例集，按契约返回 {items, total} 包装，支持分页与关键词过滤。"""
+    """列出全部用例集，按契约返回 {items, total} 包装，支持分页、关键词与状态/创建人筛选。"""
+    if status is not None and status not in {"generated", "confirmed", "cancelled"}:
+        raise AppError(ErrorCode.VALIDATION, "status 过滤值不合法")
+    if review_state is not None and review_state not in {"draft", "reviewing", "approved", "changes_requested"}:
+        raise AppError(ErrorCode.VALIDATION, "review_state 过滤值不合法")
     query = db.query(CaseSet)
     filters = [CaseSet.deleted_at.is_(None)]
     if q and q.strip():
         filters.append(CaseSet.name.ilike(f"%{q.strip()}%"))
-    if filters:
-        query = query.filter(*filters)
+    if status is not None:
+        filters.append(CaseSet.status == status)
+    if created_by is not None and created_by.strip():
+        filters.append(CaseSet.created_by == created_by.strip())
+    if review_state is not None:
+        filters.append(CaseSet.review_state == review_state)
+    query = query.filter(*filters)
     # 只对主键做聚合，避免 count 包一层「全列子查询」。
     total = db.query(func.count(CaseSet.id)).filter(*filters).scalar() or 0
     query = query.order_by(CaseSet.created_at.desc(), CaseSet.id.desc())
@@ -499,8 +563,9 @@ def list_case_sets(
         rows = query.offset((page - 1) * page_size).limit(page_size).all()
     else:
         rows = query.limit(MAX_LIST_ROWS).all()
+    names = _case_creator_names(db, rows)
     return {
-        "items": [CaseSetOut.model_validate(row) for row in rows],
+        "items": [_case_set_out(row, user, names) for row in rows],
         "total": total,
         # 未分页且行数超过上限时明确告知，前端据此提示改用分页参数。
         "truncated": total > len(rows),
@@ -1111,6 +1176,8 @@ def get_case_set(
     """读取用例集详情，含全部用例行（固定字段 + 扩展列平铺）。"""
     case_set = _get_case_set_or_404(db, set_id)
     detail = CaseSetDetailOut.model_validate(case_set)
+    detail.created_by_name = _case_creator_names(db, [case_set]).get(case_set.created_by or "", "")
+    detail.access = _case_set_access(case_set, user)
     detail.checks = [
         check for check in (detail.checks or []) if check.get("kind") != "ai_review"
     ] + _review_checks(db, case_set)
@@ -1129,6 +1196,7 @@ def update_case_set(
 ):
     """按提供的字段更新用例集；column_schema 整体替换，confirmed 集拒绝修改。"""
     case_set, _task = _lock_editable_case_set(db, set_id)
+    _enforce_case_edit(db, request, user, case_set, "case_set:update")
     values = body.model_dump(exclude_unset=True)
     expected_revision = values.pop("expected_revision", None)
     # 名称列为 NOT NULL：显式 null 在写库前返回 VALIDATION，不能留给 commit 抛 500。
@@ -1178,6 +1246,7 @@ def save_cases(
         _get_case_set_or_404(db, receipt.result_set_id)
         return receipt.result
     case_set, _task = _lock_editable_case_set(db, set_id)
+    _enforce_case_edit(db, None, user, case_set, "case_set:save")
     if case_set.revision != body.expected_revision:
         raise AppError(ErrorCode.CONCURRENCY, "用例已由其他操作更新，请刷新后再保存")
     source_job = lock_adoption_job(db, body.source_job_id, user.id)
@@ -1252,6 +1321,7 @@ def _prepare_review_payload(
 ) -> dict[str, Any]:
     """首次评审与记录重试共用存在性、来源、非空和当前修订校验。"""
     case_set, _task = _lock_editable_case_set(db, set_id)
+    _enforce_case_edit(db, None, user, case_set, "case_set:ai_review")
     case_count = db.query(CaseItem.id).filter(CaseItem.case_set_id == set_id).count()
     if not case_count:
         raise AppError(ErrorCode.VALIDATION, "用例集为空，没有可评审的内容")
@@ -1477,8 +1547,8 @@ def ai_fill_cases(
     user: User = Depends(get_current_user),
 ):
     """按 Agent 协议档补全指定用例缺失字段；返回 {id, ...补全字段} 候选，不直接落库。"""
-    _ = user
     case_set, _task = _lock_editable_case_set(db, set_id)
+    _enforce_case_edit(db, None, user, case_set, "case_set:ai_fill")
     # 补全只生成候选，调用供应商期间释放行锁，避免阻塞取消和超时扫描。
     db.commit()
     cases = (
@@ -1671,6 +1741,7 @@ async def import_case_set(
         """行锁等待、逐行写入与提交都是阻塞 DB IO，在线程池执行，等锁时不卡事件循环。"""
         # 上传和解析期间不占业务行锁；写入前再获取最新状态并校验确认期限。
         case_set, _task = _lock_editable_case_set(db, set_id)
+        _enforce_case_edit(db, request, user, case_set, "case_set:import")
         if case_set.revision != expected_revision:
             raise AppError(ErrorCode.CONCURRENCY, "用例已由其他操作更新，请刷新后再导入")
         imported = _write_imported_cases(
@@ -1771,7 +1842,7 @@ def update_case_folder(
     body: FolderIn,
     request: FastApiRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "case_folder:update")),
 ):
     """按提供的字段更新用例目录；移动时校验父目录存在且不构成环。"""
     folder = get_folder_or_404(db, CaseFolder, folder_id)
@@ -1811,7 +1882,7 @@ def delete_case_folder(
     folder_id: str,
     request: FastApiRequest,
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role_or_audit(ROLE_OWNER, "case_folder:delete")),
 ):
     """删除空目录；仍含用例集或子目录时返回 VALIDATION。"""
     folder = get_folder_or_404(db, CaseFolder, folder_id)

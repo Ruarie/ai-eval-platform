@@ -203,6 +203,7 @@ class CaseReviewRequestOut(ApiModel):
     created_by: str | None = None
     created_by_name: str = ""
     created_at: Any | None = None
+    decided_by: str | None = None
     decided_at: Any | None = None
     revision: int | None = None
     resolved_at: Any | None = None

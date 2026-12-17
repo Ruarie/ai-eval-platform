@@ -7,10 +7,13 @@ from sqlalchemy.orm import Session
 
 from .errors import AppError, ErrorCode
 from .models import AuditLog, CaseSet, StoredFile, Task, User
+from .permissions import is_owner_or_admin
 
 
-def lock_owned_task_for_cancel(db: Session, task_id: str, user_id: str) -> Task:
-    """先锁用例集、再锁任务；并发生成刚完成时重试以保持锁序。"""
+def lock_owned_task_for_cancel(
+    db: Session, task_id: str, user_id: str, *, actor: User | None = None
+) -> Task:
+    """先锁用例集、再锁任务；创建者本人或 Owner/Admin 可取消。"""
     for _ in range(2):
         case_set = (
             db.query(CaseSet).filter(CaseSet.task_id == task_id)
@@ -22,7 +25,7 @@ def lock_owned_task_for_cancel(db: Session, task_id: str, user_id: str) -> Task:
         )
         if not task:
             raise AppError(ErrorCode.NOT_FOUND, "任务不存在")
-        if task.created_by != user_id:
+        if task.created_by != user_id and not is_owner_or_admin(actor):
             raise AppError(ErrorCode.UNAUTHORIZED, "没有权限做这件事")
         if task.status == "awaiting_case_confirm" and case_set is None:
             # 生成任务可能在首次查询后提交结果；释放 Task 锁后重按 CaseSet→Task 获取。
