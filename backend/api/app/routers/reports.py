@@ -11,6 +11,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import PlainTextResponse
+from shared.case_model_binding import public_task_config
 from sqlalchemy import func
 from sqlalchemy.orm import Session, defer
 
@@ -184,7 +185,7 @@ def _report_json(db: Session, report: Report) -> dict:
         "kind": report.kind,
         "title": _title(db, report, task),
         "created_at": report.created_at.isoformat() if report.created_at else None,
-        "snapshot": (task.config or {}) if task else {},
+        "snapshot": public_task_config(task.config or {}) if task else {},
         # 对比基准报告 ID：无可比基线（含版本/指标不一致）时为 null
         "baseline_id": baseline.id if baseline else None,
         "degraded": _degraded_vs_baseline(metrics, baseline_scores),

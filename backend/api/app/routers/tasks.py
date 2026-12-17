@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Query, Request
+from shared.case_model_binding import public_task_config
 from shared.case_task_progress import project_case_progress, project_case_progress_message
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -54,15 +55,15 @@ def _task_out(task: Task, creator_names: dict[str, str] | None = None, *, for_li
     if isinstance(config, dict):
         payload["dataset_id"] = config.get("dataset_id")
         payload["kb_id"] = config.get("kb_id")
+        projected = public_task_config(config)
         if for_list:
-            projected = dict(config)
             source = projected.get("case_source")
             if isinstance(source, dict) and "text" in source:
                 source = dict(source)
                 text = source.pop("text")
                 source["text_chars"] = len(str(text or ""))
                 projected["case_source"] = source
-            payload["config"] = projected
+        payload["config"] = projected
     # 用例集归属只在 result 快照里；提升为顶层字段供列表与 Agent 工具直接取用
     # （API §3.10 的 task.status 口径），避免调用方再解包 result。
     result = task.result if isinstance(task.result, dict) else {}

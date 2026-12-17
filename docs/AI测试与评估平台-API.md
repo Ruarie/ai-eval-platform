@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — API 契约
 
+> V2.105（2026-12-17）智能体用例确认卡可选展示生成模型，明确按回合绑定、部分批次与重试语义，详见文末。
+
 > V2.104（2026-12-17）修正智能体用例任务预算、到期评审、模型尝试次数与 token 统计。历史轨迹及版本列表仅取所需字段。现有 REST/WS 路径、字段、错误码集合及数据库结构不变，详见文末。
 
 > V2.103（2026-12-16）：创始人审计修复批次（无新增 REST/WS 路径、事件 kind、关闭码或数据库迁移；stream schema 保持 `agent-loop-stream.v2.3`）。本批对外可观察契约变化如下：
@@ -5742,3 +5744,23 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - `generated` 草稿的 `expires_at` 非空且已到截止时刻，人工发起、提交结论、撤回、评论、手动存版均以 `VALIDATION` 拒绝。任务清理前后均不可继续评审。已在队列的 AI 评审遇到草稿期限失效时以 `TIMEOUT` 结束，保留已产生的调用诊断，不写回检查项或评分历史。已被关闭的集合仍沿用原终态及并发错误规则。
 - 版本目录保留最近 100 份，工作台保留最近 50 份，两处仅取元数据。版本详情、差异、恢复新草稿和历史可见性不变。
 - `GET /api/sessions/{session_id}/trace/turns` 与单回合详情保留最近 5,000 条窗口和原有可见性，详情最多返回 500 条。模型尝试按回合内 `attempt_id` 去重，同次失败记录和开始记录合计一次，旧记录无 ID 时按已观察到的开始数、结束数与唯一 ID 数的最大值计数。只在成功消息上累计 token，优先采用有效正合计，缺失时沿用用量中心的非负输入与输出分项求和。
+
+## V2.105 智能体用例生成的模型与批次（2026-12-17）
+
+- AgentLoop v2 的 `task_confirmation.requested` 沿用现有事件。服务端用发起回合已授权的协议档填充 `display.spec.profile_ids`，可选 `display.generation_model` 只展示模型名称。客户端不得据此指定执行配置。旧卡片没有该字段时保持兼容。确认只授权当前冻结请求，拒绝或模型不再可用时不创建任务。 文本来源的 `display.spec.case_source` 只提供去除首尾空白后的 `text_chars`（Unicode 码点数），不复制正文。服务端仍按含完整原文的规格计算 `spec_hash`。
+- 新建智能体用例任务在后台复核同一档的可用性、归属和模型路由。未通过时以现有错误返回，不能改用其他默认模型。路由指纹仅供内部检查，不包含访问密钥，也不随任务详情、列表或确认事件下发。旧任务未指定模型时保留原默认规则。
+- 并发进度按真实完成顺序发送，整理、去重和草稿候选按原计划顺序处理。单批至多重试一次截断，保留一次响应的可用结果。未启动、失败、部分返回及完整返回沿用 `not_run`、`failed`、`partial`、`completed`。部分结果提示使用批序号、平台错误码及丢弃数量，不能以条数推断覆盖。仍须人工审核和确认入库。无新增路径、事件类型或数据库迁移。
+
+候选列表和双模型结果的 `dropped` 可增量返回 `dropped_invalid_fields`（正整数）。结构字段类型错误、无法安全写入的扩展值和超限枚举只丢弃该行。未启用策略沿用 `dropped_unknown_strategy`。批次候选数为本轮过滤后、跨批整理前的真实可用条数，不能据此认定覆盖或自动入库。
+
+`checks` 沿用现有结构。新增 `strategy_mismatch` 与 `incomplete_candidates` 提示策略和待补全项，`requirement_branch_gap` 提示具体分支，`partial_generation` 在 Worker 草稿与页面候选上展示部分结果。上述提示均为 warning。已有实际正文复核、P0 未覆盖豁免和评审门禁继续执行。
+
+### 修改代码文件与作用清单
+
+- `backend/api/app/agent/loop_wiring.py` 与 `backend/api/app/harness/execution/worker_bridge.py` 绑定回合模型，核对确认前后的任务规格及执行资格。
+- `backend/shared/case_model_binding.py` 计算不含密钥的路由指纹。`backend/api/app/routers/tasks.py` 与 `backend/api/app/routers/reports.py` 过滤内部快照字段。
+- `backend/shared/casegen.py` 规划条数与策略，检查实际需求的 P0、闭区间、并列状态与免填例外，保留不同业务分支。
+- `backend/shared/case_preview.py` 和 `backend/worker/app/testcase.py` 处理并发顺序、截断、候选过滤、执行校验和部分草稿提示。
+- `backend/shared/case_compare_workbench.py` 将共用提示版本标记为 `case-compare-evidence-v2`，保留历史版本。 `frontend/src/api/types.ts` 补充候选丢弃原因类型。
+- `frontend/src/agent/loop/taskPresentation.ts` 与 `frontend/src/components/agent/loop/ToolInteraction.vue` 展示模型、条数上限、文本长度、裁剪及确认结果。
+- `backend/api/tests/test_{loop_wiring,task_schema,case_batch_reliability}.py`、`backend/worker/tests/test_testcase.py`、`frontend/tests/agentLoop.test.mjs` 和 `frontend/tests/e2e/agentLoop.spec.ts` 覆盖授权、确认、批次、质量和回读。

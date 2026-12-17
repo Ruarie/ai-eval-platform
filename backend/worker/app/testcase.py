@@ -26,6 +26,7 @@ from copy import deepcopy
 from datetime import timedelta
 from pathlib import Path
 
+from shared.case_model_binding import GENERATION_BINDING_KEY, generation_binding
 from shared.case_preview import (
     BATCH_PARALLELISM,
     BATCH_TIMEOUT_S,
@@ -261,21 +262,27 @@ def run_testcase(task_id: str) -> None:
         # 任务快照里的 profile_ids 是用户创建任务时的显式选择，优先使用它；
         # 只有快照缺省（历史任务）才回落到全局 Agent 协议档，避免报告归因与实际
         # 模型不一致。
-        snapshot_ids = config.get("profile_ids")
-        requested_id = (
-            snapshot_ids[0]
-            if isinstance(snapshot_ids, list) and snapshot_ids and isinstance(snapshot_ids[0], str)
-            else None
-        )
+        snapshot_ids = config.get("profile_ids", [])
+        bound = GENERATION_BINDING_KEY in config
+        invalid_model = "确认时选择的生成模型已变更或不可用，请重新发起生成"
+        if (not isinstance(snapshot_ids, list)
+                or any(not isinstance(pid, str) or not pid.strip() for pid in snapshot_ids)
+                or (bound and len(snapshot_ids) != 1)):
+            _fail(db, task_id, worker_id, "VALIDATION", invalid_model)
+            return
         row = db.query(Setting).filter(Setting.key == "agent_profile_id").first()
-        profile_id = requested_id or (row.value if row else None)
+        default_id = row.value.strip() if row and isinstance(row.value, str) else None
+        profile_id = snapshot_ids[0] if snapshot_ids else default_id
         profile, _profile_switched = _pick_generation_profile(db, profile_id, task.created_by)
+        if bound and (not profile or "agent" not in (profile.usages or [])):
+            _fail(db, task_id, worker_id, "VALIDATION", invalid_model)
+            return
         if not profile:
             _fail(db, task_id, worker_id, "VALIDATION", "未配置 Agent 协议档或未填写 API Key，无法生成用例")
             return
         # 任务使用个人模型时保持其独立凭据边界，不能借用平台全局 Key。
         base_url, model, api_key = profile_connection(
-            profile, allow_global_alias=getattr(profile, "visibility", None) != "personal",
+            profile, allow_global_alias=profile_id == default_id and profile.visibility != "personal",
         )
         if not api_key:
             _fail(db, task_id, worker_id, "VALIDATION", "未配置 Agent 协议档或未填写 API Key，无法生成用例")
@@ -288,6 +295,11 @@ def run_testcase(task_id: str) -> None:
         protocol_name = getattr(profile, "protocol", None)
         anthropic_version = getattr(profile, "anthropic_version", None)
         full_url = read_profile_env(generation_profile_id).full_url
+        if bound and config[GENERATION_BINDING_KEY] != generation_binding(
+            generation_profile_id, protocol_name, base_url, model, full_url,
+        ):
+            _fail(db, task_id, worker_id, "VALIDATION", invalid_model)
+            return
         reasoning_template_id = getattr(profile, "reasoning_template_id", None)
         reasoning_probe = deepcopy(getattr(profile, "reasoning_probe", None))
 
@@ -354,11 +366,11 @@ def run_testcase(task_id: str) -> None:
             if budget.stopped():
                 return
             if result.code:
-                logger.warning("testcase batch %s failed: %s", result.title, result.code)
+                logger.warning("testcase batch %d failed: %s", result.plan_index + 1, result.code)
                 return
             logger.info(
                 "testcase batch %s -> %d cases%s",
-                result.title, len(result.cases), " (salvaged)" if result.salvaged else "",
+                result.plan_index + 1, len(result.cases), " (salvaged)" if result.salvaged else "",
             )
             done = len(outcome.results)
             push_ws(
@@ -368,7 +380,7 @@ def run_testcase(task_id: str) -> None:
                     "percent": 20 + int(60 * done / max(1, outcome.total)),
                     "done": len(outcome.cases),
                     "total": max_count,
-                    "message": f"已生成 {len(outcome.cases)} 条（{done}/{outcome.total} 批）",
+                    "message": f"已收到 {len(outcome.cases)} 条候选，待整理（{done}/{outcome.total} 批）",
                 },
                 task_id=task_id,
             )
@@ -410,19 +422,11 @@ def run_testcase(task_id: str) -> None:
         if notice:
             db.add(TaskEvent(task_id=task.id, event="progress", message=notice))
             db.commit()
-        salvaged = sum(1 for item in outcome.results if item.salvaged)
-        if salvaged:
-            db.add(TaskEvent(
-                task_id=task.id, event="progress",
-                message=f"{salvaged} 批输出被长度上限截断，已保留其中完整的用例",
-            ))
-            db.commit()
         cases = outcome.cases
         logger.info(
             "testcase task %s batched total=%d failed=%d skipped=%d",
             task_id, len(cases), len(outcome.failures), outcome.skipped,
         )
-        parse_stats = outcome.parse_stats()
 
         # ─── 去重与配比裁剪 ───
         # 先去掉完全相同和仅措辞不同的重复，再按配比裁剪，避免灌水挤掉真正的分支。
@@ -434,17 +438,15 @@ def run_testcase(task_id: str) -> None:
         if not cases:
             _fail(db, task_id, worker_id, "UPSTREAM", "模型输出经配比校正后无有效用例")
             return
-        if (dropped["dropped_duplicate"] or dropped["dropped_wording_duplicate"]
-                or dropped["dropped_unknown_strategy"] or dropped["dropped_over_quota"]
-                or parse_stats["dropped_missing_name"]):
+        if notice:
+            checks.append({"level": "warning", "code": "partial_generation", "message": notice})
+        if any(dropped.values()):
             # 去重与裁剪都是静默行为，必须让用户知道实际保留数与丢弃原因。
             parts = []
             if dropped["dropped_duplicate"]:
                 parts.append(f"同一测试分支重复去重 {dropped['dropped_duplicate']} 条")
             if dropped["dropped_wording_duplicate"]:
                 parts.append(f"仅措辞不同的近似重复整理 {dropped['dropped_wording_duplicate']} 条")
-            if parse_stats["dropped_missing_name"]:
-                parts.append(f"缺少用例名称丢弃 {parse_stats['dropped_missing_name']} 条")
             if dropped["dropped_unknown_strategy"]:
                 parts.append(f"策略不匹配丢弃 {dropped['dropped_unknown_strategy']} 条")
             if dropped["dropped_over_quota"]:

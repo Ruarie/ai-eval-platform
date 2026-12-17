@@ -90,7 +90,7 @@ async function setup(page: Page, holdNewReplay = false, attachmentFixture = fals
         socket.send(JSON.stringify({protocol_version:2,type:'command.accepted',durability:'control',session_id:sid,request_id:cmd.request_id,data:{accepted:true},correlation:c}))
         send('assistant.start',{request_summary:{model:'deepseek-chat',reasoning_effort:cmd.data.reasoning_effort,profile_version:'v1'}},c,true,sid)
         // 第一步明确携带工具调用身份，是 ReAct 执行过程而不是可操作的本轮总结。
-        const isTaskFixture = ['创建评测任务', '创建用例任务', '确认后的用例任务', '带范围的用例任务'].includes(cmd.data.content)
+        const isTaskFixture = ['创建评测任务', '创建用例任务', '确认后的用例任务', '带范围的用例任务', '待确认的超长用例任务'].includes(cmd.data.content)
         const processTool = isTaskFixture ? 'platform.tasks.task.create' : 'read'
         const processCallId = isTaskFixture ? 'task-create' : 'c'
         send('assistant.message',{content:'准备读取文件',reasoning_preview:'检查工作区',tool_calls:[{id:processCallId,name:processTool}],usage:{prompt_tokens:1500,completion_tokens:320,total_tokens:1820,cache_read_input_tokens:600},latency_ms:800},c,true,sid)
@@ -102,7 +102,11 @@ async function setup(page: Page, holdNewReplay = false, attachmentFixture = fals
           send('tool.dispatch',{name:'platform.tasks.task.create',registry_name:'task.create',wire_name:'platform.tasks.task.create'},taskCorrelation,true,sid)
           const taskKind = cmd.data.content === '创建评测任务' ? 'benchmark' : 'testcase'
           if (taskKind === 'testcase') {
-            send('task_confirmation.requested',{interaction_id:'confirm-1',display:{kind:'testcase',spec:{max_count:80,case_source:{text:'需求正文'}}}},taskCorrelation,true,sid)
+            send('task_confirmation.requested',{
+              interaction_id:'confirm-1',nonce:'confirm-once',spec_hash:'frozen-spec',expires_at:Date.now()/1000+300,
+              display:{kind:'testcase',generation_model:'hy4',spec:{max_count:80,case_source:{text_chars:21800}}},
+            },taskCorrelation,true,sid)
+            if (cmd.data.content === '待确认的超长用例任务') return
             send('task_confirmation.resolved',{interaction_id:'confirm-1',decision:'confirm'},taskCorrelation,true,sid)
           }
           send('tool.result',{name:'platform.tasks.task.create',status:'succeeded',display:{version:1,registry_name:'task.create',wire_name:'platform.tasks.task.create',format:'json',result_preview:JSON.stringify({task_id:'task-1',kind:taskKind,status:'queued'})}},taskCorrelation,true,sid)
@@ -544,12 +548,35 @@ test('用例确认入库后任务卡不再显示等待确认', async ({page}) =>
   await expect(card.getByRole('link', { name: '查看用例集' })).toHaveAttribute('href', '/cases?task_id=task-1')
 })
 
+test('超长用例任务在确认之前说明模型与裁剪，拒绝只提交一次冻结规格', async ({page}) => {
+  const ctx = await setup(page)
+  await page.getByRole('textbox',{name:'消息'}).fill('待确认的超长用例任务')
+  await page.getByRole('button',{name:'发送',exact:true}).click()
+  const card = page.locator('[data-task-tool="task.create"]')
+  await expect(card).toContainText('生成模型：hy4')
+  await expect(card).toContainText('需求文本（21800 字符）')
+  await expect(card).toContainText('仅前 20000 字符会参与生成')
+  await expect(card).toContainText('最多生成 80 条')
+  await expect(card.getByRole('button',{name:'确认执行'})).toBeEnabled()
+  const responses = () => ctx.commands.filter(command => command.type === 'task_confirmation.respond')
+  expect(responses()).toHaveLength(0)
+  await card.getByRole('button',{name:'拒绝'}).click()
+  await expect.poll(responses).toHaveLength(1)
+  expect(responses()[0].data).toMatchObject({decision:'reject', spec_hash:'frozen-spec', interaction_id:'confirm-1'})
+  await expect(card.getByRole('button',{name:'确认执行'})).toBeDisabled()
+  await expect(card.getByRole('link')).toHaveCount(0)
+})
+
 test('已保存的生成范围展示裁剪和批次，不显示待生成后确认', async ({page}) => {
   await setup(page)
   await page.getByRole('textbox',{name:'消息'}).fill('带范围的用例任务')
   await page.getByRole('button',{name:'发送',exact:true}).click()
   const card = page.locator('[data-task-tool="task.create"]')
   await expect(card).toContainText('1/2 批完整返回')
+  await expect(card).toContainText('已确认生成')
+  await expect(card).toContainText('生成模型：hy4')
+  await expect(card).toContainText('需求文本（21800 字符）')
+  await expect(card).not.toContainText('若需覆盖全文')
   await expect(card).toContainText('失败 1 批')
   await expect(card).toContainText('来源仅前 20000 字符参与生成')
   await expect(card).not.toContainText('待生成后确认')
