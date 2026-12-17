@@ -136,3 +136,23 @@ test('审计日志：默认分页、下一页与显式动作查询', async ({ pa
   await expect(page.locator('.aa-total')).toHaveText('共 20 条')
   await expect(page.locator('.aa-applied')).toContainText('删除协议档')
 })
+
+test('手机概览仅表格内部可横滚，零任务状态没有虚假色条', async ({ page }) => {
+  await mockAdmin(page)
+  await page.route('**/api/admin/overview', route => route.fulfill({ json: {
+    ...OVERVIEW, tasks: { total_7d: 5, by_status: { succeeded: 5, failed: 0 } },
+  } }))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/admin')
+  const bars = page.locator('.ao-bars .ao-bar-fill')
+  await expect(bars).toHaveCount(2)
+  await expect(bars.last()).toHaveCSS('width', '0px')
+  expect(await bars.first().evaluate(el => el.clientWidth)).toBeGreaterThan(0)
+  const overflow = await page.locator('.ao-page, .ao-cards, .ao-grid, .content').evaluateAll(
+    nodes => nodes.map(el => el.scrollWidth - el.clientWidth),
+  )
+  expect(overflow).toHaveLength(4)
+  expect(Math.max(...overflow)).toBeLessThanOrEqual(1)
+  const table = page.getByRole('region', { name: '最近操作明细' })
+  expect(await table.evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).overflowX === 'auto')).toBe(true)
+})

@@ -1,11 +1,12 @@
 <template>
   <div class="agent-layout" :class="{ 'no-list': isListCollapsed }">
     <!-- 左侧会话列表轨 (264px) -->
-    <aside class="session-list" data-od-id="session-list">
+    <aside id="session-list" class="session-list" :inert="isListCollapsed" @keydown.esc="closeMobileDrawers" data-od-id="session-list">
       <div class="session-list-head">
         <div class="session-list-top-row">
-          <button class="btn btn-secondary session-create-btn" @click="handleCreateSession">
-            + 新建会话
+          <button class="btn btn-primary session-create-btn" aria-label="+ 新建会话" @click="handleCreateSession">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            新建会话
           </button>
           <!-- 对话状态筛选下拉菜单 -->
           <n-dropdown
@@ -30,9 +31,11 @@
             </button>
           </n-dropdown>
           <button
+            ref="sessionClose"
             class="session-drawer-close-btn mobile-only"
             title="关闭会话列表"
-            @click="isListCollapsed = true"
+            aria-label="关闭会话列表"
+            @click="closeMobileDrawers"
           >
             ✕
           </button>
@@ -68,8 +71,8 @@
           :aria-current="currentSessionId === s.id ? 'true' : undefined"
           :aria-label="`打开会话：${displaySessionTitle(s)}`"
           @click="selectSession(s.id)"
-          @keydown.enter.prevent="selectSession(s.id)"
-          @keydown.space.prevent="selectSession(s.id)"
+          @keydown.enter.self.prevent="selectSession(s.id)"
+          @keydown.space.self.prevent="selectSession(s.id)"
         >
           <div class="session-title">
             <input
@@ -81,14 +84,7 @@
               @click.stop
               @change="toggleSessionSelected(s.id)"
             />
-            <span class="session-title-text">{{ displaySessionTitle(s) }}</span>
-            <span v-if="s.visibility === 'team'" class="session-team-badge">团队</span>
-            <span
-              v-if="s.workspace_id"
-              class="session-ws-badge"
-              :title="s.workspace_name ? '绑定工作区：' + s.workspace_name : '绑定工作区'"
-              >{{ s.workspace_name || '工作区' }}</span
-            >
+            <span class="session-title-text" :title="displaySessionTitle(s)">{{ displaySessionTitle(s) }}</span>
             <div class="session-meta-right">
               <!-- D5 会话状态点多态：常驻显示 ready(就绪) / running(进行中) / succeeded(成功) / failed(失败) / offline(断线) -->
               <i class="nav-dot" :class="sessionDotClass(s)" :title="sessionDotTooltip(s)"></i>
@@ -104,23 +100,34 @@
               </button>
             </div>
           </div>
-          <div class="row-between" style="margin-top: 2px">
+          <div class="session-details">
             <span class="session-time">{{ formatSessionDate(s.created_at) }}</span>
+            <span v-if="s.visibility === 'team'" class="session-team-badge">团队</span>
+            <span
+              v-if="s.workspace_id"
+              class="session-ws-badge"
+              :title="s.workspace_name ? '绑定工作区：' + s.workspace_name : '绑定工作区'"
+              >{{ s.workspace_name || '工作区' }}</span
+            >
           </div>
         </div>
         <div v-if="filteredSessions.length === 0" class="session-empty-filter">
-          <span>暂无匹配状态的会话</span>
+          <span>{{ sessions.length ? '暂无匹配状态的会话' : '暂无历史会话' }}</span>
         </div>
       </div>
     </aside>
 
     <!-- 中间对话主区 -->
-    <section class="chat-main">
+    <section class="chat-main" :inert="isMobileDrawerActive">
       <!-- 头部 -->
       <div class="chat-head" data-od-id="chat-head">
         <button
+          ref="sessionToggle"
           class="composer-btn"
           title="折叠/展开会话列表"
+          aria-label="折叠/展开会话列表"
+          aria-controls="session-list"
+          :aria-expanded="!isListCollapsed"
           style="width: 30px; height: 30px; flex-basis: 30px; border-radius: 8px"
           @click="toggleSessionList"
         >
@@ -128,7 +135,7 @@
             <path d="M4 6h16M4 12h10M4 18h16" />
           </svg>
         </button>
-        <span class="chat-head-title">{{ displaySessionTitle(currentSession) }}</span>
+        <span class="chat-head-title" :title="displaySessionTitle(currentSession)">{{ displaySessionTitle(currentSession) }}</span>
         <span v-if="currentSession?.visibility === 'team'" class="chat-team-badge">团队共享</span>
         <span
           v-if="currentSession?.workspace_id && currentSession?.workspace_name"
@@ -174,7 +181,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch, h } from 'vue'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch, h } from 'vue'
 import { useRoute } from 'vue-router'
 import { useMessage, useDialog, NDropdown, type DropdownOption } from 'naive-ui'
 import { api } from '../api/http'
@@ -191,21 +198,30 @@ const dialog = useDialog()
 const route = useRoute()
 const authStore = useAuthStore()
 
-const isListCollapsed = ref(typeof window !== 'undefined' && window.innerWidth <= 768)
+const phone = window.matchMedia('(max-width: 768px)')
+const isPhone = ref(phone.matches)
+const isListCollapsed = ref(isPhone.value)
+const sessionToggle = ref<HTMLButtonElement>()
+const sessionClose = ref<HTMLButtonElement>()
+const isMobileDrawerActive = computed(() => isPhone.value && !isListCollapsed.value)
 
-/** 移动端抽屉遮罩层显隐状态：在窄屏下有任一侧边栏抽屉展开时激活 */
-const isMobileDrawerActive = computed(() => {
-  if (typeof window === 'undefined') return false
-  const isMobile = window.innerWidth <= 768
-  return isMobile && !isListCollapsed.value
-})
+// 跨越断点时关闭抽屉，避免桌面会话列表遮住手机输入框。
+function syncSessionList() {
+  isPhone.value = phone.matches
+  isListCollapsed.value = phone.matches
+}
+phone.addEventListener('change', syncSessionList)
+onBeforeUnmount(() => phone.removeEventListener('change', syncSessionList))
 
 function closeMobileDrawers() {
+  if (!isMobileDrawerActive.value) return
   isListCollapsed.value = true
+  void nextTick(() => sessionToggle.value?.focus({ preventScroll: true }))
 }
 
 function toggleSessionList() {
   isListCollapsed.value = !isListCollapsed.value
+  if (isMobileDrawerActive.value) void nextTick(() => sessionClose.value?.focus({ preventScroll: true }))
 }
 
 
@@ -341,13 +357,14 @@ async function selectSession(sid: string) {
   // 列表已过滤历史会话；双重守卫确保任何残留点击也不会落到旧 WS transport。
   if (!selected || selected.engine_version !== 'agent_loop_v2') return
   // 移动端会话列表是覆盖式抽屉，选中会话后自动收起让出对话区。
-  if (typeof window !== 'undefined' && window.innerWidth <= 768) isListCollapsed.value = true
+  closeMobileDrawers()
   currentSessionId.value = sid
   loopStore.open(sid)
 }
 
 /** 打开一个新的本地草稿；服务端会话在用户真正发送消息时才创建。 */
 function handleCreateSession() {
+  closeMobileDrawers()
   sessionStatusFilter.value = 'all'
   resetToDraftSession()
   // 清除未持久化 AgentLoop 草稿及其对象 URL；已建会话的连接和草稿保持不动。
@@ -533,6 +550,15 @@ function handleInterpretReport(reportId: string) {
   min-height: 0;
 }
 
+.session-details {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+}
+.session-title:has(.session-select) + .session-details { padding-left: 22px; }
+.session-details .session-time { flex: none; margin: 0 auto 0 0; }
+
 /* 团队共享会话的轻量状态标识，避免把私有/共享混在同一种列表视觉中。 */
 .session-team-badge,
 .chat-team-badge {
@@ -551,7 +577,8 @@ function handleInterpretReport(reportId: string) {
 
 /* F3/G5：会话绑定工作区标识（列表 badge / 顶栏 chip / 草稿选择面板）。 */
 .session-ws-badge {
-  display: inline-flex;
+  display: block;
+  min-width: 0;
   align-items: center;
   max-width: 120px;
   overflow: hidden;
@@ -567,7 +594,10 @@ function handleInterpretReport(reportId: string) {
 }
 
 .chat-ws-chip {
-  display: inline-flex;
+  display: block;
+  max-width: 32%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   align-items: center;
   gap: 4px;
   border-radius: var(--radius-pill);
@@ -598,9 +628,10 @@ function handleInterpretReport(reportId: string) {
   .agent-layout {
     height: calc(100dvh - var(--topbar-h));
   }
-  .chat-head-title {
-    max-width: calc(100vw - 200px);
-  }
+  .chat-head { flex-wrap: wrap; height: auto; flex-basis: auto; padding-block: 6px; min-height: 46px; }
+  .chat-head-title { max-width: calc(100% - 42px); }
+  .chat-head .btn { padding-inline: 6px; font-size: var(--font-size-sm); }
+  .chat-ws-chip { max-width: 44%; }
   .session-item {
     min-height: 42px;
     padding: 8px 10px;

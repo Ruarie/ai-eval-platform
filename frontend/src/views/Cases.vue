@@ -2,16 +2,16 @@
   <div class="cases-workbench" @keydown="onWorkbenchKeydown">
     <PendingAdoptionRecovery />
     <Teleport v-if="inAppShell && topbarTarget" :to="topbarTarget">
-      <button class="btn btn-compact btn-secondary btn-md" aria-label="打开生成记录" :aria-expanded="recordsOpen" @click="setRecordsOpen(true)">
+      <button class="btn btn-compact btn-secondary btn-md records-toggle" aria-label="打开生成记录" :aria-expanded="recordsOpen" @click="setRecordsOpen(true)">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></svg>
-        生成记录
+        <span>生成记录</span>
       </button>
     </Teleport>
     <div v-if="!inAppShell" class="cases-pagebar">
       <span>用例库 <span class="pagebar-hint">生成、审核与入库</span></span>
-      <button class="btn btn-compact btn-secondary btn-md" aria-label="打开生成记录" :aria-expanded="recordsOpen" @click="setRecordsOpen(true)">
+      <button class="btn btn-compact btn-secondary btn-md records-toggle" aria-label="打开生成记录" :aria-expanded="recordsOpen" @click="setRecordsOpen(true)">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></svg>
-        生成记录
+        <span>生成记录</span>
       </button>
     </div>
     <div class="nordic-layout" :class="{ 'tree-collapsed': caseTreeCollapsed }" :style="{ '--tree-w': treeWidth + 'px' }">
@@ -49,7 +49,7 @@
             </button>
             <div class="toolbar-title-group">
               <div class="title-row">
-                <span class="main-dataset-title">{{ currentSet.name }}</span>
+                <span class="main-dataset-title" :title="currentSet.name">{{ currentSet.name }}</span>
                 <span class="status-badge" :class="`status-${currentSet.status}`">
                   {{ currentSet.status === 'confirmed' ? '已确认入库' : currentSet.status === 'cancelled' ? '已废弃' : confirmationExpired ? '确认已超时' : '草稿待审' }}
                 </span>
@@ -57,83 +57,27 @@
                   剩余 {{ countdownHours }}h 确认
                 </span>
               </div>
-              <div class="breadcrumb-row">
-                <span>用例库</span>
-                <span class="sep">/</span>
-                <span class="cur">{{ currentSet.name }}</span>
-              </div>
             </div>
 
-            <!-- 表格内即时搜索过滤框 (Instant Grid Filter) -->
-            <div class="table-search-box">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="table-search-icon">
-                <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-              <input v-model="gridSearch" class="table-search-input" placeholder="在当前用例集中极速筛选 (⌘F)..." aria-label="在当前用例集中极速筛选" />
-              <span v-if="gridSearch" class="grid-search-count mono">{{ displayedCases.length }}/{{ cases.length }}</span>
-              <button v-if="gridSearch" class="clear-search-btn" aria-label="清空表内搜索" @click="gridSearch = ''">✕</button>
-            </div>
-
-            <div class="grow"></div>
-
-            <!-- 右侧操作组（操作金字塔） -->
+            <!-- 与当前集合相关的保存与发布操作始终成组。 -->
             <div class="toolbar-action-group">
               <template v-if="currentSet.status === 'generated'">
-                <!-- 中频操作组 -->
-                <div class="action-btn-group">
-                  <button class="btn btn-compact btn-secondary btn-md" :disabled="!canEditCases" aria-label="新增测试用例" @click="addCase">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                    新增用例
-                  </button>
-                  <button class="btn btn-compact btn-secondary btn-md" :disabled="!canEditCases" aria-label="新增扩展属性列" @click="openAddColModal">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                    新增列
-                  </button>
-                  <button
-                    v-if="currentSet"
-                    class="btn btn-compact btn-secondary btn-md"
-                    aria-label="AI 评审当前用例集"
-                    @click="reviewOpen = true"
-                  >
-                    AI 评审
-                  </button>
-                  <button
-                    v-if="currentSet"
-                    class="btn btn-compact btn-secondary btn-md"
-                    aria-label="打开评审工作台"
-                    @click="reviewFlowOpen = true"
-                  >
-                    评审工作台
-                  </button>
-                  <button
-                    v-if="currentSet"
-                    class="btn btn-compact btn-secondary btn-md"
-                    aria-label="查看需求覆盖与缺口"
-                    @click="coverageOpen = true"
-                  >
-                    需求覆盖
-                  </button>
-                  <button class="btn btn-compact btn-secondary btn-md" aria-label="打开 PRD 用例推导向导" @click="openAiGenDrawer">
-                    PRD 推导向导
-                  </button>
-                </div>
-
                 <!-- 保存修改按钮 -->
                 <button
                   class="btn btn-compact btn-save btn-md"
                   :class="{ dirty: hasUnsavedChanges, saved: justSaved }"
                   :disabled="!canEditCases || !hasUnsavedChanges || savingCases"
-                  title="快捷键 Ctrl/⌘ + S"
+                  :title="'快捷键 ' + modifierKey + ' + S'"
                   aria-label="保存用例修改"
                   @click="persistCases()"
                 >
                   <span v-if="justSaved" class="saved-icon">✓</span>
                   {{ savingCases ? '保存中…' : justSaved ? '已保存' : '保存修改' }}
-                  <kbd class="shortcut-key">⌘S</kbd>
+                  <kbd class="shortcut-key">{{ modifierKey }} S</kbd>
                 </button>
 
                 <!-- 主操作 CTA：确认入库 -->
-                <button class="btn btn-compact btn-primary btn-md primary-cta btn-success-solid" :disabled="!canEditCases" aria-label="确认入库用例集" @click="confirmCaseSet()">
+                <button class="btn btn-compact btn-primary btn-md primary-cta" :disabled="!canEditCases" aria-label="确认入库用例集" @click="confirmCaseSet()">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <polyline points="20 6 9 17 4 12" />
                   </svg>
@@ -173,6 +117,51 @@
               </template>
             </div>
           </div>
+          <div class="toolbar-tools">
+            <div v-if="currentSet.status === 'generated'" class="action-btn-group">
+              <button class="btn btn-compact btn-secondary btn-md" :disabled="!canEditCases" aria-label="新增测试用例" @click="addCase">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                新增用例
+              </button>
+              <button class="btn btn-compact btn-secondary btn-md" :disabled="!canEditCases" aria-label="新增扩展属性列" @click="openAddColModal">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                新增列
+              </button>
+              <button
+                class="btn btn-compact btn-secondary btn-md"
+                aria-label="AI 评审当前用例集"
+                @click="reviewOpen = true"
+              >
+                AI 评审
+              </button>
+              <button
+                class="btn btn-compact btn-secondary btn-md"
+                aria-label="打开评审工作台"
+                @click="reviewFlowOpen = true"
+              >
+                评审工作台
+              </button>
+              <button
+                class="btn btn-compact btn-secondary btn-md"
+                aria-label="查看需求覆盖与缺口"
+                @click="coverageOpen = true"
+              >
+                需求覆盖
+              </button>
+              <button class="btn btn-compact btn-secondary btn-md" aria-label="打开 PRD 用例推导向导" @click="openAiGenDrawer">
+                PRD 推导向导
+              </button>
+            </div>
+            <!-- 表格内即时搜索过滤框 (Instant Grid Filter) -->
+            <div class="table-search-box">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="table-search-icon">
+                <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <input v-model="gridSearch" class="table-search-input" placeholder="筛选当前用例" aria-label="在当前用例集中极速筛选" />
+              <span v-if="gridSearch" class="grid-search-count mono">{{ displayedCases.length }}/{{ cases.length }}</span>
+              <button v-if="gridSearch" class="clear-search-btn" aria-label="清空表内搜索" @click="gridSearch = ''">✕</button>
+            </div>
+          </div>
         </div>
 
         <AgentGenerationScopePanel v-if="currentSet.task_id && loadedSetId === activeSetId && !loadingCases"
@@ -183,11 +172,12 @@
         <!-- 2. 六大策略分布可交互胶囊筛选条 -->
         <div class="metrics-strip">
           <div class="strip-left">
-            <span class="strip-label">策略筛选:</span>
+            <span class="strip-label">测试策略</span>
             <div class="strategy-pills-bar">
               <button
                 class="strategy-pill"
                 :class="{ active: filterStrategy === '' }"
+                :aria-pressed="filterStrategy === ''"
                 @click="filterStrategy = ''"
               >
                 全部 <b class="pill-num">{{ cases.length }}</b>
@@ -197,6 +187,7 @@
                 :key="st"
                 class="strategy-pill"
                 :class="[`pill-${st}`, { active: filterStrategy === st }]"
+                :aria-pressed="filterStrategy === st"
                 @click="filterStrategy = filterStrategy === st ? '' : st"
               >
                 {{ st }} <b class="pill-num">{{ count }}</b>
@@ -212,16 +203,8 @@
             </span>
           </div>
 
-          <div class="grow"></div>
-
-          <!-- 键盘流提示仅在仍可编辑的草稿上展示 -->
-          <div v-if="canEditCases" class="keyboard-flow-hint" title="支持键盘方向键与快捷键无障碍操作">
-            <span class="kbd-hint"><kbd>↑↓←→</kbd> 移动</span>
-            <span class="kbd-hint"><kbd>Enter</kbd> 编辑</span>
-            <span class="kbd-hint"><kbd>Space</kbd> 勾选</span>
-          </div>
           <!-- 只读原因跟集合状态走：已入库、已废弃、确认超时不能共用一句「已入库」 -->
-          <div v-else-if="readonlyHint" class="readonly-hint" :title="readonlyHint.title">
+          <div v-if="!canEditCases && readonlyHint" class="readonly-hint" :title="readonlyHint.title">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="11" width="18" height="11" rx="2" />
               <path d="M7 11V7a5 5 0 0 1 10 0v4" />
@@ -231,14 +214,20 @@
         </div>
 
         <div class="review-summary" aria-label="用例草稿审核信息">
-          <span class="review-count">待补全 {{ pendingCompleteCount }} 条 · 缺步骤 {{ missingStepsCount }} 条（可暂存草稿，补齐后才能入库）</span>
+          <span class="review-count">待补全 {{ pendingCompleteCount }} 条 · 缺步骤 {{ missingStepsCount }} 条<span v-if="canEditCases && (pendingCompleteCount || missingStepsCount)">（可暂存草稿，补齐后才能入库）</span></span>
           <span v-if="!qualityChecks.length" class="review-clear">结构自检：无提示</span>
           <span v-for="check in qualityChecks" :key="check.code" class="review-check" :class="`check-${check.level}`">{{ check.message }}</span>
           <span v-if="aiReviewStatus" class="review-check" :class="aiReviewNeedsWork ? 'check-error' : 'review-clear'">{{ aiReviewStatus }}</span>
         </div>
 
         <div class="table-view-bar" aria-label="用例表格显示设置">
-          <span>横向滚动查看全部字段 · 双击用例或点击详情查看完整内容</span>
+          <span>横向滚动，点编号看详情</span>
+          <!-- 键盘流提示仅在仍可编辑的草稿上展示 -->
+          <div v-if="canEditCases" class="keyboard-flow-hint" title="支持键盘方向键与快捷键无障碍操作">
+            <span class="kbd-hint"><kbd>↑↓←→</kbd> 移动</span>
+            <span class="kbd-hint"><kbd>Enter</kbd> 编辑</span>
+            <span class="kbd-hint"><kbd>Space</kbd> 勾选</span>
+          </div>
           <button class="btn btn-compact btn-ghost-subtle btn-sm" :aria-pressed="expandCaseText" @click="expandCaseText = !expandCaseText">{{ expandCaseText ? '收起长文本' : '展开长文本' }}</button>
         </div>
 
@@ -263,11 +252,7 @@
             <thead>
               <tr>
                 <th class="th-chk sticky-check" scope="col" title="全选当前页用例" @click.stop="toggleCurrentPageCasesDirect">
-                  <div class="clean-chk-box" :class="{ checked: isCurrentPageAllChecked }" role="checkbox" :aria-checked="isCurrentPageAllChecked">
-                    <svg v-if="isCurrentPageAllChecked" class="chk-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                  </div>
+                  <GridCheckbox :checked="isCurrentPageAllChecked" :partial="pagedCases.some(isCaseChecked)" label="全选当前页用例" />
                 </th>
                 <th class="sticky-code" scope="col">用例编号</th>
                 <th scope="col" data-case-field="module">模块</th>
@@ -304,11 +289,7 @@
               >
                 <!-- 居中自定义多选框列 (支持直击与 Shift 连选) -->
                 <td class="td-chk sticky-check" :class="{ 'cell-cursor': isCellCursor(c, 'chk') }" @click.stop="handleCaseCheckClick(c, $event)">
-                  <div class="clean-chk-box" :class="{ checked: isCaseChecked(c) }" :title="`勾选用例 ${c.code}（支持 Shift 连选）`" role="checkbox" :aria-checked="isCaseChecked(c)">
-                    <svg v-if="isCaseChecked(c)" class="chk-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                  </div>
+                  <GridCheckbox :checked="isCaseChecked(c)" :label="`勾选用例 ${c.code}（支持 Shift 连选）`" />
                 </td>
 
                 <!-- 合并行号与编码，横向滚动时仍能辨认当前用例。 -->
@@ -584,7 +565,7 @@
     <!-- ─── 右侧滑出抽屉：PRD 用例推导向导 ─── -->
     <CaseGenerationWizard
       v-model:state="aiGen"
-      :drawer-width="drawerWidth"
+      drawer-width="min(640px, 100vw)"
       :strategies="STRATEGIES"
       :strategy-options="STRATEGY_OPTIONS"
       :preset-options="presetOptions"
@@ -728,6 +709,8 @@
 </template>
 
 <script setup lang="ts">
+import { modifierKey } from '../utils/keyboard'
+import GridCheckbox from '../components/common/GridCheckbox.vue'
 import { copyText } from '../utils/clipboard'
 import { ref, computed, reactive, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
@@ -824,10 +807,7 @@ watch(treeSearch, () => {
   ++caseSetListRequest
   directoryLoading.value = false
   clearTimeout(directorySearchTimer)
-  directorySearchTimer = setTimeout(() => {
-    directoryPage.value = 1
-    void loadCaseSets(false)
-  }, 250)
+  directorySearchTimer = setTimeout(() => void loadCaseSets(false), 250)
 }, { flush: 'sync' })
 function changeDirectoryPage(delta: number) {
   directoryPage.value = Math.min(directoryPages.value, Math.max(1, directoryPage.value + delta))
@@ -882,8 +862,6 @@ function handleMoreMenuSelect(key: string) {
 // ─── 侧边栏宽度：拖拽与复位逻辑已随目录树迁入 CaseFolderTree，这里只保留宽度状态 ───
 const TREE_W_KEY = 'ae_ft_w_cases_nordic'
 const treeWidth = ref(Math.min(500, Math.max(200, +(readStorage('local', TREE_W_KEY) || 280))))
-
-const drawerWidth = computed(() => (typeof window !== 'undefined' && window.innerWidth <= 720 ? '100%' : 640))
 
 /** 目录树文件夹节点；结构与 CaseFolderTree 的 CaseTreeFolder 一致，折叠状态由本组件持有。 */
 interface TreeFolder {
@@ -1715,6 +1693,8 @@ async function loadCases(setId: string) {
 
 let caseSetListRequest = 0
 async function loadCaseSets(refreshCurrent = true) {
+  // 翻页或手动刷新已带上最新搜索词，取消待触发的请求，避免再次跳回首页。
+  clearTimeout(directorySearchTimer)
   const request = ++caseSetListRequest
   directoryLoading.value = true
   directoryError.value = false
@@ -3071,4 +3051,5 @@ onUnmounted(() => {
 })
 </script>
 
+<style scoped src="../styles/components/grid-toolbar.css"></style>
 <style scoped src="../styles/views/cases.css"></style>

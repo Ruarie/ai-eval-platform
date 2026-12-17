@@ -148,3 +148,71 @@ test('用例表空态不被 1700px 表格横向裁切', async ({ page }) => {
   expect(box!.x + box!.width).toBeLessThanOrEqual(1440)
   expect(box!.x).toBeGreaterThanOrEqual(0)
 })
+
+test('手机用例页保留首行，选中后分页与批量操作不遮住最后一条', async ({ page }) => {
+  await setup(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/cases?set_id=gen-1')
+  await expect(page.locator('.main-dataset-title')).toHaveText(generatedSet.name)
+  await expectWritable(page)
+  const first = page.locator('tbody tr [role="checkbox"]').first()
+  await expect(first).toBeInViewport({ ratio: 1 })
+  await first.click()
+  const dock = page.locator('.floating-batch-dock')
+  await expect(dock).toBeVisible()
+  await dock.scrollIntoViewIfNeeded()
+  await expect(dock).toBeInViewport({ ratio: 1 })
+  for (const selector of ['.main-toolbar', '.table-pagination-bar', '.floating-batch-dock']) {
+    const region = page.locator(selector)
+    expect(await region.evaluate(el => el.scrollWidth - el.clientWidth), selector).toBeLessThanOrEqual(1)
+  }
+  const last = page.locator('tbody tr').last()
+  await last.scrollIntoViewIfNeeded()
+  await expect.poll(async () => {
+    const rect = await last.boundingBox()
+    const dockRect = await dock.boundingBox()
+    return rect!.y + rect!.height <= dockRect!.y + 1
+  }).toBe(true)
+})
+
+test('推导向导随横竖屏切换，步骤、策略百分比和主要操作保持可见', async ({ page }) => {
+  await setup(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/cases?set_id=gen-1')
+  await page.getByRole('button', { name: '打开 PRD 用例推导向导' }).click()
+  const drawer = page.locator('.n-drawer')
+  await expect(drawer).toHaveCSS('width', '640px')
+  for (const width of [390, 320, 1024]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect(drawer).toHaveCSS('width', Math.min(width, 640) + 'px')
+    await expect(drawer.locator('[aria-current="step"]')).toHaveText('1需求与策略')
+    await expect(drawer.locator('.strategy-weight-field input')).toHaveCount(6)
+    await expect(drawer.getByRole('button', { name: '推导候选用例 →' })).toBeInViewport({ ratio: 1 })
+    for (const selector of ['.drawer-step-bar', '.strategy-weight-grid', '.n-drawer-footer']) {
+      expect(await drawer.locator(selector).evaluate(el => el.scrollWidth - el.clientWidth), selector).toBeLessThanOrEqual(1)
+    }
+  }
+})
+
+test('输入搜索词后立刻翻页，延迟搜索不能把已显示的第二页切回第一页', async ({ page }) => {
+  await setup(page)
+  const pages: string[] = []
+  await page.route(/\/api\/case-sets(?:\?.*)?$/, route => {
+    const params = new URL(route.request().url()).searchParams
+    const current = params.get('page') || '1'
+    if (params.get('q') === '支付') pages.push(current)
+    const item = current === '2' ? confirmedSet : generatedSet
+    return route.fulfill({ json: { items: [item], total: 51 } })
+  })
+  await page.clock.install({ time: new Date(Date.now() - 60000) })
+  await page.goto('/cases')
+  const next = page.getByRole('button', { name: '下一页集合' })
+  await expect(next).toBeEnabled()
+  await page.clock.pauseAt(new Date())
+  await page.getByRole('textbox', { name: '搜索用例集' }).fill('支付')
+  await next.click()
+  await expect(page.getByRole('button', { name: '上一页集合' })).toBeEnabled()
+  await page.clock.runFor(500)
+  await expect(page.getByText('2 / 2', { exact: true })).toBeVisible()
+  expect(pages).toEqual(['2'])
+})

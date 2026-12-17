@@ -2,9 +2,7 @@
 
 .nordic-sidebar {
   border-right: 1px solid var(--border-subtle);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(16px) saturate(145%);
-  backdrop-filter: blur(16px) saturate(145%);
+  background: var(--bg-canvas);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -76,7 +74,7 @@
   padding-left: 28px;
   padding-right: 24px;
   font-size: var(--font-size-base);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   color: var(--text-primary);
@@ -129,7 +127,7 @@
   background: var(--primary-weak);
   color: var(--accent-ai);
   font-weight: 600;
-  border: 1px solid var(--primary-border);
+  box-shadow: inset 0 0 0 1px var(--primary-border);
 }
 
 .folder-node {
@@ -212,7 +210,7 @@
 .sidebar-resizer {
   position: absolute;
   top: 0;
-  right: -3px;
+  right: 0;
   width: 6px;
   height: 100%;
   cursor: col-resize;
@@ -240,22 +238,12 @@
   background: transparent;
 }
 .custom-scroll::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.14);
+  background: var(--scroll-thumb);
   border-radius: 3px;
 }
 .custom-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 0, 0, 0.24);
+  background: var(--text-tertiary);
 }
 
-@media (max-width: 900px) {
-  .nordic-sidebar {
-    max-height: 240px;
-    border-right: 0;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-  .sidebar-resizer {
-    display: none;
-  }
-}
 .directory-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 14px; color: var(--text-secondary); }
 .directory-error, .directory-current { padding: 0 14px 8px; color: var(--text-secondary); overflow-wrap: anywhere; }
