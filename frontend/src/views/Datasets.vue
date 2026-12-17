@@ -19,6 +19,10 @@
       />
       <!-- ─── 右侧：主数据工作台 ─── -->
       <main v-if="currentItem" class="nordic-main">
+        <div class="info-strip dataset-history-note" role="note">
+          <strong>历史资产说明：</strong>
+          <span>本页仅维护历史数据集与黄金 QA。样本正文可能保留 Benchmark、RAG 评测或压测时期的说明；这些能力已停止新建，不代表当前平台能力。</span>
+        </div>
         <!-- 1. 顶栏：层级分明的操作区与检索 -->
         <div class="main-toolbar">
           <div class="toolbar-default">
@@ -1960,6 +1964,16 @@ onUnmounted(() => {
   min-height: 0;
   background: var(--bg-canvas);
   position: relative;
+}
+
+.dataset-history-note {
+  margin: 12px 16px 0;
+  align-items: flex-start;
+}
+
+.dataset-history-note strong {
+  color: var(--text-primary);
+  white-space: nowrap;
 }
 
 .version-tag {

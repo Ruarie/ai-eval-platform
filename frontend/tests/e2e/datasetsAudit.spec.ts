@@ -217,6 +217,16 @@ async function editQuestion(page: Page, value: string) {
   await cell.locator('input').press('Tab')
 }
 
+test('历史数据集明确提示样本中的旧能力说明不代表现行平台', async ({ page }) => {
+  await setup(page)
+  await page.goto('/datasets')
+  const note = page.locator('.dataset-history-note')
+  await expect(note).toBeVisible()
+  await expect(note).toContainText('本页仅维护历史数据集与黄金 QA')
+  await expect(note).toContainText('Benchmark、RAG 评测或压测时期的说明')
+  await expect(note).toContainText('这些能力已停止新建，不代表当前平台能力')
+})
+
 test('保存失败不能切换数据集，当前草稿继续可保存', async ({ page }) => {
   const ctx = await setup(page)
   await editQuestion(page, 'A 待保存草稿')

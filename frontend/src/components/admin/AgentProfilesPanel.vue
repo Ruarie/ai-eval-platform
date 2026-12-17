@@ -36,8 +36,8 @@
     </div>
   </div>
   <div class="info-strip" style="margin: 0">
-    {{ builtinConfigured ? '平台内置模型只读，更换请修改服务器 PLATFORM_MODEL_BASE_URL、PLATFORM_MODEL_API_KEY、PLATFORM_MODEL_ID。' : '尚未配置平台内置模型，请在服务器填写 PLATFORM_MODEL_BASE_URL、PLATFORM_MODEL_API_KEY、PLATFORM_MODEL_ID 后重启 API / Worker。' }}
-    新增自定义模型只需 URL、Key、Model ID，默认仅自己可用；旧平台模型保持兼容。
+    {{ publicModelNotice }}
+    新增自定义模型只需 URL、Key、Model ID，默认仅自己可用。
   </div>
 
   <!-- 协议档列表主面板 -->
@@ -351,6 +351,7 @@ import ProviderLogo, { type ProviderLogoKey } from '../ProviderLogo.vue'
 import CheckResultModal from '../modals/CheckResultModal.vue'
 import ProfileModal from '../modals/ProfileModal.vue'
 import { getErrorMessage } from '../../utils/error'
+import { platformModelNotice } from '../../utils/platformModels'
 
 const emit = defineEmits<{
   (event: 'agent-profile-change', profile: Profile | null): void
@@ -367,6 +368,7 @@ const viewMode = ref<'cards' | 'table'>('cards')
 const profiles = ref<Profile[]>([])
 const builtinProfile = computed(() => profiles.value.find(p => p.is_builtin) || null)
 const builtinConfigured = computed(() => Boolean(builtinProfile.value?.has_api_key && builtinProfile.value.base_url && builtinProfile.value.model))
+const publicModelNotice = computed(() => platformModelNotice(profiles.value))
 const profileSearch = ref('')
 const vendorFilter = ref<string | null>(null)
 const usageFilter = ref<string | null>(null)

@@ -48,7 +48,7 @@
             <input id="dispatch-capacity" v-model="capacityDraft" class="input" type="number" min="1" max="64" step="1" :disabled="!canConfigure" />
             <button type="submit" class="btn btn-sign" :disabled="!canConfigure || !capacityChanged">保存阈值</button>
           </div>
-          <p>当前生效：{{ overviewReady ? capacity : '—' }}。作用于 Agent 用例任务和页面 AI 作业；数据集导入单独控制。领取前检查运行数，多节点同时领取时可能超过阈值。</p>
+          <p>当前生效：{{ overviewReady ? capacity : '—' }}。作用于 Agent 用例任务和页面 AI 作业；数据集导入单独控制。Worker 在同一事务锁内检查并领取，多个 Worker 共享该上限，不会越过阈值。</p>
         </form>
         <p v-if="liveMode">旧策略「{{ overviewData?.strategy || '—' }}」仅作兼容记录；领取顺序按队列规则执行。</p>
         <p v-if="writeError" class="dispatch-error" role="status">{{ writeError }}</p>
