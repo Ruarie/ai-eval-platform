@@ -11,7 +11,7 @@ from itertools import islice
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import JSON, func, select, type_coerce
+from sqlalchemy import JSON, case, column, func, select, true, type_coerce
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
@@ -31,17 +31,25 @@ MAX_TURN_EVENTS = 500
 def _turn_of(envelope: dict[str, Any]) -> int | None:
     """从 data 或 correlation 中取回合号；非整数不猜测。"""
     data = envelope.get("data") if isinstance(envelope.get("data"), dict) else {}
-    value = data.get("turn")
+    correlation = envelope.get("correlation")
+    fallback = correlation.get("turn") if isinstance(correlation, dict) else None
+    return _turn_number(data.get("turn"), fallback)
+
+
+def _turn_number(value: object, fallback: object) -> int | None:
+    """主回合号为空时才读关联回合号，旧数字字符串按数值排序。"""
     if value is None:
-        correlation = envelope.get("correlation")
-        if isinstance(correlation, dict):
-            value = correlation.get("turn")
+        value = fallback
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
         return value
-    if isinstance(value, str) and value.isdigit():
-        return int(value)
+    if isinstance(value, str) and value.isdecimal():
+        try:
+            return int(value)
+        except ValueError:
+            # 超过解释器允许的十进制位数。
+            return None
     return None
 
 
@@ -121,7 +129,7 @@ def _safe_event(envelope: dict[str, Any]) -> TraceEventOut | None:
     )
 
 
-_SUMMARY_FIELDS = ("turn", "attempt_id", "reason", "usage")
+_SUMMARY_FIELDS = ("attempt_id", "reason", "usage")
 _DETAIL_FIELDS = (
     "duration_ms", "error_code", "code", "name", "tool_name", "tool", "finish_reason", "status",
 )
@@ -139,45 +147,62 @@ def _metadata_query(db: Session, session_id: str, fields: tuple[str, ...]):
     if db.get_bind().dialect.name == "sqlite":
         # 单次多路径抽取保留 JSON 数字、布尔值与缺失值的区别。
         paths = (
-            "$.ts", "$.correlation.turn", "$.correlation.attempt_id",
+            "$.data.turn", "$.correlation.turn", "$.ts", "$.correlation.attempt_id",
             "$.data.turn_stats.usage", "$.data.error.code",
             *(f"$.data.{key}" for key in fields),
         )
         return base.add_columns(type_coerce(func.json_extract(envelope, *paths), JSON))
 
-    # 先限定最近窗口并取出每条事件的 data，避免每个字段都重复解压整份 JSONB。
-    window = base.add_columns(
-        envelope["ts"].label("ts"), envelope["correlation"].label("correlation"),
-        envelope["data"].label("data"),
-    ).subquery()
-    data = window.c.data
-    metadata = func.jsonb_build_array(
-        window.c.ts, window.c.correlation["turn"], window.c.correlation["attempt_id"],
-        data[("turn_stats", "usage")], data[("error", "code")],
-        *(data[key] for key in fields), type_=JSONB,
+    # 先固定最近窗口，再一次展开顶层字段，减少长消息在库内的重复解压。
+    # 非对象也占用原来的事件位置，传入 SQL NULL 避免坏记录中断整页查询。
+    window = base.add_columns(envelope).subquery()
+    source = window.c.envelope
+    parts = (
+        func.jsonb_to_record(case((func.jsonb_typeof(source) == "object", source)))
+        .table_valued(column("ts", JSONB), column("correlation", JSONB), column("data", JSONB))
+        .render_derived(with_types=True)
+        .lateral()
     )
-    return select(window.c.seq, window.c.type, metadata).order_by(window.c.seq.desc())
+    data = parts.c.data
+    metadata = func.json_build_array(
+        data["turn"], parts.c.correlation["turn"], parts.c.ts, parts.c.correlation["attempt_id"],
+        data[("turn_stats", "usage")], data[("error", "code")],
+        *(data[key] for key in fields), type_=JSON,
+    )
+    return (
+        select(window.c.seq, window.c.type, metadata)
+        .select_from(window.join(parts, true()))
+        .order_by(window.c.seq.desc())
+    )
 
 
 def _load_events(
     db: Session, session_id: str, *, detail_turn: int | None = None,
+    turn_limit: int | None = None,
 ) -> list[dict[str, Any]]:
-    """保留最近窗口及正序。详情先筛回合，避免为无关事件构造响应对象。"""
+    """按回合号选页，保留所选回合在最近窗口内的全部事件及原有顺序。"""
     fields = _SUMMARY_FIELDS + (_DETAIL_FIELDS if detail_turn is not None else ())
     rows = db.execute(_metadata_query(db, session_id, fields)).all()
+    # 事件可能跨回合交错。先用投影前两列确定回合，避免为未展示的回合构造字典和统计对象。
+    turns = [_turn_number(values[0], values[1]) for _, _, values in rows]
+    if detail_turn is not None:
+        selected = {detail_turn}
+    else:
+        valid = {turn for turn in turns if turn is not None}
+        selected = set(sorted(valid, reverse=True)[:turn_limit])
     events = []
-    for seq, kind, values in reversed(rows):
-        ts, turn, attempt_id, stats_usage, error_code, *items = values
+    for (seq, kind, values), turn in zip(reversed(rows), reversed(turns), strict=True):
+        if turn not in selected:
+            continue
+        _, _, ts, attempt_id, stats_usage, error_code, *items = values
         data = {k: v for k, v in zip(fields, items, strict=True) if v is not None}
-        data.setdefault("turn", turn)
+        data["turn"] = turn
         data.setdefault("attempt_id", attempt_id)
         if isinstance(stats_usage, dict):
             data["usage"] = stats_usage
         if error_code and not (data.get("error_code") or data.get("code")):
             data["error_code"] = error_code
-        event = {"seq": seq, "type": kind, "ts": ts, "data": data}
-        if detail_turn is None or _turn_of(event) == detail_turn:
-            events.append(event)
+        events.append({"seq": seq, "type": kind, "ts": ts, "data": data})
     return events
 
 
@@ -272,7 +297,7 @@ def list_trace_turns(
 ) -> list[TraceTurnOut]:
     """只返回事件元数据与 token 汇总；私有会话仅属主/管理员可见。"""
     require_visible_session(db, session_id, user.id)
-    return _summaries(_load_events(db, session_id))[:limit]
+    return _summaries(_load_events(db, session_id, turn_limit=limit))
 
 
 @router.get("/turns/{turn}", response_model=TraceTurnDetailOut, summary="读取单个回合的轨迹事件")

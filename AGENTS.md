@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
+> 版本：V2.97 ｜ 审查日期：2026-12-17（历史轨迹优化。PostgreSQL 在最近 5,000 个事件内提取元数据，列表只聚合本页回合，详情保留目标回合的完整汇总。API V2.104、PRD V1.102、Agent V1.7.26 不变，无数据库迁移。）
+
 > 版本：V2.96 ｜ 审查日期：2026-12-17（用例任务按次核算已知用量，超限阻止重试，迟到回执只计用量。草稿评审与手动存版在截止时刻失效。版本列表和轨迹按需读取，历史尝试次数与 token 汇总修正。API V2.104、PRD V1.102、Agent V1.7.26。无新增 REST/WS 字段或迁移。）
 
 > 版本：V2.95 ｜ 审查日期：2026-12-17（前端工作台整理，恢复薄荷绿与深空蓝语义色，统一品牌、分档导航、登录、会话、用例与数据集操作区、生成抽屉及触屏入口。滚动效果改用原生浏览器能力。设计 V1.38，PRD V1.100、API V2.102 和 Agent 文档 V1.7.25 不变。无后端、数据库、运行时 Skill/MCP、REST 或 WS 增量。隔离验证见文末。）
@@ -1041,3 +1043,8 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 - `backend/shared/case_review_terminal.py`、`backend/api/app/routers/{cases,case_reviews}.py`、`backend/worker/app/{case_ai,main}.py` 统一确认期限，保留历史查看、原终态和评审诊断。版本列表和工作台跳过快照正文。
 - `backend/api/app/routers/{traces,usage}.py`、`backend/api/app/usage_facts.py` 按回合去重模型尝试，轨迹与用量中心共用 token 算法。轨迹查询只取元数据，保留可见性与事件窗口。
 - API 测试覆盖截止时刻、版本读取、轨迹和 PostgreSQL JSONB。Worker 测试覆盖截断重试、未知用量、并发回执、取消或接管、记账事务异常和迟到评分。保留现有权限规则与人工确认门禁，未回填历史数据。
+
+## V2.97 长会话轨迹查询（2026-12-17）
+
+- `backend/api/app/routers/traces.py` 在 PostgreSQL 内一次展开顶层字段，减少重复读取大消息。先取最近事件，再按数值回合号选页，交错事件仍按原序汇总。非对象事件和非法回合号保留窗口位置，不参与汇总。
+- `backend/api/tests/test_traces.py` 覆盖交错顺序、数字字符串和关联回合号、异常记录、单页与详情一致性，复用 SQLite 和 PostgreSQL 的元数据投影验证。
