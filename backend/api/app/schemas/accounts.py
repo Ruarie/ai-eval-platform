@@ -236,6 +236,9 @@ class ProfileOut(OrmOut):
     owner_id: str | None = None
     owner_username: str | None = None
     can_manage: bool = False
+    # 当前账号是否可使用/探活该档；Admin 查看他人个人模型时均为 false。
+    can_use: bool = False
+    can_check: bool = False
     # 内置模型仅通过服务器环境配置，管理端也不能编辑或删除。
     is_builtin: bool = False
     created_at: Any

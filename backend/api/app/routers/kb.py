@@ -47,8 +47,8 @@ from ..models import (
     User,
     uuid_str,
 )
-from ..permissions import ROLE_OWNER
-from ..profile_access import require_visible_profile
+from ..permissions import ROLE_OWNER, role_of
+from ..profile_access import require_profile_usable
 from ..role_guard import require_role_or_audit
 from ..schemas import (
     GoldQaDraftOut,
@@ -244,7 +244,7 @@ def create_kb(
             action="kb_create",
             target_type="knowledge_base",
             target_id=kb.id,
-            detail={"name": kb.name, "kind": kb.kind},
+            detail={"name": kb.name, "kind": kb.kind, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -285,7 +285,11 @@ def update_kb(
             action="kb_update",
             target_type="knowledge_base",
             target_id=kb.id,
-            detail={"name": kb.name, "fields": sorted(body.model_fields_set)},
+            detail={
+                "name": kb.name,
+                "fields": sorted(body.model_fields_set),
+                "actor_role": role_of(user),
+            },
             ip=client_ip(request),
         )
     )
@@ -341,7 +345,7 @@ def delete_kb(
             action="kb_delete",
             target_type="knowledge_base",
             target_id=kb.id,
-            detail={"name": kb.name},
+            detail={"name": kb.name, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -420,7 +424,7 @@ async def upload_doc(
             action="kb_doc_upload",
             target_type="kb_document",
             target_id=doc.id,
-            detail={"filename": filename, "kb_id": kb_id},
+            detail={"filename": filename, "kb_id": kb_id, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -658,7 +662,7 @@ def delete_doc(
             action="kb_doc_delete",
             target_type="kb_document",
             target_id=doc.id,
-            detail={"filename": doc.filename, "kb_id": kb_id},
+            detail={"filename": doc.filename, "kb_id": kb_id, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -673,7 +677,7 @@ def _query_external_chat(db: Session, kb: KnowledgeBase, user: User, query: str,
     """按绑定协议档问一次外部 RAG。不回退到本地文档检索。"""
     if not kb.profile_id:
         raise AppError(ErrorCode.VALIDATION, "外部 Chat 知识库尚未绑定协议档")
-    profile = require_visible_profile(db, kb.profile_id, user)
+    profile = require_profile_usable(db, kb.profile_id, user.id)
     if profile.protocol != "openai_chat":
         raise AppError(ErrorCode.VALIDATION, "外部 Chat 知识库只支持 OpenAI Chat 协议档")
     base_url, model, api_key = _profile_connection(profile, allow_global_alias=False)
@@ -1032,7 +1036,13 @@ async def upload_gold_qa(
             action="gold_qa_upload",
             target_type="gold_qa",
             target_id=qa.id,
-            detail={"name": qa_name, "kb_id": kb_id, "version": version, "rows": len(rows)},
+            detail={
+                "name": qa_name,
+                "kb_id": kb_id,
+                "version": version,
+                "rows": len(rows),
+                "actor_role": role_of(user),
+            },
             ip=client_ip(request),
         )
     )

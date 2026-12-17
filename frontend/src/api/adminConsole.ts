@@ -1,8 +1,15 @@
 /** 管理后台：总览聚合与审计查询。 */
 import http from './http.ts'
+import type { RoleEnforcementReport } from './types.ts'
 
 export interface AdminOverview {
-  users: { total: number; new_7d: number; active_7d: number; disabled: number }
+  users: {
+    total: number
+    new_7d: number
+    active_7d: number
+    disabled: number
+    by_role?: Record<'admin' | 'owner' | 'member' | 'unknown', { enabled: number; disabled: number }>
+  }
   sessions: { total: number; new_7d: number; shared: number }
   tasks: { total_7d: number; by_status: Record<string, number> }
   storage: { files: number; bytes: number; kb_count: number; kb_docs: number }
@@ -70,6 +77,26 @@ export const adminConsole = {
   async auditActions(options?: { signal?: AbortSignal }): Promise<AuditActionOption[]> {
     const { data } = await http.get<{ items: AuditActionOption[] }>('/api/admin/audit-actions', { signal: options?.signal })
     // 缺失 items 是格式异常，不用空清单掩盖读取失败；页面会独立校验与提示。
+    return data.items
+  },
+
+  /** 三端角色灰度状态与拒绝聚合（仅 Admin）。 */
+  async roleEnforcement(options?: { signal?: AbortSignal }): Promise<RoleEnforcementReport> {
+    const { data } = await http.get<RoleEnforcementReport>('/api/admin/role-enforcement', { signal: options?.signal })
+    return data
+  },
+}
+
+/** Owner 审计子集：独立端点，不调用 `/api/admin/*`。 */
+export const ownerConsole = {
+  async audit(params: AuditQuery, options?: { signal?: AbortSignal }): Promise<AuditPage> {
+    const { data } = await http.get<AuditPage>('/api/owner/audit-logs', { params, signal: options?.signal })
+    return data
+  },
+  async auditActions(options?: { signal?: AbortSignal }): Promise<AuditActionOption[]> {
+    const { data } = await http.get<{ items: AuditActionOption[] }>('/api/owner/audit-actions', {
+      signal: options?.signal,
+    })
     return data.items
   },
 }

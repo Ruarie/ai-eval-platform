@@ -78,9 +78,9 @@
           <span
             v-else-if="task && !readonly && ['queued', 'running', 'awaiting_case_confirm'].includes(task.status)"
             class="small tertiary"
-            title="任务取消仅限创建者本人"
+            title="任务取消限创建者、团队负责人或管理员"
           >
-            仅创建者可取消
+            当前账号不可取消
           </span>
           <button
             v-if="task && canRerun && !readonly"

@@ -44,6 +44,9 @@ test('enforce 模式缺省/未知按 enforce，返回路径仅允许当前角色
   assert.equal(pathAllowedForRole('/owner', 'member'), false)
   assert.equal(pathAllowedForRole('/owner/members', 'owner'), true)
   assert.equal(pathAllowedForRole('/owner/members', 'admin'), true)
+  assert.equal(pathAllowedForRole('/owner/audit', 'owner'), true)
+  assert.equal(pathAllowedForRole('/owner/audit', 'member'), false)
+  assert.equal(pathAllowedForRole('/datasets/catalog', 'member'), true)
   assert.equal(pathAllowedForRole('/dispatch', 'owner'), true)
   assert.equal(pathAllowedForRole('/dispatch', 'member'), false)
   assert.equal(pathAllowedForRole('/admin/users', 'owner'), false)
@@ -56,6 +59,8 @@ test('enforce 模式缺省/未知按 enforce，返回路径仅允许当前角色
 test('登录回跳白名单包含 Owner 页面与无权页', () => {
   assert.equal(safeLoginReturn('/owner'), '/owner')
   assert.equal(safeLoginReturn('/owner/members'), '/owner/members')
+  assert.equal(safeLoginReturn('/owner/audit'), '/owner/audit')
+  assert.equal(safeLoginReturn('/datasets/catalog'), '/datasets/catalog')
   assert.equal(safeLoginReturn('/forbidden'), '/forbidden')
   assert.equal(safeLoginReturn('/owner/members?evil=1'), '/owner/members')
 })

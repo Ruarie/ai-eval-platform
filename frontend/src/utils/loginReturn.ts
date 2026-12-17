@@ -18,7 +18,8 @@ const routeParams: Record<string, Record<string, RegExp>> = {
   '/workspaces': {},
   '/memories': {}, '/my-models': {}, '/reports': reportParams,
   '/mcp': {}, '/admin': {}, '/admin/audit': {}, '/admin/users': {},
-  '/owner': {}, '/owner/members': {}, '/forbidden': {},
+  '/owner': {}, '/owner/members': {}, '/owner/audit': {}, '/forbidden': {},
+  '/datasets/catalog': {},
   '/admin/profiles': { tab: /^[a-z0-9_-]{1,32}$/ },
 }
 /** 报告详情路径只允许安全 ID，并保留列表筛选和分享令牌白名单参数。 */

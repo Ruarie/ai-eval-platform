@@ -25,6 +25,7 @@ from .models import (
     RequirementItem,
     User,
 )
+from .permissions import role_of
 from .schemas import (
     RequirementBaselineCreate,
     RequirementDiffOut,
@@ -113,6 +114,7 @@ def create_version(
                 "parent_id": base.id,
                 "name": version.name,
                 "requirement_count": len(parsed),
+                "actor_role": role_of(user),
             },
             ip=ip,
         )

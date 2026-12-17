@@ -60,6 +60,12 @@ def test_records_union_paginates_after_stable_sort_and_keeps_private_jobs(cases_
     assert first["items"][0]["progress"] is None
     assert "凭据哨兵" not in str(first) + str(second)
     assert "候选正文哨兵" not in str(first) + str(second)
+    # Owner/Admin 的能力位由路由传入；重跑仍只属于任务创建者本人。
+    elevated = list_generation_records(cases_db, "owner", q="task", can_cancel_any=True)
+    assert elevated["total"] == 1
+    assert elevated["items"][0]["id"] == "task"
+    assert elevated["items"][0]["can_cancel"] is True
+    assert elevated["items"][0]["can_retry"] is False
 
 
 @pytest.mark.parametrize("query,expected", [

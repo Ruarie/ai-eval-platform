@@ -235,6 +235,7 @@ async function submitCreate() {
       username: createForm.username.trim(),
       password: createForm.password,
       display_name: createForm.display_name.trim() || undefined,
+      email: createForm.email.trim() || undefined,
       role: 'member',
     })
     message.success('成员账号已开通，请线下交付初始密码')

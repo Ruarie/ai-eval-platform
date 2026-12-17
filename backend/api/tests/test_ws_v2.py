@@ -248,8 +248,8 @@ def test_handshake_accepts_each_single_use_ticket_only_once(monkeypatch):
         # 属主：可写、可诊断、可看到思考增量；没有待处理卡时人人可交互。
         (MEMBER, TEAM, WsAccess(write=True, trace=True, reasoning=True, interactions=True)),
         (MEMBER, PRIVATE, WsAccess(write=True, trace=True, reasoning=True, interactions=True)),
-        # 团队共享会话的普通成员：可写，但没有诊断权，也看不到属主的思考增量。
-        (THIRD, TEAM, WsAccess(write=True, interactions=True)),
+        # 团队共享会话的普通成员：可写、可读元数据/轨迹，仍看不到属主的思考增量。
+        (THIRD, TEAM, WsAccess(write=True, trace=True, interactions=True)),
         # 管理员对他人会话只有诊断权：可写、可读 trace，仍看不到思考增量。
         (ADMIN, TEAM, WsAccess(write=True, trace=True, interactions=True)),
     ],

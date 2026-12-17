@@ -80,10 +80,10 @@ def test_run_dataset_import_renews_lease_per_artifact(tmp_path, monkeypatch):
     """多制品导入逐件续租，并在最终写入前复核租约后完成 review_ready。"""
     from app.models import (
         DatasetImport,
-        User,
         DatasetImportAttempt,
         DatasetImportRow,
         DatasetSourceArtifact,
+        User,
         utcnow,
     )
 
@@ -147,10 +147,10 @@ def test_run_dataset_import_heartbeat_keeps_lease_alive_during_download(tmp_path
     """单制品长时间下载期间后台心跳持续续租，避免租约在下载中被回收。"""
     from app.models import (
         DatasetImport,
-        User,
         DatasetImportAttempt,
         DatasetImportRow,
         DatasetSourceArtifact,
+        User,
         utcnow,
     )
 
@@ -338,10 +338,10 @@ def test_run_dataset_import_rejects_malformed_csv_without_staging(tmp_path, monk
     """来源 CSV 损坏时作业收束为 failed/VALIDATION，不写入任何 staging 行或制品记录。"""
     from app.models import (
         DatasetImport,
-        User,
         DatasetImportAttempt,
         DatasetImportRow,
         DatasetSourceArtifact,
+        User,
         utcnow,
     )
 
@@ -390,9 +390,9 @@ def test_run_dataset_import_rejects_malformed_csv_without_staging(tmp_path, monk
     engine.dispose()
 
 
-@pytest.mark.parametrize("mutation", ["disabled", "missing-user"])
+@pytest.mark.parametrize("mutation", ["disabled", "missing-user", "wrong-capability"])
 def test_run_dataset_import_stops_when_creator_unavailable(tmp_path, monkeypatch, mutation):
-    """停用/缺失发起账号时导入不下载外部制品、不写 staging，失败收束为 NOT_FOUND。"""
+    """停用/缺失账号以 NOT_FOUND 收束；能力码不匹配以 DENIED 收束且都不产生副作用。"""
     from app.models import (
         DatasetImport,
         DatasetImportAttempt,
@@ -417,6 +417,8 @@ def test_run_dataset_import_stops_when_creator_unavailable(tmp_path, monkeypatch
     with factory.begin() as db:
         if mutation == "disabled":
             db.add(User(id="owner", username="owner", password_hash="x", disabled=True))
+        elif mutation == "wrong-capability":
+            db.add(User(id="owner", username="owner", password_hash="x", role="owner"))
         db.add(DatasetImport(
             id="import-actor", dataset_id="ds", catalog_release_id="rel",
             request_fingerprint="fp", manifest=manifest, manifest_hash="hash",
@@ -424,6 +426,9 @@ def test_run_dataset_import_stops_when_creator_unavailable(tmp_path, monkeypatch
             lease_token="token", lease_owner="worker",
             lease_expires_at=utcnow() + timedelta(minutes=15),
             created_by="owner",
+            required_capability=(
+                "account:active" if mutation == "wrong-capability" else "dataset:import"
+            ),
         ))
         db.add(DatasetImportAttempt(
             import_id="import-actor", attempt_no=1, lease_token="token",
@@ -440,8 +445,88 @@ def test_run_dataset_import_stops_when_creator_unavailable(tmp_path, monkeypatch
     with factory() as db:
         job = db.get(DatasetImport, "import-actor")
         assert job.status == "failed" and job.stage == "failed"
-        assert job.error and job.error["code"] == "NOT_FOUND"
-        assert "发起账号不可用" in job.error["message"]
+        expected_code = "DENIED" if mutation == "wrong-capability" else "NOT_FOUND"
+        expected_message = "权限不足" if mutation == "wrong-capability" else "发起账号不可用"
+        assert job.error and job.error["code"] == expected_code
+        assert expected_message in job.error["message"]
         assert db.query(DatasetImportRow).filter(DatasetImportRow.import_id == "import-actor").count() == 0
+        assert db.query(DatasetSourceArtifact).count() == 0
+    engine.dispose()
+
+
+def test_run_dataset_import_rechecks_creator_after_download_before_staging(tmp_path, monkeypatch):
+    """下载期间发起账号被停用：最终落 staging 前必须以 NOT_FOUND 收束且不写行。"""
+    from app.models import (
+        DatasetImport,
+        DatasetImportAttempt,
+        DatasetImportRow,
+        DatasetSourceArtifact,
+        User,
+        utcnow,
+    )
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'actor-late.db'}")
+    for model in (User, DatasetImport, DatasetImportAttempt, DatasetImportRow, DatasetSourceArtifact):
+        model.__table__.create(engine)
+    factory = sessionmaker(engine, autoflush=False, expire_on_commit=False)
+    content = (
+        json.dumps({"split": "test", "question": "延迟停用", "reference": "不应落库"}, ensure_ascii=False)
+        + "\n"
+    ).encode()
+    digest = hashlib.sha256(content).hexdigest()
+    manifest = {
+        "parser_id": "jsonl-qa-v1",
+        "release_manifest_hash": "hash",
+        "splits": ["test"],
+        "filters": {},
+        "release_manifest": {
+            "artifacts": [{
+                "url": "https://data.example/late.jsonl",
+                "sha256": digest,
+                "name": "late",
+                "split": "test",
+            }]
+        },
+        "catalog_entry": {"allowed_domains": ["data.example"]},
+    }
+    with factory.begin() as db:
+        db.add(User(id="owner", username="owner", password_hash="x", role="owner"))
+        db.add(DatasetImport(
+            id="import-late",
+            dataset_id="ds",
+            catalog_release_id="rel",
+            request_fingerprint="fp",
+            manifest=manifest,
+            manifest_hash="hash",
+            status="downloading",
+            stage="downloading",
+            attempt=1,
+            lease_token="token",
+            lease_owner="worker",
+            lease_expires_at=utcnow() + timedelta(minutes=15),
+            created_by="owner",
+            required_capability="dataset:import",
+        ))
+        db.add(DatasetImportAttempt(
+            import_id="import-late",
+            attempt_no=1,
+            lease_token="token",
+            worker_id="worker",
+            stage="downloading",
+        ))
+
+    def download_and_disable(_url, _allowed):
+        with factory.begin() as other:
+            other.get(User, "owner").disabled = True
+        return content
+
+    monkeypatch.setattr(dataset_import, "SessionLocal", factory)
+    monkeypatch.setattr(dataset_import, "_download_artifact", download_and_disable)
+    dataset_import.run_dataset_import("import-late", "token")
+
+    with factory() as db:
+        job = db.get(DatasetImport, "import-late")
+        assert job.status == "failed" and job.error["code"] == "NOT_FOUND"
+        assert db.query(DatasetImportRow).filter(DatasetImportRow.import_id == "import-late").count() == 0
         assert db.query(DatasetSourceArtifact).count() == 0
     engine.dispose()

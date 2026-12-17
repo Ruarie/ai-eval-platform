@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
-from shared.authz import can_edit_case_set, case_set_is_editable, is_admin
+from shared.authz import ROLE_MEMBER, can_edit_case_set, case_set_is_editable, has_role
 from shared.case_compare_workbench import source_digest, validate_evidence
 from shared.case_preview import (
     DEADLINE_GRACE_S,
@@ -148,10 +148,25 @@ def _fail(db: Session, job_id: str, code: str, message: str, diagnostics: dict[s
     db.commit()
 
 
-def _succeed(db: Session, job_id: str, result: dict[str, Any]) -> None:
+def _succeed(
+    db: Session, job_id: str, result: dict[str, Any], *, user_id: str | None = None
+) -> None:
     job = _lock_running(db, job_id)
     if job is None:
         return
+    if user_id is not None:
+        # 最终持锁提交前再次读取当前账号与角色，避免停用/未知角色发生在模型返回后。
+        actor = (
+            db.query(User)
+            .filter(User.id == user_id)
+            .populate_existing()
+            .with_for_update()
+            .first()
+        )
+        if actor is None or actor.disabled:
+            raise PreviewError("NOT_FOUND", "发起账号不可用，作业未执行")
+        if not has_role(actor, ROLE_MEMBER):
+            raise PreviewError("DENIED", "发起账号权限不足，作业未执行")
     job.status = "succeeded"
     job.result = result
     job.finished_at = utcnow()
@@ -326,7 +341,7 @@ def _run_compare(db: Session, payload: dict[str, Any], user_id: str) -> dict[str
     if user is None or user.disabled:
         raise PreviewError("NOT_FOUND", "对比发起账号不可用")
     for profile in profiles:
-        if profile.visibility == "personal" and profile.owner_id != user_id and not is_admin(user):
+        if profile.visibility == "personal" and profile.owner_id != user_id:
             raise PreviewError("NOT_FOUND", "对比模型当前不可用")
     source = str(payload.get("source_text") or "")
     requirements = payload.get("confirmed_requirements", [])
@@ -363,7 +378,8 @@ def _lock_review_job(db: Session, job_id: str, payload: dict[str, Any], user_id:
     """持有集合锁后锁作业，核对作业身份、运行状态和未过期租约。"""
     job = db.query(CaseAiJob).filter(CaseAiJob.id == job_id).populate_existing().with_for_update().first()
     if (job is None or job.status != "running" or job.kind != "review"
-            or job.user_id != user_id or job.payload != payload):
+            or job.user_id != user_id or job.payload != payload
+            or job.required_capability != "case_set:review"):
         raise PreviewError("CONCURRENCY", "评审作业已失效，结果未应用")
     expires = job.claim_expires_at
     # SQLite 测试会丢失时区，生产 PostgreSQL 使用带时区的时间戳。
@@ -391,6 +407,7 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str, job_id: str,
     actor = db.get(User, user_id)
     if actor is None or actor.disabled:
         raise PreviewError("NOT_FOUND", "发起账号不可用，作业未执行")
+    _check_review_deadline(case_set.expires_at)
     if not case_set_is_editable(case_set) or not can_edit_case_set(actor, case_set):
         raise PreviewError("DENIED", "发起账号权限不足，作业未执行")
     _lock_review_job(db, job_id, payload, user_id)
@@ -467,9 +484,9 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str, job_id: str,
     actor = db.get(User, user_id)
     if actor is None or actor.disabled:
         raise PreviewError("NOT_FOUND", "发起账号不可用，作业未执行")
+    _check_review_deadline(case_set.expires_at)
     if not case_set_is_editable(case_set) or not can_edit_case_set(actor, case_set):
         raise PreviewError("DENIED", "发起账号权限不足，作业未执行")
-    _check_review_deadline(case_set.expires_at)
     checks = [
         check for check in (case_set.checks or [])
         if not (isinstance(check, dict) and check.get("kind") == "ai_review")
@@ -520,6 +537,13 @@ def run_case_ai_job(job_id: str) -> None:
             user = db.get(User, user_id)
             if user is None or user.disabled:
                 raise PreviewError("NOT_FOUND", "发起账号不可用，作业未执行")
+        expected_capability = (
+            "case_set:review" if kind == "review"
+            else "account:active" if kind in ("generate", "compare")
+            else None
+        )
+        if expected_capability is None or job.required_capability != expected_capability:
+            raise PreviewError("DENIED", "发起账号权限不足，作业未执行")
         db.commit()
         if kind == "generate":
             result = _run_generate(db, payload)
@@ -537,7 +561,7 @@ def run_case_ai_job(job_id: str) -> None:
             return
         else:
             raise PreviewError("VALIDATION", "未知的用例 AI 任务")
-        _succeed(db, job_id, result)
+        _succeed(db, job_id, result, user_id=user_id)
     except PreviewError as exc:
         db.rollback()
         _fail(db, job_id, exc.code, exc.message, _review_diagnostics(started, attempts) if kind == "review" else None)

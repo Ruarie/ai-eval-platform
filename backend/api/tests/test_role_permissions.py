@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from shared.safe_http import assert_not_link_local, assert_not_private_or_link_local
 
 from app.permissions import (
     PERMISSION_MIN_ROLE,
@@ -21,7 +22,6 @@ from app.permissions import (
     is_owner_or_admin,
     role_of,
 )
-from shared.safe_http import assert_not_link_local, assert_not_private_or_link_local
 
 
 def _user(role: str | None = "member", user_id: str = "u-1") -> SimpleNamespace:
@@ -71,7 +71,7 @@ def test_account_management_boundaries():
 
 
 def test_case_set_edit_boundaries():
-    a, b, owner, admin = _user("member", "a"), _user("member", "b"), _user("owner", "o"), _user("admin", "ad")
+    a, owner, admin = _user("member", "a"), _user("owner", "o"), _user("admin", "ad")
     own_draft = SimpleNamespace(created_by="a", status="generated")
     own_done = SimpleNamespace(created_by="a", status="confirmed")
     unowned = SimpleNamespace(created_by=None, status="generated")

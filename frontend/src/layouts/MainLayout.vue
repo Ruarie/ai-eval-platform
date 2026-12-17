@@ -450,6 +450,7 @@ const navGroups = [
     items: [
       { path: '/case-assets', label: '用例资产', icon: IconAsset },
       { path: '/datasets', label: '历史数据集', icon: IconDatasets },
+      { path: '/datasets/catalog', label: '数据集目录', icon: IconDatasets },
       { path: '/kb', label: '知识库', icon: IconKnowledge },
       { path: '/reports', label: '历史报告', icon: IconReports },
     ],
@@ -467,6 +468,7 @@ const navGroups = [
     items: [
       { path: '/owner', label: '团队概览', icon: IconOverview, roles: OWNER_ROLES },
       { path: '/owner/members', label: '成员管理', icon: IconUsers, roles: OWNER_ROLES },
+      { path: '/owner/audit', label: '团队审计', icon: IconAudit, roles: OWNER_ROLES },
       { path: '/dispatch', label: '调度中心', icon: IconDispatch, roles: OWNER_ROLES },
     ],
   },
@@ -494,6 +496,7 @@ const visibleNavGroups = computed(() =>
 function isRouteActive(itemPath: string): boolean {
   if (itemPath === '/agent') return route.path === '/agent' || route.path.startsWith('/agent/')
   if (itemPath === '/admin' || itemPath === '/owner') return route.path === itemPath
+  if (itemPath === '/datasets') return route.path === '/datasets'
   return route.path === itemPath || route.path.startsWith(itemPath + '/')
 }
 

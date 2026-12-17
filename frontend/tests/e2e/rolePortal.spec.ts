@@ -99,3 +99,135 @@ test('enforce 模式下成员在知识库只读，Owner 可见写入口', async 
   await expect(page.getByRole('button', { name: /上传文档/ }).first()).toBeVisible()
   await expect(page.getByRole('button', { name: /新建知识库/ })).toBeVisible()
 })
+
+test('Owner 审计页读取独立子集端点且不显示来源 IP 列', async ({ page }) => {
+  const user = { ...baseUser, role: 'owner', role_enforcement_mode: 'enforce' }
+  const hits: string[] = []
+  await mockApi(page, () => user, hits)
+  await page.route('**/api/owner/audit-logs**', route => route.fulfill({
+    json: {
+      items: [{
+        id: 7,
+        at: '2026-12-17T10:00:00Z',
+        actor_id: 'u-owner',
+        actor_name: '角色联调',
+        actor_role: 'owner',
+        action: 'case_set_confirm',
+        target: { type: 'case_set', id: 'set-1' },
+        detail: { ok: true, actor_role: 'owner' },
+      }],
+      total: 1,
+    },
+  }))
+  await page.route('**/api/owner/audit-actions**', route => route.fulfill({
+    json: { items: [{ action: 'case_set_confirm', count: 1 }] },
+  }))
+
+  await page.goto('/owner/audit')
+  await expect(page.locator('.aa-eyebrow')).toHaveText('团队管理')
+  await expect(page.locator('.topbar-title')).toHaveText('团队审计')
+  await expect(page.locator('.aa-table tbody tr')).toHaveCount(1)
+  await expect(page.locator('.aa-table thead')).not.toContainText('来源 IP')
+  await expect(page.locator('.aa-action')).toContainText('确认用例入库')
+  expect(hits.some(line => line.includes('/api/admin/'))).toBe(false)
+})
+
+test('数据集目录按角色展示提报与审核入口', async ({ page }) => {
+  let releaseStatus: 'reviewing' | 'approved' = 'reviewing'
+  let user: Record<string, unknown> = {
+    ...baseUser, id: 'u-member', username: 'member', role: 'member', role_enforcement_mode: 'enforce',
+  }
+  await mockApi(page, () => user, [])
+  await page.route('**/api/dataset-catalog**', route => route.fulfill({
+    json: {
+      view: 'manage',
+      total: 1,
+      items: [{
+        id: 'entry-1',
+        name: '公开回归集',
+        upstream_owner: '评测团队',
+        official_project_url: 'https://example.com/dataset',
+        allowed_domains: ['example.com'],
+        purpose: 'internal_evaluation_only',
+        status: 'active',
+        submitter_id: 'u-member',
+        releases: [{
+          id: 'rel-1',
+          catalog_entry_id: 'entry-1',
+          display_version: 'v1.0.0',
+          source_revision: 'abc123',
+          manifest_hash: 'a'.repeat(64),
+          allowed_splits: ['test'],
+          parser_id: 'jsonl-qa-v1',
+          parser_version: '1',
+          task_family: 'generation',
+          support_status: 'supported',
+          license_status: 'allowed',
+          risk_labels: [],
+          status: releaseStatus,
+          submitter_id: 'u-member',
+        }],
+      }],
+    },
+  }))
+
+  await page.goto('/datasets/catalog')
+  await expect(page.getByRole('heading', { name: '数据集目录' })).toBeVisible()
+  await expect(page.getByText('公开回归集')).toBeVisible()
+  await expect(page.getByRole('button', { name: '登记来源' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '批准' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '紧急封禁' })).toBeVisible()
+
+  user = { ...baseUser, id: 'u-owner', username: 'owner', role: 'owner', role_enforcement_mode: 'enforce' }
+  await page.goto('/datasets/catalog')
+  await expect(page.getByRole('button', { name: '批准' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '处理封禁' })).toHaveCount(0)
+
+  // 已批准 release 才有创建导入入口；创建后可查看 Worker 人工复核阶段。
+  releaseStatus = 'approved'
+  await page.route('**/api/dataset-imports**', route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path === '/api/dataset-imports' && request.method() === 'POST') {
+      return route.fulfill({
+        status: 202,
+        json: {
+          id: 'imp-1',
+          dataset_id: 'ds-1',
+          status: 'queued',
+          stage: 'queued',
+          attempt: 0,
+          manifest_hash: 'b'.repeat(64),
+          reused: false,
+          created_at: '2026-12-17T03:00:00Z',
+        },
+      })
+    }
+    if (path === '/api/dataset-imports/imp-1') {
+      return route.fulfill({
+        json: {
+          id: 'imp-1',
+          dataset_id: 'ds-1',
+          status: 'review_ready',
+          stage: 'review_ready',
+          attempt: 1,
+          max_attempts: 3,
+          manifest_hash: 'b'.repeat(64),
+          staging_revision: 1,
+          summary: { source_rows: 12, warning_rows: 1, artifact_count: 1 },
+          error: null,
+          creator_id: 'u-member',
+          reviewer_id: null,
+        },
+      })
+    }
+    return route.fulfill({ status: 404, json: { code: 'NOT_FOUND', message: '导入作业不存在' } })
+  })
+  await page.reload()
+  await expect(page.getByRole('button', { name: '创建导入' })).toBeVisible()
+  await page.getByRole('button', { name: '创建导入' }).click()
+  await expect(page.getByText('已批准发布：')).toContainText('公开回归集 · v1.0.0')
+  await page.getByRole('button', { name: '创建导入作业' }).click()
+  await expect(page.locator('.import-summary')).toContainText('待独立复核')
+  await expect(page.getByRole('button', { name: '加载待发布行' })).toBeVisible()
+})

@@ -87,6 +87,7 @@ def dispatch_db(monkeypatch):
     """用真实 ORM 读写独立内存库，且不启动平台 lifespan。"""
     compiles(JSONB, "sqlite")(lambda *_args, **_kwargs: "JSON")
     monkeypatch.setattr(AuditLog.__table__.c.id, "type", Integer())
+    monkeypatch.setattr(DispatchEvent.__table__.c.id, "type", Integer())
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool,
     )
@@ -210,10 +211,15 @@ def test_audit_mode_records_would_deny_but_allows_request(dispatch_db, monkeypat
     db.expire_all()
     rows = db.query(AuditLog).filter(AuditLog.action == "role_guard_would_deny").all()
     assert len(rows) == 1
-    assert rows[0].detail["action"] == "dispatch:workers:create"
+    assert rows[0].target_type == "route"
+    assert rows[0].target_id == "/api/dispatch/workers"
+    assert rows[0].detail["actor_role"] == "unknown"
+    assert rows[0].detail["method"] == "POST"
+    assert rows[0].detail["route_template"] == "/api/dispatch/workers"
+    assert rows[0].detail["resource_type"] == "route"
     assert rows[0].detail["required_role"] == "admin"
-    assert rows[0].detail["actual_role"] is None
-    assert rows[0].detail["path"] == "/api/dispatch/workers"
+    assert rows[0].detail["mode"] == "audit"
+    assert rows[0].detail["ts"]
 
 
 def test_off_mode_allows_without_audit(dispatch_db, monkeypatch):

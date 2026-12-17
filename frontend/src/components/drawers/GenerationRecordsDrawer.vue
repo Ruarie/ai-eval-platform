@@ -199,9 +199,10 @@ async function openTask(id: string) {
     const user = await api.auth.getMe()
     if (current !== detailId || !props.show) return
     const owner = (task.creator_id || task.created_by) === user.id
+    const canManageTasks = user.role === 'owner' || user.role === 'admin'
     if (task.kind !== 'testcase') { history.value = true; legacyKind.value = task.kind }
     selectedTask.value = task
-    taskCanCancel.value = task.kind === 'testcase' && owner && !['succeeded', 'failed', 'cancelled'].includes(task.status)
+    taskCanCancel.value = task.kind === 'testcase' && (owner || canManageTasks) && !['succeeded', 'failed', 'cancelled'].includes(task.status)
     taskCanRetry.value = task.kind === 'testcase' && owner && ['succeeded', 'failed', 'cancelled'].includes(task.status)
     taskDetailOpen.value = true
   } catch (err) { if (current === detailId) message.error(getErrorMessage(err, '任务不存在或无法读取')) }
@@ -236,7 +237,7 @@ async function resume(id: string) {
 /** 取消仍走原任务控制面；页面 AI 作业没有取消能力，不显示虚假的操作。 */
 function cancel(row: Pick<GenerationRecord, 'id' | 'can_cancel'>) {
   if (!row.can_cancel || busy.has(row.id)) return
-  dialog.warning({ title: '取消生成任务？', content: '后台会在执行检查点停止；待确认任务取消时，其关联草稿也会废弃。', positiveText: '确认取消', negativeText: '保留任务',
+  dialog.warning({ title: '取消生成任务？', content: '后台会在执行检查点停止。若任务正在等待确认，取消会同时废弃关联草稿、关闭待审评审并通知草稿创建人。确认取消？', positiveText: '确认取消', negativeText: '保留任务',
     onPositiveClick: async () => {
       if (busy.has(row.id)) return
       busy.add(row.id)

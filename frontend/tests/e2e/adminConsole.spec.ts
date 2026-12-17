@@ -15,7 +15,18 @@ const USER = {
 }
 
 const OVERVIEW = {
-  users: { total: 12, new_7d: 2, active_7d: 7, disabled: 1 },
+  users: {
+    total: 12,
+    new_7d: 2,
+    active_7d: 7,
+    disabled: 1,
+    by_role: {
+      admin: { enabled: 2, disabled: 0 },
+      owner: { enabled: 3, disabled: 1 },
+      member: { enabled: 7, disabled: 0 },
+      unknown: { enabled: 0, disabled: 0 },
+    },
+  },
   sessions: { total: 48, new_7d: 9, shared: 5 },
   tasks: { total_7d: 21, by_status: { succeeded: 15, running: 2, failed: 3, queued: 1 } },
   storage: { files: 25, bytes: 5 * 1024 * 1024, kb_count: 2, kb_docs: 13 },
@@ -51,6 +62,29 @@ async function mockAdmin(page: Page) {
     if (path === '/api/auth/me') return route.fulfill({ json: USER })
     if (path === '/api/notifications/unread-count') return route.fulfill({ json: { unread: 0 } })
     if (path === '/api/admin/overview') return route.fulfill({ json: OVERVIEW })
+    if (path === '/api/admin/role-enforcement') {
+      return route.fulfill({
+        json: {
+          mode: 'audit',
+          generated_at: '2026-12-17T02:10:00+00:00',
+          audit: {
+            action: 'role_guard_would_deny',
+            total: 2,
+            truncated: false,
+            scanned: 2,
+            by_route: [{
+              method: 'POST',
+              route_template: '/api/dispatch/config',
+              actor_role: 'member',
+              required_role: 'admin',
+              count: 2,
+            }],
+            recent: [],
+          },
+          enforce: { total: 0, truncated: false, counters: [] },
+        },
+      })
+    }
     if (path === '/api/admin/audit-actions') {
       return route.fulfill({
         json: {
@@ -90,6 +124,10 @@ test('平台概览：五组指标与任务分布渲染', async ({ page }) => {
   // 任务状态：成功 / 执行中 / 失败 / 排队中 四条
   await expect(page.locator('.ao-panel').first()).toContainText('任务状态')
   await expect(page.locator('.ao-panel').first().locator('.ao-bar')).toHaveCount(4)
+  const rolePanel = page.locator('.ao-panel').nth(2)
+  await expect(rolePanel).toContainText('角色分布')
+  await expect(rolePanel).toContainText('管理员')
+  await expect(rolePanel).toContainText('启用 3 · 停用 1')
   // 最近操作表：两条，操作人已解析
   await expect(page.locator('.ao-table tbody tr')).toHaveCount(2)
   await expect(page.locator('.ao-table')).toContainText('Alice')
@@ -103,6 +141,8 @@ test('审计日志：默认分页、下一页与显式动作查询', async ({ pa
   await page.goto('/admin/audit')
 
   await expect(page.getByRole('heading', { name: '审计日志' })).toBeVisible()
+  await expect(page.locator('.aa-enforcement')).toContainText('灰度观察（audit）')
+  await expect(page.locator('.aa-enforcement')).toContainText('audit would-deny 2')
   await expect(page.locator('.aa-total')).toContainText('共 60 条')
   await expect(page.locator('.aa-table tbody tr').first()).toContainText('管理员')
   // 默认一页 50 行

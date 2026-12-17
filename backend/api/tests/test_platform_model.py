@@ -341,6 +341,29 @@ def test_owner_and_admin_can_use_diagnostics_while_other_member_sees_not_found(
     assert model_client.post("/api/profiles/fetch-models", json={"profile_id": personal_id}).status_code == 404
     assert len(seen) == before_other
 
+    # Admin 只能读取他人个人模型的归属/模型元数据，不读取端点、Key 状态或触发探活。
+    other_admin = SimpleNamespace(
+        id="unit-admin", username="unit-admin", role="admin", disabled=False
+    )
+    app.dependency_overrides[get_current_user] = lambda: other_admin
+    before_admin = len(seen)
+    metadata = model_client.get(f"/api/profiles/{personal_id}")
+    assert metadata.status_code == 200, metadata.text
+    item = metadata.json()
+    assert item["owner_username"] == "unit-user"
+    assert item["model"] == "my-model"
+    assert item["visibility"] == "personal"
+    assert item["base_url"] == ""
+    assert item["has_api_key"] is False
+    assert item["can_use"] is False
+    assert item["can_check"] is False
+    assert item["can_manage"] is False
+    listed_admin = model_client.get("/api/profiles").json()["items"]
+    listed_item = next(row for row in listed_admin if row["id"] == personal_id)
+    assert listed_item["base_url"] == "" and listed_item["has_api_key"] is False
+    assert model_client.post(f"/api/profiles/{personal_id}/check").status_code == 403
+    assert len(seen) == before_admin
+
     # 管理员可探活内置平台模型并拉取目录；内置档仍不可改删。
     app.dependency_overrides[get_current_user] = lambda: _USER
     assert model_client.post(f"/api/profiles/{PLATFORM_MODEL_PROFILE_ID}/check").status_code == 200

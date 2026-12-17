@@ -180,7 +180,7 @@ def prepare_private_prefs(db: Session, session_id: str, user_id: str) -> dict:
         prefs["last_kind"] = kind
     if isinstance(raw.get("last_with_stress"), bool):
         prefs["last_with_stress"] = raw["last_with_stress"]
-    # 这些资产沿用平台全员同权目录；created_by 是审计字段，不是使用 ACL。
+    # 偏好只来自当前私人会话的已确认任务；具体资源权限由各业务入口重新校验。
     profile_ids = raw.get("last_profile_ids")
     if isinstance(profile_ids, list):
         # 评测最多选择五个模型；脏历史不放大查询数，过长 ID 不进入提示词。

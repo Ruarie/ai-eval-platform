@@ -36,7 +36,7 @@ from app.llm.loop_contracts import (
 from app.llm.providers.reasoning_templates import is_newapi_template
 from app.llm.resolver import AuthorizedProfileSnapshot, build_adapter, resolve_request
 from app.models import ProtocolProfile, Session, Setting, User, Workspace
-from app.profile_access import require_visible_profile
+from app.profile_access import can_use_profile, require_profile_usable
 from app.session_access import require_visible_session
 from app.workspace_service import resolve_session_sandbox
 
@@ -193,8 +193,14 @@ def _loop_system_segments(
     return tuple(segments)
 
 
-def authorized_profile(db, data: dict) -> tuple[AuthorizedProfileSnapshot, int]:
-    """每回合解析受控协议档、凭据与思考档位，不复用可漂移的旧网关缓存。"""
+def authorized_profile(
+    db, data: dict, *, actor_id: str | None = None
+) -> tuple[AuthorizedProfileSnapshot, int]:
+    """每回合解析受控协议档、凭据与思考档位，不复用可漂移的旧网关缓存。
+
+    调用方提供 ``actor_id`` 时，在读取连接配置与密钥前先复核模型归属；Admin
+    虽可查看他人个人模型元数据，也不能借此触发环境读取或模型调用。
+    """
     from app.routers.profiles import _profile_connection
 
     default_row = db.get(Setting, "agent_profile_id")
@@ -213,6 +219,12 @@ def authorized_profile(db, data: dict) -> tuple[AuthorizedProfileSnapshot, int]:
     if profile is None or "agent" not in (profile.usages or []):
         message = "所选 Agent 协议档不可用" if requested_profile_id is not None else "未配置可用 Agent 协议档"
         raise AppError(ErrorCode.VALIDATION, message)
+    if actor_id is not None:
+        actor = db.get(User, actor_id)
+        if actor is None or actor.disabled:
+            raise AppError(ErrorCode.UNAUTHORIZED, "成员不可用")
+        if not can_use_profile(profile, actor):
+            raise AppError(ErrorCode.DENIED, "他人个人模型仅可查看元数据，不能用于会话或任务")
     # 只有默认协议档可继承历史全局别名，显式选择不能意外借用其他档的连接参数。
     allow_alias = profile.id == default_profile_id and getattr(profile, "visibility", None) != "personal"
     base_url, model, key = _profile_connection(profile, allow_global_alias=allow_alias)
@@ -267,6 +279,32 @@ def authorized_profile(db, data: dict) -> tuple[AuthorizedProfileSnapshot, int]:
     except LlmRequestError as exc:
         raise AppError(ErrorCode.VALIDATION, "所选 Agent 协议档的模型或连接配置无效") from exc
     return snapshot, context_window
+
+
+def preflight_profile_access(db, data: dict, actor_id: str) -> None:
+    """在读取模型连接配置前复核显式或默认协议档归属。
+
+    测试替身没有协议档行时交给 ``authorized_profile`` 保持原错误语义；真实环境
+    一旦命中个人模型，就先验证当前账号，避免 Admin 借用他人个人模型读凭据。
+    """
+    requested = data.get("profile_id")
+    if requested is None:
+        default_row = db.get(Setting, "agent_profile_id")
+        requested = (
+            default_row.value
+            if default_row is not None and isinstance(default_row.value, str)
+            else None
+        )
+    if not isinstance(requested, str) or not requested.strip():
+        return
+    profile = db.get(ProtocolProfile, requested.strip())
+    if profile is None:
+        return
+    actor = db.get(User, actor_id)
+    if actor is None or actor.disabled:
+        raise AppError(ErrorCode.UNAUTHORIZED, "成员不可用")
+    if not can_use_profile(profile, actor):
+        raise AppError(ErrorCode.DENIED, "他人个人模型仅可查看元数据，不能用于会话或任务")
 
 
 def _protocol_state_compatibility(profile: AuthorizedProfileSnapshot) -> dict[str, Any]:
@@ -342,6 +380,7 @@ async def _build_dependencies(service, entry, actor_id: str, data: dict, resourc
     expert = resolve_expert(data.get("agent_id"))
     subagent_tier = None
     with service.session_factory() as db:
+        preflight_profile_access(db, data, actor_id)
         profile, context_window = authorized_profile(db, data)
         # 回合级归属校验：个人模型只有属主（或管理端）可用。真实路径下协议档
         # 一定存在；内存测试替身没有协议档行时跳过，避免把授权逻辑耦合到夹具。
@@ -350,7 +389,7 @@ async def _build_dependencies(service, entry, actor_id: str, data: dict, resourc
             actor = db.get(User, actor_id)
             if actor is None or actor.disabled:
                 raise AppError(ErrorCode.UNAUTHORIZED, "成员不可用")
-            require_visible_profile(db, profile.profile_id, actor)
+            require_profile_usable(db, profile.profile_id, actor.id)
         overlay = get_agent_prompt_overlay(db, profile.profile_id)
         preparation_contract = data.get("_preparation_contract") if data.get("_subagent") is True else None
         expert_prompt = (preparation_contract["expert_prompt"] if preparation_contract
@@ -495,7 +534,10 @@ async def _build_dependencies(service, entry, actor_id: str, data: dict, resourc
         def prepare(db):
             """确认前后都复核权限、模型用途和实际路由，确认后在入队事务内复验。"""
             prepared = prepare_task_request(db, arguments, context)
-            current_profile, _ = authorized_profile(db, {**data, "profile_id": profile.profile_id})
+            preflight_profile_access(db, {"profile_id": profile.profile_id}, actor_id)
+            current_profile, _ = authorized_profile(
+                db, {**data, "profile_id": profile.profile_id}
+            )
             row = db.get(ProtocolProfile, profile.profile_id)
             if row is not None and row.visibility == "personal" and row.owner_id != actor_id:
                 raise AppError(ErrorCode.DENIED, "个人模型只能由本人发起用例生成")

@@ -44,18 +44,18 @@
 
     <div class="owner-panels">
       <section class="panel owner-panel">
-        <div class="panel-title">近 7 / 30 天用例生成与采纳</div>
+        <div class="panel-title">近 7 / 30 天用例生成与入库</div>
         <div v-if="!overview && loading" class="small tertiary">正在读取统计…</div>
         <table v-else-if="overview" class="ds-table">
           <thead>
-            <tr><th>时间窗</th><th>生成条数</th><th>确认入库</th><th>采纳率</th><th>说明</th></tr>
+            <tr><th>时间窗</th><th>生成条数</th><th>确认入库</th><th>入库/生成比</th><th>说明</th></tr>
           </thead>
           <tbody>
             <tr v-for="key in (['7d', '30d'] as const)" :key="key">
               <td>{{ key === '7d' ? '近 7 天' : '近 30 天' }}</td>
               <td class="num">{{ overview.casegen[key].generated }}</td>
               <td class="num">{{ overview.casegen[key].confirmed }}</td>
-              <td class="num">{{ (overview.casegen[key].adoption_rate * 100).toFixed(1) }}%</td>
+              <td class="num">{{ overview.casegen[key].generated ? (overview.casegen[key].confirmed_ratio * 100).toFixed(1) + '%' : '—' }}</td>
               <td class="small tertiary">{{ overview.casegen[key].truncated ? '样本已截断' : '全量样本' }}</td>
             </tr>
           </tbody>

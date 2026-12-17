@@ -32,7 +32,7 @@ from ..models import (
 )
 from ..models import Session as AgentSession
 from ..permissions import can_view_trace, is_admin
-from ..profile_access import can_view_profile
+from ..profile_access import can_use_profile
 from ..profile_env import profile_env_read_scope
 from ..schemas import (
     SessionCreate,
@@ -108,11 +108,11 @@ def _loop_ui(db: Session, user: User, request: Request, session=None) -> dict:
             "default_effort": default,
         }
 
-    # 只发布当前账号可用的模型：平台公共模型 + 本人私有模型（管理端可见全部）。
+    # 只发布当前账号真正可用的模型：平台公共模型 + 本人私有模型；Admin 不可借用他人个人模型。
     rows = [
         row
         for row in db.query(ProtocolProfile).order_by(ProtocolProfile.created_at.desc()).all()
-        if can_view_profile(row, user)
+        if can_use_profile(row, user)
     ]
     default_row = db.get(Setting, "agent_profile_id")
     default_id = default_row.value.strip() if default_row and isinstance(default_row.value, str) else None

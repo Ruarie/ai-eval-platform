@@ -217,6 +217,8 @@ def test_upload_dataset_file_returns_counters_and_writes_audit():
                 ("Q3", "R3", False),
             ]
             audit = db.query(AuditLog).filter_by(action="dataset_upload").one()
-            assert audit.detail == {"filename": "up.jsonl", "row_count": 3, "version": 2}
+            assert audit.detail == {
+                "filename": "up.jsonl", "row_count": 3, "version": 2, "actor_role": None,
+            }
     finally:
         engine.dispose()

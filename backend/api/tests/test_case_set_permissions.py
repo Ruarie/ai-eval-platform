@@ -211,8 +211,18 @@ def test_audit_mode_allows_member_confirm_and_records_would_deny(case_auth_db):
     assert confirmed.status_code == 200, confirmed.text
     with case.factory() as db:
         row = db.query(AuditLog).filter(AuditLog.action == "role_guard_would_deny").one()
-        assert row.detail["action"] == "case_set:confirm"
+        assert row.target_type == "route"
+        assert row.target_id == "/api/case-sets/{set_id}/confirm"
+        assert row.detail["actor_id"] == "u-a"
+        assert row.detail["actor_role"] == "member"
+        assert row.detail["method"] == "POST"
+        assert row.detail["route_template"] == "/api/case-sets/{set_id}/confirm"
+        assert row.detail["resource_type"] == "case_set"
+        assert row.detail["resource_id"] == "set-a"
         assert row.detail["required_role"] == "owner"
-        assert row.detail["actual_role"] == "member"
+        assert row.detail["mode"] == "audit"
+        assert row.detail["ts"]
+        assert "text" not in row.detail
+        assert "password" not in row.detail
         log = db.query(AuditLog).filter(AuditLog.action == "case_set_confirm").one()
         assert log.detail["actor_role"] == "member"

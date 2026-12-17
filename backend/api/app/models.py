@@ -54,6 +54,7 @@ from shared.models import (  # noqa: F401
     Report,
     RequirementBaseline,
     RequirementItem,
+    RoleDenialCounter,
     Session,
     SessionStream,
     Setting,

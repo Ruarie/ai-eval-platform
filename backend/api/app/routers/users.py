@@ -4,10 +4,12 @@ import re
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query, Request
+from shared.role_notifications import notify_role_changed
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..audit_scope import owner_audit_condition
 from ..db import get_db
 from ..deps import get_current_user, require_admin, require_owner
 from ..errors import AppError, ErrorCode
@@ -30,7 +32,7 @@ from ..schemas import (
 )
 from ..security import hash_password, verify_password
 from ..session_connections import SESSION_CONNECTION_HUB
-from ._common import client_ip
+from ._common import client_ip, safe_audit_detail
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -250,27 +252,30 @@ def user_audit_logs(
         raise AppError(ErrorCode.NOT_FOUND, "成员不存在")
     if not is_admin(user) and target.role != ROLE_MEMBER:
         raise AppError(ErrorCode.DENIED, "团队负责人只能查看成员审计")
-    rows = (
-        db.query(AuditLog)
-        .filter(AuditLog.user_id == user_id)
-        .order_by(AuditLog.ts.desc())
-        .limit(100)
-        .all()
-    )
-    return {
-        "items": [
+    query = db.query(AuditLog).filter(AuditLog.user_id == user_id)
+    if not is_admin(user):
+        # 成员审计入口与 /api/owner/audit-logs 共用同一白名单，不能借此绕过
+        # 平台配置、灰度记录或引导账号恢复等平台级动作的隔离。
+        query = query.filter(owner_audit_condition())
+    rows = query.order_by(AuditLog.ts.desc(), AuditLog.id.desc()).limit(100).all()
+    items = []
+    for row in rows:
+        if is_admin(user):
+            detail = row.detail
+        else:
+            detail = safe_audit_detail(row.detail, owner_safe=True)
+            detail.setdefault("actor_role", "unknown")
+        items.append(
             {
                 "id": row.id,
                 "at": row.ts,
                 "actor_id": row.user_id,
                 "action": row.action,
                 "target": {"type": row.target_type, "id": row.target_id},
-                "detail": row.detail,
+                "detail": detail,
             }
-            for row in rows
-        ],
-        "total": len(rows),
-    }
+        )
+    return {"items": items, "total": len(rows)}
 
 
 @router.put("/{user_id}/role", response_model=UserOut)
@@ -294,6 +299,7 @@ def update_user_role(
         db.query(User)
         .filter(User.disabled.is_(False))
         .order_by(User.id)
+        .populate_existing()
         .with_for_update()
         .all()
     )
@@ -302,6 +308,7 @@ def update_user_role(
         member = (
             db.query(User)
             .filter(User.id == user_id)
+            .populate_existing()
             .with_for_update()
             .first()
         )
@@ -315,6 +322,13 @@ def update_user_role(
             raise AppError(ErrorCode.VALIDATION, "不可降级最后一名管理员")
     member.role = body.role
     member.auth_version += 1
+    notify_role_changed(
+        db,
+        user_id=member.id,
+        old_role=old_role,
+        new_role=body.role,
+        event_version=member.auth_version,
+    )
     db.add(
         AuditLog(
             user_id=user.id,
@@ -394,6 +408,7 @@ def update_user_status(
             db.query(User)
             .filter(User.disabled.is_(False))
             .order_by(User.id)
+            .populate_existing()
             .with_for_update()
             .all()
         )

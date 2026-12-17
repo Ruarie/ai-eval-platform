@@ -110,7 +110,7 @@ async function handleSave() {
   saving.value = true
   fieldErrors.value = {}
   try {
-    // 全员同权：服务端恒写 member，契约外字段会被 extra=forbid 拒绝，不能带 role。
+    // 默认创建 member；仅管理端显式选择高权限角色时才提交 role。
     await api.users.create({
       username: form.value.username.trim(),
       password: form.value.password,

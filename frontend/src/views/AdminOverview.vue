@@ -60,6 +60,21 @@
 
         <section class="ao-panel ao-panel-wide">
           <div class="ao-panel-head">
+            <h2>角色分布</h2>
+            <span>启用 / 停用分列</span>
+          </div>
+          <div v-if="roleRows.length" class="ao-role-list">
+            <div v-for="row in roleRows" :key="row.key" class="ao-role-item">
+              <span>{{ row.label }}</span>
+              <b>{{ row.enabled + row.disabled }}</b>
+              <small>启用 {{ row.enabled }} · 停用 {{ row.disabled }}</small>
+            </div>
+          </div>
+          <n-empty v-else description="暂无角色分布数据" size="small" />
+        </section>
+
+        <section class="ao-panel ao-panel-wide">
+          <div class="ao-panel-head">
             <h2>最近操作</h2>
             <router-link class="ao-more" to="/admin/audit">查看全部 →</router-link>
           </div>
@@ -90,6 +105,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { adminConsole, type AdminOverview } from '../api/adminConsole'
 import { auditActionLabel } from '../utils/auditActions'
+import { roleLabel } from '../utils/roleAccess'
 import { useTopbar } from '../composables/useTopbar'
 import { useScrollReveal } from '../composables/useScrollTimeline'
 
@@ -130,6 +146,19 @@ const cards = computed<OverviewCard[]>(() => {
     { key: 'storage', label: '文件存储', value: size, sub: `${d?.storage.files ?? '—'} 个文件 · 知识库 ${d?.storage.kb_count ?? '—'} 个`, color: 'var(--c-kb)' },
     { key: 'audit', label: '审计（24h）', value: d?.audit_24h ?? '—', sub: '写操作全量留痕', color: 'var(--c-profiles)' },
   ]
+})
+
+const roleRows = computed(() => {
+  const byRole = data.value?.users.by_role
+  if (!byRole) return []
+  return (['admin', 'owner', 'member', 'unknown'] as const)
+    .map(role => ({
+      key: role,
+      label: roleLabel(role),
+      enabled: byRole[role]?.enabled ?? 0,
+      disabled: byRole[role]?.disabled ?? 0,
+    }))
+    .filter(row => row.key !== 'unknown' || row.enabled + row.disabled > 0)
 })
 
 const taskBars = computed(() => {
@@ -206,6 +235,12 @@ onMounted(load)
 .ao-more { font-size: var(--font-size-sm); color: var(--accent-ai); }
 
 .ao-bars { display: flex; flex-direction: column; gap: 8px; }
+.ao-role-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
+.ao-role-item { display: flex; flex-direction: column; gap: 4px; padding: 2px 16px; border-left: 1px solid var(--border-subtle); min-width: 0; }
+.ao-role-item:first-child { border-left: 0; padding-left: 0; }
+.ao-role-item span { color: var(--text-secondary); font-size: var(--font-size-sm); }
+.ao-role-item b { font-family: var(--font-mono); font-size: 22px; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.ao-role-item small { color: var(--text-tertiary); font-size: var(--font-size-xs); }
 .ao-bar { display: grid; grid-template-columns: 70px minmax(0, 1fr) 42px; align-items: center; gap: 8px; }
 .ao-bar-label { font-size: var(--font-size-sm); color: var(--text-secondary); }
 .ao-bar-track { height: 8px; border-radius: 999px; background: var(--bg-elevated); overflow: hidden; }
@@ -238,5 +273,7 @@ onMounted(load)
   .ao-card { padding: 12px; gap: 5px; }
   .ao-card:last-child { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; }
   .ao-panel { padding: 14px; }
+  .ao-role-list { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 14px; }
+  .ao-role-item:nth-child(odd) { border-left: 0; padding-left: 0; }
 }
 </style>

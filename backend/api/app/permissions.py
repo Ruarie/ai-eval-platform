@@ -17,6 +17,7 @@ from shared.authz import (  # noqa: F401
     can_manage_account,
     can_manage_baseline,
     can_manage_catalog_submission,
+    can_reassign_review,
     can_view_task_source,
     can_view_trace,
     can_withdraw_review,

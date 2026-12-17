@@ -46,6 +46,7 @@ const routes: RouteRecordRaw[] = [
       // 团队负责人工作台：Owner 与 Admin 均可进入，接口强制 Owner/Admin。
       { path: 'owner', component: () => import('../views/OwnerOverview.vue'), meta: { title: '团队概览', roles: OWNER_ROLES } },
       { path: 'owner/members', component: () => import('../views/OwnerMembers.vue'), meta: { title: '成员管理', roles: OWNER_ROLES } },
+      { path: 'owner/audit', component: () => import('../views/AdminAudit.vue'), props: { mode: 'owner' }, meta: { title: '团队审计', roles: OWNER_ROLES } },
       { path: 'model-compare', component: () => import('../views/ModelCompare.vue'), meta: { title: '模型对比' } },
       // 保留历史通知与书签；任务详情参数不再触发用例集 task_id 选择。
       { path: 'tasks', redirect: to => legacyTasksLocation(to.query, to.hash) },
@@ -58,6 +59,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'reports', component: () => import('../views/Report.vue'), meta: { title: '历史报告' } },
       { path: 'reports/:id', component: () => import('../views/Report.vue'), meta: { title: '历史报告' } },
       { path: 'datasets', component: () => import('../views/Datasets.vue'), meta: { title: '历史数据集' } },
+      { path: 'datasets/catalog', component: () => import('../views/DatasetCatalog.vue'), meta: { title: '数据集目录' } },
       { path: 'cases', component: () => import('../views/Cases.vue'), meta: { title: '用例' } },
       { path: 'case-assets', component: () => import('../views/CaseAssets.vue'), meta: { title: '用例资产' } },
       { path: 'kb', component: () => import('../views/Kb.vue'), meta: { title: '知识库' } },

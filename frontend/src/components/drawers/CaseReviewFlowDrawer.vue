@@ -66,6 +66,19 @@
               <n-input v-model:value="withdrawReason" :disabled="writing" placeholder="关闭请求的理由" maxlength="2000" />
               <button class="btn btn-secondary btn-sm" :disabled="!!blockedReason || writing || !withdrawReason.trim()" @click="withdraw(workspace.active_request.id)">关闭请求</button>
             </div>
+            <div v-if="canReassignRequest(workspace.active_request)" class="rf-field">
+              <label class="rf-label">改派负责人</label>
+              <n-select
+                v-model:value="reassignId"
+                :disabled="writing || membersLoading || !!membersError"
+                :options="reassignOptions"
+                placeholder="选择不同于发起人的活跃成员"
+                filterable
+              />
+              <div class="rf-actions">
+                <button class="btn btn-secondary btn-sm" :disabled="!!decisionBlockedReason || writing || !reassignId" @click="reassign(workspace.active_request.id)">确认改派</button>
+              </div>
+            </div>
           </div>
 
           <div v-else-if="caseSetStatus === 'generated' && canEditDraft" class="rf-card">
@@ -294,6 +307,13 @@ function canWithdrawRequest(request: { status?: string; created_by?: string | nu
   if (request.status === 'pending') return request.created_by === uid
   return request.decided_by === uid
 }
+function canReassignRequest(request: { status?: string; created_by?: string | null } | null | undefined): boolean {
+  if (!request || request.status !== 'pending') return false
+  const uid = viewer.user.value?.id
+  if (!uid) return false
+  if (viewer.role.value === 'owner' || viewer.role.value === 'admin') return true
+  return request.created_by === uid
+}
 
 const workspace = ref<CaseReviewWorkspace | null>(null)
 const loading = ref(false)
@@ -303,6 +323,7 @@ const membersLoading = ref(false)
 const membersError = ref('')
 const membersLoaded = ref(false)
 const assigneeId = ref<string | null>(null)
+const reassignId = ref<string | null>(null)
 const dueAt = ref('')
 const requestNote = ref('')
 const decisionNote = ref('')
@@ -341,7 +362,8 @@ const stateLabel = computed(() => {
   if (method === 'unknown' || props.caseSetStatus === 'confirmed') return '已入库 · 确认方式未知'
   return STATE_LABELS[workspace.value?.review_state || 'draft'] || '未评审'
 })
-const writing = computed(() => starting.value || deciding.value || commenting.value || versioning.value || withdrawing.value || restoring.value)
+const reassigning = ref(false)
+const writing = computed(() => starting.value || deciding.value || commenting.value || versioning.value || withdrawing.value || restoring.value || reassigning.value)
 const blockedReason = computed(() => {
   if (props.busy) return '正在加载、保存或确认用例，请完成后再操作。'
   if (props.hasUnsavedChanges) return '当前修改尚未保存，请先保存后再操作。'
@@ -357,6 +379,10 @@ const decisionBlockedReason = computed(() => {
 const assigneeOptions = computed(() => {
   const selfId = viewer.user.value?.id
   return selfId ? members.value.filter(item => item.value !== selfId) : members.value
+})
+const reassignOptions = computed(() => {
+  const creatorId = workspace.value?.active_request?.created_by
+  return members.value.filter(item => item.value !== creatorId)
 })
 const caseOptions = computed(() =>
   (props.cases || []).map((item) => ({
@@ -383,6 +409,7 @@ async function load(): Promise<void> {
     commentBody.value = ''
     commentCaseId.value = null
     versionReason.value = ''
+    reassignId.value = null
     if (!membersLoaded.value && !membersLoading.value && !membersError.value) void loadMembers()
   } catch (err: unknown) {
     if (!isCurrent()) return
@@ -511,6 +538,28 @@ async function withdraw(requestId: string): Promise<void> {
     if (current(target, epoch)) message.error(getErrorMessage(err, '撤回失败'))
   } finally {
     if (current(target, epoch)) withdrawing.value = false
+  }
+}
+
+async function reassign(requestId: string): Promise<void> {
+  const active = workspace.value?.active_request
+  if (!props.setId || !active || !reassignId.value || writing.value || decisionBlockedReason.value || props.setRevision == null) return
+  const target = props.setId
+  const epoch = generation
+  reassigning.value = true
+  try {
+    const result = await api.caseReviews.reassign(target, requestId, {
+      assignee_id: reassignId.value,
+      expected_revision: props.setRevision,
+    })
+    if (!current(target, epoch)) return
+    workspace.value = result
+    reassignId.value = null
+    message.success('评审负责人已改派')
+  } catch (err: unknown) {
+    if (current(target, epoch)) message.error(getErrorMessage(err, '改派评审失败'))
+  } finally {
+    if (current(target, epoch)) reassigning.value = false
   }
 }
 

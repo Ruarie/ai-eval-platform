@@ -52,8 +52,13 @@ def public_error(code: Any, message: Any) -> dict[str, str]:
 def list_generation_records(
     db: Session, user_id: str, *, kind: str | None = None,
     status: str | None = None, q: str | None = None, offset: int = 0, limit: int = 50,
+    can_cancel_any: bool = False,
 ) -> dict[str, Any]:
-    """服务端 UNION 后筛选、计数和分页，保持全员任务与私有作业的既有边界。"""
+    """服务端 UNION 后筛选、计数和分页，保持全员任务与私有作业的既有边界。
+
+    ``can_cancel_any`` 仅由路由按当前账号的 Owner/Admin 角色传入；页面 AI 作业
+    仍只允许发起者本人读取与重试，不因角色扩大私有作业范围。
+    """
     if kind is not None and kind not in KINDS or status is not None and status not in STATUSES:
         raise AppError(ErrorCode.VALIDATION, "生成记录筛选条件无效")
     if not 1 <= limit <= 100 or offset < 0 or q is not None and len(q) > 100:
@@ -117,7 +122,11 @@ def list_generation_records(
         item["error"] = public_error(code, message) if item["status"] == "failed" else None
         item["progress"] = public_progress(item["progress"])
         owner = item["creator_id"] == user_id
-        item["can_cancel"] = owner and item["source"] == "task" and item["status"] not in TERMINAL
+        item["can_cancel"] = (
+            (owner or can_cancel_any)
+            and item["source"] == "task"
+            and item["status"] not in TERMINAL
+        )
         item["can_retry"] = owner and item["status"] in TERMINAL and (
             item["kind"] != "review" or item["case_set_id"] is not None)
         items.append(item)

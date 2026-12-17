@@ -167,6 +167,7 @@ def create_task(
         config=snapshot,
         progress={"done": 0, "total": 0, "message": "任务已入队"},
         created_by=user.id,
+        required_capability="account:active",
         status="queued",
     )
     db.add(task)
@@ -178,7 +179,7 @@ def create_task(
             action="task_create",
             target_type="task",
             target_id=task.id,
-            detail={"kind": task.kind},
+            detail={"kind": task.kind, "actor_role": role_of(user)},
             ip=request.client.host if request.client else None,
         )
     )
@@ -265,7 +266,10 @@ def cancel_task(
     user: User = Depends(get_current_user),
 ):
     """取消非终态任务；M1 mock Worker 会在下一检查点停止。"""
-    task = lock_owned_task_for_cancel(db, task_id, user.id, actor=user)
+    cancel_ip = request.client.host if request.client else None
+    task = lock_owned_task_for_cancel(
+        db, task_id, user.id, actor=user, ip=cancel_ip
+    )
     if task.status in TERMINAL_STATUSES:
         # REST 与 platform.tasks.task.cancel 保持幂等：重试取消不会把已完成、
         # 已失败或已取消的任务误报为业务错误。
@@ -282,7 +286,7 @@ def cancel_task(
             target_type="task",
             target_id=task.id,
             detail={"kind": task.kind, "actor_role": role_of(user)},
-            ip=request.client.host if request.client else None,
+            ip=cancel_ip,
         )
     )
     db.commit()
@@ -336,6 +340,7 @@ def rerun_task(
         config=snapshot,
         progress={"done": 0, "total": 0, "message": "重跑任务已入队"},
         created_by=user.id,
+        required_capability="account:active",
         status="queued",
     )
     db.add(rerun)
@@ -347,7 +352,7 @@ def rerun_task(
             action="task_rerun",
             target_type="task",
             target_id=rerun.id,
-            detail={"source_task_id": task.id},
+            detail={"source_task_id": task.id, "actor_role": role_of(user)},
             ip=request.client.host if request.client else None,
         )
     )

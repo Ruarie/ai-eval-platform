@@ -24,7 +24,8 @@ def prepare(factory, *, queued_revision=3):
                      test_type="权限回归", extras={"审批角色": "部门负责人", "允许跨部门": False}),
             ProtocolProfile(id="profile", name="评审模型", protocol="openai_chat", model="unit", base_url="https://unit.invalid", usages=["agent"]),
             Setting(key="agent_profile_id", value="profile"),
-            CaseAiJob(id="job", user_id="owner", kind="review", status="running", payload={"case_set_id": "set",
+            CaseAiJob(id="job", user_id="owner", kind="review", status="running",
+                      required_capability="case_set:review", payload={"case_set_id": "set",
                       "revision": queued_revision, "source_text": "FR-301 非属主不能审批 P0", "strategy_weights": {"negative": 100}},
                       claim_expires_at=utcnow() + timedelta(minutes=5)),
         ])

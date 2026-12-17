@@ -36,7 +36,7 @@ from ..models import (
     DatasetVersionRow,
     User,
 )
-from ..permissions import ROLE_OWNER, has_role
+from ..permissions import ROLE_OWNER, has_role, role_of
 from ..role_guard import enforce_or_audit, require_role_or_audit
 from ..schemas import (
     AiGenerateIn,
@@ -232,7 +232,7 @@ def create_dataset(
             action="dataset_create",
             target_type="dataset",
             target_id=dataset.id,
-            detail={"name": dataset.name},
+            detail={"name": dataset.name, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -365,7 +365,11 @@ def update_dataset(
             action="dataset_update",
             target_type="dataset",
             target_id=dataset.id,
-            detail={"name": dataset.name, "fields": sorted(body.model_fields_set)},
+            detail={
+                "name": dataset.name,
+                "fields": sorted(body.model_fields_set),
+                "actor_role": role_of(user),
+            },
             ip=client_ip(request),
         )
     )
@@ -395,7 +399,7 @@ def delete_dataset(
             action="dataset_delete",
             target_type="dataset",
             target_id=dataset_id,
-            detail={"name": dataset.name},
+            detail={"name": dataset.name, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -522,7 +526,12 @@ async def upload_dataset_file(
                     action="dataset_upload",
                     target_type="dataset",
                     target_id=dataset.id,
-                    detail={"filename": filename, "row_count": dataset.row_count, "version": dataset.version},
+                    detail={
+                        "filename": filename,
+                        "row_count": dataset.row_count,
+                        "version": dataset.version,
+                        "actor_role": role_of(user),
+                    },
                     ip=client_ip(request),
                 )
             )
@@ -715,7 +724,11 @@ def save_dataset_rows(
                 action="dataset_import_staging_save",
                 target_type="dataset_import",
                 target_id=job.id,
-                detail={"dataset_id": dataset.id, "staging_revision": job.staging_revision},
+                detail={
+                    "dataset_id": dataset.id,
+                    "staging_revision": job.staging_revision,
+                    "actor_role": role_of(user),
+                },
             )
         )
         db.commit()
@@ -894,7 +907,7 @@ def create_folder(
             action="folder_create",
             target_type="dataset_folder",
             target_id=folder.id,
-            detail={"name": folder.name},
+            detail={"name": folder.name, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -935,7 +948,11 @@ def update_folder(
             action="folder_update",
             target_type="dataset_folder",
             target_id=folder.id,
-            detail={"name": folder.name, "fields": sorted(body.model_fields_set)},
+            detail={
+                "name": folder.name,
+                "fields": sorted(body.model_fields_set),
+                "actor_role": role_of(user),
+            },
             ip=client_ip(request),
         )
     )
@@ -964,7 +981,7 @@ def delete_folder(
             action="folder_delete",
             target_type="dataset_folder",
             target_id=folder_id,
-            detail={"name": folder.name},
+            detail={"name": folder.name, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )

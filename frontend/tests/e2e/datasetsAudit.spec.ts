@@ -28,6 +28,15 @@ async function setup(page: Page, options: { goldQa?: boolean } = {}) {
   await page.route(/^http:\/\/127\.0\.0\.1:5273\/api\//, route => {
     const url = new URL(route.request().url())
     const parts = url.pathname.split('/')
+    if (url.pathname === '/api/auth/me') {
+      // 三端路由守卫现在会先恢复登录态；历史数据集夹具须显式提供管理员身份。
+      return route.fulfill({
+        json: {
+          id: 'qa', username: 'qa', display_name: 'QA', role: 'admin',
+          disabled: false, must_change_password: false, role_enforcement_mode: 'enforce',
+        },
+      })
+    }
     if (options.goldQa && url.pathname === '/api/kb') {
       return route.fulfill({ json: { items: [{ id: 'kb-1', name: '黄金 QA 知识库', kind: 'lightrag',
         is_core: false, doc_count: 0, owner: 'qa' }], total: 1 } })

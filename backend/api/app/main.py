@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from shared.role_notifications import notify_role_changed
 from sqlalchemy import text
 
 from .config import settings
@@ -123,6 +124,13 @@ def _bootstrap_admin() -> None:
                 old_role = existing.role
                 existing.role = "admin"
                 existing.auth_version += 1
+                notify_role_changed(
+                    db,
+                    user_id=existing.id,
+                    old_role=str(old_role or "unknown"),
+                    new_role="admin",
+                    event_version=existing.auth_version,
+                )
                 db.add(
                     AuditLog(
                         user_id=existing.id,

@@ -35,22 +35,23 @@ def mark_review_notice_closed(
     """
     if not review.assignee_id:
         return
-    notice = (
+    notices = (
         db.query(Notification)
         .filter(
             Notification.user_id == review.assignee_id,
             Notification.type == "review_requested",
-            Notification.dedupe_key == f"review:{review.id}:requested",
+            Notification.dedupe_key.like(f"review:{review.id}:%"),
         )
         .with_for_update()
-        .first()
+        .all()
     )
-    if not notice:
+    if not notices:
         return
-    notice.type = notice_type
-    notice.title = title
-    notice.body = f"{case_set.name}：{reason}"[:1000]
-    notice.link = link[:512]
+    for notice in notices:
+        notice.type = notice_type
+        notice.title = title
+        notice.body = f"{case_set.name}：{reason}"[:1000]
+        notice.link = link[:512]
 
 
 def close_pending_reviews(db: Session, case_set: CaseSet, *, actor_id: str | None, reason: str) -> int:

@@ -27,7 +27,7 @@ from ..models import (
     Task,
     User,
 )
-from ..permissions import ROLE_ADMIN, ROLE_OWNER
+from ..permissions import ROLE_ADMIN, ROLE_OWNER, role_of
 from ..role_guard import require_role_or_audit
 from ..schemas import (
     DispatchConfigUpdate,
@@ -214,7 +214,7 @@ def create_worker(
             action="dispatch_worker_register",
             target_type="dispatch_worker",
             target_id=body.id,
-            detail={"name": body.name, "caps": body.caps},
+            detail={"name": body.name, "caps": body.caps, "actor_role": role_of(user)},
             ip=request.client.host if request.client else None,
         )
     )
@@ -263,7 +263,7 @@ def update_worker(
             action="dispatch_worker_update",
             target_type="dispatch_worker",
             target_id=worker.id,
-            detail=body.model_dump(exclude_none=True),
+            detail={**body.model_dump(exclude_none=True), "actor_role": role_of(user)},
             ip=request.client.host if request.client else None,
         )
     )
@@ -307,7 +307,7 @@ def update_config(
             user_id=user.id,
             action="dispatch_config_update",
             target_type="settings",
-            detail=body.model_dump(exclude_none=True),
+            detail={**body.model_dump(exclude_none=True), "actor_role": role_of(user)},
             ip=request.client.host if request.client else None,
         )
     )
@@ -350,7 +350,7 @@ def restart_worker(
             action="dispatch_worker_restart",
             target_type="dispatch_worker",
             target_id=worker.id,
-            detail={"name": worker.name},
+            detail={"name": worker.name, "actor_role": role_of(user)},
             ip=request.client.host if request.client else None,
         )
     )

@@ -29,7 +29,7 @@ from ..models import (
     User,
     utcnow,
 )
-from ..permissions import ROLE_OWNER, can_edit_case_set, can_manage_baseline
+from ..permissions import ROLE_OWNER, can_edit_case_set, can_manage_baseline, role_of
 from ..requirement_change_service import (
     create_version,
     diff_baselines,
@@ -194,6 +194,7 @@ def create_requirement_baseline(
                 "name": baseline.name,
                 "source_kind": baseline.source_kind,
                 "requirement_count": len(parsed),
+                "actor_role": role_of(user),
             },
             ip=client_ip(request),
         )
@@ -297,7 +298,7 @@ def update_requirement_item(
             action="requirement_item_update",
             target_type="requirement_baseline",
             target_id=baseline.id,
-            detail={"requirement_id": item.id, "fields": sorted(values)},
+            detail={"requirement_id": item.id, "fields": sorted(values), "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -333,7 +334,11 @@ def confirm_requirement_baseline(
                 action="requirement_baseline_confirm",
                 target_type="requirement_baseline",
                 target_id=baseline.id,
-                detail={"name": baseline.name, "requirement_count": len(items)},
+                detail={
+                    "name": baseline.name,
+                    "requirement_count": len(items),
+                    "actor_role": role_of(user),
+                },
                 ip=client_ip(request),
             )
         )
@@ -433,7 +438,11 @@ def bind_case_set_baseline(
                 action="case_set_requirement_bind",
                 target_type="case_set",
                 target_id=case_set.id,
-                detail={"baseline_id": baseline_id, "baseline_revision": baseline.revision},
+                detail={
+                    "baseline_id": baseline_id,
+                    "baseline_revision": baseline.revision,
+                    "actor_role": role_of(user),
+                },
                 ip=client_ip(request),
             )
         )
@@ -688,6 +697,7 @@ def link_case_requirements(
                 "case_count": len(payload.links),
                 "link_count": sum(len(link.requirement_ids) for link in payload.links),
                 "reverify_only": payload.reverify_only,
+                "actor_role": role_of(user),
             },
             ip=client_ip(request),
         )

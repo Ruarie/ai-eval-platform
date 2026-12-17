@@ -210,6 +210,7 @@ def usage_summary(
     )
     user_map: dict[str, dict[str, int]] = defaultdict(lambda: {"calls": 0, "total": 0})
     recent: list[UsageRecentOut] = []
+    recent_sessions: set[str] = set()
     calls = 0
 
     for row in facts:
@@ -245,7 +246,13 @@ def usage_summary(
         user_bucket["username"] = owner_name
 
         meta = session_meta.get(row.session_id)
-        if len(recent) < 50 and meta is not None and _recent_visible(meta, user):
+        if (
+            len(recent) < 50
+            and row.session_id not in recent_sessions
+            and meta is not None
+            and _recent_visible(meta, user)
+        ):
+            recent_sessions.add(row.session_id)
             recent.append(
                 UsageRecentOut(
                     created_at=row.created_at,

@@ -220,6 +220,7 @@ def users_db():
                         id="self",
                         username="self",
                         password_hash=hash_password("self-pass1"),
+                        role="admin",
                     ),
                     User(
                         id="other",
@@ -291,7 +292,7 @@ def test_reset_other_password_succeeds_with_current_password(users_db):
     target = users_db.query(User).filter(User.id == "other").one()
     assert target.auth_version == 2
     audit = users_db.query(AuditLog).filter(AuditLog.action == "password_reset").one()
-    assert audit.detail == {"self": False}
+    assert audit.detail == {"self": False, "actor_role": "admin"}
     assert audit.target_id == "other"
 
 
@@ -310,4 +311,4 @@ def test_reset_own_password_needs_no_current_password(users_db):
     users_db.expire_all()
     assert users_db.query(User).filter(User.id == "self").one().auth_version == 2
     audit = users_db.query(AuditLog).filter(AuditLog.action == "password_reset").one()
-    assert audit.detail == {"self": True}
+    assert audit.detail == {"self": True, "actor_role": "admin"}

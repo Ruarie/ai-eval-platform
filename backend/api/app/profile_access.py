@@ -1,27 +1,24 @@
-"""协议档归属与可见性守卫（平台模型 = 全员可用，个人模型 = 仅属主与管理端）。
+"""协议档归属与可见性守卫（Q-T：Admin 仅可读他人个人模型元数据）。
 
 约定：
-- ``visibility == "platform"``：管理端维护的公共模型，所有成员可用，仅 admin 可改删；
-- ``visibility == "personal"``：成员私有模型，仅属主可见/可用，admin 可治理（排障/清理）；
-- 凭据只存在于受控环境文件，按 profile id 隔离，本模块只做访问控制，不读取 Key。
+- ``platform``：平台模型，所有已知角色可用；仅 admin 可改删与探活；
+- ``personal``：仅属主可用、探活和改删；
+- admin 可读取他人个人模型元数据用于治理观察，但不能使用、探活、编辑或删除；
+- 未知角色 fail-closed，不可见资源统一 404，避免侧信道。
 """
 
 from __future__ import annotations
 
 from shared.profile_env import PLATFORM_MODEL_PROFILE_ID
-from sqlalchemy import or_
+from sqlalchemy import false, or_
 from sqlalchemy.orm import Query, Session
 
 from .errors import AppError, ErrorCode
 from .models import ProtocolProfile, User
+from .permissions import ROLE_MEMBER, has_role, is_admin
 
 PLATFORM = "platform"
 PERSONAL = "personal"
-
-
-def is_admin(user: User | None) -> bool:
-    """管理端账号判定：角色为 admin；历史行缺字段时按普通成员处理。"""
-    return bool(user is not None and getattr(user, "role", None) == "admin")
 
 
 def profile_visibility(profile: ProtocolProfile) -> str:
@@ -30,47 +27,57 @@ def profile_visibility(profile: ProtocolProfile) -> str:
 
 
 def can_view_profile(profile: ProtocolProfile, user: User | None) -> bool:
-    """可见即可用：平台模型全员可见，个人模型仅属主可见，admin 可见全部。"""
-    if is_admin(user):
-        return True
+    """视图权限：平台全员可见；个人模型属主可见；Admin 可见元数据。"""
+    if not has_role(user, ROLE_MEMBER):
+        return False
     if profile_visibility(profile) == PLATFORM:
         return True
-    return bool(user is not None and profile.owner_id == user.id)
+    if getattr(profile, "owner_id", None) == getattr(user, "id", None):
+        return True
+    return is_admin(user)
 
 
-def can_manage_profile(profile: ProtocolProfile, user: User | None) -> bool:
-    """改删权限：平台模型只允许管理端，个人模型允许属主与管理端。"""
-    # 服务器内置配置只能由部署者修改，管理员也不能从页面覆盖或删除。
-    if profile.id == PLATFORM_MODEL_PROFILE_ID:
+def can_use_profile(profile: ProtocolProfile, user: User | None) -> bool:
+    """使用/调用权限：平台全员可用；个人模型仅属主，Admin 不例外。"""
+    if not has_role(user, ROLE_MEMBER):
         return False
-    if is_admin(user):
+    if profile_visibility(profile) == PLATFORM:
         return True
     return bool(
         user is not None
-        and profile_visibility(profile) == PERSONAL
-        and profile.owner_id == user.id
+        and getattr(profile, "owner_id", None) == getattr(user, "id", None)
+    )
+
+
+def can_manage_profile(profile: ProtocolProfile, user: User | None) -> bool:
+    """改删权限：内置档不可改；平台档仅 Admin；个人档仅属主。"""
+    if profile.id == PLATFORM_MODEL_PROFILE_ID or not has_role(user, ROLE_MEMBER):
+        return False
+    if profile_visibility(profile) == PLATFORM:
+        return is_admin(user)
+    return bool(
+        user is not None
+        and getattr(profile, "owner_id", None) == getattr(user, "id", None)
     )
 
 
 def can_check_profile(profile: ProtocolProfile, user: User | None) -> bool:
-    """诊断权限：仅管理端或本人个人模型可探活/拉取模型目录。
-
-    平台模型虽对全员可见可用，但探活与目录请求会消耗平台凭据并发起真实上游
-    请求，普通成员只能检测自己的个人模型；内置平台档管理员也可探活，因此不能
-    复用会拒绝内置档的 ``can_manage_profile``。
-    """
-    if is_admin(user):
-        return True
+    """探活会读取凭据并产生外呼：平台档仅 Admin，个人档仅属主。"""
+    if not has_role(user, ROLE_MEMBER):
+        return False
+    if profile_visibility(profile) == PLATFORM:
+        return is_admin(user)
     return bool(
         user is not None
-        and profile_visibility(profile) == PERSONAL
-        and profile.owner_id == user.id
+        and getattr(profile, "owner_id", None) == getattr(user, "id", None)
     )
 
 
 def visible_profiles_query(db: Session, user: User) -> Query:
-    """列表查询裁剪：平台模型 + 本人模型；管理端不过滤，便于统一治理。"""
+    """元数据列表查询：Admin 可见全部，其余仅平台档与本人模型。"""
     query = db.query(ProtocolProfile)
+    if not has_role(user, ROLE_MEMBER):
+        return query.filter(false())
     if is_admin(user):
         return query
     return query.filter(
@@ -90,15 +97,23 @@ def _load_profile(db: Session, profile_id: str) -> ProtocolProfile | None:
 
 
 def require_visible_profile(db: Session, profile_id: str, user: User) -> ProtocolProfile:
-    """按 ID 读取可见协议档；不可见与不存在统一返回 NOT_FOUND，避免侧信道。"""
+    """按 ID 读取可见元数据；不可见与不存在统一返回 NOT_FOUND。"""
     profile = _load_profile(db, profile_id)
     if profile is None or not can_view_profile(profile, user):
         raise AppError(ErrorCode.NOT_FOUND, "协议档不存在")
     return profile
 
 
+def require_usable_profile(db: Session, profile_id: str, user: User) -> ProtocolProfile:
+    """要求当前账号真正可使用该档；Admin 可看他人个人档但不能调用。"""
+    profile = require_visible_profile(db, profile_id, user)
+    if not can_use_profile(profile, user):
+        raise AppError(ErrorCode.DENIED, "他人个人模型仅可查看元数据，不能用于会话或任务")
+    return profile
+
+
 def require_manageable_profile(db: Session, profile_id: str, user: User) -> ProtocolProfile:
-    """按 ID 读取可改删协议档；无权操作返回 FORBIDDEN 语义的 DENIED。"""
+    """按 ID 读取可改删协议档；Admin 对他人个人档无管理权。"""
     profile = require_visible_profile(db, profile_id, user)
     if not can_manage_profile(profile, user):
         raise AppError(ErrorCode.DENIED, "无权修改该协议档")
@@ -106,27 +121,23 @@ def require_manageable_profile(db: Session, profile_id: str, user: User) -> Prot
 
 
 def require_checkable_profile(db: Session, profile_id: str, user: User) -> ProtocolProfile:
-    """按 ID 读取可执行探活/目录查询的协议档。
-
-    先走可见性校验，使他人个人模型仍按不存在（404）处理避免侧信道；对可见但
-    无诊断权限的平台模型返回 DENIED（403）。
-    """
+    """探活/目录请求需要可用且可诊断；不能读取他人个人模型的凭据。"""
     profile = require_visible_profile(db, profile_id, user)
     if not can_check_profile(profile, user):
-        raise AppError(ErrorCode.DENIED, "仅管理端或模型属主可执行模型检测")
+        raise AppError(ErrorCode.DENIED, "仅管理端平台模型或个人模型属主可执行模型检测")
     return profile
 
 
 def require_profile_usable(db: Session, profile_id: str, user_id: str) -> ProtocolProfile:
-    """任务/对比入口只拿到 user_id 时的归属校验。"""
+    """任务/对比入口只拿到 user_id 时复核个人模型真实归属。"""
     user = db.get(User, user_id)
     if user is None:
         raise AppError(ErrorCode.UNAUTHORIZED, "用户不可用", status_code=401)
-    return require_visible_profile(db, profile_id, user)
+    return require_usable_profile(db, profile_id, user)
 
 
 def assert_create_scope(user: User, requested: str | None) -> str:
-    """创建归属收敛：管理端可选平台/个人，普通成员只能创建个人模型。"""
+    """创建归属收敛：Admin 可选平台/个人，其他已知角色只能创建个人模型。"""
     if requested is None:
         return PERSONAL
     if requested not in {PLATFORM, PERSONAL}:

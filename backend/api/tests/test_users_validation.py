@@ -396,7 +396,7 @@ def test_role_change_is_admin_only_with_protections(users_case):
         }
 
     # 两名活跃 Admin 时允许降级其中一名；降级后剩下的 Admin 不能停用/降级自己。
-    downgrade_ok = users_case.client.put("/api/users/u-admin2", json={"role": "owner"})
+    downgrade_ok = users_case.client.put("/api/users/u-admin2/role", json={"role": "owner"})
     assert downgrade_ok.status_code == 200, downgrade_ok.text
     # 只剩 u-admin 一名管理员：不可改自己角色，也不可停用自己。
     assert users_case.client.put("/api/users/u-admin/role", json={"role": "member"}).status_code == 400
@@ -416,6 +416,24 @@ def test_owner_activity_and_audit_are_limited_to_members(users_case):
             AuditLog(user_id="u-owner", action="login", ts=now),
             AuditLog(user_id="u-member", action="login", ts=now),
             AuditLog(user_id="u-member", action="user_update", ts=now),
+            AuditLog(
+                user_id="u-member",
+                action="settings_update",
+                ts=now,
+                detail={"keys": ["max_running_tasks"]},
+            ),
+            AuditLog(
+                user_id="u-member",
+                action="role_guard_would_deny",
+                ts=now,
+                detail={"required_role": "admin"},
+            ),
+            AuditLog(
+                user_id="u-member",
+                action="agent_prompt_update",
+                ts=now,
+                detail={"overlay_length": 12},
+            ),
         ])
     users_case.set_user("u-owner")
     summary = users_case.client.get("/api/users/activity-summary")
@@ -429,3 +447,11 @@ def test_owner_activity_and_audit_are_limited_to_members(users_case):
     member_logs = users_case.client.get("/api/users/u-member/audit-logs")
     assert member_logs.status_code == 200, member_logs.text
     assert member_logs.json()["total"] == 2
+    # 成员审计入口也必须套 Owner 动作白名单，不能绕过平台配置/灰度记录隔离。
+    assert {item["action"] for item in member_logs.json()["items"]} == {"login", "user_update"}
+
+    users_case.set_user("u-admin")
+    admin_logs = users_case.client.get("/api/users/u-member/audit-logs")
+    assert admin_logs.status_code == 200, admin_logs.text
+    assert admin_logs.json()["total"] == 5
+    assert "settings_update" in {item["action"] for item in admin_logs.json()["items"]}

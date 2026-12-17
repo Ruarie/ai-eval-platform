@@ -7,18 +7,20 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta, time
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from ..audit_scope import owner_audit_condition
 from ..case_review_service import generation_origin, outstanding_requests
 from ..db import get_db
 from ..deps import require_owner
 from ..errors import AppError, ErrorCode
-from ..models import CaseItem, CaseReviewRequest, CaseReviewRun, CaseSet, Task, User
+from ..models import AuditLog, CaseItem, CaseReviewRequest, CaseReviewRun, CaseSet, Task, User
+from ._common import safe_audit_detail
 from .cases import (
     _active_ai_review,
     _case_creator_names,
@@ -27,12 +29,12 @@ from .cases import (
     _review_checks,
 )
 from .usage import usage_summary
+from .users import _parse_bound
 
 router = APIRouter(prefix="/api/owner", tags=["owner"])
 
 # 概览窗口聚合上限：超过后标记 truncated，与质量看板同一保护尺度。
 _CASEGEN_WINDOW_LIMIT = 1000
-
 
 def _utc(value: datetime | None) -> datetime | None:
     """把数据库读出的时间统一为 UTC aware；缺失返回 None。"""
@@ -78,7 +80,8 @@ def _casegen_window(db: Session, now: datetime, days: int) -> dict:
     return {
         "generated": generated,
         "confirmed": confirmed,
-        "adoption_rate": round(confirmed / generated, 4) if generated else 0.0,
+        # 与 PRD D-03 对齐：该值是入库/生成比，允许超过 100%，不冒充候选逐条采纳率。
+        "confirmed_ratio": round(confirmed / generated, 4) if generated else 0.0,
         "truncated": matched > _CASEGEN_WINDOW_LIMIT,
     }
 
@@ -127,7 +130,7 @@ def _pending_item(
     raw_score = current.get("score")
     score = (
         raw_score
-        if isinstance(raw_score, (int, float)) and not isinstance(raw_score, bool)
+        if isinstance(raw_score, int | float) and not isinstance(raw_score, bool)
         else None
     )
     revision = current.get("revision") if type(current.get("revision")) is int else None
@@ -383,3 +386,78 @@ def owner_review_requests(
         "limit": limit,
         "truncated": int(total) > offset + len(rows),
     }
+
+
+@router.get("/audit-actions", summary="Owner 可查看的审计动作目录")
+def owner_audit_actions(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_owner),
+) -> dict:
+    """只统计 Owner 白名单内的审计动作，不泄露平台级动作是否存在。"""
+    _ = user
+    rows = (
+        db.query(AuditLog.action, func.count(AuditLog.id))
+        .filter(owner_audit_condition())
+        .group_by(AuditLog.action)
+        .order_by(func.count(AuditLog.id).desc(), AuditLog.action.asc())
+        .all()
+    )
+    return {
+        "items": [
+            {"action": action, "count": int(count)}
+            for action, count in rows
+            if action
+        ]
+    }
+
+
+@router.get("/audit-logs", summary="Owner 业务与成员审计子集")
+def owner_audit_logs(
+    from_ts: str | None = Query(default=None, alias="from"),
+    to_ts: str | None = Query(default=None, alias="to"),
+    action: str | None = Query(default=None, max_length=64),
+    target_id: str | None = Query(default=None, max_length=64),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_owner),
+) -> dict:
+    """白名单、脱敏、无 IP 的 Owner 审计分页查询（R-OWNER-05）。"""
+    _ = user
+    conditions = [owner_audit_condition(action)]
+    from_bound = _parse_bound(from_ts, "from", None)
+    to_bound = _parse_bound(to_ts, "to", None)
+    if from_bound is not None:
+        conditions.append(AuditLog.ts >= from_bound)
+    if to_bound is not None:
+        conditions.append(AuditLog.ts < to_bound)
+    if target_id:
+        conditions.append(AuditLog.target_id.contains(target_id, autoescape=True))
+    total = db.query(func.count(AuditLog.id)).filter(*conditions).scalar() or 0
+    rows = (
+        db.query(AuditLog, User.username, User.display_name)
+        .outerjoin(User, User.id == AuditLog.user_id)
+        .filter(*conditions)
+        .order_by(AuditLog.ts.desc(), AuditLog.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    items = []
+    for row, username, display in rows:
+        detail = safe_audit_detail(row.detail, owner_safe=True)
+        actor_role = str(detail.get("actor_role") or detail.get("actual_role") or "unknown")
+        detail["actor_role"] = actor_role
+        items.append(
+            {
+                "id": row.id,
+                "at": row.ts,
+                "actor_id": row.user_id,
+                "actor_name": display or username or "",
+                "actor_role": actor_role,
+                "action": row.action,
+                "target": {"type": row.target_type, "id": row.target_id},
+                "detail": detail,
+            }
+        )
+    return {"items": items, "total": int(total)}

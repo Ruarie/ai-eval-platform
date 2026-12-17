@@ -26,6 +26,7 @@ from app.models import (
     Setting,
     utcnow,
 )
+from app.profile_access import require_profile_usable
 from app.workspace_service import resolve_session_sandbox
 
 from . import preparation
@@ -221,6 +222,9 @@ class CollaborationCoordinator:
             profile = db.get(ProtocolProfile, profile_id) if profile_id else None
             if profile is None or "agent" not in (profile.usages or []):
                 raise AppError(ErrorCode.VALIDATION, "专家运行协议档不可用")
+            # 协议档参数可由模型提出，不能绕过个人模型归属；在创建实例前拒绝，
+            # 避免先落一条必然失败的协作记录再在子回合里发现无权限。
+            require_profile_usable(db, profile_id, self.actor_id)
             session = db.get(Session, self.entry.log.session_id)
             if session is None:
                 raise AppError(ErrorCode.NOT_FOUND, "会话不存在")

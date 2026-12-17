@@ -28,6 +28,8 @@ PERMISSION_MIN_ROLE: dict[str, str] = {
     "case_review:request_own": ROLE_MEMBER,
     "case_review:request_any": ROLE_OWNER,
     "case_review:decide_any": ROLE_OWNER,
+    "case_review:reassign_own": ROLE_MEMBER,
+    "case_review:reassign_any": ROLE_OWNER,
     "case_review:withdraw_any": ROLE_OWNER,
     "case_folder:write": ROLE_OWNER,
     "dispatch:read": ROLE_OWNER,
@@ -170,6 +172,17 @@ def can_withdraw_review(user: Any | None, review: Any | None) -> bool:
     if getattr(review, "status", None) == "pending":
         return getattr(review, "created_by", None) == actor_id
     return getattr(review, "decided_by", None) == actor_id
+
+
+def can_reassign_review(user: Any | None, review: Any | None) -> bool:
+    """评审改派：仅 pending 请求的发起人本人或 Owner/Admin。"""
+    if review is None or role_of(user) is None:
+        return False
+    if getattr(review, "status", None) != "pending":
+        return False
+    if is_owner_or_admin(user):
+        return True
+    return getattr(review, "created_by", None) == getattr(user, "id", None)
 
 
 def can_cancel_task(user: Any | None, task: Any | None) -> bool:

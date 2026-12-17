@@ -14,9 +14,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import os
 import shutil
 import time
+from collections import defaultdict, deque
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -25,7 +28,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import get_db
-from ..deps import get_current_user, require_admin
+from ..deps import require_admin
 from ..errors import AppError, ErrorCode
 from ..harness.execution import ToolCatalog, build_default_registry
 from ..harness.execution.mcp import StreamableHttpProvider, get_default_metrics
@@ -39,6 +42,38 @@ from ._common import write_audit
 router = APIRouter(prefix="/api/mcp", tags=["mcp"])
 
 _catalog: ToolCatalog | None = None
+logger = logging.getLogger("ai-eval.mcp")
+
+# 健康检查会触发外部 MCP initialize/tools/list；按用户进程级限流并串行化，
+# 防止重复点击或并发请求把固定私网媒体服务打满。
+_HEALTH_RATE_LIMIT = 5
+_HEALTH_RATE_WINDOW_S = 60.0
+_health_attempts: dict[str, deque[float]] = defaultdict(deque)
+_health_lock: asyncio.Lock | None = None
+
+
+def _get_health_lock() -> asyncio.Lock:
+    """惰性创建锁，避免模块导入时绑定到特定事件循环。"""
+    global _health_lock
+    if _health_lock is None:
+        _health_lock = asyncio.Lock()
+    return _health_lock
+
+
+def _check_health_rate_limit(user_id: str) -> None:
+    """每个成员每分钟最多触发 5 次真实健康检查。"""
+    now = time.monotonic()
+    attempts = _health_attempts[user_id]
+    while attempts and now - attempts[0] >= _HEALTH_RATE_WINDOW_S:
+        attempts.popleft()
+    if len(attempts) >= _HEALTH_RATE_LIMIT:
+        raise AppError(ErrorCode.RATE_LIMITED, "健康检查过于频繁，请稍后再试")
+    attempts.append(now)
+
+
+def _reset_health_rate_limit() -> None:
+    """测试隔离：清空健康检查限流状态。"""
+    _health_attempts.clear()
 
 
 def _get_default_catalog() -> ToolCatalog:
@@ -468,9 +503,21 @@ def list_all_tools(user: User = Depends(require_role_or_audit(ROLE_ADMIN, "mcp:r
 
 
 @router.get("/health-check", summary="ToolCall 与 MCP 通道连通性与健康自检")
-async def health_check(user: User = Depends(require_role_or_audit(ROLE_ADMIN, "mcp:read_health_check"))):
+async def health_check(
+    user: User = Depends(require_role_or_audit(ROLE_ADMIN, "mcp:read_health_check")),
+    request: Request = None,  # type: ignore[assignment]
+    db: Session | None = Depends(get_db),
+):
     """检查原生、内部 MCP 与已启用媒体 Streamable HTTP MCP 的真实可达性。"""
-    _ = user
+    _check_health_rate_limit(user.id)
+    async with _get_health_lock():
+        return await _health_check_locked(request, db, user)
+
+
+async def _health_check_locked(
+    request: Request | None, db: Session | None, user: User
+) -> dict[str, Any]:
+    """在单飞锁内执行健康检查，并 best-effort 记录不含正文的调用审计。"""
     start_time = time.perf_counter()
     registry = build_default_registry()
     catalog = _get_default_catalog()
@@ -548,7 +595,7 @@ async def health_check(user: User = Depends(require_role_or_audit(ROLE_ADMIN, "m
     total_latency_ms = max(1, int((time.perf_counter() - start_time) * 1000))
     all_ok = native_status["ok"] and mcp_status["ok"] and external_ok
 
-    return {
+    payload = {
         "ok": all_ok,
         "timestamp": time.time(),
         "total_latency_ms": total_latency_ms,
@@ -564,6 +611,29 @@ async def health_check(user: User = Depends(require_role_or_audit(ROLE_ADMIN, "m
             "external_gateway": ext_status,
         },
     }
+    if db is not None:
+        try:
+            write_audit(
+                db,
+                request,
+                user,
+                action="mcp_health_check",
+                target_type="mcp",
+                target_id="health-check",
+                detail={
+                    "ok": bool(all_ok),
+                    "external_enabled": bool(external_enabled),
+                    "total_latency_ms": int(total_latency_ms),
+                },
+            )
+            db.commit()
+        except Exception as exc:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            logger.warning("MCP 健康检查审计写入失败 type=%s", type(exc).__name__)
+    return payload
 
 
 @router.get("/metrics", summary="MCP 工具度量与熔断状态（只读）")

@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Query, Request
 from shared.dataset_import import DATASET_IMPORT_MAX_ARTIFACTS, SUPPORTED_DATASET_IMPORT_PARSERS
-from sqlalchemy import text
+from sqlalchemy import or_, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -34,7 +34,7 @@ from ..models import (
     utcnow,
     uuid_str,
 )
-from ..permissions import ROLE_OWNER, can_manage_catalog_submission, has_role
+from ..permissions import ROLE_OWNER, can_manage_catalog_submission, has_role, is_owner_or_admin
 from ..role_guard import enforce_or_audit, require_role_or_audit
 from ..schemas import (
     CatalogEntryIn,
@@ -124,6 +124,14 @@ def _release_or_404(
     return release
 
 
+def _assert_catalog_submission_access(
+    user: User, submitted_by: str | None, message: str
+) -> None:
+    """保留既有提报人隔离，并始终开放 Owner/Admin 治理能力。"""
+    if not can_manage_catalog_submission(user, submitted_by):
+        raise AppError(ErrorCode.VALIDATION, message)
+
+
 def _lock_import_target_name(db: Session, name: str) -> None:
     """按目标名称取得事务级互斥，避免并发按名导入各自建出同名数据集。"""
     if db.get_bind().dialect.name != "postgresql":
@@ -173,10 +181,12 @@ def _metadata_strings(metadata: dict[str, Any], key: str) -> list[str]:
     return value if isinstance(value, list) else []
 
 
-def _release_out(release: DatasetCatalogRelease) -> dict[str, Any]:
+def _release_out(
+    release: DatasetCatalogRelease, *, include_manifest: bool = False
+) -> dict[str, Any]:
     """返回 release 元数据；manifest 保持可审计但不含凭据字段。"""
     metadata = _release_metadata(release)
-    return {
+    payload = {
         "id": release.id,
         "catalog_entry_id": release.catalog_entry_id,
         "display_version": release.display_version,
@@ -197,6 +207,11 @@ def _release_out(release: DatasetCatalogRelease) -> dict[str, Any]:
         "submitter_id": release.submitted_by,
         "approved_by": release.approved_by,
     }
+    if include_manifest:
+        payload["manifest"] = release.manifest or {}
+        payload["filter_schema"] = release.filter_schema or {}
+        payload["created_at"] = release.created_at
+    return payload
 
 
 def _catalog_domains(raw_domains: list[str]) -> list[str]:
@@ -375,11 +390,8 @@ def update_catalog_entry(
 ):
     """仅允许提报成员或 Owner/Admin 在 draft 阶段修订来源身份，避免破坏已审核 release。"""
     entry = _entry_or_404(db, entry_id, lock=True)
-    enforce_or_audit(
-        db, request, user, can_manage_catalog_submission(user, entry.submitted_by),
-        required=ROLE_OWNER, action="dataset_catalog:entry_update",
-        target_type="dataset_catalog_entry", target_id=entry.id,
-        message="仅提报成员可修改 draft 来源",
+    _assert_catalog_submission_access(
+        user, entry.submitted_by, "仅提报成员可修改 draft 来源"
     )
     if entry.status != "draft":
         raise AppError(ErrorCode.VALIDATION, "仅提报成员可修改 draft 来源")
@@ -423,11 +435,8 @@ def create_catalog_release(
 ):
     """登记带 SHA-256 的固定 release 草稿，禁止浮动 revision 和任意制品地址。"""
     entry = _entry_or_404(db, entry_id, lock=True)
-    enforce_or_audit(
-        db, request, user, can_manage_catalog_submission(user, entry.submitted_by),
-        required=ROLE_OWNER, action="dataset_catalog:release_create",
-        target_type="dataset_catalog_entry", target_id=entry.id,
-        message="仅来源提报人或团队负责人可创建 release",
+    _assert_catalog_submission_access(
+        user, entry.submitted_by, "仅来源提报人或团队负责人可创建 release"
     )
     if entry.status == "archived":
         raise AppError(ErrorCode.VALIDATION, "已归档来源不能新增 release")
@@ -488,11 +497,8 @@ def update_catalog_release(
 ):
     """草稿修订会重算 manifest 哈希；提交审核后必须新建 release。"""
     release = _release_or_404(db, release_id, lock=True)
-    enforce_or_audit(
-        db, request, user, can_manage_catalog_submission(user, release.submitted_by),
-        required=ROLE_OWNER, action="dataset_catalog:release_update",
-        target_type="dataset_catalog_release", target_id=release.id,
-        message="仅提报成员可修改 draft release",
+    _assert_catalog_submission_access(
+        user, release.submitted_by, "仅提报成员可修改 draft release"
     )
     if release.status != "draft":
         raise AppError(ErrorCode.VALIDATION, "仅提报成员可修改 draft release")
@@ -549,11 +555,8 @@ def submit_release_review(
 ):
     """将自己的草稿提交复核，提交后不允许原地修改 manifest。"""
     release = _release_or_404(db, release_id, lock=True)
-    enforce_or_audit(
-        db, request, user, can_manage_catalog_submission(user, release.submitted_by),
-        required=ROLE_OWNER, action="dataset_catalog:release_submit",
-        target_type="dataset_catalog_release", target_id=release.id,
-        message="仅提报成员可提交处于 draft 的 release",
+    _assert_catalog_submission_access(
+        user, release.submitted_by, "仅提报成员可提交处于 draft 的 release"
     )
     if release.status != "draft":
         raise AppError(ErrorCode.VALIDATION, "仅提报成员可提交处于 draft 的 release")
@@ -719,6 +722,7 @@ def resolve_release_block(
 
 @router.get("/dataset-catalog")
 def list_catalog(
+    view: Literal["public", "manage"] = Query(default="public"),
     scenario: str | None = Query(default=None),
     task_family: str | None = Query(default=None),
     language: str | None = Query(default=None),
@@ -726,11 +730,22 @@ def list_catalog(
     test_availability: str | None = Query(default=None),
     support_status: str | None = Query(default=None),
     q: str | None = Query(default=None),
+    entry_status: Literal["draft", "active", "blocked", "deprecated"] | None = Query(default=None),
+    release_status: Literal["draft", "reviewing", "approved", "rejected", "blocked"] | None = Query(
+        default=None
+    ),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """查询本地已批准目录；此接口绝不实时请求第三方平台。"""
-    _ = user
+    """查询公开目录，或按角色查询目录治理工作台。"""
+    if view == "manage":
+        return _list_catalog_manage(
+            db=db,
+            user=user,
+            q=q,
+            entry_status=entry_status,
+            release_status=release_status,
+        )
     query = (
         db.query(DatasetCatalogRelease, DatasetCatalogEntry)
         .join(DatasetCatalogEntry, DatasetCatalogEntry.id == DatasetCatalogRelease.catalog_entry_id)
@@ -772,6 +787,59 @@ def list_catalog(
         )
         item["releases"].append(_release_out(release))
     return {"items": list(items.values()), "total": len(items)}
+
+
+def _list_catalog_manage(
+    *,
+    db: Session,
+    user: User,
+    q: str | None,
+    entry_status: str | None,
+    release_status: str | None,
+) -> dict[str, Any]:
+    """治理列表：Owner/Admin 看全部，User 只看本人提报的来源与 release。"""
+    entry_query = db.query(DatasetCatalogEntry)
+    release_query = db.query(DatasetCatalogRelease)
+    if not is_owner_or_admin(user):
+        own_entries = db.query(DatasetCatalogEntry.id).filter(
+            DatasetCatalogEntry.submitted_by == user.id
+        )
+        entry_query = entry_query.filter(DatasetCatalogEntry.submitted_by == user.id)
+        release_query = release_query.filter(
+            or_(
+                DatasetCatalogRelease.submitted_by == user.id,
+                DatasetCatalogRelease.catalog_entry_id.in_(own_entries),
+            )
+        )
+    if q and q.strip():
+        entry_query = entry_query.filter(DatasetCatalogEntry.name.ilike(f"%{q.strip()}%"))
+    if entry_status:
+        entry_query = entry_query.filter(DatasetCatalogEntry.status == entry_status)
+    entries = entry_query.order_by(
+        DatasetCatalogEntry.created_at.desc(), DatasetCatalogEntry.id.desc()
+    ).all()
+    if not entries:
+        return {"items": [], "total": 0, "view": "manage"}
+    entry_ids = [entry.id for entry in entries]
+    release_query = release_query.filter(DatasetCatalogRelease.catalog_entry_id.in_(entry_ids))
+    if release_status:
+        release_query = release_query.filter(DatasetCatalogRelease.status == release_status)
+    releases = release_query.order_by(
+        DatasetCatalogRelease.created_at.desc(), DatasetCatalogRelease.id.desc()
+    ).all()
+    releases_by_entry: dict[str, list[dict[str, Any]]] = {entry.id: [] for entry in entries}
+    for release in releases:
+        if release.catalog_entry_id in releases_by_entry:
+            releases_by_entry[release.catalog_entry_id].append(
+                _release_out(release, include_manifest=True)
+            )
+    items = []
+    for entry in entries:
+        item = _entry_out(entry)
+        item["evidence_refs"] = entry.evidence_refs or []
+        item["releases"] = releases_by_entry.get(entry.id, [])
+        items.append(item)
+    return {"items": items, "total": len(items), "view": "manage"}
 
 
 @router.post("/dataset-imports", status_code=202)
@@ -875,6 +943,7 @@ def create_import(
         manifest=manifest,
         manifest_hash=_canonical_hash(manifest),
         created_by=user.id,
+        required_capability="dataset:import",
     )
     db.add(job)
     db.flush()

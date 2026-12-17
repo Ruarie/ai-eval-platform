@@ -32,7 +32,9 @@ from ..profile_access import (
     PERSONAL,
     PLATFORM,
     assert_create_scope,
+    can_check_profile,
     can_manage_profile,
+    can_use_profile,
     require_checkable_profile,
     require_manageable_profile,
     require_visible_profile,
@@ -269,6 +271,52 @@ def _profile_out(
     user: User | None = None,
 ) -> ProfileOut:
     """构造永不回显 Key 的协议档响应，连接参数以环境文件为准。"""
+    owner_id = getattr(profile, "owner_id", None)
+    owner_username = None
+    if owner_id and db is not None:
+        owner = db.get(User, owner_id)
+        owner_username = owner.username if owner else None
+    visibility = getattr(profile, "visibility", PLATFORM) or PLATFORM
+    can_use = user is not None and can_use_profile(profile, user)
+    can_manage = can_manage_profile(profile, user)
+    can_check = user is not None and can_check_profile(profile, user)
+    if not can_use:
+        # Admin 对他人个人模型仅返回归属与模型元数据。这里不读取环境文件、
+        # 不解析 Base URL 或凭据，也不返回探活/连接配置字段，避免把“元数据可见”
+        # 变成可读取端点或探测凭据状态。
+        return ProfileOut(
+            id=profile.id,
+            name=profile.name,
+            protocol=profile.protocol,
+            base_url="",
+            full_url=False,
+            model=getattr(profile, "model", "") or "",
+            usages=list(profile.usages or []),
+            anthropic_version=profile.anthropic_version,
+            has_api_key=False,
+            embedding_base_url=None,
+            embedding_model=None,
+            has_embedding_api_key=False,
+            reranker_base_url=None,
+            reranker_model=None,
+            has_reranker_api_key=False,
+            context_window=int(getattr(profile, "context_window", 0) or 200000),
+            max_output_tokens=int(getattr(profile, "max_output_tokens", 0) or 8192),
+            reasoning_template_id=None,
+            reasoning_template_name=None,
+            reasoning_probe_status="unverified",
+            tool_probe_status="unverified",
+            tool_call_mode=getattr(profile, "tool_call_mode", "native") or "native",
+            visibility=visibility,
+            owner_id=owner_id,
+            owner_username=owner_username,
+            can_manage=can_manage,
+            can_use=False,
+            can_check=False,
+            is_builtin=profile.id == PLATFORM_MODEL_PROFILE_ID,
+            created_at=profile.created_at,
+            updated_at=profile.updated_at,
+        )
     try:
         base_url, model, api_key = connection or _profile_connection(profile)
         env_values = read_profile_env(profile.id)
@@ -305,12 +353,6 @@ def _profile_out(
         tool_status = "unverified"
     elif tool_status in {"passed", "failed"} and tool_probe.get("effort") not in reasoning["allowed_efforts"]:
         tool_status = "unverified"
-    owner_id = getattr(profile, "owner_id", None)
-    owner_username = None
-    if owner_id and db is not None:
-        owner = db.get(User, owner_id)
-        owner_username = owner.username if owner else None
-    visibility = getattr(profile, "visibility", PLATFORM) or PLATFORM
     return ProfileOut(
         **reasoning,
         full_url=env_values.full_url,
@@ -338,7 +380,9 @@ def _profile_out(
         visibility=visibility,
         owner_id=owner_id,
         owner_username=owner_username,
-        can_manage=can_manage_profile(profile, user),
+        can_manage=can_manage,
+        can_use=True,
+        can_check=can_check,
         is_builtin=profile.id == PLATFORM_MODEL_PROFILE_ID,
         created_at=profile.created_at,
         updated_at=profile.updated_at,
@@ -360,6 +404,9 @@ def list_profiles(
     db_changed = False
     try:
         for row in rows:
+            if not can_use_profile(row, user):
+                # Admin 仅查看他人个人模型元数据，不迁移或读取其连接凭据。
+                continue
             had_legacy_key = bool(row.encrypted_key)
             snapshot = _migrate_profile_to_env(row)
             if snapshot:
@@ -485,19 +532,20 @@ def get_profile(
 ):
     """读取单个协议档，仍不返回 API Key；不可见按不存在处理。"""
     profile = require_visible_profile(db, profile_id, user)
-    snapshot = None
-    had_legacy_key = bool(profile.encrypted_key)
-    try:
-        snapshot = _migrate_profile_to_env(profile)
-        if snapshot or had_legacy_key:
-            db.commit()
-    except Exception as exc:
-        db.rollback()
-        if snapshot:
-            restore_snapshot(snapshot)
-        # 仅记录异常类型名，不记录可能含协议档地址或密钥的异常原文。
-        agent_trace(f"协议档环境配置读写失败 type={type(exc).__name__}")
-        raise AppError(ErrorCode.INTERNAL, "协议档环境配置读写失败") from exc
+    if can_use_profile(profile, user):
+        snapshot = None
+        had_legacy_key = bool(profile.encrypted_key)
+        try:
+            snapshot = _migrate_profile_to_env(profile)
+            if snapshot or had_legacy_key:
+                db.commit()
+        except Exception as exc:
+            db.rollback()
+            if snapshot:
+                restore_snapshot(snapshot)
+            # 仅记录异常类型名，不记录可能含协议档地址或密钥的异常原文。
+            agent_trace(f"协议档环境配置读写失败 type={type(exc).__name__}")
+            raise AppError(ErrorCode.INTERNAL, "协议档环境配置读写失败") from exc
     return _profile_out(profile, db=db, user=user)
 
 

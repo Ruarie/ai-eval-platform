@@ -100,6 +100,7 @@ def review_auth_case(monkeypatch):
         yield SimpleNamespace(
             client=client,
             factory=factory,
+            monkeypatch=monkeypatch,
             set_user=lambda user_id: state.__setitem__("user_id", user_id),
         )
     finally:
@@ -134,9 +135,9 @@ def _withdraw(client: TestClient, set_id: str, request_id: str, reason: str = "�
 def test_self_review_and_non_assignee_are_denied(review_auth_case):
     """发起人自审、第三人代批均 403；被指派人通过后关闭原待评审通知。"""
     case = review_auth_case
+    case.set_user("u-a")
     request_id = _request_review(case.client, "set-a", assignee_id="u-b")
 
-    case.set_user("u-a")
     self_review = _decide(case.client, "set-a", request_id)
     assert self_review.status_code == 403, self_review.text
     assert self_review.json()["code"] == "DENIED"
@@ -180,6 +181,64 @@ def test_unassigned_request_can_only_be_decided_by_owner_or_admin(review_auth_ca
     approved = _decide(case.client, "set-a", request_id)
     assert approved.status_code == 200, approved.text
     assert approved.json()["active_request"] is None
+
+
+def test_reassign_request_requires_authority_and_notifies_new_assignee(review_auth_case):
+    """发起人/Owner 可改派 pending；不能派给请求发起人；旧提醒关闭、新提醒送达并写审计。"""
+    case = review_auth_case
+    case.set_user("u-a")
+    request_id = _request_review(case.client, "set-a", assignee_id="u-b")
+
+    # 改派是新增能力，即使灰度 off/audit 也不能让普通第三方越过权限。
+    case.monkeypatch.setattr(settings, "role_enforcement_mode", "off")
+    case.set_user("u-b")
+    denied = case.client.post(
+        f"/api/case-sets/set-a/review-requests/{request_id}/reassign",
+        json={"assignee_id": "u-c", "expected_revision": 0},
+    )
+    assert denied.status_code == 403, denied.text
+    assert denied.json()["code"] == "DENIED"
+    case.monkeypatch.setattr(settings, "role_enforcement_mode", "enforce")
+
+    case.set_user("u-a")
+    to_creator = case.client.post(
+        f"/api/case-sets/set-a/review-requests/{request_id}/reassign",
+        json={"assignee_id": "u-a", "expected_revision": 0},
+    )
+    assert to_creator.status_code == 400, to_creator.text
+    assert "发起人" in to_creator.json()["message"]
+
+    moved = case.client.post(
+        f"/api/case-sets/set-a/review-requests/{request_id}/reassign",
+        json={"assignee_id": "u-c", "expected_revision": 0},
+    )
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["active_request"]["assignee_id"] == "u-c"
+    with case.factory() as db:
+        old_notice = db.query(Notification).filter_by(
+            user_id="u-b", dedupe_key=f"review:{request_id}:requested"
+        ).one()
+        assert old_notice.type == "review_closed"
+        new_notice = db.query(Notification).filter_by(user_id="u-c").one()
+        assert new_notice.type == "review_requested"
+        assert request_id in new_notice.dedupe_key
+        audit = db.query(AuditLog).filter_by(action="case_review_reassign").one()
+        assert audit.detail["previous_assignee_id"] == "u-b"
+        assert audit.detail["assignee_id"] == "u-c"
+        assert audit.detail["actor_role"] == "member"
+
+    # 新负责人可正常决策；Owner 也可改派他人发起的请求。
+    case.set_user("u-c")
+    assert _decide(case.client, "set-a", request_id).status_code == 200
+    case.set_user("u-b")
+    other_id = _request_review(case.client, "set-b", assignee_id="u-a")
+    case.set_user("u-owner")
+    owner_moved = case.client.post(
+        f"/api/case-sets/set-b/review-requests/{other_id}/reassign",
+        json={"assignee_id": "u-c", "expected_revision": 0},
+    )
+    assert owner_moved.status_code == 200, owner_moved.text
+    assert owner_moved.json()["active_request"]["assignee_id"] == "u-c"
 
 
 def test_member_cannot_request_review_on_others_draft(review_auth_case):

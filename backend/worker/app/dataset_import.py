@@ -615,6 +615,8 @@ def run_dataset_import(import_id: str, lease_token: str) -> None:
         actor = db.get(User, job.created_by)
         if actor is None or actor.disabled:
             raise ImportFailure("NOT_FOUND", "导入发起账号不可用，作业未执行")
+        if job.required_capability != "dataset:import":
+            raise ImportFailure("DENIED", "导入发起账号权限不足，作业未执行")
         if not has_role(actor, ROLE_OWNER):
             raise ImportFailure("DENIED", "导入发起账号权限不足，作业未执行")
         manifest = job.manifest or {}
@@ -713,6 +715,19 @@ def run_dataset_import(import_id: str, lease_token: str) -> None:
         if locked is None:
             raise ImportFailure("CONCURRENCY", "导入租约已失效")
         job = locked
+        # 下载/解析可能持续数分钟：最终落 staging 前持锁复查当前账号与角色，
+        # 不能沿用消费前的内存对象，也不能在停用/降级后继续提交未审核数据。
+        actor = (
+            db.query(User)
+            .filter(User.id == job.created_by)
+            .populate_existing()
+            .with_for_update()
+            .first()
+        )
+        if actor is None or actor.disabled:
+            raise ImportFailure("NOT_FOUND", "导入发起账号不可用，作业未执行")
+        if job.required_capability != "dataset:import" or not has_role(actor, ROLE_OWNER):
+            raise ImportFailure("DENIED", "导入发起账号权限不足，作业未执行")
         db.query(DatasetImportRow).filter(DatasetImportRow.import_id == job.id).delete(
             synchronize_session=False
         )

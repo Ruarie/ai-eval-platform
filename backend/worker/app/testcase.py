@@ -54,6 +54,7 @@ from shared.casegen import (
     validate_strategy_weights,
 )
 from shared.document_text import MAX_DOCUMENT_BYTES, DocumentTextError, extract_document_text
+from shared.role_notifications import notify_pending_case_confirm
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
@@ -213,6 +214,16 @@ def run_testcase(task_id: str) -> None:
             _fail(
                 db, task_id, worker_id, "NOT_FOUND", "任务发起账号不可用，任务未执行",
                 notify=user is not None,
+            )
+            return
+        if task.required_capability != "account:active":
+            _fail(
+                db,
+                task_id,
+                worker_id,
+                "DENIED",
+                "任务发起账号权限不足，任务未执行",
+                notify=True,
             )
             return
         config = task.config or {}
@@ -524,6 +535,7 @@ def run_testcase(task_id: str) -> None:
                 dedupe_key=f"task:{task.id}:ready",
             )
         )
+        notify_pending_case_confirm(db, case_set)
         db.commit()
 
         progress_payload = {

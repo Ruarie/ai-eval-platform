@@ -61,6 +61,7 @@ def _prepare_job(factory, kind):
             ))
             db.add(CaseAiJob(
                 id="job", user_id="owner", kind="review", status="running",
+                required_capability="case_set:review",
                 payload={
                     "case_set_id": "set", "revision": 1,
                     "source_text": "FR-001 登录成功 P0",
@@ -103,6 +104,22 @@ def test_unavailable_owner_job_fails_before_model(worker_db_factory, monkeypatch
         diagnostics = (job.result or {}).get("diagnostics")
         if kind == "review":
             assert diagnostics is not None and diagnostics["attempts"] == []
+
+
+def test_review_job_rejects_wrong_capability_snapshot_before_model(worker_db_factory, monkeypatch):
+    """活跃账号的评审作业若能力码快照不匹配，必须在调用模型前以 DENIED 收束。"""
+    _prepare_job(worker_db_factory, "review")
+    with worker_db_factory.begin() as db:
+        db.get(CaseAiJob, "job").required_capability = "account:active"
+    monkeypatch.setattr(
+        case_ai, "_invoke", lambda *_a, **_k: pytest.fail("能力码不匹配不得调用模型")
+    )
+    case_ai.run_case_ai_job("job")
+    with worker_db_factory() as db:
+        job = db.get(CaseAiJob, "job")
+        assert job.status == "failed"
+        assert job.error_code == "DENIED"
+        assert db.query(CaseReviewRun).count() == 0
 
 
 def test_active_owner_generate_job_still_succeeds(worker_db_factory, monkeypatch):
@@ -176,6 +193,38 @@ def test_generate_job_rechecks_actor_after_model_call(worker_db_factory, monkeyp
         return {"items": [{"name": "不应落库", "strategy": "正向"}], "dropped": {}, "parse_stats": {}}
 
     monkeypatch.setattr(case_ai, "_run_generate", generate_and_disable)
+    case_ai.run_case_ai_job("job")
+    with worker_db_factory() as db:
+        job = db.get(CaseAiJob, "job")
+        assert job.status == "failed"
+        assert job.error_code == "NOT_FOUND"
+        assert not (job.result or {}).get("items")
+
+
+def test_generate_job_rechecks_actor_under_final_lock(worker_db_factory, monkeypatch):
+    """模型返回后的预检查与最终持锁提交之间发生停用，仍不得写入成功结果。"""
+    _prepare_job(worker_db_factory, "generate")
+    monkeypatch.setattr(
+        case_ai,
+        "_run_generate",
+        lambda *_a, **_k: {
+            "items": [{"name": "不应提交", "strategy": "正向"}],
+            "dropped": {},
+            "parse_stats": {},
+        },
+    )
+    real_lock = case_ai._lock_running
+
+    def lock_and_disable(db, job_id, *, allow_expired=False):
+        job = real_lock(db, job_id, allow_expired=allow_expired)
+        if job is not None and not allow_expired:
+            actor = db.get(User, "owner")
+            if actor is not None:
+                actor.disabled = True
+                db.commit()
+        return job
+
+    monkeypatch.setattr(case_ai, "_lock_running", lock_and_disable)
     case_ai.run_case_ai_job("job")
     with worker_db_factory() as db:
         job = db.get(CaseAiJob, "job")

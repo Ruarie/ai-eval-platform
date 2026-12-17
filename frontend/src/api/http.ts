@@ -41,6 +41,16 @@ import {
   type RemoteModel,
   type Dataset,
   type DatasetRow,
+  type DatasetCatalogItem,
+  type DatasetCatalogManagePage,
+  type DatasetCatalogRelease,
+  type CatalogEntryCreateIn,
+  type CatalogReleaseCreateIn,
+  type CatalogImportCreateIn,
+  type CatalogImportCreated,
+  type CatalogImportDetail,
+  type CatalogImportPublishIn,
+  type CatalogStagingRow,
   type KnowledgeBase,
   type KbDocument,
   type KbChunk,
@@ -1082,6 +1092,87 @@ export const api = {
     },
   },
 
+  // 6.11 数据集目录治理（Q-A 方案 B+）
+  datasetCatalog: {
+    async listManage(params: { q?: string; entry_status?: string; release_status?: string } = {}): Promise<DatasetCatalogManagePage> {
+      if (getDataMode() === 'mock') return { items: [], total: 0, view: 'manage' }
+      const { data } = await http.get('/api/dataset-catalog', { params: { ...params, view: 'manage' } })
+      return data
+    },
+    async createEntry(payload: CatalogEntryCreateIn): Promise<DatasetCatalogItem> {
+      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持目录提报', ErrorCode.VALIDATION, 400)
+      const { data } = await http.post('/api/dataset-catalog-entries', payload)
+      return data
+    },
+    async updateEntry(entryId: string, payload: Partial<CatalogEntryCreateIn>): Promise<DatasetCatalogItem> {
+      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持目录编辑', ErrorCode.VALIDATION, 400)
+      const { data } = await http.put(`/api/dataset-catalog-entries/${entryId}`, payload)
+      return data
+    },
+    async createRelease(entryId: string, payload: CatalogReleaseCreateIn): Promise<DatasetCatalogRelease> {
+      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持目录发布', ErrorCode.VALIDATION, 400)
+      const { data } = await http.post(`/api/dataset-catalog-entries/${entryId}/releases`, payload)
+      return data
+    },
+    async updateRelease(releaseId: string, payload: Partial<CatalogReleaseCreateIn>): Promise<DatasetCatalogRelease> {
+      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持目录发布', ErrorCode.VALIDATION, 400)
+      const { data } = await http.put(`/api/dataset-catalog-releases/${releaseId}`, payload)
+      return data
+    },
+    async submitReview(releaseId: string): Promise<DatasetCatalogRelease> {
+      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持目录审核', ErrorCode.VALIDATION, 400)
+      const { data } = await http.post(`/api/dataset-catalog-releases/${releaseId}/submit-review`, {})
+      return data
+    },
+    async approve(releaseId: string, note = ''): Promise<DatasetCatalogRelease> {
+      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持目录审核', ErrorCode.VALIDATION, 400)
+      const { data } = await http.post(`/api/dataset-catalog-releases/${releaseId}/approve`, { note })
+      return data
+    },
+    async block(releaseId: string, note = ''): Promise<DatasetCatalogRelease> {
+      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持目录封禁', ErrorCode.VALIDATION, 400)
+      const { data } = await http.post(`/api/dataset-catalog-releases/${releaseId}/block`, { note })
+      return data
+    },
+    async resolveBlock(releaseId: string, decision: 'approved' | 'blocked', note = ''): Promise<DatasetCatalogRelease> {
+      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持目录审核', ErrorCode.VALIDATION, 400)
+      const { data } = await http.post(`/api/dataset-catalog-releases/${releaseId}/resolve-block`, { decision, note })
+      return data
+    },
+    async createImport(payload: CatalogImportCreateIn): Promise<CatalogImportCreated> {
+      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持数据集导入', ErrorCode.VALIDATION, 400)
+      const { data } = await http.post('/api/dataset-imports', payload)
+      return data
+    },
+    async getImport(importId: string): Promise<CatalogImportDetail> {
+      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持数据集导入', ErrorCode.VALIDATION, 400)
+      const { data } = await http.get(`/api/dataset-imports/${encodeURIComponent(importId)}`)
+      return data
+    },
+    async retryImport(importId: string): Promise<{ id: string; status: string; stage: string; attempt: number }> {
+      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持数据集导入', ErrorCode.VALIDATION, 400)
+      const { data } = await http.post(`/api/dataset-imports/${encodeURIComponent(importId)}/retry`)
+      return data
+    },
+    async rejectImport(importId: string, note: string): Promise<{ id: string; status: string; stage: string }> {
+      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持数据集导入', ErrorCode.VALIDATION, 400)
+      const { data } = await http.post(`/api/dataset-imports/${encodeURIComponent(importId)}/reject`, { note })
+      return data
+    },
+    async publishImport(datasetId: string, payload: CatalogImportPublishIn): Promise<{ id: string; dataset_id: string; version_no: number; status: string; import_id: string }> {
+      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持数据集导入', ErrorCode.VALIDATION, 400)
+      const { data } = await http.post(`/api/datasets/${datasetId}/publish-import`, payload)
+      return data
+    },
+    async stagingRows(datasetId: string, importId: string, page: number, pageSize = 500): Promise<{ items: CatalogStagingRow[]; total: number; staging_revision: number }> {
+      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持数据集导入', ErrorCode.VALIDATION, 400)
+      const { data } = await http.get(`/api/datasets/${datasetId}/rows`, {
+        params: { view: 'staging', import_id: importId, page, page_size: pageSize },
+      })
+      return { items: data.items || [], total: data.total ?? 0, staging_revision: data.staging_revision ?? 0 }
+    },
+  },
+
   // 7. 用例工作台
   cases: {
     /** 统一记录由服务端筛选、排序和分页，实时失败不回退演示数据。 */
@@ -1318,7 +1409,7 @@ export const api = {
   owner: {
     async overview(): Promise<OwnerOverview> {
       if (getDataMode() === 'mock') {
-        const zero = { generated: 0, confirmed: 0, adoption_rate: 0, truncated: false }
+        const zero = { generated: 0, confirmed: 0, confirmed_ratio: 0, truncated: false }
         const usage = { calls: 0, prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, truncated: false }
         return {
           generated_at: new Date().toISOString(),
@@ -1484,6 +1575,11 @@ export const api = {
     async decide(setId: string, requestId: string, payload: { decision: 'approved' | 'changes_requested'; note?: string; expected_revision: number }): Promise<CaseReviewWorkspace> {
       if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持人工评审', ErrorCode.VALIDATION, 400)
       const { data } = await http.post(`/api/case-sets/${setId}/review-requests/${requestId}/decision`, payload)
+      return data
+    },
+    async reassign(setId: string, requestId: string, payload: { assignee_id: string; expected_revision: number }): Promise<CaseReviewWorkspace> {
+      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持改派评审', ErrorCode.VALIDATION, 400)
+      const { data } = await http.post(`/api/case-sets/${setId}/review-requests/${requestId}/reassign`, payload)
       return data
     },
     async requestDiff(setId: string, requestId: string): Promise<CaseReviewRequestDiff> {

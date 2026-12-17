@@ -40,6 +40,7 @@ from shared.casegen import (
     validate_strategy_weights,
 )
 from shared.document_text import MAX_DOCUMENT_BYTES, DocumentTextError, extract_document_text
+from shared.role_notifications import notify_case_set_terminal, notify_pending_case_confirm
 from sqlalchemy import String, and_, cast, func, or_
 from sqlalchemy.orm import Session
 
@@ -94,7 +95,7 @@ from ..permissions import (
     is_owner_or_admin,
     role_of,
 )
-from ..profile_access import require_visible_profile
+from ..profile_access import require_profile_usable
 from ..role_guard import enforce_or_audit, require_role_or_audit
 from ..schemas import (
     CaseAiCompareIn,
@@ -232,7 +233,7 @@ def _generation_source(db: Session, case_set: CaseSet, user_id: str) -> tuple[st
     # 来源 ID 始终属于任务 JSON 快照，Task ORM 没有 file_id 列。
     file_id = str(source.get("file_id") or config.get("file_id") or "").strip()
     if not text and file_id:
-        # 用例集是全员同权资产：来源文件属于生成任务，按任务创建者读取，
+        # 用例集是全员只读资产：来源文件属于生成任务，按任务创建者读取，
         # 不要求当前操作者就是上传者。否则成员 B 打开成员 A 的文件来源
         # 草稿时，保存/确认/评审都会因为文件归属校验被 403 拒绝。
         owner_id = str(getattr(task, "created_by", "") or user_id)
@@ -595,7 +596,7 @@ def create_case_set(
             action="case_set_create",
             target_type="case_set",
             target_id=case_set.id,
-            detail={"name": case_set.name},
+            detail={"name": case_set.name, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -633,7 +634,15 @@ def _preview_error(exc: PreviewError) -> AppError:
 
 def _enqueue_case_ai(db: Session, user: User, kind: str, payload: dict[str, Any]) -> dict[str, str]:
     """写入 Worker 队列。请求本身不等模型。"""
-    job = CaseAiJob(user_id=user.id, kind=kind, status="queued", payload=payload, result={})
+    capability = "case_set:review" if kind == "review" else "account:active"
+    job = CaseAiJob(
+        user_id=user.id,
+        kind=kind,
+        status="queued",
+        required_capability=capability,
+        payload=payload,
+        result={},
+    )
     db.add(job)
     db.commit()
     db.refresh(job)
@@ -699,7 +708,16 @@ def get_generation_records(
     user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """在用例页统一查看生成记录，执行与权限仍由原有两条队列负责。"""
-    return list_generation_records(db, user.id, kind=kind, status=status, q=q, offset=offset, limit=limit)
+    return list_generation_records(
+        db,
+        user.id,
+        kind=kind,
+        status=status,
+        q=q,
+        offset=offset,
+        limit=limit,
+        can_cancel_any=is_owner_or_admin(user),
+    )
 
 
 @router.post("/ai-generate", status_code=202)
@@ -769,6 +787,7 @@ def retry_case_ai_job(
     job_id: str,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    request: FastApiRequest = None,  # type: ignore[assignment]
 ) -> dict[str, str]:
     """明确确认后的重试创建新作业，复查原参数和当前权限，不等待模型或复活旧行。"""
     job = db.query(CaseAiJob).filter(CaseAiJob.id == job_id, CaseAiJob.user_id == user.id).first()
@@ -790,7 +809,9 @@ def retry_case_ai_job(
                 body = CaseAiReviewIn(source_text=payload.get("source_text"))
         except ValidationError as exc:
             raise AppError(ErrorCode.VALIDATION, "原评审来源无效，请重新发起") from exc
-        prepared = _prepare_review_payload(str(payload.get("case_set_id") or ""), body, db, user)
+        prepared = _prepare_review_payload(
+            str(payload.get("case_set_id") or ""), body, db, user, request=request
+        )
         prepared["source_truncated"] = prepared["source_truncated"] or bool(payload.get("source_truncated"))
         return _enqueue_ai_review(db, user, prepared)
     if job.kind not in {"generate", "compare"}:
@@ -822,7 +843,7 @@ def _load_compare_profiles(
     """按请求顺序取出两个可用协议档，并校验平台/个人归属。"""
     profiles: list[ProtocolProfile] = []
     for profile_id in profile_ids:
-        profile = require_visible_profile(db, profile_id, user)
+        profile = require_profile_usable(db, profile_id, user.id)
         if "agent" not in (profile.usages or []):
             raise AppError(ErrorCode.VALIDATION, f"协议档「{profile.name}」未启用 agent 用途")
         profiles.append(profile)
@@ -992,10 +1013,16 @@ def create_case_set_from_candidates(
         case_set.generated_count = len(items)
         case_set.checks = _selfcheck_items(items)
         record_adoption(source_job, case_set.id)
+        notify_pending_case_confirm(db, case_set)
         db.add(AuditLog(
             user_id=user.id, action="case_set_create", target_type="case_set",
             target_id=case_set.id,
-            detail={"name": case_set.name, "source": "ai_candidates", "case_count": len(items)},
+            detail={
+                "name": case_set.name,
+                "source": "ai_candidates",
+                "case_count": len(items),
+                "actor_role": role_of(user),
+            },
             ip=client_ip(request),
         ))
         db.flush()
@@ -1088,9 +1115,12 @@ async def create_case_set_from_excel(
             imported = _write_imported_cases(
                 db, case_set, parsed, fmt, skipped, "replace", file.filename, request, user,
             )
+            notify_pending_case_confirm(db, case_set)
             db.add(AuditLog(
                 user_id=user.id, action="case_set_create", target_type="case_set",
-                target_id=case_set.id, detail={"name": case_set.name}, ip=client_ip(request),
+                target_id=case_set.id,
+                detail={"name": case_set.name, "actor_role": role_of(user)},
+                ip=client_ip(request),
             ))
             db.commit()
         except Exception:
@@ -1146,6 +1176,7 @@ def delete_case_set(
     if case_set.status == "generated":
         case_set.status = "cancelled"
     close_pending_reviews(db, case_set, actor_id=user.id, reason="用例集已删除，评审请求关闭")
+    notify_case_set_terminal(db, case_set, event="deleted", actor_id=user.id)
     db.add(
         AuditLog(
             user_id=user.id,
@@ -1223,7 +1254,11 @@ def update_case_set(
             action="case_set_update",
             target_type="case_set",
             target_id=case_set.id,
-            detail={"name": case_set.name, "fields": sorted(body.model_fields_set)},
+            detail={
+                "name": case_set.name,
+                "fields": sorted(body.model_fields_set),
+                "actor_role": role_of(user),
+            },
             ip=client_ip(request),
         )
     )
@@ -1238,6 +1273,7 @@ def save_cases(
     body: CasesPayload,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    request: FastApiRequest = None,  # type: ignore[assignment]
 ):
     """按用例 id 批量 upsert 用例行与扩展列；id 缺省时服务端生成，保存后重算 generated_count。"""
     receipt, replay = reserve_intent(db, user.id, body.save_intent_id, "append", set_id, body)
@@ -1245,7 +1281,7 @@ def save_cases(
         _get_case_set_or_404(db, receipt.result_set_id)
         return receipt.result
     case_set, _task = _lock_editable_case_set(db, set_id)
-    _enforce_case_edit(db, None, user, case_set, "case_set:save")
+    _enforce_case_edit(db, request, user, case_set, "case_set:save")
     if case_set.revision != body.expected_revision:
         raise AppError(ErrorCode.CONCURRENCY, "用例已由其他操作更新，请刷新后再保存")
     source_job = lock_adoption_job(db, body.source_job_id, user.id)
@@ -1317,10 +1353,11 @@ def _prepare_review_payload(
     body: CaseAiReviewIn,
     db: Session,
     user: User,
+    request: FastApiRequest | None = None,
 ) -> dict[str, Any]:
     """首次评审与记录重试共用存在性、来源、非空和当前修订校验。"""
     case_set, _task = _lock_editable_case_set(db, set_id)
-    _enforce_case_edit(db, None, user, case_set, "case_set:ai_review")
+    _enforce_case_edit(db, request, user, case_set, "case_set:ai_review")
     case_count = db.query(CaseItem.id).filter(CaseItem.case_set_id == set_id).count()
     if not case_count:
         raise AppError(ErrorCode.VALIDATION, "用例集为空，没有可评审的内容")
@@ -1375,9 +1412,12 @@ def ai_review_case_set(
     body: CaseAiReviewIn,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    request: FastApiRequest = None,  # type: ignore[assignment]
 ) -> dict[str, Any]:
     """只登记评审；打分及版本证据仍由 Worker 执行，不在请求线程等待模型。"""
-    return _enqueue_ai_review(db, user, _prepare_review_payload(set_id, body, db, user))
+    return _enqueue_ai_review(
+        db, user, _prepare_review_payload(set_id, body, db, user, request=request)
+    )
 
 
 @router.post("/{set_id}/confirm", response_model=CaseSetOut)
@@ -1448,10 +1488,12 @@ def confirm_case_set(
         case_set.review_state = "approved"
         # N-05：确认入库即物化为跨用例集资产；重复确认幂等。
         materialize_case_set(db, case_set, user_id=user.id)
+        notify_case_set_terminal(db, case_set, event="confirmed", actor_id=user.id)
         task_status = "succeeded"
     else:
         close_pending_reviews(db, case_set, actor_id=user.id, reason="用例集废弃时关闭评审请求")
         case_set.status = "cancelled"
+        notify_case_set_terminal(db, case_set, event="cancelled", actor_id=user.id)
         task_status = "cancelled"
     # 仅当关联任务仍在等待用例确认时联动流转，其余状态由任务域自行负责。
     # 进度里的「等待确认入库」是生成当时的句子，入库或废弃后要改成当前结果。
@@ -1507,6 +1549,7 @@ def cancel_case_set(
         raise AppError(ErrorCode.CONCURRENCY, "用例已由其他操作更新，请刷新后再废弃")
     close_pending_reviews(db, case_set, actor_id=user.id, reason="用例集废弃时关闭评审请求")
     case_set.status = "cancelled"
+    notify_case_set_terminal(db, case_set, event="cancelled", actor_id=user.id)
     if task:
         task.status = "cancelled"
         task.finished_at = utcnow()
@@ -1544,10 +1587,11 @@ def ai_fill_cases(
     body: CaseAiFillIn,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    request: FastApiRequest = None,  # type: ignore[assignment]
 ):
     """按 Agent 协议档补全指定用例缺失字段；返回 {id, ...补全字段} 候选，不直接落库。"""
     case_set, _task = _lock_editable_case_set(db, set_id)
-    _enforce_case_edit(db, None, user, case_set, "case_set:ai_fill")
+    _enforce_case_edit(db, request, user, case_set, "case_set:ai_fill")
     # 补全只生成候选，调用供应商期间释放行锁，避免阻塞取消和超时扫描。
     db.commit()
     cases = (
@@ -1698,6 +1742,7 @@ def _write_imported_cases(
                 "format": fmt,
                 "imported_count": imported,
                 "skipped_count": skipped,
+                "actor_role": role_of(user),
             },
             ip=client_ip(request),
         )
@@ -1776,7 +1821,12 @@ def export_case_set(
             action="case_set_export",
             target_type="case_set",
             target_id=case_set.id,
-            detail={"name": case_set.name, "fmt": fmt, "case_count": len(cases)},
+            detail={
+                "name": case_set.name,
+                "fmt": fmt,
+                "case_count": len(cases),
+                "actor_role": role_of(user),
+            },
             ip=client_ip(request),
         )
     )
@@ -1826,7 +1876,7 @@ def create_case_folder(
             action="case_folder_create",
             target_type="case_folder",
             target_id=folder.id,
-            detail={"name": folder.name},
+            detail={"name": folder.name, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
@@ -1867,7 +1917,11 @@ def update_case_folder(
             action="case_folder_update",
             target_type="case_folder",
             target_id=folder.id,
-            detail={"name": folder.name, "fields": sorted(body.model_fields_set)},
+            detail={
+                "name": folder.name,
+                "fields": sorted(body.model_fields_set),
+                "actor_role": role_of(user),
+            },
             ip=client_ip(request),
         )
     )
@@ -1898,7 +1952,7 @@ def delete_case_folder(
             action="case_folder_delete",
             target_type="case_folder",
             target_id=folder_id,
-            detail={"name": folder.name},
+            detail={"name": folder.name, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )
