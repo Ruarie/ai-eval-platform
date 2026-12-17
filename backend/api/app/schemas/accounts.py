@@ -34,8 +34,12 @@ class ChangePasswordRequest(ApiModel):
     old_password: str | None = Field(default=None, max_length=512)
     new_password: str = Field(min_length=8, max_length=512)
 
+# 三端角色取值（PRD V1.102 / API V2.104）：member=成员（User）、owner=团队负责人、
+# admin=管理员。未知取值在权限判定中 fail-closed；响应模型不再保留历史 engineer/readonly。
+Role = Literal["member", "owner", "admin"]
+
 class UserCreate(ApiModel):
-    """创建成员账号的输入字段，所有成员自动使用 member 角色。"""
+    """创建成员账号的输入字段；role 缺省 member，仅 Admin 可传入 owner/admin。"""
 
     username: str = Field(min_length=1, max_length=128)
     display_name: str | None = Field(default=None, max_length=128)
@@ -43,12 +47,18 @@ class UserCreate(ApiModel):
     password: str = Field(min_length=8, max_length=512)
     # V1.83 起机制废除：字段仅保留请求兼容，服务端恒写 False（不再强制首次改密）。
     must_change_password: bool = False
+    role: Role = "member"
 
 class UserUpdate(ApiModel):
-    """可修改的成员资料，不暴露角色变更能力。"""
+    """可修改的成员资料，不暴露角色变更能力（角色变更走专用端点）。"""
 
     display_name: str | None = Field(default=None, max_length=128)
     email: str | None = Field(default=None, max_length=320)
+
+class UserRoleUpdate(ApiModel):
+    """角色任命/撤销请求；仅 Admin 可调用，且不可修改自己的角色。"""
+
+    role: Role
 
 class UserStatusUpdate(ApiModel):
     """成员启用或停用请求。"""
@@ -58,9 +68,8 @@ class UserStatusUpdate(ApiModel):
 class ResetPasswordRequest(ApiModel):
     """成员重置密码请求。
 
-    ``current_password`` 在「重置他人密码」时必填：本项目为全员同权模型，
-    没有角色可作授权依据，改以「重新验证请求者本人密码」作为接管他人账号前
-    的二次确认，避免仅凭一个未过期会话即可改密并把对方踢下线。
+    ``current_password`` 在「管理成员账号」时必填：即使调用者已是 Admin/Owner，
+    重置他人密码仍须重新验证请求者本人的登录密码，作为接管他人账号前的二次确认。
     """
 
     password: str = Field(min_length=8, max_length=512)
@@ -73,12 +82,17 @@ class UserOut(OrmOut):
     username: str
     display_name: str | None = None
     email: str | None = None
-    role: Literal["member", "admin", "engineer", "readonly"] = "member"
+    role: Role = "member"
     disabled: bool
     must_change_password: bool
     last_login_at: Any | None = None
     last_login_ip: str | None = None
     created_at: Any
+
+class MeOut(UserOut):
+    """当前成员信息（/api/auth/me）：附带角色收紧模式，供前端按模式决定按钮门控（R-PORTAL-09）。"""
+
+    role_enforcement_mode: str = "enforce"
 
 class ProfileCreate(ApiModel):
     """创建协议档时的可写字段；两类模型的 API Key 仅在本模型出现。"""

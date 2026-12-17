@@ -38,7 +38,7 @@
 
       <div class="field">
         <label class="field-label">角色权限</label>
-        <n-input value="平台成员 (全员同权)" readonly disabled />
+        <n-input value="成员（默认；角色任命由管理员在账号管理中操作）" readonly disabled />
       </div>
     </div>
 

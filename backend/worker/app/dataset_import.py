@@ -39,6 +39,7 @@ from .models import (
     DatasetImportRow,
     DatasetSourceArtifact,
     Setting,
+    User,
     utcnow,
 )
 
@@ -608,6 +609,11 @@ def run_dataset_import(import_id: str, lease_token: str) -> None:
         )
         if not job:
             return
+        # 消费前复查发起账号：与 testcase / 页面 AI 作业保持同一治理口径，
+        # 账号停用或删除后排队/在途导入不得继续下载外部制品并写入 staging。
+        actor = db.get(User, job.created_by)
+        if actor is None or actor.disabled:
+            raise ImportFailure("NOT_FOUND", "导入发起账号不可用，作业未执行")
         manifest = job.manifest or {}
         parser_kind = SUPPORTED_PARSERS.get(str(manifest.get("parser_id") or ""))
         if not parser_kind:

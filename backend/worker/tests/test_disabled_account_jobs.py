@@ -165,3 +165,47 @@ def test_testcase_task_stops_when_owner_unavailable(worker_db_factory, monkeypat
             assert notifications == []
         else:
             assert len(notifications) == 1 and notifications[0].user_id == "owner"
+
+
+def test_generate_job_rechecks_actor_after_model_call(worker_db_factory, monkeypatch):
+    """模型调用期间账号被停用：生成结果不落库，作业以 NOT_FOUND 失败收尾。"""
+    _prepare_job(worker_db_factory, "generate")
+
+    def generate_and_disable(*_args, **_kwargs):
+        _sever_account(worker_db_factory, "disabled")
+        return {"items": [{"name": "不应落库", "strategy": "正向"}], "dropped": {}, "parse_stats": {}}
+
+    monkeypatch.setattr(case_ai, "_run_generate", generate_and_disable)
+    case_ai.run_case_ai_job("job")
+    with worker_db_factory() as db:
+        job = db.get(CaseAiJob, "job")
+        assert job.status == "failed"
+        assert job.error_code == "NOT_FOUND"
+        assert not (job.result or {}).get("items")
+
+
+def test_review_job_rechecks_actor_before_writing_shared_results(worker_db_factory, monkeypatch):
+    """模型调用期间账号被停用：AI 评审分数/历史不得写入共享用例集检查项。"""
+    import json
+
+    _prepare_job(worker_db_factory, "review")
+
+    def invoke_and_disable(*_args, **_kwargs):
+        _sever_account(worker_db_factory, "disabled")
+        return SimpleNamespace(text=json.dumps({
+            "score": 95, "verdict": "pass", "summary": "不应落库",
+            "dimensions": {}, "issues": [],
+        }))
+
+    monkeypatch.setattr(case_ai, "_invoke", invoke_and_disable)
+    case_ai.run_case_ai_job("job")
+    with worker_db_factory() as db:
+        job = db.get(CaseAiJob, "job")
+        assert job.status == "failed"
+        assert job.error_code == "NOT_FOUND"
+        case_set = db.get(CaseSet, "set")
+        assert not any(
+            isinstance(check, dict) and check.get("kind") == "ai_review"
+            for check in (case_set.checks or [])
+        )
+        assert db.query(CaseReviewRun).count() == 0

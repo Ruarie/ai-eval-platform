@@ -80,6 +80,7 @@ def test_run_dataset_import_renews_lease_per_artifact(tmp_path, monkeypatch):
     """多制品导入逐件续租，并在最终写入前复核租约后完成 review_ready。"""
     from app.models import (
         DatasetImport,
+        User,
         DatasetImportAttempt,
         DatasetImportRow,
         DatasetSourceArtifact,
@@ -87,7 +88,7 @@ def test_run_dataset_import_renews_lease_per_artifact(tmp_path, monkeypatch):
     )
 
     engine = create_engine(f"sqlite:///{tmp_path / 'import.db'}")
-    for model in (DatasetImport, DatasetImportAttempt, DatasetImportRow, DatasetSourceArtifact):
+    for model in (User, DatasetImport, DatasetImportAttempt, DatasetImportRow, DatasetSourceArtifact):
         model.__table__.create(engine)
     factory = sessionmaker(engine, autoflush=False, expire_on_commit=False)
     artifacts = []
@@ -107,6 +108,7 @@ def test_run_dataset_import_renews_lease_per_artifact(tmp_path, monkeypatch):
         "catalog_entry": {"allowed_domains": ["data.example"]},
     }
     with factory.begin() as db:
+        db.add(User(id="owner", username="owner", password_hash="x"))
         db.add(DatasetImport(
             id="import-1", dataset_id="ds", catalog_release_id="rel",
             request_fingerprint="fp", manifest=manifest, manifest_hash="hash",
@@ -145,6 +147,7 @@ def test_run_dataset_import_heartbeat_keeps_lease_alive_during_download(tmp_path
     """单制品长时间下载期间后台心跳持续续租，避免租约在下载中被回收。"""
     from app.models import (
         DatasetImport,
+        User,
         DatasetImportAttempt,
         DatasetImportRow,
         DatasetSourceArtifact,
@@ -152,7 +155,7 @@ def test_run_dataset_import_heartbeat_keeps_lease_alive_during_download(tmp_path
     )
 
     engine = create_engine(f"sqlite:///{tmp_path / 'heartbeat.db'}")
-    for model in (DatasetImport, DatasetImportAttempt, DatasetImportRow, DatasetSourceArtifact):
+    for model in (User, DatasetImport, DatasetImportAttempt, DatasetImportRow, DatasetSourceArtifact):
         model.__table__.create(engine)
     factory = sessionmaker(engine, autoflush=False, expire_on_commit=False)
     content = (json.dumps({"split": "test", "question": "慢下载", "reference": "答案"}, ensure_ascii=False) + "\n").encode()
@@ -167,6 +170,7 @@ def test_run_dataset_import_heartbeat_keeps_lease_alive_during_download(tmp_path
         "catalog_entry": {"allowed_domains": ["data.example"]},
     }
     with factory.begin() as db:
+        db.add(User(id="owner", username="owner", password_hash="x"))
         db.add(DatasetImport(
             id="import-hb", dataset_id="ds", catalog_release_id="rel",
             request_fingerprint="fp", manifest=manifest, manifest_hash="hash",
@@ -334,6 +338,7 @@ def test_run_dataset_import_rejects_malformed_csv_without_staging(tmp_path, monk
     """来源 CSV 损坏时作业收束为 failed/VALIDATION，不写入任何 staging 行或制品记录。"""
     from app.models import (
         DatasetImport,
+        User,
         DatasetImportAttempt,
         DatasetImportRow,
         DatasetSourceArtifact,
@@ -341,7 +346,7 @@ def test_run_dataset_import_rejects_malformed_csv_without_staging(tmp_path, monk
     )
 
     engine = create_engine(f"sqlite:///{tmp_path / 'bad-csv.db'}")
-    for model in (DatasetImport, DatasetImportAttempt, DatasetImportRow, DatasetSourceArtifact):
+    for model in (User, DatasetImport, DatasetImportAttempt, DatasetImportRow, DatasetSourceArtifact):
         model.__table__.create(engine)
     factory = sessionmaker(engine, autoflush=False, expire_on_commit=False)
     content = b'question,reference\n"unclosed,answer\n'
@@ -358,6 +363,7 @@ def test_run_dataset_import_rejects_malformed_csv_without_staging(tmp_path, monk
         "catalog_entry": {"allowed_domains": ["data.example"]},
     }
     with factory.begin() as db:
+        db.add(User(id="owner", username="owner", password_hash="x"))
         db.add(DatasetImport(
             id="import-bad", dataset_id="ds", catalog_release_id="rel",
             request_fingerprint="fp", manifest=manifest, manifest_hash="hash",
@@ -380,5 +386,62 @@ def test_run_dataset_import_rejects_malformed_csv_without_staging(tmp_path, monk
         assert job.status == "failed" and job.stage == "failed"
         assert job.error == {"code": "VALIDATION", "message": "来源 CSV 格式无效或单元格超过解析上限"}
         assert db.query(DatasetImportRow).filter(DatasetImportRow.import_id == "import-bad").count() == 0
+        assert db.query(DatasetSourceArtifact).count() == 0
+    engine.dispose()
+
+
+@pytest.mark.parametrize("mutation", ["disabled", "missing-user"])
+def test_run_dataset_import_stops_when_creator_unavailable(tmp_path, monkeypatch, mutation):
+    """停用/缺失发起账号时导入不下载外部制品、不写 staging，失败收束为 NOT_FOUND。"""
+    from app.models import (
+        DatasetImport,
+        DatasetImportAttempt,
+        DatasetImportRow,
+        DatasetSourceArtifact,
+        User,
+        utcnow,
+    )
+
+    engine = create_engine(f"sqlite:///{tmp_path / f'actor-{mutation}.db'}")
+    for model in (User, DatasetImport, DatasetImportAttempt, DatasetImportRow, DatasetSourceArtifact):
+        model.__table__.create(engine)
+    factory = sessionmaker(engine, autoflush=False, expire_on_commit=False)
+    manifest = {
+        "parser_id": "jsonl-qa-v1",
+        "release_manifest_hash": "hash",
+        "splits": ["test"],
+        "filters": {},
+        "release_manifest": {"artifacts": [{"url": "https://data.example/a.jsonl", "sha256": "x", "name": "a"}]},
+        "catalog_entry": {"allowed_domains": ["data.example"]},
+    }
+    with factory.begin() as db:
+        if mutation == "disabled":
+            db.add(User(id="owner", username="owner", password_hash="x", disabled=True))
+        db.add(DatasetImport(
+            id="import-actor", dataset_id="ds", catalog_release_id="rel",
+            request_fingerprint="fp", manifest=manifest, manifest_hash="hash",
+            status="downloading", stage="downloading", attempt=1,
+            lease_token="token", lease_owner="worker",
+            lease_expires_at=utcnow() + timedelta(minutes=15),
+            created_by="owner",
+        ))
+        db.add(DatasetImportAttempt(
+            import_id="import-actor", attempt_no=1, lease_token="token",
+            worker_id="worker", stage="downloading",
+        ))
+    monkeypatch.setattr(dataset_import, "SessionLocal", factory)
+    monkeypatch.setattr(
+        dataset_import, "_download_artifact",
+        lambda *_a, **_k: pytest.fail("不可用账号不得下载外部制品"),
+    )
+
+    dataset_import.run_dataset_import("import-actor", "token")
+
+    with factory() as db:
+        job = db.get(DatasetImport, "import-actor")
+        assert job.status == "failed" and job.stage == "failed"
+        assert job.error and job.error["code"] == "NOT_FOUND"
+        assert "发起账号不可用" in job.error["message"]
+        assert db.query(DatasetImportRow).filter(DatasetImportRow.import_id == "import-actor").count() == 0
         assert db.query(DatasetSourceArtifact).count() == 0
     engine.dispose()

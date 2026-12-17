@@ -14,7 +14,8 @@ from ..db import get_db
 from ..deps import get_current_user
 from ..errors import AppError, ErrorCode
 from ..models import AuditLog, User
-from ..schemas import ChangePasswordRequest, LoginRequest, UserOut
+from ..role_guard import enforcement_mode
+from ..schemas import ChangePasswordRequest, LoginRequest, MeOut, UserOut
 from ..security import (
     TOKEN_TYPE_ACCESS,
     TOKEN_TYPE_WS,
@@ -234,10 +235,13 @@ def logout(response: Response):
     return {"ok": True}
 
 
-@router.get("/me", response_model=UserOut)
+@router.get("/me", response_model=MeOut)
 def me(user: User = Depends(get_current_user)):
-    """供 SPA 刷新后恢复身份的当前成员接口。"""
-    return user
+    """供 SPA 刷新后恢复身份的当前成员接口；附带当前角色收紧模式（off/audit/enforce）。"""
+    return MeOut(
+        **UserOut.model_validate(user).model_dump(),
+        role_enforcement_mode=enforcement_mode(),
+    )
 
 
 @router.post("/change-password")

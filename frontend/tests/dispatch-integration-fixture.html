@@ -19,7 +19,8 @@
     ] })
     const app = createApp({ render: () => h(NMessageProvider, {}, { default: () => h(RouterView) }) })
     const pinia = createPinia()
-    useAuthStore(pinia).user = { id: 'fixture', username: 'fixture', role: 'member', disabled: false }
+    // 调度写操作仅 Admin 可用（三端角色收紧）；夹具以管理员身份驱动页面。
+    useAuthStore(pinia).user = { id: 'fixture', username: 'fixture', role: 'admin', disabled: false }
     router.push('/dispatch').then(() => app.use(pinia).use(router).use(naive).mount('#app'))
   </script>
 </body>

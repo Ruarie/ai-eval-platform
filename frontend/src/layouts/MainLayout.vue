@@ -456,11 +456,10 @@ const userInitial = computed(() => (auth.user?.username || 'A').charAt(0).toUppe
 const roleLabel = computed(() => {
   const labels: Record<string, string> = {
     admin: '管理员',
-    engineer: '工程师',
-    readonly: '只读成员',
-    member: '平台成员',
+    owner: '团队负责人',
+    member: '成员',
   }
-  return labels[auth.user?.role || 'member'] || '平台成员'
+  return labels[auth.user?.role || 'member'] || '成员'
 })
 
 function toggleMobileNavigation() {

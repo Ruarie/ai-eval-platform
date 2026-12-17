@@ -3,7 +3,7 @@
     <!-- U5 顶部：权限说明条 + 4 维 KPI 统计卡（对齐原型 admin-users.html 70-95） -->
     <div class="row-between">
       <div class="info-strip" style="margin: 0; padding: 6px 14px; border-radius: 8px">
-        账号分为「管理端（admin）」与「成员（member）」：管理端维护平台模型与配置，成员使用平台并管理自己的私有模型。
+        账号分为「管理员（admin）」「团队负责人（owner）」与「成员（member）」：管理员维护平台与角色任命，团队负责人维护业务治理，成员使用平台并管理自己的私有模型。
       </div>
     </div>
 
@@ -94,7 +94,7 @@
               </td>
               <td>
                 <span class="tag-soft" :class="u.role === 'admin' ? 'role-admin' : ''">
-                  {{ u.role === 'admin' ? '管理端' : '成员' }}
+                  {{ u.role === 'admin' ? '管理员' : u.role === 'owner' ? '团队负责人' : '成员' }}
                 </span>
               </td>
               <td>

@@ -36,8 +36,8 @@ export const ERROR_MESSAGES: Record<ErrorCode | string, string> = {
   [ErrorCode.RATE_LIMITED]: '操作过于频繁，请稍后再试',
 }
 
-// 用户角色（PRD 2.1 冻结为单一角色 member，全员同权）
-export type Role = 'member' | 'admin' | 'engineer' | 'readonly'
+// 用户角色（PRD V1.102 / 三端角色需求文档）：member=成员(User)、owner=团队负责人、admin=管理员
+export type Role = 'member' | 'owner' | 'admin'
 
 export interface AuthUser {
   id: string
@@ -47,6 +47,8 @@ export interface AuthUser {
   disabled: boolean
   must_change_password?: boolean
   created_at?: string
+  /** /api/auth/me 返回；off/audit 保持旧业务交互，enforce 启用角色门控。 */
+  role_enforcement_mode?: 'off' | 'audit' | 'enforce'
 }
 
 /** 账号页近 24 小时 KPI。shared_reports 在分享域落地前由服务端固定返回 0。 */

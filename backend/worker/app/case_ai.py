@@ -444,6 +444,10 @@ def _run_review(db: Session, payload: dict[str, Any], user_id: str, job_id: str,
     if case_set.revision != revision:
         raise PreviewError("CONCURRENCY", "评审期间用例已更新，旧评审结果未应用，请重新评审")
     job = _lock_review_job(db, job_id, payload, user_id)
+    # 模型调用期间账号可能被停用/删除：写入共享 checks/CaseReviewRun 前再次复查。
+    actor = db.get(User, user_id)
+    if actor is None or actor.disabled:
+        raise PreviewError("NOT_FOUND", "发起账号不可用，作业未执行")
     checks = [
         check for check in (case_set.checks or [])
         if not (isinstance(check, dict) and check.get("kind") == "ai_review")
@@ -497,8 +501,15 @@ def run_case_ai_job(job_id: str) -> None:
         db.commit()
         if kind == "generate":
             result = _run_generate(db, payload)
+            # 生成类结果在模型调用结束后再复查一次发起账号，避免停用后仍落库。
+            actor = db.get(User, user_id)
+            if actor is None or actor.disabled:
+                raise PreviewError("NOT_FOUND", "发起账号不可用，作业未执行")
         elif kind == "compare":
             result = _run_compare(db, payload, user_id)
+            actor = db.get(User, user_id)
+            if actor is None or actor.disabled:
+                raise PreviewError("NOT_FOUND", "对比发起账号不可用")
         elif kind == "review":
             _run_review(db, payload, user_id, job_id, started, attempts)
             return

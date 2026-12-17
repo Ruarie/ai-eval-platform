@@ -89,14 +89,19 @@ def _get_kb_or_404(db: Session, kb_id: str, *, lock: bool = False) -> KnowledgeB
     return kb
 
 
-def _get_doc_or_404(db: Session, kb_id: str, doc_id: str, *, include_text: bool = True) -> KbDocument:
+def _get_doc_or_404(
+    db: Session, kb_id: str, doc_id: str, *, include_text: bool = True, lock: bool = False
+) -> KbDocument:
     """读取属于指定知识库的文档或抛出 NOT_FOUND。
 
     删除路径不需要正文。``include_text=False`` 时推迟加载 text，避免为删一行把最多 20MB 正文读进内存。
+    ``lock=True`` 时行锁文档，与上传索引完成后的状态回写串行化。
     """
     query = db.query(KbDocument).filter(KbDocument.kb_id == kb_id, KbDocument.id == doc_id)
     if not include_text:
         query = query.options(defer(KbDocument.text))
+    if lock:
+        query = query.populate_existing().with_for_update()
     doc = query.first()
     if not doc:
         raise AppError(ErrorCode.NOT_FOUND, "文档不存在")
@@ -295,7 +300,9 @@ def delete_kb(
     user: User = Depends(get_current_user),
 ):
     """删除知识库及其文档（含磁盘文件、LightRAG 索引）与黄金 QA。"""
-    kb = _get_kb_or_404(db, kb_id)
+    # 先锁知识库，再取文档快照并执行引擎/文件/数据库清理：与上传写入共用同一行锁，
+    # 避免上传在快照之后插入文档，造成引擎未删、数据库行却被级联删除的孤儿索引。
+    kb = _get_kb_or_404(db, kb_id, lock=True)
     # 删除只需要标识、状态和磁盘路径，不读正文。
     docs = (
         db.query(KbDocument.id, KbDocument.status, KbDocument.storage_path)
@@ -318,8 +325,7 @@ def delete_kb(
     for doc in docs:
         if doc.storage_path:
             Path(doc.storage_path).unlink(missing_ok=True)
-    # 与黄金 QA 上传共用知识库行锁：两者都必须先锁知识库再删子表，避免反向锁序死锁。
-    kb = _get_kb_or_404(db, kb_id, lock=True)
+    # 知识库行锁自开头持有至 commit：与上传/参考问答共用“先锁知识库再删子表”的锁序。
     db.query(KbDocument).filter(KbDocument.kb_id == kb.id).delete()
 
     qa_ids = [qa.id for qa in db.query(GoldQa).filter(GoldQa.kb_id == kb.id).all()]
@@ -382,6 +388,15 @@ async def upload_doc(
             failure_reason = str(exc)
     # 原件已落盘、正文已提取，释放原始字节引用，避免写库期间继续占用 20MB 内存。
     del content
+    # 解析可能耗时较长（期间让出事件循环）：入库前重新锁定知识库并复核，避免并发删除
+    # 知识库后仍插入孤儿文档行（外键失败/引擎残留）。
+    try:
+        kb = _get_kb_or_404(db, kb_id, lock=True)
+        if kb.kind != "lightrag":
+            raise AppError(ErrorCode.VALIDATION, "外部 Chat 知识库不支持本地文档上传")
+    except Exception:
+        storage_path.unlink(missing_ok=True)
+        raise
     # 先记 indexing：真实索引由 LightRAG 适配服务异步完成，状态回读后再收敛。
     # 没有可用正文（二进制或解码失败）时直接 failed，不做乐观标记。
     doc_status = "indexing" if text else "failed"
@@ -430,10 +445,21 @@ async def upload_doc(
         try:
             # 只更新状态列：对象级赋值/refresh 会让该行整体重新加载。
             # synchronize_session=False 避免 update 反向同步会话对象时回表。
-            db.query(KbDocument).filter(KbDocument.id == doc_id).update(
-                {"status": doc_status}, synchronize_session=False
-            )
+            # 若索引期间文档/知识库已被删除，rowcount 为 0：补偿清理刚写入引擎的
+            # 索引与文件，避免产生孤儿召回。
+            updated = db.query(KbDocument).filter(
+                KbDocument.id == doc_id, KbDocument.kb_id == kb_id
+            ).update({"status": doc_status}, synchronize_session=False)
             db.commit()
+            if updated == 0:
+                try:
+                    await asyncio.to_thread(delete_documents, kb_id, [doc_id])
+                except Exception:
+                    logger.warning("补偿删除孤儿索引失败 kb_id=%s doc_id=%s", kb_id, doc_id)
+                storage_path.unlink(missing_ok=True)
+                raise AppError(ErrorCode.NOT_FOUND, "知识库或文档已被删除")
+        except AppError:
+            raise
         except Exception:
             db.rollback()
             logger.warning("文档索引状态回写失败 doc_id=%s", doc_id)
@@ -608,8 +634,11 @@ def delete_doc(
 
     先删引擎再删库内记录：引擎删除失败时抛错中止，避免留下「库里已删、
     向量库里仍在」的脏召回。引擎未配置或空库场景由适配服务按幂等处理。
+    与上传保持「先锁知识库、再锁文档」的锁序；索引中的文档若在删除后才完成，
+    由上传侧按 rowcount=0 补偿清理引擎索引。
     """
-    doc = _get_doc_or_404(db, kb_id, doc_id, include_text=False)
+    _get_kb_or_404(db, kb_id, lock=True)
+    doc = _get_doc_or_404(db, kb_id, doc_id, include_text=False, lock=True)
     if not delete_documents(kb_id, [doc.id]):
         if doc.status == "indexed":
             raise AppError(ErrorCode.UPSTREAM, "LightRAG 索引删除失败，请稍后重试")

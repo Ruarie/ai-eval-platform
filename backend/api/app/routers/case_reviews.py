@@ -45,6 +45,14 @@ from ..models import (
     utcnow,
 )
 from ..notification_service import add_notification
+from ..permissions import (
+    ROLE_OWNER,
+    can_decide_review,
+    can_edit_case_set,
+    can_withdraw_review,
+    role_of,
+)
+from ..role_guard import enforce_or_audit, enforcement_mode
 from ..schemas import (
     CaseReviewCommentIn,
     CaseReviewCommentOut,
@@ -101,6 +109,13 @@ def _require_active_user(db: Session, user_id: str) -> User:
     if not user or user.disabled:
         raise AppError(ErrorCode.VALIDATION, "评审负责人不存在或已停用")
     return user
+
+
+def _assert_review_window(case_set: CaseSet) -> None:
+    """确认期限已过的草稿不能再被评审写操作复活（与 cases._assert_editable 同源）。"""
+    deadline = case_set.expires_at
+    if deadline and deadline.replace(tzinfo=deadline.tzinfo or UTC) <= utcnow():
+        raise AppError(ErrorCode.VALIDATION, "用例确认已超时，请重新生成")
 
 
 def _request_out(request: CaseReviewRequest, names: dict[str, str]) -> CaseReviewRequestOut:
@@ -250,12 +265,24 @@ def create_review_request(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """发起人工评审；同一用例集同时只允许一个 pending 请求。"""
+    """发起人工评审；同一用例集同时只允许一个 pending 请求（R-BIZ-04/14）。"""
     case_set = _get_set(db, set_id, lock=True)
     if case_set.status != "generated":
         raise AppError(ErrorCode.VALIDATION, "只有草稿用例集可以发起评审")
+    _assert_review_window(case_set)
     if body.expected_revision != case_set.revision:
         raise AppError(ErrorCode.CONCURRENCY, "用例已更新，请刷新正文后再发起评审")
+    enforce_or_audit(
+        db,
+        request,
+        user,
+        can_edit_case_set(user, case_set),
+        required=ROLE_OWNER,
+        action="case_review:request",
+        target_type="case_set",
+        target_id=case_set.id,
+        message="只能对本人未入库草稿发起评审，或联系团队负责人",
+    )
     active = (
         db.query(CaseReviewRequest)
         .filter(
@@ -266,8 +293,17 @@ def create_review_request(
     )
     if active:
         raise AppError(ErrorCode.CONCURRENCY, "已有进行中的评审，请先完成或关闭")
-    assignee_id = (body.assignee_id or user.id).strip()
-    _require_active_user(db, assignee_id)
+    raw_assignee = (body.assignee_id or "").strip()
+    if enforcement_mode() == "enforce":
+        # 新规则：未指定即进入「待负责人处理」；不能把自己设为评审人（自审禁令）。
+        if raw_assignee == user.id:
+            raise AppError(ErrorCode.VALIDATION, "不能把自己设为评审人；可留空由团队负责人处理")
+        assignee_id: str | None = raw_assignee or None
+    else:
+        # 兼容旧客户端与 off/audit 灰度：缺省仍指派给发起人，保持既有行为。
+        assignee_id = raw_assignee or user.id
+    if assignee_id:
+        _require_active_user(db, assignee_id)
     review = CaseReviewRequest(
         case_set_id=case_set.id,
         assignee_id=assignee_id,
@@ -289,12 +325,12 @@ def create_review_request(
             action="case_review_request",
             target_type="case_set",
             target_id=case_set.id,
-            detail={"request_id": review.id, "assignee_id": assignee_id,
+            detail={"request_id": review.id, "assignee_id": assignee_id or "",
                     "due_at": str(review.due_at or ""), "revision": case_set.revision},
             ip=client_ip(request),
         )
     )
-    if assignee_id != user.id:
+    if assignee_id and assignee_id != user.id:
         add_notification(
             db,
             user_id=assignee_id,
@@ -358,6 +394,22 @@ def decide_review_request(
     )
     if not review:
         raise AppError(ErrorCode.NOT_FOUND, "评审请求不存在")
+    enforce_or_audit(
+        db,
+        request,
+        user,
+        can_decide_review(user, review),
+        required=ROLE_OWNER,
+        action="case_review:decide",
+        target_type="case_review_request",
+        target_id=review.id,
+        message=(
+            "不能评审自己发起的请求"
+            if review.created_by == user.id
+            else "仅被指派的评审人、团队负责人或管理员可提交评审结论"
+        ),
+    )
+    _assert_review_window(case_set)
     if review.status != "pending":
         raise AppError(ErrorCode.CONCURRENCY, "评审已结束，请刷新后查看")
     if (review.revision is None or body.expected_revision != review.revision
@@ -389,6 +441,16 @@ def decide_review_request(
     review.decided_at = utcnow()
     case_set.review_state = "approved" if body.decision == "approved" else "changes_requested"
     case_set.review_assignee_id = None
+    # 评审已结束：同步关闭被指派人的原待评审提醒，避免通知仍指向未完成评审。
+    mark_review_notice_closed(
+        db,
+        case_set,
+        review,
+        "评审已结束",
+        notice_type="review_decided",
+        title="用例评审已结束",
+        link=f"/cases?set_id={case_set.id}",
+    )
     if body.decision == "approved" and case_set.status == "generated":
         create_version(db, case_set, user_id=user.id, reason="review_approved")
     db.add(
@@ -398,7 +460,8 @@ def decide_review_request(
             target_type="case_set",
             target_id=case_set.id,
             detail={"request_id": review.id, "decision": body.decision,
-                    "revision": review.revision, "resolved_requests": [item.id for item in outstanding]
+                    "revision": review.revision, "actor_role": role_of(user),
+                    "resolved_requests": [item.id for item in outstanding]
                     if body.decision == "approved" else []},
             ip=client_ip(request),
         )
@@ -461,6 +524,7 @@ def withdraw_review_request(
     case_set = _get_set(db, set_id, lock=True)
     if case_set.status != "generated":
         raise AppError(ErrorCode.VALIDATION, "只有草稿用例集可以撤回评审")
+    _assert_review_window(case_set)
     if body.expected_revision != case_set.revision:
         raise AppError(ErrorCode.CONCURRENCY, "用例已更新，请刷新后再撤回")
     reason = body.reason.strip()
@@ -471,6 +535,17 @@ def withdraw_review_request(
     ).with_for_update().first()
     if not review:
         raise AppError(ErrorCode.NOT_FOUND, "评审请求不存在")
+    enforce_or_audit(
+        db,
+        request,
+        user,
+        can_withdraw_review(user, review),
+        required=ROLE_OWNER,
+        action="case_review:withdraw",
+        target_type="case_review_request",
+        target_id=review.id,
+        message="无权撤回该评审请求或修改意见",
+    )
     if review.status == "pending":
         review.status = "cancelled"
         review.decision_note = reason
@@ -494,7 +569,8 @@ def withdraw_review_request(
         raise AppError(ErrorCode.CONCURRENCY, "评审请求或修改意见已处理，请刷新后查看")
     db.add(AuditLog(
         user_id=user.id, action="case_review_withdraw", target_type="case_set", target_id=set_id,
-        detail={"request_id": request_id, "reason": reason, "revision": case_set.revision},
+        detail={"request_id": request_id, "reason": reason, "revision": case_set.revision,
+                "actor_role": role_of(user)},
         ip=client_ip(request),
     ))
     db.commit()
@@ -514,6 +590,7 @@ def add_review_comment(
     case_set = _get_set(db, set_id)
     if case_set.status == "cancelled":
         raise AppError(ErrorCode.VALIDATION, "已废弃用例集不能再评论")
+    _assert_review_window(case_set)
     case_item_id = (body.case_item_id or "").strip() or None
     if case_item_id:
         item = (
@@ -577,6 +654,7 @@ def create_case_version(
     case_set = _get_set(db, set_id, lock=True)
     if case_set.status != "generated":
         raise AppError(ErrorCode.VALIDATION, "只有草稿用例集可以手动创建版本")
+    _assert_review_window(case_set)
     if case_set.generated_count < 1:
         raise AppError(ErrorCode.VALIDATION, "空用例集不能创建版本")
     version = create_version(db, case_set, user_id=user.id, reason=body.reason or "手动存版")

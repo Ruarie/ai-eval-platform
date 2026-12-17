@@ -87,7 +87,9 @@ from ..models import (
     utcnow,
     uuid_str,
 )
+from ..permissions import ROLE_OWNER, can_edit_case_set, is_owner_or_admin, role_of
 from ..profile_access import require_visible_profile
+from ..role_guard import enforce_or_audit
 from ..schemas import (
     CaseAiCompareIn,
     CaseAiFillIn,
@@ -1048,6 +1050,17 @@ def delete_case_set(
     草稿与已入库走同一套语义——列表与详情不再返回，历史版本仍可按需回溯。
     """
     case_set = _get_case_set_or_404(db, set_id, lock=True)
+    enforce_or_audit(
+        db,
+        request,
+        user,
+        is_owner_or_admin(user) or can_edit_case_set(user, case_set),
+        required=ROLE_OWNER,
+        action="case_set:delete",
+        target_type="case_set",
+        target_id=case_set.id,
+        message="只能删除本人未入库草稿；已入库集合由团队负责人维护",
+    )
     case_set.deleted_at = datetime.now(UTC)
     # 删除待确认草稿时同步取消关联任务（与废弃、超时扫描同一 CaseSet→Task 锁序）。
     # 旧实现只打删除标记：任务仍停在 awaiting_case_confirm，而一个会话同时只能有
@@ -1079,6 +1092,7 @@ def delete_case_set(
                 "name": case_set.name,
                 "status": case_set.status,
                 "confirmed_count": case_set.confirmed_count,
+                "actor_role": role_of(user),
                 **({"cancelled_task_id": cancelled_task_id} if cancelled_task_id else {}),
             },
             ip=client_ip(request),
@@ -1311,6 +1325,30 @@ def confirm_case_set(
     旧评测数据集映射已停用。
     """
     case_set, task = _lock_editable_case_set(db, set_id)
+    if body.ok:
+        enforce_or_audit(
+            db,
+            request,
+            user,
+            is_owner_or_admin(user),
+            required=ROLE_OWNER,
+            action="case_set:confirm",
+            target_type="case_set",
+            target_id=case_set.id,
+            message="需要团队负责人或管理员确认入库",
+        )
+    else:
+        enforce_or_audit(
+            db,
+            request,
+            user,
+            can_edit_case_set(user, case_set),
+            required=ROLE_OWNER,
+            action="case_set:reject",
+            target_type="case_set",
+            target_id=case_set.id,
+            message="只能废弃本人未入库草稿",
+        )
     if case_set.revision != body.expected_revision:
         raise AppError(ErrorCode.CONCURRENCY, "用例已由其他操作更新，请刷新后再审核")
     method = None
@@ -1365,6 +1403,7 @@ def confirm_case_set(
                 "mapping_target": body.mapping_target,
                 "target_id": body.target_id,
                 "p0_waiver_reason": (body.p0_waiver_reason or "").strip() or None,
+                "actor_role": role_of(user),
             },
             ip=client_ip(request),
         )
@@ -1384,6 +1423,17 @@ def cancel_case_set(
 ):
     """废弃用例集；关联的 awaiting_case_confirm 任务同步置 cancelled。"""
     case_set, task = _lock_editable_case_set(db, set_id)
+    enforce_or_audit(
+        db,
+        request,
+        user,
+        can_edit_case_set(user, case_set),
+        required=ROLE_OWNER,
+        action="case_set:cancel",
+        target_type="case_set",
+        target_id=case_set.id,
+        message="只能废弃本人未入库草稿",
+    )
     if case_set.revision != body.expected_revision:
         raise AppError(ErrorCode.CONCURRENCY, "用例已由其他操作更新，请刷新后再废弃")
     close_pending_reviews(db, case_set, actor_id=user.id, reason="用例集废弃时关闭评审请求")
@@ -1398,7 +1448,7 @@ def cancel_case_set(
             action="case_set_cancel",
             target_type="case_set",
             target_id=case_set.id,
-            detail={"name": case_set.name, "reason": body.reason},
+            detail={"name": case_set.name, "reason": body.reason, "actor_role": role_of(user)},
             ip=client_ip(request),
         )
     )

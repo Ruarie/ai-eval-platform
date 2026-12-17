@@ -6,12 +6,21 @@ from .models import CaseReviewRequest, CaseSet, Notification, utcnow
 
 
 def mark_review_notice_closed(
-    db: Session, case_set: CaseSet, review: CaseReviewRequest, reason: str
+    db: Session,
+    case_set: CaseSet,
+    review: CaseReviewRequest,
+    reason: str,
+    *,
+    notice_type: str = "review_closed",
+    title: str = "评审请求已关闭",
+    link: str = "",
 ) -> None:
-    """把指派给评审人的待评审通知改为已关闭，清空跳转但保留已读状态。
+    """把指派给评审人的待评审通知改为已关闭/已评审，保留已读状态。
 
     未指派评审人或原通知缺失时直接返回，重复调用不会产生额外副作用。
     调用方负责事务与用例集/请求锁；这里只在命中时加通知行锁。
+    默认参数保持原「关闭」语义（失效/撤回/终态）；评审结束时由调用方传入
+    ``notice_type="review_decided"`` 与用例集链接。
     """
     if not review.assignee_id:
         return
@@ -27,10 +36,10 @@ def mark_review_notice_closed(
     )
     if not notice:
         return
-    notice.type = "review_closed"
-    notice.title = "评审请求已关闭"
+    notice.type = notice_type
+    notice.title = title
     notice.body = f"{case_set.name}：{reason}"[:1000]
-    notice.link = ""
+    notice.link = link[:512]
 
 
 def close_pending_reviews(db: Session, case_set: CaseSet, *, actor_id: str | None, reason: str) -> int:

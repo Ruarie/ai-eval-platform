@@ -8,6 +8,7 @@ from .accounts import (  # noqa: F401
     LoginRequest,
     MediaMcpConfigOut,
     MediaMcpConfigUpdate,
+    MeOut,
     MessageOut,
     OrmOut,
     ProfileCreate,
@@ -24,6 +25,7 @@ from .accounts import (  # noqa: F401
     SessionTitleUpdate,
     UserCreate,
     UserOut,
+    UserRoleUpdate,
     UserStatusUpdate,
     UserUpdate,
 )

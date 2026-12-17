@@ -459,6 +459,18 @@ def run_testcase(task_id: str) -> None:
         if not task:
             logger.info("testcase task %s skipped persistence because it is no longer running", task_id)
             return
+        # 模型调用期间账号可能被停用/删除：最终落库前再次复查，不落共享草稿；
+        # 缺失用户行时不写通知，避免通知外键失败回滚任务终态。
+        actor = db.get(User, task.created_by)
+        if actor is None or actor.disabled:
+            _fail(
+                db,
+                task,
+                "NOT_FOUND",
+                "任务发起账号不可用，任务未执行",
+                notify=actor is not None,
+            )
+            return
         expires_at = utcnow() + timedelta(hours=CONFIRM_WINDOW_H)
         case_set = CaseSet(
             task_id=task.id,

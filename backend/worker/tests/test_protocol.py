@@ -189,3 +189,27 @@ def test_call_protocol_rejects_link_local_endpoint_before_network(monkeypatch):
         protocol.call_protocol(protocol="openai_chat", base_url="http://169.254.169.254",
                                model="unit", api_key="unit", messages=[])
     assert error.value.code == "VALIDATION"
+
+
+def test_worker_strict_ssrf_mode_rejects_private_and_honors_allowlist(monkeypatch):
+    """与 API 相同的严格开关：Worker 拒绝回环/内网；白名单内主机放行到请求阶段。"""
+    monkeypatch.setenv("MODEL_BLOCK_PRIVATE_ENDPOINTS", "true")
+    monkeypatch.delenv("MODEL_ALLOWED_PRIVATE_HOSTS", raising=False)
+    monkeypatch.setattr(
+        protocol, "_post_json",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("内网目标不应发起请求")),
+    )
+    with pytest.raises(protocol.ProtocolCallError) as error:
+        protocol.call_protocol(protocol="openai_chat", base_url="http://10.0.0.8:11434",
+                               model="unit", api_key="unit", messages=[])
+    assert error.value.code == "VALIDATION"
+
+    monkeypatch.setenv("MODEL_ALLOWED_PRIVATE_HOSTS", "10.0.0.8")
+    monkeypatch.setattr(
+        protocol, "_post_json",
+        lambda *_a, **_k: {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+                           "usage": {"prompt_tokens": 1, "completion_tokens": 1}},
+    )
+    result = protocol.call_protocol(protocol="openai_chat", base_url="http://10.0.0.8:11434",
+                                    model="unit", api_key="unit", messages=[])
+    assert result.text == "ok"
