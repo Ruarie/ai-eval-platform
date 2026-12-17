@@ -202,12 +202,16 @@ def test_pg_ws_read_edit_read_full_loop_card_acl_nonce_and_replay(pg_case, tmp_p
             private = next(f for f in observer_ws.sent if f["type"] == "approval.requested")
             assert private["data"] == {"restricted": True}
             assert card["nonce"] not in json.dumps(observer_ws.sent)
-            assert not (await service.authorize(pg_case.observer_id, sid)).trace
+            # V0.3 R-PRIV-02：team 会话所有可见成员可读元数据/轨迹，但交互卡仍受限。
+            assert (await service.authorize(pg_case.observer_id, sid)).trace
             trace_request = make_command(sid, "trace.subscribe")
             await observer_ws.incoming.put(trace_request.model_dump_json())
-            await wait_for(lambda: any(f.get("request_id") == trace_request.request_id
-                                      and f["type"] == "command.rejected" for f in observer_ws.sent))
-            assert not any(f["type"].startswith("trace.") for f in observer_ws.sent)
+            await wait_for(lambda: any(
+                f.get("request_id") == trace_request.request_id
+                and f["type"] == "command.accepted"
+                for f in observer_ws.sent
+            ))
+            await wait_for(lambda: any(f["type"] == "trace.event" for f in observer_ws.sent))
 
             # 即使协作者在测试中知道 nonce，真实服务仍必须拒绝跨 actor 决定。
             with pytest.raises(AppError):
