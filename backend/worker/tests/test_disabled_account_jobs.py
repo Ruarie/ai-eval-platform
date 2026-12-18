@@ -19,6 +19,7 @@ from app.models import (
     ProtocolProfile,
     Setting,
     Task,
+    TaskEvent,
     User,
     utcnow,
 )
@@ -182,6 +183,42 @@ def test_testcase_task_stops_when_owner_unavailable(worker_db_factory, monkeypat
             assert notifications == []
         else:
             assert len(notifications) == 1 and notifications[0].user_id == "owner"
+
+
+@pytest.mark.parametrize("mutation", ["disabled", "missing-user", "active"])
+def test_testcase_task_rechecks_owner_after_model_call(worker_db_factory, monkeypatch, mutation):
+    """生成期间账号失效要按真实错误收尾，不能因缺失通知外键回滚或写出草稿。"""
+    _prepare_task(worker_db_factory)
+    monkeypatch.setattr(
+        testcase, "profile_connection", lambda *_a, **_k: ("https://unit.invalid", "unit", "test")
+    )
+    monkeypatch.setattr(testcase, "read_profile_env", lambda *_: SimpleNamespace(full_url=False))
+
+    def generate(**_kwargs):
+        """在模型响应返回前提交另一个事务中的账号变更。"""
+        if mutation != "active":
+            _sever_account(worker_db_factory, mutation)
+        return SimpleNamespace(
+            text='[{"name":"登录成功","strategy":"正向","priority":"HX",'
+                 '"steps":"输入账号后提交登录","expected":"进入工作台"}]',
+            finish_reason="stop",
+        )
+
+    monkeypatch.setattr(testcase, "call_protocol", generate)
+    testcase.run_testcase("task")
+    with worker_db_factory() as db:
+        task = db.get(Task, "task")
+        if mutation == "active":
+            assert task.status == "awaiting_case_confirm"
+            assert db.query(CaseSet).filter_by(task_id="task").count() == 1
+            return
+        assert task.status == "failed" and task.result["error_code"] == "NOT_FOUND"
+        event = db.query(TaskEvent).filter_by(task_id="task", event="error").one()
+        assert event.payload["code"] == "NOT_FOUND"
+        assert db.query(CaseSet).count() == db.query(CaseItem).count() == 0
+        notices = db.query(Notification).all()
+        expected = [] if mutation == "missing-user" else [("owner", "task_failed")]
+        assert [(row.user_id, row.type) for row in notices] == expected
 
 
 def test_generate_job_rechecks_actor_after_model_call(worker_db_factory, monkeypatch):

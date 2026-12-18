@@ -122,6 +122,33 @@ def _confirm(client: TestClient, set_id: str, *, ok: bool = True):
     )
 
 
+def _assert_receipt_matches_detail(client, receipt):
+    """写操作回执和详情对当前查看者提供相同的创建人名称与能力位。"""
+    detail = client.get(f"/api/case-sets/{receipt['id']}")
+    assert detail.status_code == 200
+    assert receipt["created_by_name"] == detail.json()["created_by_name"] != ""
+    assert receipt["access"] == detail.json()["access"]
+
+
+def test_member_create_and_owner_update_return_current_access(case_auth_db):
+    """成员新建后可继续编辑，负责人改名后按自己的身份获取确认能力。"""
+    case = case_auth_db
+    case.set_user("u-a")
+    response = case.client.post("/api/case-sets", json={"name": "权限验证"})
+    assert response.status_code == 201
+    draft = response.json()
+    _assert_receipt_matches_detail(case.client, draft)
+    assert draft["access"] == {
+        "can_edit": True, "can_confirm": False, "can_cancel": True, "can_delete": True,
+    }
+    case.set_user("u-owner")
+    updated = case.client.put(f"/api/case-sets/{draft['id']}", json={"name": "已改名"})
+    assert updated.status_code == 200
+    _assert_receipt_matches_detail(case.client, updated.json())
+    assert updated.json()["created_by_name"] == draft["created_by_name"]
+    assert updated.json()["access"]["can_confirm"] is True
+
+
 def test_member_cannot_confirm_own_or_others_draft(case_auth_db):
     """确认入库仅 Owner/Admin：User 对自己的草稿和他人草稿均 403 DENIED。"""
     case = case_auth_db
@@ -145,6 +172,9 @@ def test_owner_can_confirm_submitted_draft(case_auth_db):
     confirmed = _confirm(case.client, "set-a")
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["status"] == "confirmed"
+    _assert_receipt_matches_detail(case.client, confirmed.json())
+    assert confirmed.json()["access"]["can_edit"] is False
+    assert confirmed.json()["access"]["can_delete"] is True
     with case.factory() as db:
         row = db.get(CaseSet, "set-a")
         assert row.status == "confirmed" and row.confirmed_count == 1
@@ -170,6 +200,8 @@ def test_member_can_cancel_only_own_draft(case_auth_db):
     own = case.client.post("/api/case-sets/set-a/cancel", json={"expected_revision": 0})
     assert own.status_code == 200, own.text
     assert own.json()["status"] == "cancelled"
+    _assert_receipt_matches_detail(case.client, own.json())
+    assert not any(own.json()["access"].values())
     with case.factory() as db:
         log = db.query(AuditLog).filter(AuditLog.action == "case_set_cancel").one()
         assert log.detail["actor_role"] == "member"

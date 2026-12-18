@@ -10,20 +10,25 @@ from app.models import CaseSet, Notification, Task, TaskEvent, utcnow
 
 
 @pytest.mark.parametrize("with_task", [False, True])
-def test_expiry_closes_review_once_and_retains_history(worker_db_factory, with_task):
+@pytest.mark.parametrize("assignee", ["reviewer", None])
+def test_expiry_closes_review_once_and_retains_history(worker_db_factory, with_task, assignee):
     """到期扫描关闭待审，保留旧意见；重复扫描不产生第二条事件或通知。"""
     with worker_db_factory() as db:
         if with_task:
             db.add(Task(id="task", kind="testcase", status="awaiting_case_confirm", created_by="owner",
                         config={}, progress={}, result={}))
         db.add(CaseSet(id="set", name="到期草稿", task_id="task" if with_task else None,
-                       status="generated", review_state="reviewing", review_assignee_id="reviewer",
+                       status="generated", review_state="reviewing", review_assignee_id=assignee,
                        expires_at=utcnow() - timedelta(seconds=1)))
         db.add_all([
-            CaseReviewRequest(id="pending", case_set_id="set", status="pending", assignee_id="reviewer", note="保留说明"),
+            CaseReviewRequest(id="pending", case_set_id="set", status="pending", assignee_id=assignee, note="保留说明"),
             CaseReviewRequest(id="old", case_set_id="set", status="changes_requested", decision_note="旧意见"),
-            Notification(user_id="reviewer", type="review_requested", title="待评审", body="旧提醒",
-                         link="/cases?set_id=set", dedupe_key="review:pending:requested"),
+            Notification(
+                user_id=assignee or "owner",
+                type="review_requested" if assignee else "review_unassigned",
+                title="待评审", body="旧提醒", link="/cases?set_id=set",
+                dedupe_key="review:pending:requested" if assignee else "review_unassigned:pending:owner",
+            ),
         ])
         db.commit()
         assert main._expire_stale_case_confirmations(db) == 1

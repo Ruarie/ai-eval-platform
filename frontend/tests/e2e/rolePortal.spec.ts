@@ -132,6 +132,24 @@ test('Owner 审计页读取独立子集端点且不显示来源 IP 列', async (
   expect(hits.some(line => line.includes('/api/admin/'))).toBe(false)
 })
 
+test('导入因账号失效而失败时说明如何重新提交，不提供原地重试', async ({ page }) => {
+  const user = { ...baseUser, role: 'owner', role_enforcement_mode: 'audit' }
+  await mockApi(page, () => user, [])
+  await page.route('**/api/dataset-catalog**', route => route.fulfill({ json: { items: [], total: 0 } }))
+  await page.route('**/api/dataset-imports/imp-old', route => route.fulfill({ json: {
+    id: 'imp-old', dataset_id: 'ds-1', status: 'failed', stage: 'failed',
+    attempt: 1, max_attempts: 3, manifest_hash: 'b'.repeat(64), staging_revision: null,
+    summary: {}, error: { code: 'DENIED', message: '导入发起账号权限不足' },
+    creator_id: 'u-old', reviewer_id: null,
+  } }))
+  await page.goto('/datasets/catalog')
+  await page.getByRole('button', { name: '导入作业', exact: true }).click()
+  await page.getByPlaceholder('粘贴导入作业 ID 查询进度、重试或发布').fill('imp-old')
+  await page.getByRole('button', { name: '查询作业', exact: true }).click()
+  await expect(page.getByText('原作业无法重试。', { exact: false })).toContainText('按原条件重新提交')
+  await expect(page.getByRole('button', { name: '重试导入' })).toHaveCount(0)
+})
+
 test('数据集目录按角色展示提报与审核入口', async ({ page }) => {
   let releaseStatus: 'reviewing' | 'approved' = 'reviewing'
   let user: Record<string, unknown> = {

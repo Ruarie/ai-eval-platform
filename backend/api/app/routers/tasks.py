@@ -78,6 +78,16 @@ def _task_out(
     return payload
 
 
+def _task_out_for_viewer(
+    db: Session, task: Task, user: User, creator_names: dict[str, str] | None = None
+) -> dict:
+    """详情和取消回执共用来源可见性，治理权限不授予私有会话的读取权。"""
+    can_read_source = can_view_task_source(task, user)
+    if not can_read_source and task.session_id:
+        can_read_source = find_visible_session(db, task.session_id, user.id) is not None
+    return _task_out(task, creator_names, hide_source_text=not can_read_source)
+
+
 def _owned_task(db: Session, task_id: str, user_id: str, *, lock: bool = True) -> Task:
     """锁定当前成员创建的任务，串行化取消、重跑与 Worker 终态写入。"""
     query = db.query(Task).filter(Task.id == task_id)
@@ -240,12 +250,7 @@ def get_task(
         .order_by(TaskEvent.ts, TaskEvent.id)
         .all()
     )
-    can_read_source = can_view_task_source(task, user)
-    if not can_read_source and task.session_id:
-        can_read_source = find_visible_session(db, task.session_id, user.id) is not None
-    payload = _task_out(
-        task, _creator_name_map(db, [task]), hide_source_text=not can_read_source
-    )
+    payload = _task_out_for_viewer(db, task, user, _creator_name_map(db, [task]))
     # 历史任务在确认入库后没有回写进度句。详情按当前用例集状态投影，不更新数据库。
     case_status = case_set_status_for_task(db, task)
     payload["progress"] = project_case_progress(payload.get("progress"), case_status)
@@ -273,7 +278,7 @@ def cancel_task(
     if task.status in TERMINAL_STATUSES:
         # REST 与 platform.tasks.task.cancel 保持幂等：重试取消不会把已完成、
         # 已失败或已取消的任务误报为业务错误。
-        return _task_out(task)
+        return _task_out_for_viewer(db, task, user)
     task.cancel_requested_at = datetime.now(UTC)
     task.status = "cancelled"
     task.finished_at = task.cancel_requested_at
@@ -291,8 +296,7 @@ def cancel_task(
     )
     db.commit()
     db.refresh(task)
-    # 写操作响应保持原有关键字段即可，前端成功后会重新拉取列表（含 creator_name）
-    return _task_out(task)
+    return _task_out_for_viewer(db, task, user)
 
 
 @router.post("/{task_id}/rerun", response_model=TaskOut, status_code=201)

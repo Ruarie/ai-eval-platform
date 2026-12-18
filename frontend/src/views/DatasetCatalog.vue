@@ -246,6 +246,9 @@
           </div>
           <n-alert v-if="activeImport.error" type="error" :show-icon="false">
             {{ activeImport.error.code || 'IMPORT_FAILED' }} · {{ activeImport.error.message || '导入失败' }}
+            <p v-if="activeImport.status === 'failed' && ['DENIED', 'NOT_FOUND'].includes(activeImport.error.code || '')">
+              原作业无法重试。请在原已批准版本选择「创建导入」，按原条件重新提交。新作业仍需另一位团队负责人或管理员复核。
+            </p>
           </n-alert>
 
           <template v-if="activeImport.status === 'review_ready'">

@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
+> 版本：V3.02 ｜ 审查日期：2026-12-18（三端角色回归修复。任务取消和账号回执统一裁剪，账号写入持锁复核，需求关联仅允许未到期草稿。评审队列提醒随请求关闭，重复改派按事件通知，集合写回执计算实际能力。导入执行资格在入队前检查，账号失效的作业可按原条件重新创建并追溯原作业 ID。契约见 API V2.108、PRD V1.106、设计 V1.41。无新增路径、顶层字段或迁移。）
+
 > 版本：V3.01 ｜ 审查日期：2026-12-17（三端角色开发评审修订：补齐 Owner/Admin 任务取消列表与待确认草稿联动通知/审计、Owner 成员审计白名单、管理概览角色分布、个人模型元数据裁剪与凭据读取前置归属校验、Worker 最终持锁复查、目录工作台导入/发布入口及解析器 ID；无新迁移。契约见 API V2.107、PRD V1.105。）
 
 > 版本：V3.00 ｜ 审查日期：2026-12-17（三端角色完整落地：Admin/Owner/User 权限矩阵、Owner 概览/成员/审计、评审改派与通知、角色灰度计数与 `/api/admin/role-enforcement`、MCP 健康检查限流审计、数据集目录治理工作台、Worker 能力码快照、Admin 个人模型仅元数据；迁移 `7f3c4d9e2a11` 接 `e596cd73d8ce`。契约见 API V2.106、PRD V1.104、设计 V1.40。验证结果见文末。）
@@ -1119,3 +1121,13 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 - **Worker 最终复查**：页面 AI 生成/对比在成功事务持锁复查账号/角色；数据集导入在写 staging 前持锁复查账号、能力码和 Owner/Admin 角色。
 - **目录工作台**：解析器选项改为 `jsonl-qa-v1/csv-qa-v1`；Owner/Admin 可创建、查询、重试、拒绝导入并加载 staging 行后发布。
 - **验证**：API 全量 `3592 passed / 133 skipped / 18 failed`（18 项均为既有 Windows `O_DIRECTORY`、符号链接/暂存语义限制，无新增失败）；Worker 全量 `191 passed / 9 skipped`；ruff 与 `git diff --check` 通过。前端 typecheck、lint 0 error/59 条既有 warning、单测 453/453、build 与产物扫描通过；Playwright 全量 `564 passed / 1 failed`，唯一失败为 `datasetsAudit` 历史夹具缺少 `/api/auth/me` 身份（已补管理员身份，受影响 spec 重跑 25/25 通过），`rolePortal.spec.ts`、`adminConsole.spec.ts` 9/9 通过。迁移 head `7f3c4d9e2a11`（54 个迁移），PostgreSQL 静态 SQL 生成成功。仍待 Linux/PostgreSQL 并发与线上环境复核。
+
+## V3.02 三端角色回归修复与修改代码文件清单（2026-12-18）
+
+- `backend/api/app/routers/tasks.py`、`users.py` 让写回执沿用详情与目录的可见范围，账号管理在同一事务中复核会话版本和目标角色。
+- `backend/api/app/routers/requirements.py`、`cases.py` 在集合锁内阻止修改已关闭或过期的需求证据，按查看者和集合当前状态返回创建人及能力位。
+- `backend/api/app/routers/case_reviews.py`、`backend/shared/case_review_terminal.py` 在同一请求结束时关闭全部相关队列提醒，按改派事件区分多次指派。`backend/worker/app/testcase.py` 使用正确的领取身份提交账号失效终态。
+- `backend/api/app/routers/dataset_catalog.py`、`_common.py` 校验执行资格，恢复时保留旧作业和发起人。负责人按原条件重提可创建新作业，重复提交带回同一作业，审计记录前一个作业 ID。
+- `frontend/src/components/drawers/CaseReviewFlowDrawer.vue`、`frontend/src/views/DatasetCatalog.vue` 分别说明留空指派的实际去向与导入恢复方式。
+- API 回归覆盖 `test_role_governance.py`、`test_users_validation.py`、`test_requirements_route.py`、`test_case_set_permissions.py`、`test_case_review_authorization.py`、`test_dataset_catalog.py` 和新建的 `test_role_writes_pg.py`。Worker 回归覆盖 `test_disabled_account_jobs.py`、`test_case_review_terminal.py`。前端回归覆盖 `casesAudit.spec.ts`、`rolePortal.spec.ts`。
+- 本地隔离 Linux、Python 3.12、PostgreSQL 16 全链迁移与测试通过。API 3785 通过、16 跳过，Worker 205 通过。Ruff、前端类型检查、构建与产物扫描通过，单测 453/453，浏览器 569/569，lint 0 错误、59 条既有警告。迁移链唯一 head `7f3c4d9e2a11`。未修改生产配置，未调用真实模型。

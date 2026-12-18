@@ -43,7 +43,6 @@ from ..models import (
     CaseReviewRun,
     CaseSet,
     CaseSetVersion,
-    Notification,
     User,
     utcnow,
 )
@@ -427,26 +426,28 @@ def reassign_review_request(
         review,
         "评审负责人已调整",
         notice_type="review_closed",
-        title="评审请求已改派",
+        title="评审请求已改派" if old_assignee_id else "未指派评审已改派",
         link=f"/cases?set_id={case_set.id}",
     )
-    if old_assignee_id is None:
-        queued = (
-            db.query(Notification)
-            .filter(
-                Notification.type == "review_unassigned",
-                Notification.dedupe_key.like(f"review_unassigned:{review.id}:%"),
-            )
-            .with_for_update()
-            .all()
-        )
-        for notice in queued:
-            notice.type = "review_closed"
-            notice.title = "未指派评审已改派"
-            notice.body = f"{case_set.name} 已指派评审负责人。"
-            notice.link = f"/cases?set_id={case_set.id}"
     review.assignee_id = new_assignee_id
     case_set.review_assignee_id = new_assignee_id
+    # 以本次改派的审计事件去重，同一对成员来回改派时不能命中已关闭的旧通知。
+    audit = AuditLog(
+        user_id=user.id,
+        action="case_review_reassign",
+        target_type="case_set",
+        target_id=case_set.id,
+        detail={
+            "request_id": review.id,
+            "previous_assignee_id": old_assignee_id,
+            "assignee_id": new_assignee_id,
+            "revision": case_set.revision,
+            "actor_role": role_of(user),
+        },
+        ip=client_ip(request),
+    )
+    db.add(audit)
+    db.flush()
     add_notification(
         db,
         user_id=new_assignee_id,
@@ -454,25 +455,7 @@ def reassign_review_request(
         title="有一份用例集待评审",
         body=f"{case_set.name} 已改派给你，请在截止时间前处理。",
         link=f"/cases?set_id={case_set.id}",
-        dedupe_key=(
-            f"review:{review.id}:reassigned:{old_assignee_id or 'none'}:{new_assignee_id}"
-        ),
-    )
-    db.add(
-        AuditLog(
-            user_id=user.id,
-            action="case_review_reassign",
-            target_type="case_set",
-            target_id=case_set.id,
-            detail={
-                "request_id": review.id,
-                "previous_assignee_id": old_assignee_id,
-                "assignee_id": new_assignee_id,
-                "revision": case_set.revision,
-                "actor_role": role_of(user),
-            },
-            ip=client_ip(request),
-        )
+        dedupe_key=f"review:{review.id}:reassigned:{audit.id}",
     )
     db.commit()
     db.refresh(case_set)
@@ -575,7 +558,7 @@ def decide_review_request(
     review.decided_at = utcnow()
     case_set.review_state = "approved" if body.decision == "approved" else "changes_requested"
     case_set.review_assignee_id = None
-    # 评审已结束：同步关闭被指派人的原待评审提醒，避免通知仍指向未完成评审。
+    # 评审已结束，同步关闭个人或负责人队列里的原待评审提醒。
     mark_review_notice_closed(
         db,
         case_set,

@@ -476,11 +476,13 @@ def run_testcase(task_id: str) -> None:
             return
         # 模型调用期间账号可能被停用/删除：最终落库前再次复查，不落共享草稿；
         # 缺失用户行时不写通知，避免通知外键失败回滚任务终态。
-        actor = db.get(User, task.created_by)
+        # 不能复用消费前的身份缓存。持有账号行锁直到草稿或失败终态提交。
+        actor = db.get(User, task.created_by, populate_existing=True, with_for_update=True)
         if actor is None or actor.disabled:
             _fail(
                 db,
-                task,
+                task_id,
+                worker_id,
                 "NOT_FOUND",
                 "任务发起账号不可用，任务未执行",
                 notify=actor is not None,

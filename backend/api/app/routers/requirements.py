@@ -29,7 +29,13 @@ from ..models import (
     User,
     utcnow,
 )
-from ..permissions import ROLE_OWNER, can_edit_case_set, can_manage_baseline, role_of
+from ..permissions import (
+    ROLE_OWNER,
+    can_edit_case_set,
+    can_manage_baseline,
+    case_set_is_editable,
+    role_of,
+)
 from ..requirement_change_service import (
     create_version,
     diff_baselines,
@@ -77,10 +83,18 @@ def _get_case_set_or_404(db: Session, set_id: str, *, lock: bool = False) -> Cas
         CaseSet.id == set_id, CaseSet.deleted_at.is_(None)
     )
     if lock:
-        query = query.with_for_update()
+        query = query.populate_existing().with_for_update()
     case_set = query.first()
     if not case_set:
         raise AppError(ErrorCode.NOT_FOUND, "用例集不存在")
+    return case_set
+
+
+def _lock_editable_case_set(db: Session, set_id: str) -> CaseSet:
+    """持锁检查草稿生命周期，角色灰度只影响归属权限，不能放开历史证据写入。"""
+    case_set = _get_case_set_or_404(db, set_id, lock=True)
+    if not case_set_is_editable(case_set):
+        raise AppError(ErrorCode.VALIDATION, "仅未到期的草稿可调整需求基线或关联")
     return case_set
 
 
@@ -416,16 +430,13 @@ def bind_case_set_baseline(
     baseline_id = payload.baseline_id
     baseline = _get_baseline_or_404(db, baseline_id)
     _assert_confirmed(baseline)
-    case_set = _get_case_set_or_404(db, set_id, lock=True)
+    case_set = _lock_editable_case_set(db, set_id)
     enforce_or_audit(
         db, request, user, can_edit_case_set(user, case_set),
         required=ROLE_OWNER, action="case_set:requirement_bind",
         target_type="case_set", target_id=case_set.id,
         message="只能调整本人创建的草稿用例集归档",
     )
-    if case_set.status == "cancelled":
-        raise AppError(ErrorCode.VALIDATION, "用例集已废弃，不能绑定需求基线")
-
     if case_set.requirement_baseline_id != baseline_id:
         # 换绑基线时清理旧关联，避免旧基线的链接在换回时“复活”成幽灵覆盖。
         db.query(CaseRequirementLink).filter(
@@ -613,7 +624,7 @@ def link_case_requirements(
     baseline = _get_baseline_or_404(db, payload.baseline_id)
     _assert_confirmed(baseline)
     # 按用例替换是读-删-写复合操作：锁住用例集行，避免两个并发替换把结果合并。
-    case_set = _get_case_set_or_404(db, set_id, lock=True)
+    case_set = _lock_editable_case_set(db, set_id)
     enforce_or_audit(
         db, request, user, can_edit_case_set(user, case_set),
         required=ROLE_OWNER, action="case_set:requirement_link",
@@ -621,8 +632,6 @@ def link_case_requirements(
         message="只能调整本人创建的草稿用例集归档需求关联",
     )
     _assert_bound(case_set, baseline.id)
-    if case_set.status == "cancelled":
-        raise AppError(ErrorCode.VALIDATION, "用例集已废弃，不能调整需求关联")
     if case_set.revision != payload.expected_revision:
         raise AppError(ErrorCode.CONCURRENCY, "用例正文已变更，请重新查看候选后保存关联")
     if len(payload.links) > MAX_LINK_CASES:

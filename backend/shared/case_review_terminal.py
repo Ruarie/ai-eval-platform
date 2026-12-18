@@ -26,28 +26,26 @@ def mark_review_notice_closed(
     title: str = "评审请求已关闭",
     link: str = "",
 ) -> None:
-    """把指派给评审人的待评审通知改为已关闭/已评审，保留已读状态。
+    """关闭当前请求的个人或负责人队列通知，保留每位接收人的已读状态。
 
-    未指派评审人或原通知缺失时直接返回，重复调用不会产生额外副作用。
+    队列收件人以发送时的记录为准，即使角色已变化也要关闭原提醒。
     调用方负责事务与用例集/请求锁；这里只在命中时加通知行锁。
     默认参数保持原「关闭」语义（失效/撤回/终态）；评审结束时由调用方传入
     ``notice_type="review_decided"`` 与用例集链接。
     """
-    if not review.assignee_id:
-        return
-    notices = (
-        db.query(Notification)
-        .filter(
+    query = db.query(Notification)
+    if review.assignee_id:
+        query = query.filter(
             Notification.user_id == review.assignee_id,
             Notification.type == "review_requested",
-            Notification.dedupe_key.like(f"review:{review.id}:%"),
+            Notification.dedupe_key.startswith(f"review:{review.id}:", autoescape=True),
         )
-        .with_for_update()
-        .all()
-    )
-    if not notices:
-        return
-    for notice in notices:
+    else:
+        query = query.filter(
+            Notification.type == "review_unassigned",
+            Notification.dedupe_key.startswith(f"review_unassigned:{review.id}:", autoescape=True),
+        )
+    for notice in query.with_for_update().all():
         notice.type = notice_type
         notice.title = title
         notice.body = f"{case_set.name}：{reason}"[:1000]
