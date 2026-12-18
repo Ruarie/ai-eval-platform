@@ -14,6 +14,7 @@ import { createCasesMock } from './mock/cases.ts'
 import { createDatasetsMock } from './mock/datasets.ts'
 import { createKbMock } from './mock/kb.ts'
 import { createAdminMock } from './mock/admin.ts'
+import { createRequirementsMock } from './mock/requirements.ts'
 import {
   clearAllSshPasswords,
   purgeLegacySshPasswordStorage,
@@ -309,6 +310,8 @@ const mockStore = {
   settings: { ...MOCK_SETTINGS },
   caseSets: [...MOCK_CASE_SETS],
   cases: [...MOCK_TEST_CASES],
+  requirementBaselines: [] as RequirementBaselineDetail[],
+  requirementLinks: [] as Array<{ caseSetId: string; baselineId: string; caseItemId: string; requirementId: string }>,
   tasks: [...MOCK_TASKS],
   reports: { ...MOCK_REPORTS },
   sessions: [
@@ -333,6 +336,7 @@ const mockStore = {
  * 本实例随之不进入产物。
  */
 const casesMock = createCasesMock({ store: mockStore, ApiError })
+const requirementsMock = createRequirementsMock({ store: mockStore, ApiError })
 
 /**
  * 读取本地登录用户名，供 mock 实现作为 owner。
@@ -392,12 +396,24 @@ function isQueuedCaseAiJob(data: any): data is { job_id: string } {
   return data.items == null && data.runs == null && data.verdict == null && data.result == null
 }
 
+export interface CaseAiWaitOptions {
+  signal?: AbortSignal
+  onUpdate?: (job: CaseAiJobDetail) => void
+  pollIntervalMs?: number
+}
+
+export interface CaseGenerateOptions extends CaseAiWaitOptions {
+  onQueued?: (jobId: string) => void
+}
+
 /** 只轮询真实后台终态，停止页面等待不代表取消或重试已入队作业。 */
-async function waitCaseAiJob(jobId: string, timeoutMs: number, signal?: AbortSignal): Promise<any> {
+async function waitCaseAiJob(jobId: string, timeoutMs: number, options: CaseAiWaitOptions = {}): Promise<any> {
+  const { signal, onUpdate, pollIntervalMs = 800 } = options
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (signal?.aborted) throw new ApiError('已停止等待后台作业，作业本身未取消', ErrorCode.VALIDATION)
     const { data } = await http.get(`/api/case-sets/ai-jobs/${encodeURIComponent(jobId)}`, { timeout: 15000, signal })
+    onUpdate?.(data as CaseAiJobDetail)
     if (data?.status === 'succeeded') return data.result
     if (data?.status === 'failed') {
       const code = (data.error?.code || ErrorCode.UPSTREAM) as ErrorCode
@@ -406,7 +422,7 @@ async function waitCaseAiJob(jobId: string, timeoutMs: number, signal?: AbortSig
     // 页面卸载停止浏览器等待，不伪称取消已入队的后台作业。
     await new Promise<void>((resolve) => {
       const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve() }
-      const timer = setTimeout(done, 1000)
+      const timer = setTimeout(done, Math.max(50, pollIntervalMs))
       signal?.addEventListener('abort', done, { once: true })
       if (signal?.aborted) done()
     })
@@ -1188,6 +1204,7 @@ export const api = {
     },
     /** 仅在用户二次确认后调用，创建新作业而不修改历史行。 */
     async retryAiJob(jobId: string): Promise<{ job_id: string; status: 'queued' }> {
+      if (getDataMode() === 'mock') return { job_id: `mock-retry-${jobId}-${Date.now()}`, status: 'queued' }
       const { data } = await http.post(`/api/case-sets/ai-jobs/${encodeURIComponent(jobId)}/retry`)
       return data
     },
@@ -1234,20 +1251,64 @@ export const api = {
       return { items: data.items, revision: data.revision, checks: data.checks }
     },
     // 仅生成未落库候选；调用方需要创建用例集并保存候选后才可显示创建成功。
-    async generateCases(payload: CaseGenerateInput & { source_doc_id?: string }, options?: { signal?: AbortSignal }): Promise<CaseGenerateResult> {
-      if (getDataMode() === 'mock') return casesMock.generateCases(payload)
+    async generateCases(payload: CaseGenerateInput & { source_doc_id?: string }, options?: CaseGenerateOptions): Promise<CaseGenerateResult> {
+      if (getDataMode() === 'mock') {
+        const mockJobId = `mock-ai-job-${Date.now()}`
+        options?.onQueued?.(mockJobId)
+        options?.onUpdate?.({
+          job_id: mockJobId,
+          kind: 'generate',
+          status: 'running',
+          request: { source_text: payload.source_text.slice(0, 20_000), max_count: payload.max_count, strategy_weights: payload.strategy_weights },
+        })
+        const result = await casesMock.generateCases(payload)
+        options?.onUpdate?.({
+          job_id: mockJobId,
+          kind: 'generate',
+          status: 'succeeded',
+          request: { source_text: payload.source_text.slice(0, 20_000), max_count: payload.max_count, strategy_weights: payload.strategy_weights },
+          result: { items: result.items, checks: result.checks, source_truncated: result.sourceTruncated, dropped: result.dropped },
+        })
+        return result
+      }
       // 入队后由 Worker 生成。客户端继续等到结果，但每次请求都很短。
       const posted = await http.post('/api/case-sets/ai-generate', payload, { timeout: 20000, signal: options?.signal })
-      const data = isQueuedCaseAiJob(posted.data) ? await waitCaseAiJob(posted.data.job_id, CASE_AI_WAIT_MS, options?.signal) : posted.data
+      const queued = isQueuedCaseAiJob(posted.data)
+      if (queued) options?.onQueued?.(posted.data.job_id)
+      const data = queued
+        ? await waitCaseAiJob(posted.data.job_id, CASE_AI_WAIT_MS, {
+          signal: options?.signal,
+          onUpdate: options?.onUpdate,
+          pollIntervalMs: options?.pollIntervalMs,
+        })
+        : posted.data
       const items: TestCase[] = Array.isArray(data) ? data : data.items || []
       return {
         items,
-        jobId: isQueuedCaseAiJob(posted.data) ? posted.data.job_id : undefined,
+        jobId: queued ? posted.data.job_id : undefined,
         checks: Array.isArray(data?.checks) ? data.checks : [],
         sourceTruncated: Boolean(data?.source_truncated),
         generationScope: data?.generation_scope,
         dropped: data?.dropped || { dropped_unknown_strategy: 0, dropped_over_quota: 0 },
       }
+    },
+    /** 明确恢复指定后台作业；只等待终态，不自动重试或取消。 */
+    async waitAiJob(jobId: string, options: CaseAiWaitOptions = {}): Promise<any> {
+      if (getDataMode() === 'mock') {
+        const result = await casesMock.generateCases({
+          source_text: 'mock', max_count: 1, strategy_weights: { positive: 100 },
+        })
+        const detail: CaseAiJobDetail = {
+          job_id: jobId,
+          kind: 'generate',
+          status: 'succeeded',
+          request: {},
+          result: { items: result.items, checks: result.checks, source_truncated: result.sourceTruncated, dropped: result.dropped },
+        }
+        options.onUpdate?.(detail)
+        return detail.result
+      }
+      return waitCaseAiJob(jobId, CASE_AI_WAIT_MS, options)
     },
     /** 来源准备仅解析已有正文与规则候选，不调用模型或写入需求基线。 */
     async prepareCompareSource(payload: { source_text?: string; source_doc_id?: string }, signal?: AbortSignal): Promise<CaseCompareSourceResult> {
@@ -1261,7 +1322,9 @@ export const api = {
       const posted = await http.post('/api/case-sets/ai-compare', payload, { timeout: 20000, signal: options?.signal })
       const queued = isQueuedCaseAiJob(posted.data)
       if (queued) options?.onQueued?.(posted.data.job_id)
-      const data = queued ? await waitCaseAiJob(posted.data.job_id, CASE_AI_WAIT_MS, options?.signal) : posted.data
+      const data = queued
+        ? await waitCaseAiJob(posted.data.job_id, CASE_AI_WAIT_MS, { signal: options?.signal })
+        : posted.data
       return {
         jobId: isQueuedCaseAiJob(posted.data) ? posted.data.job_id : undefined,
         sourceTruncated: Boolean(data?.source_truncated),
@@ -1629,81 +1692,84 @@ export const api = {
   // 7.5 需求基线与用例覆盖（N-01）
   requirements: {
     async listBaselines(): Promise<RequirementBaseline[]> {
-      if (getDataMode() === 'mock') return []
+      if (getDataMode() === 'mock') return requirementsMock.listBaselines()
       const { data } = await http.get('/api/requirement-baselines')
       return Array.isArray(data) ? data : []
     },
     async createBaseline(payload: { name: string; source_text: string; source_kind?: 'text' | 'file'; source_name?: string }): Promise<RequirementBaselineDetail> {
-      if (getDataMode() === 'mock') {
-        throw new ApiError('Mock 模式不支持需求解析，请切换到实时 API', ErrorCode.VALIDATION, 400)
-      }
+      if (getDataMode() === 'mock') return requirementsMock.createBaseline(payload)
       const { data } = await http.post('/api/requirement-baselines', payload)
       return data
     },
     async getBaseline(id: string): Promise<RequirementBaselineDetail> {
-      if (getDataMode() === 'mock') {
-        throw new ApiError('Mock 模式不支持需求基线', ErrorCode.NOT_FOUND, 404)
-      }
+      if (getDataMode() === 'mock') return requirementsMock.getBaseline(id)
       const { data } = await http.get(`/api/requirement-baselines/${id}`)
       return data
     },
     async updateItem(baselineId: string, itemId: string, payload: Partial<Pick<RequirementItem, 'title' | 'description' | 'priority' | 'module'>>): Promise<RequirementItem> {
       if (getDataMode() === 'mock') {
-        throw new ApiError('Mock 模式不支持需求校对', ErrorCode.VALIDATION, 400)
+        const baseline = requirementsMock.getBaseline(baselineId)
+        const item = baseline.requirements.find((row) => row.id === itemId)
+        if (!item) throw new ApiError('需求条目不存在', ErrorCode.NOT_FOUND, 404)
+        Object.assign(item, payload)
+        return item
       }
       const { data } = await http.put(`/api/requirement-baselines/${baselineId}/requirements/${itemId}`, payload)
       return data
     },
     async confirmBaseline(id: string): Promise<RequirementBaselineDetail> {
-      if (getDataMode() === 'mock') {
-        throw new ApiError('Mock 模式不支持需求基线确认', ErrorCode.VALIDATION, 400)
-      }
+      if (getDataMode() === 'mock') return requirementsMock.confirmBaseline(id)
       const { data } = await http.post(`/api/requirement-baselines/${id}/confirm`)
       return data
     },
     async createVersion(baseId: string, payload: { name: string; source_text: string; source_kind?: 'text' | 'file'; source_name?: string }): Promise<RequirementBaselineDetail> {
-      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持需求改版分析', ErrorCode.VALIDATION, 400)
+      if (getDataMode() === 'mock') return requirementsMock.createVersion(baseId, payload)
       const { data } = await http.post(`/api/requirement-baselines/${baseId}/versions`, payload)
       return data
     },
     async diff(targetId: string, baseId?: string): Promise<RequirementDiff> {
-      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持需求改版分析', ErrorCode.VALIDATION, 400)
+      if (getDataMode() === 'mock') return requirementsMock.diff(targetId, baseId)
       const { data } = await http.get(`/api/requirement-baselines/${targetId}/diff`, {
         params: baseId ? { base_id: baseId } : {},
       })
       return data
     },
     async impact(targetId: string, baseId?: string): Promise<RequirementImpact> {
-      if (getDataMode() === 'mock') throw new ApiError('Mock 模式不支持需求改版分析', ErrorCode.VALIDATION, 400)
+      if (getDataMode() === 'mock') return requirementsMock.impact(targetId, baseId)
       const { data } = await http.get(`/api/requirement-baselines/${targetId}/impact`, {
         params: baseId ? { base_id: baseId } : {},
       })
       return data
     },
     async bind(caseSetId: string, baselineId: string): Promise<CaseCoverage> {
-      if (getDataMode() === 'mock') {
-        throw new ApiError('Mock 模式不支持需求覆盖', ErrorCode.VALIDATION, 400)
-      }
+      if (getDataMode() === 'mock') return requirementsMock.bind(caseSetId, baselineId) as CaseCoverage
       const { data } = await http.post(`/api/case-sets/${caseSetId}/requirement-baseline`, { baseline_id: baselineId })
       return data
     },
     async coverage(caseSetId: string): Promise<CaseCoverage> {
       if (getDataMode() === 'mock') {
-        throw new ApiError('Mock 模式不支持需求覆盖', ErrorCode.VALIDATION, 400)
+        const caseSet = mockStore.caseSets.find((item) => item.id === caseSetId)
+        if (!caseSet?.requirement_baseline_id) throw new ApiError('用例集尚未绑定需求基线', ErrorCode.VALIDATION, 400)
+        return requirementsMock.coverage(caseSetId, caseSet.requirement_baseline_id)
       }
       const { data } = await http.get(`/api/case-sets/${caseSetId}/coverage`)
       return data
     },
     async autoLink(caseSetId: string, baselineId: string, threshold = 0.34): Promise<RequirementAutoLinkResult> {
       if (getDataMode() === 'mock') {
-        throw new ApiError('Mock 模式不支持自动关联', ErrorCode.VALIDATION, 400)
+        void threshold
+        return requirementsMock.autoLink(caseSetId, baselineId)
       }
       const { data } = await http.post(`/api/case-sets/${caseSetId}/requirements/auto-link`, { baseline_id: baselineId, threshold })
       return data
     },
     async link(caseSetId: string, baselineId: string, links: Array<{ case_item_id: string; requirement_ids: string[] }>, expectedRevision: number, reverifyOnly = false): Promise<void> {
       if (getDataMode() === 'mock') {
-        throw new ApiError('Mock 模式不支持需求关联', ErrorCode.VALIDATION, 400)
+        const caseSet = mockStore.caseSets.find((item) => item.id === caseSetId)
+        if (!caseSet) throw new ApiError('用例集不存在', ErrorCode.NOT_FOUND, 404)
+        if (caseSet.revision !== expectedRevision) throw new ApiError('用例正文已变更', ErrorCode.CONCURRENCY, 409)
+        if (!reverifyOnly) requirementsMock.link(caseSetId, baselineId, links)
+        return
       }
       await http.post(`/api/case-sets/${caseSetId}/requirements/link`, {
         baseline_id: baselineId, links, expected_revision: expectedRevision, reverify_only: reverifyOnly,

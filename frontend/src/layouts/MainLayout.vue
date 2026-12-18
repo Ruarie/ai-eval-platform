@@ -269,6 +269,14 @@ function duotoneIcon(fillNodes: VNode[], strokeNodes: VNode[]) {
     )
 }
 
+const IconPilot = duotoneIcon(
+  [h('path', { d: 'M6 4.5h11.5l-2.2 4 2.2 4H6z' })],
+  [
+    h('path', { d: 'M6 21V4.5M4 21h6' }),
+    h('path', { d: 'M6 4.5h11.5l-2.2 4 2.2 4H6z' }),
+  ],
+)
+
 const IconAgent = duotoneIcon(
   [h('path', { d: 'M12 3a4.8 4.8 0 0 1 4.8 4.8v.9A4.8 4.8 0 0 1 12 13.5a4.8 4.8 0 0 1-4.8-4.8v-.9A4.8 4.8 0 0 1 12 3Z' })],
   [
@@ -438,6 +446,7 @@ const navGroups = [
   {
     title: '工作台',
     items: [
+      { path: '/pilot', label: '受控试点', icon: IconPilot },
       { path: '/agent', label: '智能体', icon: IconAgent },
       { path: '/cases', label: '用例', icon: IconCases },
       { path: '/model-compare', label: '模型对比', icon: IconCompare },
