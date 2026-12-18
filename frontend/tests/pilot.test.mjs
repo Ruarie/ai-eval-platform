@@ -6,6 +6,7 @@ import {
   buildPilotMarkdownReport,
   diagnosePilotFailure,
   fetchGitHubIssue,
+  inferPilotSourceName,
   parseGitHubIssueUrl,
   readPilotRuns,
   savePilotRun,
@@ -20,6 +21,14 @@ function storage() {
     rows,
   }
 }
+
+test('粘贴正文名称优先取显式标题，缺失时使用文件名或安全兜底', () => {
+  assert.equal(inferPilotSourceName('# 手机号登录需求\n\nFR-01 ...'), '手机号登录需求')
+  assert.equal(inferPilotSourceName('FR-01 没有标题'), '粘贴的需求正文')
+  assert.equal(inferPilotSourceName('FR-01 没有标题', '文件上传'), '文件上传')
+  assert.equal(inferPilotSourceName('# `**采购审批**`  \nFR-01 ...'), '采购审批')
+  assert.equal(inferPilotSourceName(`# ${'长'.repeat(100)}\nFR-01 ...`).length, 80)
+})
 
 test('GitHub 连接器只接受公开 Issue 地址并使用固定 API 主机', async () => {
   assert.deepEqual(parseGitHubIssueUrl('https://github.com/acme/demo/issues/42'), {

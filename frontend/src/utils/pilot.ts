@@ -56,6 +56,16 @@ FR-04 无权限用户不得查看审批详情。`,
   },
 ] as const
 
+/** 为粘贴正文推导可辨认的需求名；用户显式填写时仍以输入为准。 */
+export function inferPilotSourceName(value: string, fallback = '粘贴的需求正文'): string {
+  const heading = value.match(/^\s*#\s+(.+?)\s*#*\s*$/m)?.[1] || ''
+  const cleaned = heading
+    .replace(/[`*_~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return (cleaned || fallback).slice(0, 80)
+}
+
 export interface GitHubIssueTarget {
   owner: string
   repo: string
