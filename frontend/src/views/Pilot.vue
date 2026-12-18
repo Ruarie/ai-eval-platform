@@ -34,11 +34,11 @@
       <div class="pilot-section-head">
         <div>
           <h2 id="pilot-generate-title">生成候选用例</h2>
-          <p>候选先留在当前页面；只有你选择并点击保存后才会形成草稿。</p>
+          <p>目标条数是生成上限，模型实际返回可能少于该值；只有你选择并保存后才会形成草稿。</p>
         </div>
         <div class="pilot-generate-settings">
           <label>
-            <span>目标条数</span>
+            <span>目标上限</span>
             <select v-model.number="maxCount" class="pilot-select compact" :disabled="generationBusy">
               <option :value="20">20 · 快速核对</option>
               <option :value="45">45 · 默认</option>

@@ -74,6 +74,21 @@ test('普通成员只保存本人草稿与导出，不显示可执行的基线�
   await expect(page.getByRole('button', { name: '导出 Excel' })).toBeVisible()
 })
 
+test('粘贴需求可填写名称并贯穿草稿与导出文件名', async ({ page }) => {
+  await page.goto('/pilot?data=mock')
+  await page.getByRole('tab', { name: '粘贴或文件' }).click()
+  await page.getByLabel('需求名称').fill('文件上传需求')
+  await page.getByLabel('粘贴需求正文').fill('# 文件上传需求\n\nFR-01 单个文件不得超过 10MB。')
+  await page.getByRole('button', { name: '解析并继续' }).click()
+  await page.getByRole('button', { name: '开始生成' }).click()
+  await page.getByRole('button', { name: '保存为草稿' }).click()
+  await expect(page.getByRole('heading', { name: '文件上传需求 · 试点草稿' })).toBeVisible()
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出 Excel' }).click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('文件上传需求 · 试点草稿.xlsx')
+})
+
 test('GitHub 连接器只通过固定公开 API 读取 Issue', async ({ page }) => {
   await page.route('https://api.github.com/repos/acme/demo/issues/42', async (route) => {
     await route.fulfill({

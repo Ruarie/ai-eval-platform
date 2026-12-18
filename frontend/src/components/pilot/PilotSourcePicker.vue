@@ -41,6 +41,15 @@
     </div>
 
     <div v-else-if="mode === 'text'" class="pilot-source-body">
+      <label class="pilot-field-label" for="pilot-source-name">需求名称</label>
+      <input
+        id="pilot-source-name"
+        v-model="sourceName"
+        class="pilot-input"
+        maxlength="80"
+        placeholder="例如：手机号登录需求（留空时取正文一级标题或文件名）"
+        @input="markDirty"
+      />
       <label class="pilot-field-label" for="pilot-source-textarea">粘贴需求正文</label>
       <textarea
         id="pilot-source-textarea"
@@ -117,6 +126,7 @@ import { api } from '../../api/http.ts'
 import { getErrorMessage } from '../../utils/error.ts'
 import {
   fetchGitHubIssue,
+  inferPilotSourceName,
   parseGitHubIssueUrl,
   PILOT_SAMPLES,
   type PilotPreparedSource,
@@ -138,6 +148,7 @@ const modes: Array<{ value: SourceMode; label: string }> = [
 
 const mode = ref<SourceMode>('sample')
 const sampleId = ref(PILOT_SAMPLES[0].id)
+const sourceName = ref('')
 const sourceText = ref('')
 const githubUrl = ref('')
 const uploadedDocumentId = ref('')
@@ -181,6 +192,7 @@ function switchMode(next: SourceMode): void {
 }
 
 watch(sampleId, markDirty)
+watch(sourceName, markDirty)
 watch(githubUrl, markDirty)
 
 function clearUploadedDocument(): void {
@@ -201,6 +213,9 @@ async function handleFile(event: Event): Promise<void> {
   try {
     const uploaded = await api.files.upload(file, (percent) => { uploadProgress.value = percent }, 120_000)
     uploadedName.value = uploaded.filename
+    if (!sourceName.value.trim()) {
+      sourceName.value = file.name.replace(/\.[^.]+$/, '').slice(0, 80)
+    }
     if (api.isMock()) {
       const extension = file.name.split('.').pop()?.toLowerCase() || ''
       if (!['md', 'txt', 'html', 'csv', 'json', 'yaml', 'yml'].includes(extension)) {
@@ -241,13 +256,18 @@ async function prepare(): Promise<void> {
       name = sample.name
       payload = { source_text: sample.source }
     } else if (mode.value === 'text') {
+      const fallbackName = uploadedName.value
+        ? uploadedName.value.replace(/\.[^.]+$/, '')
+        : '粘贴的需求正文'
+      const displayName = sourceName.value.trim()
+        || inferPilotSourceName(sourceText.value, fallbackName)
       if (uploadedDocumentId.value) {
         kind = 'file'
-        name = uploadedName.value || '上传的需求文档'
+        name = displayName || '上传的需求文档'
         payload = { source_doc_id: uploadedDocumentId.value }
       } else {
         kind = uploadedName.value ? 'file' : 'text'
-        name = uploadedName.value || '粘贴的需求正文'
+        name = displayName
         payload = { source_text: sourceText.value.trim() }
       }
     } else {
