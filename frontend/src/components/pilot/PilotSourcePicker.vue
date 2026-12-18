@@ -161,6 +161,7 @@ const error = ref('')
 const prepared = ref<PilotPreparedSource | null>(null)
 const dirty = ref(false)
 let controller: AbortController | null = null
+let uploadToken = 0
 
 const selectedSample = computed<PilotSample | undefined>(() => (
   PILOT_SAMPLES.find((item) => item.id === sampleId.value)
@@ -185,6 +186,9 @@ function abortPending(): void {
 function switchMode(next: SourceMode): void {
   if (mode.value === next) return
   abortPending()
+  uploadToken += 1
+  uploading.value = false
+  uploadProgress.value = 0
   mode.value = next
   loading.value = false
   error.value = ''
@@ -196,6 +200,8 @@ watch(sourceName, markDirty)
 watch(githubUrl, markDirty)
 
 function clearUploadedDocument(): void {
+  uploadToken += 1
+  uploading.value = false
   uploadedDocumentId.value = ''
   uploadedName.value = ''
   uploadProgress.value = 0
@@ -207,11 +213,13 @@ async function handleFile(event: Event): Promise<void> {
   const file = input.files?.[0]
   if (!file) return
   abortPending()
+  const token = ++uploadToken
   error.value = ''
   uploading.value = true
   uploadProgress.value = 0
   try {
     const uploaded = await api.files.upload(file, (percent) => { uploadProgress.value = percent }, 120_000)
+    if (token !== uploadToken || mode.value !== 'text') return
     uploadedName.value = uploaded.filename
     if (!sourceName.value.trim()) {
       sourceName.value = file.name.replace(/\.[^.]+$/, '').slice(0, 80)
@@ -224,17 +232,18 @@ async function handleFile(event: Event): Promise<void> {
         return
       }
       uploadedDocumentId.value = ''
-      sourceText.value = await file.text()
+      const text = await file.text()
+      if (token !== uploadToken || mode.value !== 'text') return
+      sourceText.value = text
     } else {
       uploadedDocumentId.value = uploaded.id
       sourceText.value = ''
     }
     markDirty()
   } catch (cause) {
-    abortPending()
-    error.value = getErrorMessage(cause, '文件上传失败')
+    if (token === uploadToken) error.value = getErrorMessage(cause, '文件上传失败')
   } finally {
-    uploading.value = false
+    if (token === uploadToken) uploading.value = false
     if (fileInput.value) fileInput.value.value = ''
   }
 }
@@ -242,7 +251,8 @@ async function handleFile(event: Event): Promise<void> {
 async function prepare(): Promise<void> {
   if (!canPrepare.value || loading.value) return
   abortPending()
-  controller = new AbortController()
+  const requestController = new AbortController()
+  controller = requestController
   loading.value = true
   error.value = ''
   try {
@@ -271,27 +281,33 @@ async function prepare(): Promise<void> {
         payload = { source_text: sourceText.value.trim() }
       }
     } else {
-      const issue = await fetchGitHubIssue(githubUrl.value, { signal: controller.signal })
+      const issue = await fetchGitHubIssue(githubUrl.value, { signal: requestController.signal })
       const target = parseGitHubIssueUrl(githubUrl.value)
       kind = 'github'
       name = target ? `GitHub ${target.owner}/${target.repo}#${target.number}` : issue.title
       url = issue.htmlUrl
       payload = { source_text: issue.sourceText }
     }
-    const result = await api.cases.prepareCompareSource(payload, controller.signal)
-    if (controller.signal.aborted) return
+    const result = await api.cases.prepareCompareSource(payload, requestController.signal)
+    if (requestController.signal.aborted) return
     prepared.value = { kind, name, url, result }
     dirty.value = false
     emit('prepared', prepared.value)
   } catch (cause) {
-    if (!controller?.signal.aborted) error.value = getErrorMessage(cause, '需求来源解析失败')
+    if (!requestController.signal.aborted) error.value = getErrorMessage(cause, '需求来源解析失败')
   } finally {
-    loading.value = false
+    if (controller === requestController) {
+      controller = null
+      loading.value = false
+    }
   }
 }
 
 function emitClear(): void {
   abortPending()
+  uploadToken += 1
+  uploading.value = false
+  loading.value = false
   prepared.value = null
   dirty.value = false
   error.value = ''

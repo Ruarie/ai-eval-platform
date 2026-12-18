@@ -153,6 +153,10 @@
         <span class="pilot-spinner" aria-hidden="true"></span>
         正在创建需求基线并确认词面关联…
       </div>
+      <div v-else-if="monitorError" class="pilot-alert error">
+        <span>{{ monitorError }}</span>
+        <button class="btn btn-secondary btn-sm" type="button" @click="retryMonitoring">重试启用监测</button>
+      </div>
       <div v-else-if="baseline" class="pilot-baseline-strip success">
         <div>
           <strong>版本监测已启用：{{ baseline.name }}</strong>
@@ -162,10 +166,6 @@
           </span>
         </div>
         <button v-if="canManageBaseline" class="btn btn-secondary btn-sm" type="button" @click="showImpact = true">分析下一次改版</button>
-      </div>
-      <div v-else-if="monitorError" class="pilot-alert error">
-        <span>{{ monitorError }}</span>
-        <button class="btn btn-secondary btn-sm" type="button" @click="retryMonitoring">重试启用监测</button>
       </div>
       <div v-else-if="!monitorRequested && lastReviewPayload" class="pilot-baseline-strip">
         <div>
@@ -421,6 +421,7 @@ function resetRunArtifacts(): void {
   generationScope.value = null
   dropped.value = null
   savedSet.value = null
+  saveBusy.value = false
   saveError.value = ''
   pendingSaveIntent.value = ''
   saveIntent = ''
@@ -617,11 +618,36 @@ async function retryGeneration(): Promise<void> {
   }
 }
 
+async function resumeJobWait(jobId: string, token: number): Promise<void> {
+  const controller = new AbortController()
+  generationController.value = controller
+  try {
+    const raw = await api.cases.waitAiJob(jobId, {
+      signal: controller.signal,
+      onUpdate: (job) => onJobUpdate(job, token),
+      pollIntervalMs: 800,
+    })
+    finalizeSuccess(raw, jobId, token)
+  } catch (cause) {
+    if (token !== runToken.value || controller.signal.aborted) return
+    const normalized = normalizeGenerationError(cause)
+    generation.status = normalized.status
+    generation.errorCode = normalized.code
+    generation.errorMessage = normalized.message
+    generation.elapsedMs = Math.max(0, Math.round(performance.now() - generation.startedAt))
+    pushStatus(normalized.status)
+  } finally {
+    if (generationController.value === controller) generationController.value = null
+  }
+}
+
 async function refreshCurrentJob(): Promise<void> {
   if (!generation.jobId || generationBusy.value) return
   const token = runToken.value
+  const jobId = generation.jobId
   try {
-    const job = await api.cases.getAiJob(generation.jobId)
+    const job = await api.cases.getAiJob(jobId)
+    if (token !== runToken.value) return
     onJobUpdate(job, token)
     if (job.status === 'succeeded' && job.result) {
       finalizeSuccess(job.result, job.job_id, token)
@@ -629,9 +655,11 @@ async function refreshCurrentJob(): Promise<void> {
       generation.errorCode = job.error?.code || ''
       generation.errorMessage = job.error?.message || ''
       generation.elapsedMs = Math.max(0, Math.round(performance.now() - generation.startedAt))
+    } else if (job.status === 'queued' || job.status === 'running') {
+      await resumeJobWait(job.job_id, token)
     }
   } catch (cause) {
-    generation.errorMessage = getErrorMessage(cause, '作业状态查询失败')
+    if (token === runToken.value) generation.errorMessage = getErrorMessage(cause, '作业状态查询失败')
   }
 }
 
@@ -646,6 +674,7 @@ async function fetchReceipt(intent: string): Promise<string> {
 
 async function saveDraft(payload: ReviewSavePayload): Promise<void> {
   if (saveBusy.value || !source.value || generationBusy.value) return
+  const token = runToken.value
   saveBusy.value = true
   saveError.value = ''
   pendingSaveIntent.value = ''
@@ -664,48 +693,57 @@ async function saveDraft(payload: ReviewSavePayload): Promise<void> {
         source_job_id: generation.jobId || undefined,
         save_intent_id: saveIntent,
       })
+      if (token !== runToken.value) return
     } catch (cause) {
       const status = getErrorStatus(cause)
       if (status !== undefined && status < 500) throw cause
       await new Promise((resolve) => setTimeout(resolve, 700))
+      if (token !== runToken.value) return
       try {
         const setId = await fetchReceipt(saveIntent)
+        if (token !== runToken.value) return
         set = await api.cases.getSet(setId)
       } catch {
+        if (token !== runToken.value) return
         pendingSaveIntent.value = saveIntent
         saveError.value = '保存请求结果未知。先核对原保存回执，不要立即重复提交。'
         return
       }
     }
+    if (token !== runToken.value) return
     savedSet.value = set
     saveIntent = ''
     pendingSaveIntent.value = ''
     if (pendingMonitor && finalEvidence.value) await enableMonitoring()
   } catch (cause) {
-    saveError.value = getErrorMessage(cause, '草稿保存失败')
+    if (token === runToken.value) saveError.value = getErrorMessage(cause, '草稿保存失败')
   } finally {
-    saveBusy.value = false
+    if (token === runToken.value) saveBusy.value = false
   }
 }
 
 async function recoverPendingSave(): Promise<void> {
   const intent = pendingSaveIntent.value
   if (!intent || saveBusy.value) return
+  const token = runToken.value
   saveBusy.value = true
   saveError.value = ''
   try {
     const setId = await fetchReceipt(intent)
+    if (token !== runToken.value) return
     savedSet.value = await api.cases.getSet(setId)
+    if (token !== runToken.value) return
     pendingSaveIntent.value = ''
     saveIntent = ''
     if (pendingMonitor && finalEvidence.value) await enableMonitoring()
   } catch (cause) {
+    if (token !== runToken.value) return
     const status = getErrorStatus(cause)
     saveError.value = status === 404
       ? '尚未查到原保存回执。服务器可能仍在处理；可稍后再次核对，不要盲目再次保存。'
       : getErrorMessage(cause, '保存回执核对失败')
   } finally {
-    saveBusy.value = false
+    if (token === runToken.value) saveBusy.value = false
   }
 }
 
@@ -714,18 +752,27 @@ async function enableMonitoring(): Promise<void> {
   const evidence = finalEvidence.value
   const currentSource = source.value
   if (!set || !currentSource || !evidence) return
+  const token = runToken.value
   monitorBusy.value = true
   monitorError.value = ''
   try {
-    const created = await api.requirements.createBaseline({
-      name: `${currentSource.name} · 基线`,
-      source_text: currentSource.result.source_text,
-      source_kind: currentSource.kind === 'file' ? 'file' : 'text',
-      source_name: currentSource.name,
-    })
-    const confirmed = await api.requirements.confirmBaseline(created.id)
+    let confirmed = baseline.value
+    if (!confirmed) {
+      const created = await api.requirements.createBaseline({
+        name: `${currentSource.name} · 基线`,
+        source_text: currentSource.result.source_text,
+        source_kind: currentSource.kind === 'file' ? 'file' : 'text',
+        source_name: currentSource.name,
+      })
+      if (token !== runToken.value) return
+      confirmed = await api.requirements.confirmBaseline(created.id)
+      if (token !== runToken.value) return
+      baseline.value = confirmed
+    }
     await api.requirements.bind(set.id, confirmed.id)
+    if (token !== runToken.value) return
     const auto = await api.requirements.autoLink(set.id, confirmed.id, 0.45)
+    if (token !== runToken.value) return
     const grouped = new Map<string, string[]>()
     for (const link of auto.links) {
       const current = grouped.get(link.case_item_id) || []
@@ -739,15 +786,18 @@ async function enableMonitoring(): Promise<void> {
         [...grouped.entries()].map(([case_item_id, requirement_ids]) => ({ case_item_id, requirement_ids })),
         set.revision,
       )
+      if (token !== runToken.value) return
     }
-    baseline.value = confirmed
     confirmedLinkCount.value = auto.links.length
     coverage.value = await api.requirements.coverage(set.id)
+    if (token !== runToken.value) return
     monitorRequested.value = true
   } catch (cause) {
-    monitorError.value = getErrorMessage(cause, '需求版本监测启用失败；草稿本身已保存')
+    if (token === runToken.value) {
+      monitorError.value = getErrorMessage(cause, '需求版本监测启用失败；草稿本身已保存')
+    }
   } finally {
-    monitorBusy.value = false
+    if (token === runToken.value) monitorBusy.value = false
   }
 }
 
