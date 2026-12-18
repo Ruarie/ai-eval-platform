@@ -41,6 +41,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('../layouts/MainLayout.vue'),
     children: [
       { path: '', component: () => import('../views/RoleLanding.vue') },
+      { path: 'pilot', component: () => import('../views/Pilot.vue'), meta: { title: '受控试点' } },
       { path: 'agent', component: () => import('../views/Agent.vue'), meta: { title: '智能体' } },
       { path: 'dispatch', component: () => import('../views/Dispatch.vue'), meta: { title: '调度中心', roles: OWNER_ROLES } },
       // 团队负责人工作台：Owner 与 Admin 均可进入，接口强制 Owner/Admin。

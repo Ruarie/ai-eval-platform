@@ -16,6 +16,8 @@
 2. 候选用例保存为草稿，经人工评审、修改后确认入库，并沉淀为可检索的用例资产；
 3. 基于需求基线计算覆盖率、分析需求变更影响，用质量看板跟踪采纳率与 AI 评审分数。
 
+`/pilot` 提供隔离顺序的受控试点工作台：从示例、粘贴/上传文档或公开 GitHub Issue 读取需求，生成候选后逐条查看确定性来源线索与结构提示，再保存草稿、导出 Excel；Owner/Admin 可继续启用需求版本监测与改版影响，所有角色都可记录本地人工反馈。它复用现有生成、保存和需求基线接口，不新增数据库表或自动入库路径。
+
 平台内置一个由服务器环境变量配置的 OpenAI 兼容模型，成员只需填写 URL、Key、Model ID 即可添加自己的个人模型。特殊协议与思考模板保留在可选高级设置中。AgentLoop 提供会话、专家技能、受控工具、工作区文件和人工交互卡片，所有动作仍由服务端校验权限、会话和工作区范围。
 
 ## 架构
@@ -73,6 +75,7 @@ Worker 任务队列（SELECT … FOR UPDATE SKIP LOCKED）
 
 | 模块 | 功能概览 |
 | --- | --- |
+| 受控试点 | 一份需求完成来源解析、候选生成、证据/分支线索核对、字段编辑、保存草稿、Excel 导出与本地反馈；Owner/Admin 可启用需求版本监测并查看改版影响；公开 GitHub Issue 只读连接器；失败与超时给出下一步且不自动重提 |
 | 智能体 | 会话管理、流式回复、专家技能、专家协作、提示词查看编辑、受控工具、人工问答与审批卡片、历史轨迹 |
 | 用例工作台 | 需求分节分批生成、草稿编辑、确认入库、导入导出、用例集软删除 |
 | 用例评审与版本 | 评审请求与结论、评论、AI 四维评审、版本快照 / diff / 回滚为新草稿 |
@@ -88,7 +91,7 @@ Worker 任务队列（SELECT … FOR UPDATE SKIP LOCKED）
 
 | 分类 | 入口 | 说明 |
 | --- | --- | --- |
-| 可用 | `/agent`、`/cases`、`/model-compare`、`/case-quality`、`/usage`、`/case-assets`、`/kb`、`/datasets`、`/datasets/catalog`、`/workspaces`、`/memories`、`/my-models`、`/notifications` | 成员入口；通知通过顶栏打开。数据集目录支持成员登记本人来源与 release 草稿，审核由 Owner/Admin 承担。 |
+| 可用 | `/pilot`、`/agent`、`/cases`、`/model-compare`、`/case-quality`、`/usage`、`/case-assets`、`/kb`、`/datasets`、`/datasets/catalog`、`/workspaces`、`/memories`、`/my-models`、`/notifications` | 成员入口；`/pilot` 是单场景受控试点路径，版本监测与改版派生仅 Owner/Admin 可用；通知通过顶栏打开。数据集目录支持成员登记本人来源与 release 草稿，审核由 Owner/Admin 承担。 |
 | 只读历史 | `/reports`、`/reports/:id` | 历史报告；旧 `/tasks` 链接转至用例生成记录。 |
 | 团队管理 | `/owner`、`/owner/members`、`/owner/audit`、`/dispatch` | 团队负责人与管理员入口；Owner 可确认入库、管理普通成员、查看业务与成员审计子集，调度中心对 Owner 只读、写操作仅管理员。 |
 | 管理员 | `/admin`、`/admin/audit`、`/mcp`、`/admin/profiles`、`/admin/users` | 平台概览、审计、只读 MCP 工具目录、模型与账号/角色管理。 |

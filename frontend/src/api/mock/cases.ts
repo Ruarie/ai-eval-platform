@@ -47,6 +47,23 @@ export interface CasesMockDeps {
   ApiError: ApiErrorLike
 }
 
+function parseMockRequirements(source: string): Array<{ id: string; title: string; evidence: string; start: number; end: number }> {
+  const rows: Array<{ id: string; title: string; evidence: string; start: number; end: number }> = []
+  for (const match of source.matchAll(/^((?:FR|NFR|BR|SR)[-_]?\d+)\s+(.+)$/gim)) {
+    const evidence = match[0].trimEnd()
+    const start = match.index || 0
+    rows.push({
+      id: match[1].toUpperCase().replace('_', '-'),
+      title: match[2].trim().slice(0, 300),
+      evidence,
+      start,
+      end: start + evidence.length,
+    })
+    if (rows.length >= 80) break
+  }
+  return rows
+}
+
 /**
  * 构造 cases 的 mock 实现。
  *
@@ -140,8 +157,32 @@ export function createCasesMock({ store, ApiError }: CasesMockDeps) {
     },
 
     generateCases(_payload: CaseGenerateInput & { source_doc_id?: string }): CaseGenerateResult {
+      const requirements = parseMockRequirements(_payload.source_text.slice(0, 20_000))
+      const items: TestCase[] = requirements.slice(0, _payload.max_count).map((requirement, index) => {
+        const text = `${requirement.id} ${requirement.title}`
+        const strategy: TestCase['strategy'] = /失败|拒绝|错误|异常|不得|不可|403/.test(text)
+          ? '反向'
+          : /最多|不超过|至少|\d+\s*(?:元|天|小时|次|条)/.test(text)
+            ? '边界'
+            : /状态|变为|过期|取消|撤回|恢复|重试|升级/.test(text)
+              ? '状态迁移'
+              : '正向'
+        return {
+          id: `c-ai-${Date.now()}-${index}`,
+          strategy,
+          priority: requirement.id.startsWith('NFR') ? 'FHX' : 'HX',
+          module: requirement.id,
+          feature_point: requirement.title.slice(0, 60),
+          name: `${requirement.id} ${requirement.title.slice(0, 80)}`,
+          precondition: '需求来源已解析，测试环境可用',
+          steps: `按 ${requirement.id} 准备数据并执行对应业务操作`,
+          expected: /失败|拒绝|错误|异常|不得|不可|403/.test(text)
+            ? '系统拒绝该操作并返回明确错误或权限提示'
+            : '系统完成操作，状态与返回结果符合需求描述',
+        }
+      })
       return {
-        items: [{
+        items: items.length ? items : [{
           id: 'c-ai-' + Date.now(),
           strategy: '反向',
           priority: 'FHX',
@@ -159,8 +200,13 @@ export function createCasesMock({ store, ApiError }: CasesMockDeps) {
     prepareCompareSource(payload: { source_text?: string; source_doc_id?: string }): CaseCompareSourceResult {
       if (!payload.source_text?.trim()) throw new ApiError('演示模式请粘贴需求文本，不读取真实附件', ErrorCode.VALIDATION)
       const source = payload.source_text.slice(0, 20000)
-      return { source_text: source, source_sha256: '0'.repeat(64), source_truncated: payload.source_text.length > 20000,
-        requirements: [], requirements_truncated: false }
+      return {
+        source_text: source,
+        source_sha256: '0'.repeat(64),
+        source_truncated: payload.source_text.length > 20000,
+        requirements: parseMockRequirements(source),
+        requirements_truncated: false,
+      }
     },
 
     compareCases(payload: CaseCompareInput): CaseCompareResult {

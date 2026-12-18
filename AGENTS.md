@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
+> 版本：V3.03 ｜ 审查日期：2026-12-18（受控试点工作台：新增前端 `/pilot` 单场景路径，内置脱敏样例、粘贴/文件与公开 GitHub Issue 只读来源；确定性证据/分支线索、核心字段编辑、人工选择保存、Excel 导出、本地脱敏反馈与报告；失败/超时诊断及保存回执恢复。Owner/Admin 可启用需求版本监测与改版影响，成员仅保存本人草稿并导出；复用现有接口，不新增 REST/WS 路径、字段或迁移。契约见 PRD V1.107、API V2.108 不变；验证见 `docs/AI测试与评估平台-受控试点工作台.md` 与文末。）
+
 > 版本：V3.02 ｜ 审查日期：2026-12-18（三端角色回归修复。任务取消和账号回执统一裁剪，账号写入持锁复核，需求关联仅允许未到期草稿。评审队列提醒随请求关闭，重复改派按事件通知，集合写回执计算实际能力。导入执行资格在入队前检查，账号失效的作业可按原条件重新创建并追溯原作业 ID。契约见 API V2.108、PRD V1.106、设计 V1.41。无新增路径、顶层字段或迁移。）
 
 > 版本：V3.01 ｜ 审查日期：2026-12-17（三端角色开发评审修订：补齐 Owner/Admin 任务取消列表与待确认草稿联动通知/审计、Owner 成员审计白名单、管理概览角色分布、个人模型元数据裁剪与凭据读取前置归属校验、Worker 最终持锁复查、目录工作台导入/发布入口及解析器 ID；无新迁移。契约见 API V2.107、PRD V1.105。）
@@ -1131,3 +1133,12 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 - `frontend/src/components/drawers/CaseReviewFlowDrawer.vue`、`frontend/src/views/DatasetCatalog.vue` 分别说明留空指派的实际去向与导入恢复方式。
 - API 回归覆盖 `test_role_governance.py`、`test_users_validation.py`、`test_requirements_route.py`、`test_case_set_permissions.py`、`test_case_review_authorization.py`、`test_dataset_catalog.py` 和新建的 `test_role_writes_pg.py`。Worker 回归覆盖 `test_disabled_account_jobs.py`、`test_case_review_terminal.py`。前端回归覆盖 `casesAudit.spec.ts`、`rolePortal.spec.ts`。
 - 本地隔离 Linux、Python 3.12、PostgreSQL 16 全链迁移与测试通过。API 3785 通过、16 跳过，Worker 205 通过。Ruff、前端类型检查、构建与产物扫描通过，单测 453/453，浏览器 569/569，lint 0 错误、59 条既有警告。迁移链唯一 head `7f3c4d9e2a11`。未修改生产配置，未调用真实模型。
+
+## V3.03 受控试点工作台（2026-12-18）
+
+- `frontend/src/views/Pilot.vue`、`components/pilot/*`、`utils/pilot.ts` 与 `styles/views/pilot.css`：新增 `/pilot` 单场景路径，完成来源、生成、证据核对、保存/导出、反馈与 Owner/Admin 改版影响；确定性线索明确标注不是质量评分，不自动确认或修改旧用例。
+- 三端角色兼容：成员保存本人未到期草稿、导出并记录反馈；成员不显示基线确认、版本监测和改版派生入口。Owner/Admin 才执行需求基线确认、关联与改版分析，服务端角色矩阵保持权威。
+- `frontend/src/api/http.ts` 为既有用例 AI 作业增加只读状态回调和显式等待入口；`frontend/src/api/mock/*` 补齐离线演示的样例来源、基线与改版数据，生产构建继续剔除 mock。
+- 来源连接器只接受 `https://github.com/<owner>/<repo>/issues/<number>` 并固定访问 `api.github.com`，不读取 GitHub 凭据，不支持私有仓库或任意外部 MCP。
+- 失败作业不自动重试；超时先查询原作业，保存结果未知先查 `save_intent_id` 回执。本地试点记录最多 20 条，只保存计数、内部 ID、耗时与反馈，不保存需求原文或用例正文。
+- 验证：`npm run typecheck`、`npm run build`（含产物扫描）通过；前端单测 457/457；全站浏览器回归 573/573，其中 `pilot.spec.ts` 4/4；lint 0 error / 60 条存量 warning，本轮试点文件 0 warning。无后端或迁移改动；未访问生产/真实模型/真实 GitHub 网络，未执行真实用户试点；未提交、推送或部署。
