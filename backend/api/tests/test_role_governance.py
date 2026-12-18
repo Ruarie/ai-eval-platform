@@ -33,6 +33,7 @@ from app.models import (
     CaseSetVersion,
     Notification,
     RoleDenialCounter,
+    Session,
     Task,
     TaskEvent,
     User,
@@ -51,6 +52,7 @@ _MODELS = (
     Notification,
     AuditLog,
     RoleDenialCounter,
+    Session,
     Task,
     TaskEvent,
 )
@@ -406,6 +408,48 @@ def test_pending_and_terminal_notifications_use_owner_then_admin_fallback(govern
         assert notify_role_changed(
             db, user_id="u-other", old_role="member", new_role="admin", event_version=2
         ) == []
+
+
+@pytest.mark.parametrize("mode", ["audit", "enforce"])
+@pytest.mark.parametrize(
+    ("actor", "visibility", "visible"),
+    [
+        ("u-owner", "private", False),
+        ("u-admin", "private", False),
+        ("u-owner", None, False),
+        ("u-admin", "deleted", False),
+        ("u-owner", "team", True),
+        ("u-member", "private", True),
+    ],
+)
+def test_cancel_matches_detail_source_visibility(governance_db, mode, actor, visibility, visible):
+    """首次和重复取消都按查看者裁剪原文，且不改写原始任务快照。"""
+    case = governance_db
+    case.monkeypatch.setattr(settings, "role_enforcement_mode", mode)
+    source = {"text": "仅用于回归的需求原文"}
+    with case.factory.begin() as db:
+        if visibility:
+            deleted = visibility == "deleted"
+            db.add(Session(
+                id="source", user_id="u-member", visibility="team" if deleted else visibility,
+                deleted_at=datetime.now(UTC) if deleted else None,
+            ))
+        db.add(Task(
+            id="t-source", kind="testcase", status="queued", created_by="u-member",
+            session_id="source" if visibility else None,
+            config={"case_source": source}, progress={}, result={},
+        ))
+
+    case.set_user(actor)
+    url = "/api/tasks/t-source"
+    expected = source if visible else {"text_chars": len(source["text"])}
+    for response in (case.client.get(url), case.client.post(url + "/cancel"),
+                     case.client.post(url + "/cancel")):
+        assert response.status_code == 200
+        assert response.json()["config"]["case_source"] == expected
+    with case.factory() as db:
+        assert db.get(Task, "t-source").config["case_source"] == source
+        assert db.query(AuditLog).filter_by(action="task_cancel").count() == 1
 
 
 def test_owner_cancels_other_member_waiting_task_with_linked_side_effects(governance_db):

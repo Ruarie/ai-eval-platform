@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.config import settings
 from app.db import get_db
 from app.deps import get_current_user
 from app.main import app
@@ -195,6 +196,54 @@ def test_requirement_baseline_create_confirm_and_coverage(requirement_case):
     assert body["p0_percent"] == 100.0
     assert body["linked_case_count"] == 1
     assert body["unlinked_case_count"] == 1
+
+
+@pytest.mark.parametrize("mode", ["off", "audit", "enforce"])
+@pytest.mark.parametrize(
+    ("role", "state"),
+    [
+        ("member", "expired"),
+        ("owner", "expired"),
+        ("owner", "confirmed"),
+        ("admin", "confirmed"),
+        ("admin", "cancelled"),
+    ],
+)
+def test_closed_set_keeps_baseline_and_links(requirement_case, monkeypatch, mode, role, state):
+    """角色灰度不能放宽生命周期，换绑、替换关联及复核均不得改写历史证据。"""
+    monkeypatch.setattr(settings, "role_enforcement_mode", mode)
+    with requirement_case.factory.begin() as db:
+        db.get(User, "member").role = role
+        target = db.get(CaseSet, "set-1")
+        if state == "expired":
+            target.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        else:
+            target.status = state
+        for key in ("old", "new"):
+            db.add(RequirementBaseline(id=key, name=key, status="confirmed"))
+        db.add(RequirementItem(id="req", baseline_id="old", req_no="FR-1", title="登录"))
+        target.requirement_baseline_id = "old"
+        db.add(CaseRequirementLink(
+            id="link", case_set_id="set-1", case_item_id="case-1",
+            requirement_id="req", verified_current=False,
+        ))
+
+    client = requirement_case.client
+    url = "/api/case-sets/set-1"
+    for case_id, reverify in (("case-2", False), ("case-1", True)):
+        response = client.post(url + "/requirements/link", json={
+            "baseline_id": "old", "expected_revision": 0, "reverify_only": reverify,
+            "links": [{"case_item_id": case_id, "requirement_ids": ["req"]}],
+        })
+        assert response.status_code == 400
+    result = client.post(url + "/requirement-baseline", json={"baseline_id": "new"})
+    assert result.status_code == 400
+    with requirement_case.factory() as db:
+        assert db.get(CaseSet, "set-1").requirement_baseline_id == "old"
+        row = db.query(CaseRequirementLink).one()
+        assert (row.id, row.case_item_id, row.requirement_id) == ("link", "case-1", "req")
+        assert row.verified_current is False
+        assert db.query(AuditLog).count() == 0
 
 
 def test_requirement_link_rejects_duplicate_case_entries(requirement_case):

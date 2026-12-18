@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..deps import get_current_user
+from ..deps import get_current_user, require_owner
 from ..errors import AppError, ErrorCode
 from ..models import (
     Dataset,
@@ -48,6 +48,7 @@ from ._common import write_audit
 
 router = APIRouter(prefix="/api", tags=["dataset-catalog"])
 _OPEN_IMPORT_STATUSES = {"queued", "downloading", "validating", "parsing", "review_ready"}
+_RETRYABLE_IMPORT_ERRORS = {"UPSTREAM", "TIMEOUT", "INTERNAL"}
 # 同一来源下 manifest 哈希唯一（uq_catalog_release_manifest）；撞上该约束按入参错误处理。
 _DUPLICATE_MANIFEST_MESSAGE = "同一来源下已登记相同 manifest 的 release"
 
@@ -320,20 +321,102 @@ def _import_fingerprint(
     )
 
 
-def _find_reusable_import(
+def _assert_no_open_import(db: Session, dataset_id: str) -> None:
+    """在目标数据集锁内排除其他未完成作业，新建、恢复和重试共用。"""
+    if db.query(DatasetImport.id).filter(
+        DatasetImport.dataset_id == dataset_id, DatasetImport.status.in_(_OPEN_IMPORT_STATUSES)
+    ).first():
+        raise AppError(ErrorCode.CONCURRENCY, "目标数据集已有未完成导入作业")
+
+
+def _lock_import_accounts(db: Session, actor: User, job: DatasetImport | None) -> User | None:
+    """取得目标锁后复核操作人的会话，同时读取失败作业的原发起人，供重试判定。"""
+    actor_id, version = actor.id, actor.auth_version
+    ids = {actor_id}
+    if job and job.status == "failed":
+        ids.add(job.created_by)
+    # 账号治理写入也按用户 ID 取锁。共享锁只保护入队事务，不跨 Worker 执行期。
+    accounts = (
+        db.query(User)
+        .filter(User.id.in_(ids))
+        .order_by(User.id)
+        .populate_existing()
+        .with_for_update(read=True)
+        .all()
+    )
+    by_id = {row.id: row for row in accounts}
+    current = by_id.get(actor_id)
+    if current is None or current.disabled or current.auth_version != version:
+        raise AppError(ErrorCode.UNAUTHORIZED, "登录已过期，请重新登录", status_code=401)
+    require_owner(current)
+    return by_id.get(job.created_by) if job else None
+
+
+def _import_needs_new_actor(job: DatasetImport, creator: User | None) -> bool:
+    """账号或能力失效不能在原作业上换人重试，须由有权限的用户重新提交。"""
+    if job.status != "failed":
+        return False
+    code = (job.error or {}).get("code")
+    if code in {"DENIED", "NOT_FOUND"}:
+        return True
+    if code not in _RETRYABLE_IMPORT_ERRORS:
+        return False
+    # 上次失败后原账号也可能被停用或降级。原作业重试时 Worker 仍按原发起人执行。
+    return (
+        creator is None or creator.disabled or not is_owner_or_admin(creator)
+        or job.required_capability != "dataset:import"
+    )
+
+
+def _replacement_fingerprint(previous: DatasetImport) -> str:
+    """在上一条失败作业的指纹基础上派生唯一后继，不改写旧清单、指纹或尝试记录。"""
+    return _canonical_hash(
+        {"previous_import_id": previous.id, "fingerprint": previous.request_fingerprint}
+    )
+
+
+def _import_successor(db: Session, job: DatasetImport) -> DatasetImport | None:
+    """沿唯一指纹查找后继，旧作业一旦被替代就不能再原地重试。"""
+    return db.query(DatasetImport).filter_by(
+        request_fingerprint=_replacement_fingerprint(job)
+    ).first()
+
+
+def _find_latest_import(
     db: Session, release: DatasetCatalogRelease, body: DatasetImportCreate, dataset_ids: list[str]
 ) -> DatasetImport | None:
-    """在给定数据集上按幂等指纹查找已有作业，供完全相同的请求带回原作业。"""
+    """按初始指纹定位同一请求，并沿唯一后继找到当前作业。"""
     fingerprints = [_import_fingerprint(release, body, dataset_id) for dataset_id in dataset_ids]
     if not fingerprints:
         return None
-    return (
+    job = (
         db.query(DatasetImport)
         .filter(DatasetImport.request_fingerprint.in_(fingerprints))
         # 按名称解析出多个同名数据集且各有匹配作业时，取最早登记的那一个。
-        .order_by(DatasetImport.created_at.asc())
+        .order_by(DatasetImport.created_at.asc(), DatasetImport.id.asc())
         .first()
     )
+    # 仅在失败时沿唯一索引查后继。原账号即便已恢复权限，也不能跳过已存在的新作业。
+    while job is not None and job.status == "failed":
+        successor = _import_successor(db, job)
+        if successor is None:
+            break
+        job = successor
+    return job
+
+
+def _import_receipt(job: DatasetImport, *, reused: bool) -> dict[str, Any]:
+    """新建与幂等返回使用相同的公开回执。"""
+    return {
+        "id": job.id,
+        "dataset_id": job.dataset_id,
+        "status": job.status,
+        "stage": job.stage,
+        "attempt": job.attempt,
+        "manifest_hash": job.manifest_hash,
+        "reused": reused,
+        "created_at": job.created_at,
+    }
 
 
 @router.post("/dataset-catalog-entries", status_code=201)
@@ -852,8 +935,10 @@ def create_import(
     """按固定 release 创建幂等导入作业，绝不接收浏览器给出的下载地址。
 
     完全相同的请求（同一数据集、同一 release manifest、split、筛选条件与 parser 版本）
-    带回原作业，而不是再建一个；只按名称导入时，同名数据集上已有的相同作业同样复用。
+    默认带回原作业。仅在原作业因账号或能力失效无法执行时，允许另建可审计的后继。
     """
+    # 灰度依赖继续记录拒绝计数，执行资格与 Worker 一致，任何模式均不得创建空数据集。
+    require_owner(user)
     release = _release_or_404(db, body.release_id, lock=True)
     entry = _entry_or_404(db, body.catalog_entry_id, lock=True)
     if (
@@ -885,26 +970,23 @@ def create_import(
         # 只按名称导入时数据集尚未创建：先按名称取得事务级互斥，再查重/建集，
         # 避免两个相同请求并发时各自建出同名数据集和作业。
         _lock_import_target_name(db, str(body.target_name or ""))
-        # 同名数据集上已有相同请求的作业也属于重发。
-        # 先按名称找到这些数据集去复用原作业，避免重复提交建出第二个同名数据集。
-        target_dataset_ids = [
-            row.id for row in db.query(Dataset.id).filter(Dataset.name == body.target_name).all()
-        ]
-    # 幂等复用先于「未完成导入」检查：完全相同的请求带回原作业（不论它是否已完成）；
-    # CONCURRENCY 只针对同一数据集上条件不同的新作业。
-    reused = _find_reusable_import(db, release, body, target_dataset_ids)
-    if reused:
-        return {
-            "id": reused.id,
-            "dataset_id": reused.dataset_id,
-            "status": reused.status,
-            "stage": reused.stage,
-            "attempt": reused.attempt,
-            "manifest_hash": reused.manifest_hash,
-            "reused": True,
-            "created_at": reused.created_at,
-        }
-    if not body.target_dataset_id:
+        # 按固定顺序锁住所选名称的候选容器，避免检查失败作业时另一事务将其重新入队。
+        targets = (
+            db.query(Dataset.id)
+            .filter(Dataset.name == body.target_name)
+            .order_by(Dataset.id)
+            .with_for_update()
+            .all()
+        )
+        target_dataset_ids = [row.id for row in targets]
+    # release 行锁串行化同一来源的恢复请求，重发优先复用已创建的后继。
+    previous = _find_latest_import(db, release, body, target_dataset_ids)
+    creator = _lock_import_accounts(db, user, previous)
+    if previous and not _import_needs_new_actor(previous, creator):
+        return _import_receipt(previous, reused=True)
+    # 按名称恢复时也必须复用原容器，只有全新且按名称提交的请求需要建集。
+    dataset_id = previous.dataset_id if previous else body.target_dataset_id
+    if not dataset_id:
         dataset = Dataset(
             name=body.target_name or "未命名导入数据集",
             folder_id=body.folder_id,
@@ -912,15 +994,13 @@ def create_import(
         )
         db.add(dataset)
         db.flush()
-    if (
-        db.query(DatasetImport)
-        .filter(
-            DatasetImport.dataset_id == dataset.id, DatasetImport.status.in_(_OPEN_IMPORT_STATUSES)
-        )
-        .first()
-    ):
-        raise AppError(ErrorCode.CONCURRENCY, "目标数据集已有未完成导入作业")
-    fingerprint = _import_fingerprint(release, body, dataset.id)
+        dataset_id = dataset.id
+    _assert_no_open_import(db, dataset_id)
+    fingerprint = (
+        _replacement_fingerprint(previous)
+        if previous
+        else _import_fingerprint(release, body, dataset_id)
+    )
     manifest = {
         "release_id": release.id,
         "release_manifest_hash": release.manifest_hash,
@@ -937,7 +1017,7 @@ def create_import(
         "filters": body.filters,
     }
     job = DatasetImport(
-        dataset_id=dataset.id,
+        dataset_id=dataset_id,
         catalog_release_id=release.id,
         request_fingerprint=fingerprint,
         manifest=manifest,
@@ -954,19 +1034,14 @@ def create_import(
         "dataset_import_create",
         "dataset_import",
         job.id,
-        {"dataset_id": dataset.id, "manifest_hash": job.manifest_hash},
+        {
+            "dataset_id": dataset_id,
+            "manifest_hash": job.manifest_hash,
+            **({"previous_import_id": previous.id} if previous else {}),
+        },
     )
     db.commit()
-    return {
-        "id": job.id,
-        "dataset_id": dataset.id,
-        "status": job.status,
-        "stage": job.stage,
-        "attempt": job.attempt,
-        "manifest_hash": job.manifest_hash,
-        "reused": False,
-        "created_at": job.created_at,
-    }
+    return _import_receipt(job, reused=False)
 
 
 @router.get("/dataset-imports/{import_id}")
@@ -1012,14 +1087,31 @@ def retry_import(
     user: User = Depends(require_role_or_audit(ROLE_OWNER, "dataset:import_retry")),
 ):
     """仅允许对可恢复的上游/超时/内部失败重新排队，保持原 manifest 与指纹不变。"""
+    require_owner(user)
+    # 与新建、恢复及发布共用数据集锁，避免重试与创建后继同时入队。先锁容器再锁作业。
+    dataset = (
+        db.query(Dataset)
+        .join(DatasetImport, DatasetImport.dataset_id == Dataset.id)
+        .filter(DatasetImport.id == import_id)
+        .with_for_update(of=Dataset)
+        .first()
+    )
+    if not dataset:
+        raise AppError(ErrorCode.NOT_FOUND, "导入作业不存在")
     job = db.query(DatasetImport).filter(DatasetImport.id == import_id).with_for_update().first()
     if not job:
         raise AppError(ErrorCode.NOT_FOUND, "导入作业不存在")
     error_code = (job.error or {}).get("code")
-    if job.status != "failed" or error_code not in {"UPSTREAM", "TIMEOUT", "INTERNAL"}:
+    creator = _lock_import_accounts(db, user, job)
+    if _import_needs_new_actor(job, creator):
+        raise AppError(ErrorCode.VALIDATION, "原作业不能重试，请由负责人或管理员按原条件重新创建导入")
+    if job.status != "failed" or error_code not in _RETRYABLE_IMPORT_ERRORS:
         raise AppError(ErrorCode.VALIDATION, "仅 UPSTREAM、TIMEOUT 或 INTERNAL 失败的作业可以重试")
     if job.attempt >= job.max_attempts:
         raise AppError(ErrorCode.VALIDATION, "作业已达到最大尝试次数，需新建导入")
+    if _import_successor(db, job):
+        raise AppError(ErrorCode.VALIDATION, "原导入已有后续作业，请查看新作业")
+    _assert_no_open_import(db, dataset.id)
     job.status = "queued"
     job.stage = "queued"
     job.lease_token = None

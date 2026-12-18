@@ -23,6 +23,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.config import settings
 from app.db import get_db
 from app.deps import get_current_user
 from app.main import app
@@ -273,6 +274,32 @@ def test_owner_directory_keeps_email_and_last_login_but_hides_ip(users_case):
             assert item["last_login_ip"] == expected[user_id][1]
         else:
             assert item["last_login_ip"] is None
+
+
+@pytest.mark.parametrize("mode", ["off", "audit", "enforce"])
+@pytest.mark.parametrize("actor", ["u-owner", "u-admin"])
+def test_account_write_receipts_match_directory(users_case, monkeypatch, mode, actor):
+    """资料与启停回执沿用目录可见范围，不能泄露或清除成员的登录 IP。"""
+    monkeypatch.setattr(settings, "role_enforcement_mode", mode)
+    expected = _seed_directory_users(users_case)
+    users_case.set_user(actor)
+    client = users_case.client
+    url = "/api/users/u-member"
+    for path, body in (
+        (url, {"display_name": "新名称"}),
+        (url + "/status", {"disabled": True}),
+        (url + "/status", {"disabled": False}),
+    ):
+        response = client.put(path, json=body)
+        assert response.status_code == 200
+        items = client.get("/api/users").json()["items"]
+        row = next(item for item in items if item["id"] == "u-member")
+        assert response.json() == row
+        assert row["email"] == expected["u-member"][0]
+        assert row["last_login_at"]
+        assert row["last_login_ip"] == (expected["u-member"][1] if actor == "u-admin" else None)
+    with users_case.factory() as db:
+        assert db.get(User, "u-member").last_login_ip == expected["u-member"][1]
 
 
 def test_admin_directory_keeps_all_contact_and_login_values(users_case):

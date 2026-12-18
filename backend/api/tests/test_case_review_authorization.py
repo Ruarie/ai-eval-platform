@@ -163,6 +163,91 @@ def test_self_review_and_non_assignee_are_denied(review_auth_case):
         assert notice.link == "/cases?set_id=set-a"
 
 
+@pytest.mark.parametrize("mode", ["off", "audit", "enforce"])
+def test_empty_assignee_matches_mode_and_notifications(review_auth_case, monkeypatch, mode):
+    """留空时旧模式仍默认指派自己，仅强制模式进入负责人队列。"""
+    case = review_auth_case
+    monkeypatch.setattr(settings, "role_enforcement_mode", mode)
+    case.set_user("u-a")
+    key = _request_review(case.client, "set-a")
+    with case.factory() as db:
+        expected = None if mode == "enforce" else "u-a"
+        assert db.get(CaseReviewRequest, key).assignee_id == expected
+        assert db.get(CaseSet, "set-a").review_assignee_id == expected
+        notices = [(n.user_id, n.type) for n in db.query(Notification).all()]
+        assert notices == ([("u-owner", "review_unassigned")] if mode == "enforce" else [])
+
+
+@pytest.mark.parametrize("action", ["approve", "withdraw", "edit", "cancel", "delete", "reassign"])
+def test_unassigned_notices_close_for_all_recipients(review_auth_case, action):
+    """所有接收人的队列提醒都随同一请求关闭，保留已读时间，不串改其他请求。"""
+    case = review_auth_case
+    with case.factory.begin() as db:
+        db.add(User(id="owner2", username="owner2", password_hash="x", role="owner"))
+    case.set_user("u-b")
+    other = _request_review(case.client, "set-b")
+    case.set_user("u-a")
+    key = _request_review(case.client, "set-a")
+    with case.factory.begin() as db:
+        notice = db.query(Notification).filter_by(dedupe_key=f"review_unassigned:{key}:owner2").one()
+        notice.read_at = datetime(2026, 1, 1, tzinfo=UTC)
+    url = "/api/case-sets/set-a"
+    if action == "approve":
+        case.set_user("u-owner")
+        response = _decide(case.client, "set-a", key)
+    elif action == "withdraw":
+        response = _withdraw(case.client, "set-a", key)
+    elif action == "edit":
+        response = case.client.put(url, json={"expected_revision": 0, "column_schema": []})
+    elif action == "cancel":
+        response = case.client.post(url + "/cancel", json={"expected_revision": 0})
+    elif action == "delete":
+        response = case.client.delete(url)
+    else:
+        response = case.client.post(
+            f"{url}/review-requests/{key}/reassign",
+            json={"assignee_id": "u-c", "expected_revision": 0},
+        )
+    assert response.status_code == (204 if action == "delete" else 200), response.text
+    with case.factory() as db:
+        for recipient in ("u-owner", "owner2"):
+            closed = db.query(Notification).filter_by(
+                dedupe_key=f"review_unassigned:{key}:{recipient}"
+            ).one()
+            assert closed.type == ("review_decided" if action == "approve" else "review_closed")
+            assert "等待团队负责人" not in closed.body
+            assert closed.read_at == (datetime(2026, 1, 1) if recipient == "owner2" else None)
+            untouched = db.query(Notification).filter_by(
+                dedupe_key=f"review_unassigned:{other}:{recipient}"
+            ).one()
+            assert untouched.type == "review_unassigned"
+
+
+def test_repeated_reassignment_has_one_live_notice_per_change(review_auth_case):
+    """同一对成员再次改派仍须收到新通知，重复提交当前指派则不重复通知或审计。"""
+    case = review_auth_case
+    case.set_user("u-a")
+    key = _request_review(case.client, "set-a", assignee_id="u-b")
+    for index, recipient in enumerate(("u-c", "u-b", "u-c"), start=1):
+        for _ in range(2):
+            result = case.client.post(
+                f"/api/case-sets/set-a/review-requests/{key}/reassign",
+                json={"assignee_id": recipient, "expected_revision": 0},
+            )
+            assert result.status_code == 200
+            assert result.json()["active_request"]["assignee_id"] == recipient
+            with case.factory() as db:
+                live = db.query(Notification).filter_by(type="review_requested").one()
+                assert live.user_id == recipient and live.read_at is None
+                assert db.query(Notification).filter_by(type="review_closed").count() == index
+                assert db.query(AuditLog).filter_by(action="case_review_reassign").count() == index
+    case.set_user("u-c")
+    assert _decide(case.client, "set-a", key).status_code == 200
+    with case.factory() as db:
+        assert db.query(Notification).filter_by(type="review_requested").count() == 0
+        assert db.query(Notification).filter_by(type="review_decided", user_id="u-c").count() == 1
+
+
 def test_unassigned_request_can_only_be_decided_by_owner_or_admin(review_auth_case):
     """未指派请求进入「待负责人处理」：成员与被指派人语义均 403，Owner 可决策。"""
     case = review_auth_case

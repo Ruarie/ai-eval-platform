@@ -63,6 +63,7 @@ _SAFE_AUDIT_KEYS = frozenset(
         "requests",
         "resolved_requests",
         "import_id",
+        "previous_import_id",
         "row_count",
         "case_count",
         "event",

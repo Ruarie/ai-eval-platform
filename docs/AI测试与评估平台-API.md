@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — API 契约
 
+> V2.108（2026-12-18）统一取消任务、成员管理和用例集写回执的可见字段与权限。需求关联受草稿期限约束。明确未指派通知、改派、账号在生成期间失效和数据集导入恢复语义。恢复导入的审计明细新增 `previous_import_id`，Owner 和 Admin 可见。无新增 REST/WS 路径、顶层字段或数据库迁移。
+
 > V2.107（2026-12-17）三端角色开发评审修订：管理概览增加 `users.by_role`（启用/停用分列，未知角色归 `unknown`）；`ProfileOut` 增加 `can_use/can_check`，Admin 查看他人个人模型时只返回名称/模型/归属/状态元数据；Owner 成员审计接口套用 Owner 动作白名单；取消待确认任务联动 `case_set_cancel` 审计与 `case_set_cancelled` 通知；目录工作台补齐导入/重试/拒绝/发布入口并修正受控解析器 ID。既有路径、错误码与数据库结构不变。
 
 > V2.106（2026-12-17）三端角色完整契约（Admin / Owner / User）：新增 Owner 审计与角色灰度观测、评审改派、站内角色/待确认/终态通知、目录治理工作台查询、MCP 健康检查限流审计；新增迁移 `7f3c4d9e2a11`（角色拒绝计数、作业能力码快照与 Owner 查询索引）。`ROLE_ENFORCEMENT_MODE=off/audit/enforce` 默认 `audit`，非法值按 `enforce` fail-closed。接口细节见文末 V2.106。
@@ -1245,9 +1247,13 @@ JSONL 或 CSV UTF-8；列 `question,reference,context?`；≤50MB、≤2 万行�
 }
 ```
 
-也可用 `target_dataset_id` 指向已有容器（若同时传 `target_name` 必须一致）。服务端校验 release/许可证/任务支持状态、split 和 filter schema，冻结 release manifest、来源允许域名、parser 版本与筛选条件，按 `manifest_hash + splits + filters + parser_version + dataset_id` 生成幂等指纹并返回 HTTP 202。条件不同的新请求在目标数据集有未完成导入时返回 `CONCURRENCY`；完全相同的请求返回 202 并带回原作业，沿用该作业的当前状态，不新建作业，原作业是否已完成都一样处理。只按 `target_name` 导入时，目标数据集此时还没有创建，不会触发 `CONCURRENCY`；条件不同的请求会新建一个数据集。只按 `target_name` 导入时，先在全员的数据集里按名称精确匹配已有数据集，不限于提报成员本人；匹配到的数据集上已有相同指纹的作业时带回原作业，否则才新建数据集。`folder_id` 不参与匹配：指定了另一个目录的同名同参数请求会带回原作业，不会在该目录下新建数据集。202 响应中的 `reused` 字段在返回已有作业时为 `true`，在新建作业时为 `false`。
+也可用 `target_dataset_id` 指向已有容器，同时传 `target_name` 时名称必须一致。服务端在所有灰度模式下校验导入执行资格，仅 Owner/Admin 可以创建或重试，不具备资格时返回 403 `DENIED`，不创建数据集和作业。创建时复核 release、许可证、任务支持状态、split 和 filter schema，冻结来源、允许域名、parser 版本及筛选条件。
 
-`DatasetImport` 不是评测 `Task`，不写确认卡或报告。状态为 `queued | downloading | validating | parsing | review_ready | failed | rejected | published`；`GET /api/dataset-imports/{id}` 返回 `id,dataset_id,status,stage,attempt,max_attempts,manifest_hash,staging_revision?,summary,error?,creator_id,reviewer_id`。`POST /api/dataset-imports/{id}/retry` 仅允许 `failed` 且错误码为 `UPSTREAM` 或 `TIMEOUT`、且未超过尝试上限的作业；`POST /api/dataset-imports/{id}/reject` 要求非提报成员拒绝 `review_ready` 作业。全程不新增 WS 事件。
+- 以 `manifest_hash + splits + filters + parser_version + dataset_id` 计算初始指纹。按名称提交时在全员范围精确匹配同名数据集，`folder_id` 不参与匹配。未找到相同请求时按名称创建新容器，指定已有 ID 时复用该容器。
+- 创建成功返回 202。已有相同请求通常返回原作业的当前状态和 `reused=true`，包括已完成、拒绝和普通失败的作业。新作业返回 `reused=false`。同一目标上存在其他未完成导入时，新建、恢复或重试返回 409 `CONCURRENCY`。
+- `failed` 且错误码为 `DENIED` 或 `NOT_FOUND` 的作业不能原地重试。原本可重试但发起账号或能力已失效时同样处理。有权限者可在批准的 release 上再次 `POST /api/dataset-imports`，按原条件和名称或 ID 在原数据集创建新作业。后继指纹由上一个作业 ID 和指纹派生，重发返回已有后继。原作业的发起人、指纹、清单、失败原因和尝试记录均保留。新作业以本次提交者为发起人，`dataset_import_create` 审计通过 `previous_import_id` 关联旧作业。旧作业已有后继时不可再次重试。
+
+`DatasetImport` 独立于评测 `Task`，不写确认卡或报告。状态为 `queued | downloading | validating | parsing | review_ready | failed | rejected | published`。`GET /api/dataset-imports/{id}` 返回 `id,dataset_id,status,stage,attempt,max_attempts,manifest_hash,staging_revision?,summary,error?,creator_id,reviewer_id`。`POST /api/dataset-imports/{id}/retry` 仅允许仍有执行资格、未达尝试上限、尚无后继且错误码为 `UPSTREAM`、`TIMEOUT` 或 `INTERNAL` 的失败作业，保留原发起人。`review_ready` 作业须由发起人以外的复核人处理，包括 `POST /api/dataset-imports/{id}/reject` 与发布操作。无新增 WS 事件。
 
 Worker 按 `FOR UPDATE SKIP LOCKED` 领取导入，写入独立 15 分钟 lease 与 attempt；过期 lease 在尝试上限内重新排队，超过上限以 `TIMEOUT` 收束。当前只支持受控 `jsonl-qa-v1` 和 `csv-qa-v1` parser；每个来源行或制品必须携带可验证 split，下载必须通过 HTTPS、冻结域名/重定向和私网地址检查，并校验单制品 50MB 上限与 SHA-256。
 
@@ -5789,16 +5795,18 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - `POST /api/users` 可选 `role`；Admin 可创建任意角色，Owner 仅可创建 `member`。
 - `PUT /api/users/{id}/role` 仅 Admin；不可改自己，不可降级最后一名活跃 Admin；同角色幂等；变更递增 `auth_version`、撤销在线连接、写 `role_change` 审计并发送 `role_changed` 通知。
 - Owner 可对 `member` 改资料、启停、重置密码；对 `owner`/`admin` 返回 403 `DENIED`。重置他人密码始终要求请求者本人 `current_password`。
-- 成员目录分级：Admin/本人全量；Owner 看他人 `email`/`last_login_at`，`last_login_ip=null`；User 看他人三字段均 null（键保留）。
+- 目录与创建、更新资料、启停的 `UserOut` 回执按同一规则裁剪。Admin 和本人可见实际值，Owner 查看他人时保留 `email`、`last_login_at`，`last_login_ip` 为 null。普通成员查看他人时三项均为 null，保留键名。
+- 更新资料、启停、重置密码及调整角色按 ID 顺序锁定操作者和目标，锁内重读账号。旧会话失效时返回 401 `UNAUTHORIZED`，目标已不在管理范围时返回 403 `DENIED`。
 - 引导账号仅在系统无活跃 Admin 时恢复为 Admin，写 `bootstrap_admin_restore` 审计、递增 `auth_version` 并撤销旧连接。
 
 ### 用例、评审与版本
 
 - `CaseSetOut`/`CaseSetDetailOut` 返回 `created_by`、`created_by_name`、`access{can_edit,can_confirm,can_cancel,can_delete}`；`GET /api/case-sets` 支持 `status`、`created_by`、`review_state`、`q`。
 - User 只可编辑/废弃/软删本人未入库未过期草稿并对其发起评审；Owner/Admin 可编辑任意可编辑草稿。确认入库仅 Owner/Admin；已入库集合仅 Owner/Admin 可软删，无“废弃已入库”状态迁移。
-- 人工评审：`assignee_id` 可空；在 `enforce` 下省略/null 表示未指派，且不得自指派；决策者须为被指派成员或 Owner/Admin，且任何人不得决策自己发起的请求。未解决 `changes_requested` 仅原评审人或 Owner/Admin 可撤回。
+- 集合的创建、更新、确认及废弃回执按提交后的实际状态返回 `created_by_name` 和 `access`，计算规则与列表、详情相同。
+- 人工评审的 `assignee_id` 可空。`off`、`audit` 省略或传 null 时沿用指派给发起人的旧行为。`enforce` 下留空进入未指派队列，不得自指派或自审，决策者须为被指派成员或 Owner/Admin。未解决 `changes_requested` 仅原评审人或 Owner/Admin 可撤回。
 - 新增 `POST /api/case-sets/{set_id}/review-requests/{request_id}/reassign`（body `{assignee_id, expected_revision}`）：发起人可改派本人 pending，Owner/Admin 可改派任意 pending；新负责人须为活跃成员且不得是请求发起人；已结束/正文变更返回 409，写 `case_review_reassign` 审计，关闭旧提醒并通知新负责人。
-- `CaseReviewRequestOut` 含 `decided_by`；评审结束/失效/撤回时更新原 `review_requested` 通知。
+- `CaseReviewRequestOut` 含 `decided_by`。评审结束时将原 `review_requested` 或全部对应的 `review_unassigned` 通知更新为 `review_decided`。撤回、编辑失效、废弃、删除、到期或改派时改为 `review_closed`，保留各自已读时间。改派以审计事件 ID 去重，相同指派重复提交不产生新事件，来回改派的每次实际变更均通知当前负责人。
 
 ### 业务资产与治理
 
@@ -5807,7 +5815,7 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - 数据集：全员读；CRUD、上传、行编辑、AI 补全、目录树、未审核 staging 读取与导入创建/重试仅 Owner/Admin；拒绝/发布导入须非导入发起人的 Owner/Admin。
 - 数据集目录：`GET /api/dataset-catalog?view=manage` 返回治理工作台数据（User 仅本人提报来源，Owner/Admin 全部；含 release manifest 与 `created_at`，不返回凭据）；默认 `view=public` 契约不变。User 可登记本人来源、维护本人草稿 release 并提交复核；Owner/Admin 可维护任意草稿；批准/解除封禁须非提报人（解除还需非封禁人），紧急封禁任一活跃成员可用。
 - 用例资产：全员读；标签保存与历史回填仅 Owner/Admin。
-- 任务：取消限创建者或 Owner/Admin；重跑仍仅创建者；详情来源 `case_source.text` 仅创建者或来源会话可见者可见，其他成员仅见长度/元数据。
+- 任务取消限创建者或 Owner/Admin，重跑仍仅创建者。详情、首次取消与终态重复取消仅向创建者或可见来源会话者返回 `case_source.text`，其他成员仅见 `text_chars` 及原有元数据。生成期间账号停用或缺失时 Worker 最终持锁复核，任务以 `NOT_FOUND` 失败，不写草稿，用户行缺失时不写通知。
 - 用量：`GET /api/usage/summary` 返回 `scope`（`self/team/all/none`）并按角色裁剪 `recent` 等；Admin 亦不获得他人私有会话标题；`recent` 每个会话只保留最新一次调用。
 - 调度：读 Owner/Admin、写 Admin；MCP 四个只读接口 Admin；均受灰度开关控制（始终强制的账号/角色/个人域/审计规则除外）。
 - MCP `GET /api/mcp/health-check`：每用户 60 秒内最多 5 次、进程内单飞；超限 429 `RATE_LIMITED`；实际执行写 `mcp_health_check` 安全审计（不含工具参数/上游正文），审计失败不阻断响应。
@@ -5839,3 +5847,11 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - **Worker 最终复查**：页面 AI `generate/compare` 在最终成功事务持作业锁并复查账号/角色；`dataset_import` 在最终写 staging 前持作业锁并复查账号、`dataset:import` 能力码及 Owner/Admin 角色，停用/删除为 `NOT_FOUND`，降级/权限不足为 `DENIED`，不写入 staging。
 - **目录工作台**：`/datasets/catalog` 使用受控解析器 ID `jsonl-qa-v1` / `csv-qa-v1`；Owner/Admin 可从已批准 release 通过既有 `POST /api/dataset-imports` 创建导入、查询详情、重试、拒绝及加载 staging 行后调用 `POST /api/datasets/{dataset_id}/publish-import`。拒绝/发布仍由服务端校验非导入发起人。
 - **验证补充**：新增/更新 API `test_admin_overview.py`、`test_users_validation.py`、`test_generation_records.py`、`test_role_governance.py`、`test_bootstrap_admin.py`、`test_platform_model.py`、`test_profile_access.py`；Worker `test_disabled_account_jobs.py`、`test_dataset_import.py`；前端 `rolePortal.spec.ts`、`adminConsole.spec.ts`。
+
+## V2.108 修改代码文件与作用清单（2026-12-18）
+
+- `backend/api/app/routers/tasks.py`、`users.py`、`cases.py` 统一任务、用户和集合回执，账号写入前持锁复核权限。
+- `backend/api/app/routers/requirements.py` 在锁内检查草稿状态和期限，先于权限灰度与关联变更。
+- `backend/api/app/routers/case_reviews.py`、`backend/shared/case_review_terminal.py` 统一个人与队列提醒的关闭操作，按审计事件区分重复改派。
+- `backend/api/app/routers/dataset_catalog.py` 检查导入执行资格、串行化恢复和重试、保留旧作业历史。`routers/_common.py` 将旧作业 ID 纳入负责人审计白名单。
+- `backend/worker/app/testcase.py` 在最终提交前重新读取并锁定账号，使用任务 ID 和 Worker ID 写失败终态。

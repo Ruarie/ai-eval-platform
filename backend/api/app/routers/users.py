@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query, Request
 from shared.role_notifications import notify_role_changed
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -65,10 +65,34 @@ def _serialize_directory_user(row: User, viewer: User | None) -> dict:
     return data
 
 
-def _assert_account_manageable(actor: User, target: User) -> None:
-    """账号写操作目标校验：Owner 只能管理 member；Admin 可管理任意账号。"""
-    if not can_manage_account(actor, target):
+def _lock_managed_account(
+    db: Session, actor: User, target_id: str, *, protect_admin: bool = False
+) -> tuple[User, User, list[User]]:
+    """按 ID 顺序锁定操作者和目标，等待后复核会话与权限。停用、降级还须锁定活跃账号。"""
+    # 鉴权和业务路由共用会话，populate_existing 会覆盖同一对象，先保存鉴权时的版本。
+    actor_id, auth_version = actor.id, actor.auth_version
+    scope = User.id.in_((actor_id, target_id))
+    if protect_admin:
+        # 同一次查询按固定顺序取锁，包括已停用的目标，避免先锁单行再锁全体造成死锁。
+        scope = or_(scope, User.disabled.is_(False))
+    rows = (
+        db.query(User)
+        .filter(scope)
+        .order_by(User.id)
+        .populate_existing()
+        .with_for_update()
+        .all()
+    )
+    by_id = {row.id: row for row in rows}
+    current = by_id.get(actor_id)
+    if current is None or current.disabled or current.auth_version != auth_version:
+        raise AppError(ErrorCode.UNAUTHORIZED, "登录已过期，请重新登录", status_code=401)
+    target = by_id.get(target_id)
+    if target is None:
+        raise AppError(ErrorCode.NOT_FOUND, "成员不存在")
+    if not can_manage_account(current, target):
         raise AppError(ErrorCode.DENIED, "团队负责人只能管理成员账号")
+    return current, target, [row for row in rows if not row.disabled]
 
 
 @router.get("")
@@ -132,7 +156,7 @@ def create_user(
         db.rollback()
         raise AppError(ErrorCode.VALIDATION, "用户名或邮箱已存在") from None
     db.refresh(member)
-    return member
+    return _serialize_directory_user(member, user)
 
 
 def _parse_bound(value: str | None, name: str, default: datetime | None) -> datetime | None:
@@ -293,30 +317,11 @@ def update_user_role(
     """
     if user_id == user.id:
         raise AppError(ErrorCode.VALIDATION, "不能修改自己的角色")
-    # 与停用保护同序：先按 id 锁定全部活跃账号，避免并发降级两个 Admin 时
-    # 两边都认为对方仍是管理员。目标为停用账号时再单独加锁读取。
-    active_users = (
-        db.query(User)
-        .filter(User.disabled.is_(False))
-        .order_by(User.id)
-        .populate_existing()
-        .with_for_update()
-        .all()
-    )
-    member = next((row for row in active_users if row.id == user_id), None)
-    if member is None:
-        member = (
-            db.query(User)
-            .filter(User.id == user_id)
-            .populate_existing()
-            .with_for_update()
-            .first()
-        )
-    if not member:
-        raise AppError(ErrorCode.NOT_FOUND, "成员不存在")
+    user, member, active_users = _lock_managed_account(db, user, user_id, protect_admin=True)
+    require_admin(user)
     old_role = member.role
     if old_role == body.role:
-        return member
+        return _serialize_directory_user(member, user)
     if old_role == ROLE_ADMIN and not member.disabled:
         if sum(1 for row in active_users if row.role == ROLE_ADMIN) <= 1:
             raise AppError(ErrorCode.VALIDATION, "不可降级最后一名管理员")
@@ -348,7 +353,7 @@ def update_user_role(
     db.commit()
     db.refresh(member)
     SESSION_CONNECTION_HUB.revoke_user(member.id)
-    return member
+    return _serialize_directory_user(member, user)
 
 
 @router.put("/{user_id}", response_model=UserOut)
@@ -360,10 +365,7 @@ def update_user(
     user: User = Depends(require_owner),
 ):
     """更新成员展示资料（不提供角色修改入口）；Owner 仅可修改 member 账号。"""
-    member = db.query(User).filter(User.id == user_id).first()
-    if not member:
-        raise AppError(ErrorCode.NOT_FOUND, "成员不存在")
-    _assert_account_manageable(user, member)
+    user, member, _ = _lock_managed_account(db, user, user_id)
     if body.display_name is not None:
         member.display_name = body.display_name.strip() or None
     if body.email is not None:
@@ -384,7 +386,7 @@ def update_user(
         db.rollback()
         raise AppError(ErrorCode.VALIDATION, "邮箱已存在") from None
     db.refresh(member)
-    return member
+    return _serialize_directory_user(member, user)
 
 
 @router.put("/{user_id}/status", response_model=UserOut)
@@ -396,22 +398,9 @@ def update_user_status(
     user: User = Depends(require_owner),
 ):
     """启停成员，确保系统始终保留至少一个正常账号；Owner 仅可启停 member。"""
-    member = db.query(User).filter(User.id == user_id).first()
-    if not member:
-        raise AppError(ErrorCode.NOT_FOUND, "成员不存在")
-    _assert_account_manageable(user, member)
+    user, member, active_users = _lock_managed_account(db, user, user_id, protect_admin=body.disabled)
     if body.disabled and not member.disabled:
-        # 先锁定全部活跃账号，再计数与停用：并发停用两个账号时第二个请求会
-        # 在锁上等待并重新判断，避免把系统停成 0 个正常账号。另要求至少保留
-        # 一名活跃 admin，防止最后一个管理员把自己停用后管理端永久锁死。
-        active_users = (
-            db.query(User)
-            .filter(User.disabled.is_(False))
-            .order_by(User.id)
-            .populate_existing()
-            .with_for_update()
-            .all()
-        )
+        # 在锁内保留至少一个正常账号和一名活跃管理员。
         if len(active_users) <= 1:
             raise AppError(ErrorCode.VALIDATION, "不可停用系统中最后一名正常账号")
         if member.role == ROLE_ADMIN and sum(
@@ -435,7 +424,7 @@ def update_user_status(
     # 停用后立即关闭该成员的旧协议长连接，避免仅靠下行推送继续收到会话数据。
     if member.disabled:
         SESSION_CONNECTION_HUB.revoke_user(member.id)
-    return member
+    return _serialize_directory_user(member, user)
 
 
 @router.post("/{user_id}/reset-password")
@@ -448,10 +437,7 @@ def reset_password(
 ):
     """重置成员密码并失效该成员所有既有浏览器会话；Owner 仅可重置 member。"""
     _validate_password(body.password)
-    member = db.query(User).filter(User.id == user_id).first()
-    if not member:
-        raise AppError(ErrorCode.NOT_FOUND, "成员不存在")
-    _assert_account_manageable(user, member)
+    user, member, _ = _lock_managed_account(db, user, user_id)
     is_self = member.id == user.id
     if not is_self:
         # 接管他人账号前要求重新验证请求者本人密码：即使调用者已是 Admin/Owner，

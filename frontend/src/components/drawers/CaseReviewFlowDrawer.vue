@@ -89,7 +89,7 @@
                   v-model:value="assigneeId"
                   :disabled="writing || membersLoading || !!membersError"
                   :options="assigneeOptions"
-                  placeholder="留空进入负责人待处理队列"
+                  :placeholder="viewer.enforced.value ? '留空进入负责人待处理队列' : '留空默认指派给自己'"
                   filterable
                   clearable
                 />

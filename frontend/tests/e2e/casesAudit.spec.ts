@@ -8,7 +8,11 @@ function row(id = 'row-a', name = '原始用例') {
 }
 
 /** 真实页面 HTTP 夹具支持延迟与失败，不连接真实供应商或数据库。 */
-async function setup(page: Page, options: { baseline?: boolean; agentScope?: Record<string, unknown>; expired?: boolean } = {}) {
+async function setup(page: Page, options: {
+  baseline?: boolean; agentScope?: Record<string, unknown>; expired?: boolean
+  /** 登录接口下发的角色灰度模式，控制未选评审人时的真实去向。 */
+  mode?: 'off' | 'audit' | 'enforce'
+} = {}) {
   const saves: { id: string; cases: Record<string, unknown>[]; expected_revision: number; column_schema: Record<string, unknown>[] }[] = []
   const confirms: string[] = []
   const generations: Record<string, unknown>[] = []
@@ -33,7 +37,7 @@ async function setup(page: Page, options: { baseline?: boolean; agentScope?: Rec
   await page.route(/^http:\/\/127\.0\.0\.1:\d+\/api\//, async route => {
     const url = new URL(route.request().url())
     if (url.pathname === '/api/auth/me') {
-      return route.fulfill({ json: { id: 'fixture-admin', username: 'fixture-admin', display_name: 'fixture-admin', role: 'admin', role_enforcement_mode: 'enforce', disabled: false } })
+      return route.fulfill({ json: { id: 'fixture-admin', username: 'fixture-admin', display_name: 'fixture-admin', role: 'admin', role_enforcement_mode: options.mode ?? 'enforce', disabled: false } })
     }
     if (url.pathname === '/api/notifications/unread-count') return route.fulfill({ json: { unread: 0 } })
     const id = url.pathname.split('/')[3]
@@ -142,7 +146,8 @@ async function setup(page: Page, options: { baseline?: boolean; agentScope?: Rec
     }
     return route.fulfill({ json: { items: [] } })
   })
-  await page.goto('/tests/cases-audit-fixture.html')
+  // 灰度文案必须经过真实登录状态和 Pinia，隔离组件夹具不加载当前用户。
+  await page.goto(options.mode ? '/cases' : '/tests/cases-audit-fixture.html')
   await expect(page.locator('.data-row')).toHaveCount(1)
   return { saves, confirms, generations, candidateCreates, imports, newImports, reviews, held, holds, rows, sets,
     get createCalls() { return createCalls }, failSave: () => { failSave = true }, recoverSave: () => { failSave = false },
@@ -458,6 +463,25 @@ async function rename(page: Page, text: string, index = 0) {
   await cell.click()
   await cell.getByRole('textbox').fill(text)
   await cell.getByRole('textbox').press('Tab')
+}
+
+for (const mode of ['off', 'audit', 'enforce'] as const) {
+  test(`留空评审人按 ${mode} 模式说明去向并省略指派字段`, async ({ page }) => {
+    await setup(page, { mode })
+    const workspace = {
+      case_set_id: 'a', revision: 0, review_state: 'draft', review_assignee_name: '',
+      active_request: null, outstanding_requests: [], comments: [], ai_runs: [], versions: [],
+    }
+    await page.route('**/api/case-sets/a/review', route => route.fulfill({ json: workspace }))
+    await page.route('**/api/users?*', route => route.fulfill({ json: { items: [], total: 0 } }))
+    await page.route('**/api/case-sets/a/review-requests', route => route.fulfill({ json: workspace }))
+    await page.getByRole('button', { name: '打开评审工作台' }).click()
+    const select = page.locator('.rf-field', { hasText: '负责人' }).locator('.n-select')
+    await expect(select).toContainText(mode === 'enforce' ? '留空进入负责人待处理队列' : '留空默认指派给自己')
+    const submitted = page.waitForRequest('**/api/case-sets/a/review-requests')
+    await page.getByRole('button', { name: '发起评审' }).click()
+    expect((await submitted).postDataJSON()).not.toHaveProperty('assignee_id')
+  })
 }
 
 test('评审负责人可重试并搜索跨页成员，停用成员不可选', async ({ page }) => {

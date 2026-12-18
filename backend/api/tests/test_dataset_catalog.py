@@ -33,6 +33,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.config import settings
 from app.db import get_db
 from app.deps import get_current_user
 from app.errors import ErrorCode
@@ -45,9 +46,12 @@ from app.models import (
     DatasetCatalogReview,
     DatasetFolder,
     DatasetImport,
+    DatasetImportAttempt,
     DatasetImportRow,
     DatasetVersion,
     DatasetVersionRow,
+    RoleDenialCounter,
+    Setting,
     User,
 )
 from app.security import TOKEN_TYPE_ACCESS, create_token
@@ -61,14 +65,17 @@ _NEEDED_MODELS = (
     DatasetCatalogRelease,
     DatasetCatalogReview,
     DatasetImport,
+    DatasetImportAttempt,
     DatasetImportRow,
     DatasetVersion,
     DatasetVersionRow,
+    RoleDenialCounter,
+    Setting,
     AuditLog,
 )
 
-# 三名成员：提报人、普通复核人、管理员。目录规则只看「是不是提报人本人」。
-MEMBER, THIRD, ADMIN = "u-member", "u-third", "u-admin"
+# 目录旧模式的提报人与复核人均为普通成员，实际导入由有执行资格的账号发起。
+MEMBER, THIRD, OWNER, ADMIN = "u-member", "u-third", "u-owner", "u-admin"
 
 # 全部 14 条路由；未登录时不论请求体是否合法都必须先被 401 拦截。
 _ANONYMOUS_ROUTES = [
@@ -241,6 +248,10 @@ class CatalogCase:
                     User(
                         id=THIRD, username="third", password_hash="x",
                         role="member", disabled=False, auth_version=1,
+                    ),
+                    User(
+                        id=OWNER, username="owner", password_hash="x",
+                        role="owner", disabled=False, auth_version=1,
                     ),
                     User(
                         id=ADMIN, username="admin", password_hash="x",
@@ -604,11 +615,13 @@ def test_block_and_resolve_block_need_three_distinct_members(case):
     assert blocked.json()["status"] == "blocked"
     # 已封禁的 release 不可重复封禁，也不能新建导入。
     _assert_unified_error(case.client.post(f"{path}/block", json={}), ErrorCode.VALIDATION)
+    case.login(OWNER)
     _assert_unified_error(
         case.create_import(entry["id"], release["id"]), ErrorCode.VALIDATION
     )
 
     # 提报人不能复核自己的 release，即便它已被别人封禁。
+    case.login(MEMBER)
     rejected = case.client.post(f"{path}/resolve-block", json={"decision": "approved"})
     _assert_unified_error(rejected, ErrorCode.VALIDATION)
     # 管理员在这里只是「第三名成员」：角色不带来额外权限，恢复后仍须重新满足导入条件。
@@ -667,12 +680,143 @@ def test_block_and_resolve_block_need_three_distinct_members(case):
         assert db.get(DatasetCatalogEntry, entry["id"]).status == "active"
 
 
+@pytest.mark.parametrize("mode", ["off", "audit", "enforce"])
+def test_import_rejects_ineligible_operator_before_enqueue(case, monkeypatch, mode):
+    """所有模式都要在建集前拒绝无执行资格的请求，重试也不得绕过。"""
+    entry, release = case.approved(approver=OWNER)
+    monkeypatch.setattr(settings, "role_enforcement_mode", mode)
+    case.login(MEMBER)
+    response = case.create_import(entry["id"], release["id"])
+    assert response.status_code == 403 and response.json()["code"] == "DENIED"
+    with case.factory() as db:
+        assert db.query(Dataset).count() == db.query(DatasetImport).count() == 0
+        assert db.query(AuditLog).filter_by(action="dataset_import_create").count() == 0
+    case.login(OWNER)
+    created = case.create_import(entry["id"], release["id"])
+    assert created.status_code == 202
+    job_id = created.json()["id"]
+    with case.factory.begin() as db:
+        job = db.get(DatasetImport, job_id)
+        job.status = job.stage = "failed"
+        job.error = {"code": "TIMEOUT"}
+    case.login(MEMBER)
+    retry = case.client.post(f"/api/dataset-imports/{job_id}/retry")
+    assert retry.status_code == 403 and retry.json()["code"] == "DENIED"
+    with case.factory() as db:
+        assert db.get(DatasetImport, job_id).status == "failed"
+
+
+@pytest.mark.parametrize("target_by_id", [False, True])
+@pytest.mark.parametrize("failure", ["DENIED", "NOT_FOUND"])
+def test_recreate_import_after_worker_rejects_actor(case, monkeypatch, target_by_id, failure):
+    """真实 Worker 消费时角色失效，新发起人可按原条件恢复，历史和双人复核不变。"""
+    from worker.app import dataset_import
+
+    entry, release = case.approved(approver=OWNER)
+    monkeypatch.setattr(settings, "role_enforcement_mode", "enforce")
+    monkeypatch.setattr(dataset_import, "SessionLocal", case.factory)
+    monkeypatch.setattr(
+        dataset_import, "_download_artifact", lambda *_a, **_kw: pytest.fail("不得下载制品")
+    )
+    original = case.create_import(entry["id"], release["id"]).json()
+    with case.factory.begin() as db:
+        actor = db.get(User, OWNER)
+        if failure == "DENIED":
+            actor.role = "member"
+        else:
+            actor.disabled = True
+        old_key = db.get(DatasetImport, original["id"]).request_fingerprint
+    with case.factory() as db:
+        claim = dataset_import.claim_next_dataset_import(db)
+    assert claim[0] == original["id"]
+    dataset_import.run_dataset_import(*claim)
+    case.login(ADMIN)
+    path = f"/api/dataset-imports/{original['id']}"
+    assert case.client.get(path).json()["error"]["code"] == failure
+    _assert_unified_error(case.client.post(path + "/retry"), ErrorCode.VALIDATION)
+    target = {"target_dataset_id": original["dataset_id"], "target_name": None} if target_by_id else {}
+    result = case.create_import(entry["id"], release["id"], **target)
+    assert result.status_code == 202
+    new = result.json()
+    assert new["id"] != original["id"] and new["dataset_id"] == original["dataset_id"]
+    assert new["reused"] is False and new["status"] == "queued" and new["attempt"] == 0
+    replay = case.create_import(entry["id"], release["id"]).json()
+    assert replay["id"] == new["id"] and replay["reused"] is True
+    with case.factory.begin() as db:
+        assert db.query(Dataset).count() == 1 and db.query(DatasetImport).count() == 2
+        old = db.get(DatasetImport, original["id"])
+        assert (old.status, old.created_by, old.request_fingerprint) == ("failed", OWNER, old_key)
+        assert old.error["code"] == failure and old.attempt == 1
+        assert db.query(DatasetImportAttempt).filter_by(import_id=old.id).count() == 1
+        current = db.get(DatasetImport, new["id"])
+        assert current.created_by == ADMIN and current.manifest == old.manifest
+        audit = db.query(AuditLog).filter_by(action="dataset_import_create", target_id=current.id).one()
+        assert audit.user_id == ADMIN and audit.detail["previous_import_id"] == old.id
+        current.status = current.stage = "review_ready"
+        current.staging_revision = 3
+    publish = case.client.post(
+        f"/api/datasets/{new['dataset_id']}/publish-import", json=_publish_body(import_id=new["id"])
+    )
+    assert publish.status_code == 400 and "不能发布自己的导入" in publish.json()["message"]
+    reject_url = f"/api/dataset-imports/{new['id']}/reject"
+    _assert_unified_error(case.client.post(reject_url, json={"note": "本人"}), ErrorCode.VALIDATION)
+    with case.factory.begin() as db:
+        db.get(User, THIRD).role = "owner"
+    case.login(THIRD)
+    trail = case.client.get("/api/owner/audit-logs", params={
+        "action": "dataset_import_create", "target_id": new["id"],
+    }).json()
+    assert trail["total"] == 1
+    record = trail["items"][0]
+    assert record["detail"]["previous_import_id"] == original["id"]
+    assert "ip" not in record and "manifest" not in record["detail"]
+    assert case.client.post(reject_url, json={"note": "独立复核"}).status_code == 200
+    assert case.create_import(entry["id"], release["id"]).json()["id"] == new["id"]
+
+
+def test_import_retry_cannot_revive_replaced_job_or_overlap_another_import(case):
+    """原发起人被降级时不能重排；恢复身份后也不能重启已有后继的旧作业。"""
+    entry, release = case.approved(approver=OWNER)
+    initial = case.create_import(entry["id"], release["id"]).json()
+    path = f"/api/dataset-imports/{initial['id']}/retry"
+    with case.factory.begin() as db:
+        job = db.get(DatasetImport, initial["id"])
+        job.status = job.stage = "failed"
+        job.error = {"code": "TIMEOUT"}
+        db.get(User, OWNER).role = "member"
+    case.login(ADMIN)
+    _assert_unified_error(case.client.post(path), ErrorCode.VALIDATION)
+    other = case.create_import(
+        entry["id"], release["id"], target_dataset_id=initial["dataset_id"],
+        filters={"difficulty": "easy"},
+    ).json()
+    _assert_unified_error(case.create_import(entry["id"], release["id"]), ErrorCode.CONCURRENCY)
+    with case.factory.begin() as db:
+        db.get(User, OWNER).role = "owner"
+    _assert_unified_error(case.client.post(path), ErrorCode.CONCURRENCY)
+    with case.factory.begin() as db:
+        db.get(User, OWNER).role = "member"
+        db.get(DatasetImport, other["id"]).status = "rejected"
+    next_job = case.create_import(entry["id"], release["id"]).json()
+    assert next_job["reused"] is False and next_job["dataset_id"] == initial["dataset_id"]
+    with case.factory.begin() as db:
+        db.get(User, OWNER).role = "owner"
+        db.get(DatasetImport, next_job["id"]).status = "published"
+    case.login(OWNER)
+    _assert_unified_error(case.client.post(path), ErrorCode.VALIDATION)
+    assert case.create_import(entry["id"], release["id"]).json()["id"] == next_job["id"]
+    with case.factory() as db:
+        assert db.get(DatasetImport, initial["id"]).status == "failed"
+        assert db.query(Dataset).count() == 1
+        assert db.query(DatasetImport).count() == 3
+
+
 def test_import_job_conflicts_and_reuse_fingerprint_on_one_dataset(case):
     """同一数据集已有未完成作业时拒绝新作业；作业清单只来自已批准 release 的冻结快照。"""
     entry, release = case.approved()
     with case.factory.begin() as db:
         db.add(Dataset(id="ds-target", name="支付导入数据集", created_by=MEMBER))
-    case.login(MEMBER)
+    case.login(OWNER)
     body = _import_body(
         entry["id"], release["id"], target_name=None, target_dataset_id="ds-target"
     )
@@ -699,7 +843,7 @@ def test_import_job_conflicts_and_reuse_fingerprint_on_one_dataset(case):
         rows = db.query(DatasetImport).all()
         assert len(rows) == 1
         stored = rows[0]
-        assert stored.created_by == MEMBER
+        assert stored.created_by == OWNER
         assert stored.manifest_hash == job["manifest_hash"]
         # 作业清单是 release 的冻结快照：不含浏览器提交的任何下载地址或解析脚本。
         assert set(stored.manifest) == {
@@ -743,7 +887,7 @@ def test_import_can_target_a_folder_and_new_dataset(case):
     with case.factory.begin() as db:
         db.add(DatasetFolder(id="folder-1", name="回归数据"))
 
-    case.login(MEMBER)
+    case.login(OWNER)
     response = case.create_import(entry["id"], release["id"], folder_id="missing-folder")
     _assert_unified_error(response, ErrorCode.VALIDATION)
     with case.factory() as db:
@@ -756,13 +900,13 @@ def test_import_can_target_a_folder_and_new_dataset(case):
         dataset = db.get(Dataset, created.json()["dataset_id"])
         assert dataset.name == "支付导入数据集"
         assert dataset.folder_id == "folder-1"
-        assert dataset.created_by == MEMBER
+        assert dataset.created_by == OWNER
 
 
 def test_import_job_polling_hides_staging_revision_until_review(case):
     """轮询只返回归一状态与安全摘要；staging_revision 仅在待审或已发布后可见。"""
     entry, release = case.approved()
-    case.login(MEMBER)
+    case.login(OWNER)
     job = case.create_import(entry["id"], release["id"]).json()
     detail = case.client.get(f"/api/dataset-imports/{job['id']}")
     assert detail.status_code == 200, detail.text
@@ -777,7 +921,7 @@ def test_import_job_polling_hides_staging_revision_until_review(case):
         "staging_revision": None,
         "summary": {},
         "error": None,
-        "creator_id": MEMBER,
+        "creator_id": OWNER,
         "reviewer_id": None,
     }
 
@@ -799,7 +943,7 @@ def test_import_job_polling_hides_staging_revision_until_review(case):
 def test_import_retry_only_accepts_recoverable_failure_below_limit(case):
     """仅 UPSTREAM/TIMEOUT/INTERNAL 失败且未达上限的作业可重试；重试保留原清单并清空租约。"""
     entry, release = case.approved()
-    case.login(MEMBER)
+    case.login(OWNER)
     job = case.create_import(entry["id"], release["id"]).json()
     path = f"/api/dataset-imports/{job['id']}/retry"
 
@@ -1076,7 +1220,7 @@ def test_request_body_cannot_choose_actor_or_download_target(case):
     body = _assert_unified_error(response, ErrorCode.VALIDATION)
     assert {"approved_by", "status"} <= set(body["fields"])
 
-    entry, release = case.approved()
+    entry, release = case.approved(approver=OWNER)
     response = case.create_import(
         entry["id"], release["id"], url="https://evil.example/a.jsonl", created_by=THIRD
     )
@@ -1299,6 +1443,7 @@ def test_release_state_machine_rejects_invalid_transitions(case):
 )
 def test_unknown_resources_return_not_found(case, method, path, kind):
     """不存在的来源、release、导入作业或数据集统一 404 + NOT_FOUND。"""
+    case.login(OWNER)
     kwargs = {} if kind is None else {"json": _route_body(kind)}
     response = case.client.request(method, path, **kwargs)
     _assert_unified_error(response, ErrorCode.NOT_FOUND)
@@ -1326,7 +1471,7 @@ def test_import_rejects_mismatched_targets(case, overrides, code, fragment):
     entry, release = case.approved()
     with case.factory.begin() as db:
         db.add(Dataset(id="ds-other", name="另一个数据集", created_by=MEMBER))
-    case.login(MEMBER)
+    case.login(OWNER)
     response = case.create_import(entry["id"], release["id"], **overrides)
     body = _assert_unified_error(response, code)
     if fragment:
@@ -1348,6 +1493,7 @@ def test_import_requires_approved_release_of_the_same_entry(case):
     )
     other = case.create_entry(name="另一个来源")
 
+    case.login(OWNER)
     # 草稿 release 与别的来源下的 release 都不能导入。
     for catalog_entry_id, release_id in (
         (entry["id"], draft["id"]),
@@ -1362,7 +1508,7 @@ def test_import_requires_approved_release_of_the_same_entry(case):
         f"/api/dataset-catalog-releases/{release['id']}/block", json={"note": "暂停导入"}
     )
     assert blocked.status_code == 200, blocked.text
-    case.login(MEMBER)
+    case.login(OWNER)
     _assert_unified_error(case.create_import(entry["id"], release["id"]), ErrorCode.VALIDATION)
     with case.factory() as db:
         assert db.query(DatasetImport).count() == 0
@@ -1599,7 +1745,7 @@ def test_replaying_import_on_same_dataset_returns_original_job(case, status):
     entry, release = case.approved()
     with case.factory.begin() as db:
         db.add(Dataset(id="ds-target", name="支付导入数据集", created_by=MEMBER))
-    case.login(MEMBER)
+    case.login(OWNER)
     body = _import_body(
         entry["id"], release["id"], target_name=None, target_dataset_id="ds-target"
     )
@@ -1645,7 +1791,7 @@ def test_replaying_import_on_same_dataset_returns_original_job(case, status):
 def test_replaying_import_by_name_returns_original_job_without_second_dataset(case):
     """只按名称导入时，重复提交带回原作业，不建第二个同名数据集。"""
     entry, release = case.approved()
-    case.login(MEMBER)
+    case.login(OWNER)
     first = case.create_import(entry["id"], release["id"])
     assert first.status_code == 202, first.text
     job = first.json()
@@ -1909,14 +2055,14 @@ def test_release_rejects_non_finite_numbers_outside_manifest_without_writing(cas
 # ---- 按名称复用导入作业的三个约定 ----
 # 只按名称导入时：匹配不限于提交人自己；folder_id 不参与匹配；原作业结束后重发仍带回原作业。
 
-def test_replaying_import_by_name_as_another_member_keeps_original_creator(case):
+def test_replaying_import_by_name_as_another_operator_keeps_original_creator(case):
     """另一名成员用相同的名称和条件重发时带回原作业；数据与审计不变，权限检查仍以原作业的真实创建人为准。"""
     entry, release = case.approved()
-    case.login(MEMBER)
+    case.login(OWNER)
     job = case.create_import(entry["id"], release["id"]).json()
     before_audit = case.audit_actions()
 
-    case.login(THIRD)
+    case.login(ADMIN)
     replayed = case.create_import(entry["id"], release["id"])
 
     assert replayed.status_code == 202, replayed.text
@@ -1925,9 +2071,9 @@ def test_replaying_import_by_name_as_another_member_keeps_original_creator(case)
     with case.factory() as db:
         assert db.query(Dataset).count() == 1
         assert db.query(DatasetImport).count() == 1
-        assert db.get(DatasetImport, job["id"]).created_by == MEMBER
+        assert db.get(DatasetImport, job["id"]).created_by == OWNER
         creates = db.query(AuditLog).filter(AuditLog.action == "dataset_import_create").all()
-        assert [row.user_id for row in creates] == [MEMBER]
+        assert [row.user_id for row in creates] == [OWNER]
     assert case.audit_actions() == before_audit
 
     # 重发的成员不是创建人，可以拒绝待审导入；创建人本人不能。
@@ -1936,16 +2082,16 @@ def test_replaying_import_by_name_as_another_member_keeps_original_creator(case)
         stored.status = stored.stage = "review_ready"
         stored.staging_revision = 1
     path = f"/api/dataset-imports/{job['id']}/reject"
-    case.login(MEMBER)
+    case.login(OWNER)
     _assert_unified_error(
         case.client.post(path, json={"note": "自查"}), ErrorCode.VALIDATION
     )
-    case.login(THIRD)
+    case.login(ADMIN)
     rejected = case.client.post(path, json={"note": "参考答案质量不足"})
     assert rejected.status_code == 200, rejected.text
     with case.factory() as db:
         stored = db.get(DatasetImport, job["id"])
-        assert (stored.created_by, stored.reviewed_by, stored.status) == (MEMBER, THIRD, "rejected")
+        assert (stored.created_by, stored.reviewed_by, stored.status) == (OWNER, ADMIN, "rejected")
 
 
 def test_replaying_import_by_name_with_another_folder_reuses_original_job(case):
@@ -1954,7 +2100,7 @@ def test_replaying_import_by_name_with_another_folder_reuses_original_job(case):
     with case.factory.begin() as db:
         db.add(DatasetFolder(id="folder-source", name="导入目录"))
         db.add(DatasetFolder(id="folder-other", name="另一个目录"))
-    case.login(MEMBER)
+    case.login(OWNER)
     job = case.create_import(entry["id"], release["id"], folder_id="folder-source").json()
     before_audit = case.audit_actions()
 
@@ -1974,7 +2120,7 @@ def test_replaying_import_by_name_with_another_folder_reuses_original_job(case):
 def test_replaying_import_by_name_after_job_finished_reuses_original_job(case):
     """原作业已经结束（例如被拒绝）时，按名称重发仍然带回原作业，不新建数据集或作业。"""
     entry, release = case.approved()
-    case.login(MEMBER)
+    case.login(OWNER)
     job = case.create_import(entry["id"], release["id"]).json()
     # 模拟复核人已经拒绝这次导入。
     with case.factory.begin() as db:

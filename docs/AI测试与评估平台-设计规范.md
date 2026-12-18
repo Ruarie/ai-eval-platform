@@ -4,12 +4,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V1.40 |
-| 对应 PRD | V1.104（唯一产品权威） |
+| 文档版本 | V1.41 |
+| 对应 PRD | V1.106（唯一产品权威） |
 | 对应开发计划 | V1.5 |
 | 撰写日期 | 2026-08-17 |
-| 审查日期 | 2026-12-17 |
-| 本轮修订 | 2026-12-17 三端角色导航与治理工作台沿用现行令牌；Owner 审计复用 AdminAudit 参数化视图。详见文末 V1.40。 |
+| 审查日期 | 2026-12-18 |
+| 本轮修订 | 评审负责人留空时按实际模式提示，导入失败时说明重新提交条件。详见文末 V1.41。 |
 
 ## V1.40 三端角色页面与门控（2026-12-17）
 
@@ -1106,3 +1106,11 @@ PRD V1.79、API V2.83；实际隔离验证见双模型对比验证报告。未�
 - `frontend/src/agent/loop/taskPresentation.ts` 兼容新旧来源字段，按码点核对长度和实际范围。
 - `frontend/src/components/agent/loop/ToolInteraction.vue` 展示模型、超长提醒与确认结果。
 - `frontend/tests/agentLoop.test.mjs` 和 `frontend/tests/e2e/agentLoop.spec.ts` 验证资料省略、拒绝单次提交和完成后的范围切换。
+
+## V1.41 评审指派与导入恢复提示（2026-12-18）
+
+### 修改代码文件与作用清单
+
+- `frontend/src/components/drawers/CaseReviewFlowDrawer.vue` 根据当前登录账号的灰度模式提示负责人留空时的去向。`off` 和 `audit` 显示“留空默认指派给自己”，`enforce` 显示“留空进入负责人待处理队列”。选择框留空时仍省略指派字段。
+- `frontend/src/views/DatasetCatalog.vue` 在账号或权限失效的失败作业旁说明重新提交路径和独立复核要求，不显示“重试导入”按钮。
+- `frontend/tests/e2e/casesAudit.spec.ts`、`frontend/tests/e2e/rolePortal.spec.ts` 通过真实路由与隔离接口校验上述提示、按钮和提交内容。

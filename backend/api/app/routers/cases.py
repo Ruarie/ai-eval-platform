@@ -510,7 +510,7 @@ def _case_set_access(case_set: CaseSet, user: User) -> CaseSetAccessOut:
 
 
 def _case_set_out(case_set: CaseSet, user: User, names: dict[str, str]) -> CaseSetOut:
-    """构造带创建人与能力位的列表响应项。"""
+    """按查看者和集合当前状态构造列表项或写操作回执。"""
     out = CaseSetOut.model_validate(case_set)
     out.created_by_name = names.get(case_set.created_by or "", "")
     out.access = _case_set_access(case_set, user)
@@ -602,7 +602,7 @@ def create_case_set(
     )
     db.commit()
     db.refresh(case_set)
-    return case_set
+    return _case_set_out(case_set, user, _case_creator_names(db, [case_set]))
 
 
 def _load_generation_request(
@@ -1264,7 +1264,7 @@ def update_case_set(
     )
     db.commit()
     db.refresh(case_set)
-    return case_set
+    return _case_set_out(case_set, user, _case_creator_names(db, [case_set]))
 
 
 @router.put("/{set_id}/cases")
@@ -1521,7 +1521,7 @@ def confirm_case_set(
     )
     db.commit()
     db.refresh(case_set)
-    return case_set
+    return _case_set_out(case_set, user, _case_creator_names(db, [case_set]))
 
 
 @router.post("/{set_id}/cancel", response_model=CaseSetOut)
@@ -1566,7 +1566,7 @@ def cancel_case_set(
     )
     db.commit()
     db.refresh(case_set)
-    return case_set
+    return _case_set_out(case_set, user, _case_creator_names(db, [case_set]))
 
 
 @router.post("/{set_id}/map")
