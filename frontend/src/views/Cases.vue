@@ -2552,7 +2552,7 @@ async function runAiGenerateCases(replaceExisting = false) {
   } finally {
     aiGen.value.generating = false
   }
-  if (automaticSupplement) {
+  if (automaticSupplement && aiGen.value.show && aiGen.value.candidates.length < 80 && !aiBusy.value) {
     message.info('首轮发现明显分支缺口，正在自动补生成一轮，最多追加 12 条候选')
     await runCandidateSupplement(automaticSupplement)
   }

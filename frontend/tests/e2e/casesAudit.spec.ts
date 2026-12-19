@@ -376,6 +376,41 @@ test('显式开启后首轮只自动补漏一轮，保留原候选且不自动�
   expect([ctx.saves.length, ctx.confirms.length, ctx.candidateCreates.length]).toEqual([0, 0, 0])
 })
 
+test('首轮已达 80 条时不再提示自动补漏，也不发起第二次生成', async ({ page }) => {
+  const ctx = await setup(page)
+  const posted: Record<string, unknown>[] = []
+  await page.route('**/api/case-sets/ai-generate', route => {
+    posted.push(route.request().postDataJSON())
+    return route.fulfill({ status: 202, json: { job_id: `full-candidates-${posted.length}`, status: 'queued' } })
+  })
+  await page.route('**/api/case-sets/ai-jobs/full-candidates-*', route => route.fulfill({ json: {
+    status: 'succeeded',
+    result: {
+      items: Array.from({ length: 80 }, (_, index) => row(`full-${index + 1}`, `完整候选 ${index + 1}`)),
+      generation_scope: {
+        batches: [{ id: 'batch-1', title: '邀请规则', status: 'completed', candidate_count: 80 }],
+        requirements: [{
+          id: 'REQ-001', title: 'FR-01 重复邀请返回错误',
+          evidence: 'FR-01 同一邮箱重复邀请不得创建第二条记录，应返回错误；最多允许 1 条待确认记录。',
+          candidate_count: 80,
+        }],
+        requirements_truncated: false,
+      },
+    },
+  } }))
+
+  await page.getByRole('button', { name: 'PRD 用例推导向导', exact: true }).click()
+  await page.getByRole('checkbox', { name: '首轮后自动补一轮明显缺口' }).check()
+  await page.getByPlaceholder('粘贴需求文档段落、状态转移逻辑或 OpenAPI 规范...').fill('FR-01 同一邮箱重复邀请应返回错误；最多允许 1 条待确认记录。')
+  await page.getByRole('button', { name: '推导候选用例 →' }).click()
+
+  await expect(page.getByLabel('候选 80 用例描述')).toHaveValue('完整候选 80')
+  await expect(page.getByText('首轮发现明显分支缺口，正在自动补生成一轮，最多追加 12 条候选')).toHaveCount(0)
+  await page.waitForTimeout(150)
+  expect(posted).toHaveLength(1)
+  expect([ctx.saves.length, ctx.confirms.length, ctx.candidateCreates.length]).toEqual([0, 0, 0])
+})
+
 test('未读部分从原粘贴快照提取，补生成失败不吞掉候选或所选片段', async ({ page }) => {
   const ctx = await setup(page)
   const suffix = 'FR-002 本次未读取的后半段'
