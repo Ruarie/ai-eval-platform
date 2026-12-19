@@ -740,6 +740,7 @@ import { createRequestId } from '../utils/requestId'
 import { forgetAdoption, rememberAdoption } from '../utils/adoptionIntent'
 import { caseClassificationLabel, caseClassificationOptions } from '../utils/caseClassification'
 import { supplementSource, SUPPLEMENT_MAX_CASES, SUPPLEMENT_SOURCE_LIMIT } from '../utils/caseSupplement'
+import { analyzeCaseEvidence, evidenceAutoSupplementText } from '../utils/caseEvidence'
 import {
   CASE_STRATEGIES,
   editableCase,
@@ -2172,6 +2173,7 @@ const aiGen = ref({
   sourceUploadPercent: 0,
   strategyWeights: Object.fromEntries(STRATEGY_OPTIONS.map(({ key, weight }) => [key, weight])) as Record<(typeof STRATEGY_OPTIONS)[number]['key'], number>,
   count: 10,
+  autoSupplement: false,
   generating: false,
   applying: false,
   target: 'new' as 'current' | 'new',
@@ -2496,6 +2498,7 @@ async function runAiGenerateCases(replaceExisting = false) {
   const input = sourcePayload()
   const count = input.max_count
   const weights = input.strategy_weights
+  let automaticSupplement = ''
   try {
     let candidates: AiCaseCandidate[] = []
     let generatedResult: Awaited<ReturnType<typeof api.cases.generateCases>> | null = null
@@ -2540,10 +2543,18 @@ async function runAiGenerateCases(replaceExisting = false) {
     aiGen.value.appliedToSetId = ''
     aiGen.value.target = 'new'
     aiGen.value.step = 2
+    if (aiGen.value.autoSupplement && generatedResult?.generationScope?.requirements?.length) {
+      const report = analyzeCaseEvidence(generatedResult.generationScope.requirements, aiGen.value.candidates)
+      automaticSupplement = evidenceAutoSupplementText(report.requirements)
+    }
   } catch (err: unknown) {
     message.error(getErrorMessage(err, '推导用例失败'))
   } finally {
     aiGen.value.generating = false
+  }
+  if (automaticSupplement) {
+    message.info('首轮发现明显分支缺口，正在自动补生成一轮，最多追加 12 条候选')
+    await runCandidateSupplement(automaticSupplement)
   }
 }
 

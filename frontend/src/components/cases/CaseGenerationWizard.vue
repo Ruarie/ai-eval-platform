@@ -58,6 +58,15 @@
           </div>
           <p class="field-hint">生成结果仅为候选；审核并保存草稿后才能确认入库。</p>
         </div>
+        <div class="auto-supplement-option">
+          <label class="candidate-target">
+            <input v-model="state.autoSupplement" type="checkbox" :disabled="busy" />
+            <span>首轮后自动补一轮明显缺口</span>
+          </label>
+          <p class="field-hint">
+            默认关闭。仅依据反向/边界/状态确定性词面线索，最多追加 12 条候选；只补一轮，不覆盖现有候选，不自动保存或入库。
+          </p>
+        </div>
 
         <div class="divider-title">对比两个模型</div>
         <p class="field-hint"><router-link to="/model-compare" target="_blank" rel="noopener">在新页打开完整用例对比工作台</router-link>，保留当前草稿和候选，查看八字段左右对照、原文规则及逐条合并。下面保留原有整组候选采纳入口。</p>
@@ -245,6 +254,7 @@ export interface AiGenState {
   sourceUploadPercent: number
   strategyWeights: Record<string, number>
   count: number
+  autoSupplement: boolean
   generating: boolean
   applying: boolean
   target: 'current' | 'new'

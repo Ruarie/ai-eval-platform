@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
   analyzeCaseEvidence,
+  evidenceAutoSupplementText,
   evidenceSupplementText,
 } from '../src/utils/caseEvidence.ts'
 
@@ -201,4 +202,42 @@ test('带状态码或明确界面信号的短预期不被误报为笼统', () =>
 
   const vague = analyzeCaseEvidence(requirements, [{ ...precise, expected_result: '登录成功' }])
   assert.ok(vague.cases[0].warnings.some(item => item.includes('笼统')))
+})
+
+test('自动补漏只汇总仍有缺口的完整需求，并遵守原文上限', () => {
+  const requirements = [
+    {
+      id: 'REQ-010',
+      title: 'FR-10 重复邀请返回错误',
+      evidence: 'FR-10 重复邀请应返回错误，并限制最多 1 条待确认记录。',
+      candidate_count: 1,
+    },
+    {
+      id: 'REQ-011',
+      title: 'FR-11 导出格式校验',
+      evidence: 'FR-11 导出时必须校验文件扩展名。',
+      candidate_count: 1,
+    },
+  ]
+  const candidates = [
+    candidate({
+      name: 'FR-10 邀请成员成功',
+      feature_point: 'FR-10 邀请成功',
+      expected_result: '提示邀请成功并刷新成员列表',
+    }),
+    candidate({
+      name: 'FR-11 导出格式校验通过',
+      module: '导出',
+      feature_point: 'FR-11 扩展名校验',
+      expected_result: '扩展名有效时生成导出文件',
+      strategy: '正向',
+    }),
+  ]
+  const report = analyzeCaseEvidence(requirements, candidates)
+  const text = evidenceAutoSupplementText(report.requirements)
+  assert.match(text, /FR-10 重复邀请应返回错误/)
+  assert.match(text, /反向\/异常分支/)
+  assert.match(text, /边界分支/)
+  assert.equal(text.includes('FR-11 导出时必须校验文件扩展名'), false)
+  assert.equal(evidenceAutoSupplementText(report.requirements, 20), '')
 })
