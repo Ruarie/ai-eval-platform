@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from shared.case_review_terminal import confirmation_expired
 from shared.requirements import diff_requirements, extract_requirements
 from sqlalchemy import and_, func, literal, select, true, union_all
 from sqlalchemy.orm import Session
@@ -20,10 +21,12 @@ from .models import (
     AuditLog,
     CaseItem,
     CaseRequirementLink,
+    CaseReviewRequest,
     CaseSet,
     RequirementBaseline,
     RequirementItem,
     User,
+    utcnow,
 )
 from .permissions import role_of
 from .schemas import (
@@ -197,7 +200,14 @@ def impact_baselines(
             CaseSet.name.label("set_name"),
             CaseSet.status.label("set_status"),
             CaseSet.created_at.label("set_created"),
+            CaseSet.revision.label("set_revision"),
+            CaseSet.review_state.label("review_state"),
+            CaseSet.expires_at.label("set_expires"),
             CaseItem.name.label("case_name"),
+            CaseItem.module.label("case_module"),
+            CaseItem.submodule.label("case_submodule"),
+            CaseItem.feature_point.label("case_feature_point"),
+            CaseItem.priority.label("case_priority"),
             CaseRequirementLink.requirement_id.label("requirement_id"),
             CaseRequirementLink.id.label("link_id"),
         )
@@ -235,6 +245,8 @@ def impact_baselines(
         db.query(
             CaseSet.id.label("set_id"), CaseSet.name.label("set_name"),
             CaseSet.status.label("set_status"), CaseSet.created_at.label("set_created"),
+            CaseSet.revision.label("set_revision"), CaseSet.review_state.label("review_state"),
+            CaseSet.expires_at.label("set_expires"),
             per_set.c.case_count.label("set_case_count"),
         )
         .join(per_set, per_set.c.set_id == CaseSet.id)
@@ -254,15 +266,21 @@ def impact_baselines(
     )
     set_query = select(
         literal("set").label("kind"), sets_page.c.set_id, sets_page.c.set_name,
-        sets_page.c.set_status, sets_page.c.set_created,
+        sets_page.c.set_status, sets_page.c.set_created, sets_page.c.set_revision,
+        sets_page.c.review_state, sets_page.c.set_expires,
         literal(None).label("case_id"), literal(None).label("case_name"),
+        literal(None).label("case_module"), literal(None).label("case_submodule"),
+        literal(None).label("case_feature_point"), literal(None).label("case_priority"),
         literal(None).label("requirement_id"), literal(None).label("link_id"),
         sets_page.c.set_case_count, totals.c.set_count, totals.c.case_count,
     ).select_from(sets_page.join(totals, true()))
     link_query = select(
         literal("link").label("kind"), links_page.c.set_id, links_page.c.set_name,
-        links_page.c.set_status, links_page.c.set_created, links_page.c.case_id,
-        links_page.c.case_name, links_page.c.requirement_id, links_page.c.link_id,
+        links_page.c.set_status, links_page.c.set_created,
+        links_page.c.set_revision, links_page.c.review_state, links_page.c.set_expires,
+        links_page.c.case_id, links_page.c.case_name, links_page.c.case_module,
+        links_page.c.case_submodule, links_page.c.case_feature_point, links_page.c.case_priority,
+        links_page.c.requirement_id, links_page.c.link_id,
         literal(None).label("set_case_count"), totals.c.set_count, totals.c.case_count,
     ).select_from(links_page.join(totals, true()))
     result = db.execute(union_all(set_query, link_query)).all()
@@ -276,6 +294,22 @@ def impact_baselines(
     set_count = result[0].set_count if result else 0
     case_count = result[0].case_count if result else 0
     requirement_by_id = {item.id: item for item in base_items}
+    # 先完成影响快照，再读取 pending 评审。该字段只用于展示和按钮预判；真正发起评审时，
+    # 既有路由仍会在用例集行锁内复核状态、修订与在途请求，避免把只读提示当成并发保证。
+    set_ids = [case_set.set_id for case_set in sets[:MAX_IMPACT_SETS]]
+    active_by_set: dict[str, str] = {}
+    if set_ids:
+        active_rows = (
+            db.query(CaseReviewRequest.case_set_id, CaseReviewRequest.id)
+            .filter(
+                CaseReviewRequest.case_set_id.in_(set_ids),
+                CaseReviewRequest.status == "pending",
+            )
+            .order_by(CaseReviewRequest.created_at.desc(), CaseReviewRequest.id.desc())
+            .all()
+        )
+        for set_id, request_id in active_rows:
+            active_by_set.setdefault(set_id, request_id)
 
     rows = [
         RequirementImpactCaseOut(
@@ -284,21 +318,34 @@ def impact_baselines(
             set_status=link.set_status,
             case_item_id=link.case_id,
             case_name=link.case_name,
+            module=link.case_module,
+            submodule=link.case_submodule,
+            feature_point=link.case_feature_point,
+            priority=link.case_priority,
             req_no=requirement_by_id[link.requirement_id].req_no,
             req_title=requirement_by_id[link.requirement_id].title,
             change_type=change_type[link.requirement_id],
         )
         for link in links[:MAX_IMPACT_CASES]
     ]
-    sets_out = [
-        RequirementImpactSetOut(
+    sets_out = []
+    for case_set in sets[:MAX_IMPACT_SETS]:
+        active_request_id = active_by_set.get(case_set.set_id)
+        sets_out.append(RequirementImpactSetOut(
             case_set_id=case_set.set_id,
             name=case_set.set_name,
             status=case_set.set_status,
             affected_cases=case_set.set_case_count,
-        )
-        for case_set in sets[:MAX_IMPACT_SETS]
-    ]
+            revision=case_set.set_revision,
+            review_state=case_set.review_state,
+            expires_at=case_set.set_expires,
+            active_review_request_id=active_request_id,
+            can_request_review=(
+                case_set.set_status == "generated"
+                and active_request_id is None
+                and not confirmation_expired(case_set.set_expires, utcnow())
+            ),
+        ))
     return RequirementImpactOut(
         base_id=base.id,
         target_id=target.id,

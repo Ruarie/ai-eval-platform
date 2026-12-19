@@ -22,6 +22,7 @@ from app.models import (
     AuditLog,
     CaseItem,
     CaseRequirementLink,
+    CaseReviewRequest,
     CaseSet,
     RequirementBaseline,
     RequirementItem,
@@ -32,6 +33,7 @@ _NEEDED_MODELS = (
     User,
     CaseSet,
     CaseItem,
+    CaseReviewRequest,
     RequirementBaseline,
     RequirementItem,
     CaseRequirementLink,
@@ -462,6 +464,84 @@ def test_impact_counts_unique_cases_across_all_sets_and_retains_reasons(requirem
     }
     assert report["diff"]["added_count"] == 1
     assert report["truncated"] is False
+
+
+def test_impact_exposes_case_context_and_review_eligibility(requirement_case):
+    """影响清单带精简用例定位信息；只有可编辑且无在途评审的草稿可一键发起复核。"""
+    timestamp = datetime(2026, 1, 1, tzinfo=UTC)
+    with requirement_case.factory.begin() as db:
+        _seed_impact_versions(db)
+        first = _impact_set(0, created_at=timestamp)
+        first.revision = 4
+        second = _impact_set(1, created_at=timestamp + timedelta(seconds=1))
+        second.revision = 2
+        third = _impact_set(2, created_at=timestamp + timedelta(seconds=2))
+        third.status = "confirmed"
+        third.revision = 7
+        third.review_state = "approved"
+        fourth = _impact_set(3, created_at=timestamp + timedelta(seconds=3))
+        fourth.revision = 5
+        fourth.expires_at = datetime(2025, 1, 1, tzinfo=UTC)
+        db.add_all([first, second, third, fourth])
+        db.flush()
+        cases = [
+            _impact_item(i, case_set.id)
+            for i, case_set in enumerate((first, second, third, fourth))
+        ]
+        cases[0].module = "退款"
+        cases[0].submodule = "关闭"
+        cases[0].feature_point = "FR-1 原状态"
+        cases[0].priority = "P0"
+        db.add_all(cases)
+        db.flush()
+        db.add_all(
+            CaseRequirementLink(
+                case_set_id=case_set.id,
+                case_item_id=case_item.id,
+                requirement_id="impact-req-1",
+                verified_current=True,
+            )
+            for case_set, case_item in zip((first, second, third, fourth), cases, strict=True)
+        )
+        db.add(
+            CaseReviewRequest(
+                id="impact-active-review",
+                case_set_id=second.id,
+                status="pending",
+                revision=second.revision,
+                created_by="member",
+            )
+        )
+
+    report = requirement_case.client.get("/api/requirement-baselines/impact-target/impact").json()
+    sets = {row["case_set_id"]: row for row in report["sets"]}
+    assert sets["impact-set-0000"] == {
+        "case_set_id": "impact-set-0000",
+        "name": "用例集 0",
+        "status": "generated",
+        "affected_cases": 1,
+        "revision": 4,
+        "review_state": "draft",
+        "expires_at": None,
+        "active_review_request_id": None,
+        "can_request_review": True,
+    }
+    assert sets["impact-set-0001"]["active_review_request_id"] == "impact-active-review"
+    assert sets["impact-set-0001"]["can_request_review"] is False
+    assert sets["impact-set-0002"]["status"] == "confirmed"
+    assert sets["impact-set-0002"]["can_request_review"] is False
+    assert sets["impact-set-0003"]["status"] == "generated"
+    assert sets["impact-set-0003"]["can_request_review"] is False
+
+    cases_by_set = {row["case_set_id"]: row for row in report["cases"]}
+    row = cases_by_set["impact-set-0000"]
+    assert row["case_name"] == "用例 0"
+    assert (row["module"], row["submodule"], row["feature_point"], row["priority"]) == (
+        "退款",
+        "关闭",
+        "FR-1 原状态",
+        "P0",
+    )
 
 
 @pytest.mark.parametrize("count", [99, 100, 101])

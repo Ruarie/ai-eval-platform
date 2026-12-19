@@ -114,24 +114,33 @@ class RequirementDiffOut(ApiModel):
     truncated: bool = False
 
 class RequirementImpactCaseOut(ApiModel):
-    """受需求变更影响的用例。"""
+    """受需求变更影响的用例；只带定位与核对所需的精简业务字段。"""
 
     case_set_id: str
     set_name: str = ""
     set_status: str = ""
     case_item_id: str
     case_name: str = ""
+    module: str = ""
+    submodule: str = ""
+    feature_point: str = ""
+    priority: str = ""
     req_no: str = ""
     req_title: str = ""
     change_type: str = "changed"
 
 class RequirementImpactSetOut(ApiModel):
-    """受影响的用例集摘要。"""
+    """受影响的用例集摘要，并给出当前是否允许发起人工复核的只读判断。"""
 
     case_set_id: str
     name: str = ""
     status: str = ""
     affected_cases: int = 0
+    revision: int = 0
+    review_state: str = "draft"
+    expires_at: Any | None = None
+    active_review_request_id: str | None = None
+    can_request_review: bool = False
 
 class RequirementImpactOut(ApiModel):
     """需求变更影响分析响应。"""

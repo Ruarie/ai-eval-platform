@@ -1,5 +1,5 @@
 <template>
-  <n-drawer :show="show" width="min(900px, 96vw)" @update:show="emit('update:show', $event)">
+  <n-drawer :show="show" width="min(900px, 96vw)" @update:show="handleDrawerShow">
     <n-drawer-content :title="`需求覆盖 · ${setName || '当前用例集'}`" closable>
       <p class="req-intro">
         按需求编号统计用例覆盖；覆盖率只代表“有用例关联”，不代表功能已验证。基线确认后只读，改版请新建基线。
@@ -10,14 +10,14 @@
           :value="selectedId || null"
           :options="baselineOptions"
           placeholder="选择需求基线"
-          :disabled="binding || linking || confirming || autoLoading"
+          :disabled="binding || linking || confirming || autoLoading || impactReviewBusy"
           clearable
           filterable
           class="req-select"
           @update:value="onSelectBaseline"
         />
-        <button class="btn btn-secondary btn-sm" :disabled="loading" @click="loadBaselines">刷新</button>
-        <button class="btn btn-secondary btn-sm" @click="showCreate = !showCreate">
+        <button class="btn btn-secondary btn-sm" :disabled="loading || impactReviewBusy" @click="loadBaselines">刷新</button>
+        <button class="btn btn-secondary btn-sm" :disabled="impactReviewBusy" @click="showCreate = !showCreate">
           {{ showCreate ? '收起新建' : '新建基线' }}
         </button>
       </div>
@@ -186,7 +186,7 @@
               <div class="req-section-title row-between">
                 <span>需求变更分析</span>
                 <button v-if="canManageBaseline && !showChange" class="link-btn" @click="openChange">粘贴新版本需求</button>
-                <button v-else-if="canManageBaseline || showChange" class="link-btn" @click="showChange = false">收起</button>
+                <button v-else-if="canManageBaseline || showChange" class="link-btn" :disabled="impactReviewBusy" @click="showChange = false">收起</button>
               </div>
 
               <div v-if="showChange && !changeTarget" class="req-change-form">
@@ -253,39 +253,18 @@
                   </div>
                 </div>
 
-                <div v-if="changeImpact" class="req-change-impact">
-                  <div class="small">
-                    受影响用例集 <b>{{ changeImpact.affected_set_count }}</b> 个 · 用例 <b>{{ changeImpact.affected_case_count }}</b> 条
-                    <span v-if="changeImpact.truncated" class="tertiary">（仅返回部分影响明细，需继续核对）</span>
-                  </div>
-                  <div class="small tertiary">
-                    <template v-if="!changeImpact.affected_case_count">未找到与修改或删除需求关联的用例。</template>
-                    未关联的需求仍需人工核对；新增需求需补充用例。
-                  </div>
-                  <div v-for="item in changeImpact.sets" :key="item.case_set_id" class="req-change-row">
-                    <router-link :to="`/cases?set_id=${item.case_set_id}`" class="link">{{ item.name }}</router-link>
-                    <span class="small tertiary">{{ item.status }} · {{ item.affected_cases }} 条受影响</span>
-                  </div>
-                  <div class="req-change-cases">
-                    <div v-if="changeImpact.cases.length > 50" class="small tertiary">仅展示前 50 条关联原因。</div>
-                    <div v-for="item in changeImpact.cases.slice(0, 50)" :key="`${item.case_set_id}-${item.case_item_id}-${item.req_no}`" class="req-change-row">
-                      <span class="mono small">{{ item.req_no }}</span>
-                      <span>{{ item.case_name }}</span>
-                      <span class="small tertiary">{{ item.change_type === 'removed' ? '需求已删除' : '需求已修改' }}</span>
-                    </div>
-                  </div>
-                </div>
+                <RequirementImpactWorkbench v-if="changeImpact" :impact="changeImpact" @busy="setImpactReviewBusy" />
 
                 <div class="req-actions">
                   <button
                     v-if="changeTarget.status === 'draft' && canManageBaseline"
                     class="btn btn-primary btn-sm"
-                    :disabled="confirming"
+                    :disabled="confirming || impactReviewBusy"
                     @click="confirmChangeVersion"
                   >
                     {{ confirming ? '确认中…' : '确认新版本' }}
                   </button>
-                  <button class="btn btn-secondary btn-sm" @click="changeTarget = null; changeDiff = null; changeImpact = null">
+                  <button class="btn btn-secondary btn-sm" :disabled="impactReviewBusy" @click="changeTarget = null; changeDiff = null; changeImpact = null">
                     重新分析
                   </button>
                   <span class="small tertiary">本期只展示影响，不自动修改用例；请按清单人工处理。</span>
@@ -337,6 +316,7 @@ import { useMessage } from 'naive-ui'
 import { api } from '../../api/http'
 import { supplementSource, SUPPLEMENT_SOURCE_LIMIT } from '../../utils/caseSupplement'
 import { useViewer } from '../../composables/useViewer'
+import RequirementImpactWorkbench from './RequirementImpactWorkbench.vue'
 import type {
   CaseCoverage,
   RequirementAutoLink,
@@ -383,6 +363,7 @@ const confirming = ref(false)
 const creating = ref(false)
 const autoLoading = ref(false)
 const linking = ref(false)
+const impactReviewBusy = ref(false)
 const error = ref('')
 const showCreate = ref(false)
 const autoLinks = ref<Array<Omit<RequirementAutoLink, 'confidence'> & { confidence?: number }>>([])
@@ -426,6 +407,19 @@ function requestSupplement(): void {
   if (canRequestSupplement.value && detail.value) {
     emit('supplement', { setId: props.setId, baselineId: detail.value.id, source: gapSource.value.text })
   }
+}
+
+function setImpactReviewBusy(value: boolean): void {
+  impactReviewBusy.value = value
+}
+
+/** 批量评审写入期间阻止关闭抽屉；路由切换等外部卸载由子组件停止剩余队列。 */
+function handleDrawerShow(value: boolean): void {
+  if (!value && impactReviewBusy.value) {
+    message.warning('正在发起需求变更复核，请等待当前批次结束')
+    return
+  }
+  emit('update:show', value)
 }
 
 function resetState(): void {
@@ -1013,17 +1007,6 @@ watch(
   border-bottom: 1px solid var(--border-subtle, #f1f5f9);
   font-size: var(--font-size-sm);
   line-height: 1.6;
-}
-
-.req-change-impact {
-  margin-top: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--border, #e5e7eb);
-  border-radius: 10px;
-}
-
-.req-change-cases {
-  margin-top: 6px;
 }
 
 @media (max-width: 700px) {

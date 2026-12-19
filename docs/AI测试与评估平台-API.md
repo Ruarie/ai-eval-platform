@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — API 契约
 
+> V2.110（2026-12-19）：需求变更影响响应增加用例定位字段 `module/submodule/feature_point/priority`，集合摘要增加 `revision/review_state/expires_at/active_review_request_id/can_request_review`。`can_request_review` 只投影当前草稿、期限与在途评审状态；实际发起仍由 `POST /api/case-sets/{set_id}/review-requests` 在行锁内复验角色、修订和并发。无新增路径、迁移或权限变化。
+
 > V2.109（2026-12-19）：受控试点反馈改为服务端持久化，新增 `GET /api/pilot/feedback/mine`、`POST /api/pilot/feedback`、`GET /api/pilot/feedback/summary` 与 `pilot_feedback` 表；`/api/health` 区分部署目标 `commit` 与复用镜像的 `image_commit`；旧 `/ws/agent` 在短票与账号已通过、但缺历史会话或误用 v2 会话时，先完成握手再返回约定关闭码 4400。
 
 > V2.108（2026-12-18）统一取消任务、成员管理和用例集写回执的可见字段与权限。需求关联受草稿期限约束。明确未指派通知、改派、账号在生成期间失效和数据集导入恢复语义。恢复导入的审计明细新增 `previous_import_id`，Owner 和 Admin 可见。无新增 REST/WS 路径、顶层字段或数据库迁移。

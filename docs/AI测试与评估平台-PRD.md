@@ -1,6 +1,8 @@
 # AI 测试与评估平台 PRD（现行版）
 
-> 契约版本：V1.113｜编排修订：r1｜审查日期：2026-12-19
+> 契约版本：V1.114｜编排修订：r1｜审查日期：2026-12-19
+>
+> **V1.114 需求变更复核工作台**　需求差异影响按集合展示用例定位、字段差异、受影响数量与截断范围；只有当前可编辑且无在途评审的未过期草稿可勾选发起既有人工评审，已入库、已废弃、评审中、超期或摘要被截断的集合保持只读说明。清单可导出 Markdown，每集合独立写入并在页面卸载后停止后续批次；不自动改用例、不自动入库，无迁移或权限变化。
 >
 > **V1.113 普通对话草稿与首发恢复**　普通对话冻结每轮正文、附件、模型、思考档位与专家选择，防止迟到建会、报告预填、工作区目录和异步回执覆盖当前草稿或写错会话；完整命令在发送前按真实 JSON 字节校验。断线、超时或无请求 ID 的拒绝只标记结果待核对，不自动重发；原请求重试保持原 ID、原内容与原选择。无后端、REST/WS、权限或迁移变化，验收见 AC-13。
 >
@@ -693,3 +695,9 @@ AI 评审规则：
 
 - `frontend/src/views/Agent.vue` 与 `frontend/src/components/agent/loop/AgentWorkspace.vue` 保护原稿、预填目标和首发归属。`AgentComposer.vue` 区分普通发送与原请求重试。
 - `frontend/src/agent/loop/store.ts`、`frontend/src/utils/loopCommand.ts`、`frontend/src/api/agentLoopWs.ts` 处理超限、重连与回执。专项用例见 `frontend/tests/e2e/agentDraftRecovery.spec.ts`，对应 AC-13。
+
+## V1.114 修改代码文件与作用清单（2026-12-19）
+
+- `backend/api/app/requirement_change_service.py`、`schemas/agent.py` 为影响响应补充用例定位、集合修订、评审状态、期限、在途请求与可发起复核判断；期限复用共享确认超时口径。
+- `frontend/src/components/drawers/{RequirementCoverageDrawer,RequirementImpactWorkbench}.vue`、`utils/requirementImpact.ts` 按集合展示证据和截断范围，支持导出清单并逐集合调用既有人工评审接口；页面卸载后不继续写剩余集合。
+- 无迁移、REST/WS 新路径或权限放宽；实际写入仍由既有评审路由持锁复查。
