@@ -1,0 +1,184 @@
+{
+  "started_at": "2026-12-19T07:51:33.122Z",
+  "multi_turn": {
+    "session_id": "f67931fa-63a2-4e2d-933e-fdc7b5972126",
+    "first_terminal": {
+      "type": "turn.end",
+      "durability": "persistent",
+      "cursor": 8,
+      "correlation": {
+        "turn": 1,
+        "turn_id": "f67931fa-63a2-4e2d-933e-fdc7b5972126:1",
+        "source_seq": 8
+      },
+      "reason": "completed"
+    },
+    "second_terminal": {
+      "type": "turn.end",
+      "durability": "persistent",
+      "cursor": 16,
+      "correlation": {
+        "turn": 2,
+        "turn_id": "f67931fa-63a2-4e2d-933e-fdc7b5972126:2",
+        "source_seq": 16
+      },
+      "reason": "completed"
+    },
+    "first_reply": "记住了。",
+    "second_reply": "蓝鲸七号",
+    "contains_first_turn_code": true,
+    "replay_terminal_reasons": [
+      "completed",
+      "completed"
+    ],
+    "replay_assistant_replies": [
+      "记住了。",
+      "蓝鲸七号"
+    ],
+    "frame_types": [
+      "hello",
+      "capabilities",
+      "subscribed",
+      "replay.completed",
+      "command.accepted",
+      "turn.start",
+      "user.message",
+      "step.start",
+      "assistant.start",
+      "assistant.text.delta",
+      "assistant.text.delta",
+      "assistant.message",
+      "assistant.end",
+      "step.end",
+      "turn.end",
+      "command.accepted",
+      "turn.start",
+      "user.message",
+      "step.start",
+      "assistant.start",
+      "assistant.text.delta",
+      "assistant.text.delta",
+      "assistant.text.delta",
+      "assistant.text.delta",
+      "assistant.message",
+      "assistant.end",
+      "step.end",
+      "turn.end"
+    ]
+  },
+  "interrupt_recovery": {
+    "session_id": "25af8c57-ee3b-448f-8b15-d405857d7192",
+    "partial_text_before_close_length": 17,
+    "partial_text_before_close_prefix": "**一、需求分析与测试计划**\n先",
+    "terminal": {
+      "type": "turn.end",
+      "durability": "persistent",
+      "cursor": 8,
+      "correlation": {
+        "turn": 1,
+        "turn_id": "25af8c57-ee3b-448f-8b15-d405857d7192:1",
+        "source_seq": 8
+      },
+      "reason": "completed"
+    },
+    "assistant_end_events": [
+      {
+        "type": "assistant.end",
+        "durability": "persistent",
+        "cursor": 6,
+        "correlation": {
+          "step": 1,
+          "turn": 1,
+          "turn_id": "25af8c57-ee3b-448f-8b15-d405857d7192:1",
+          "attempt_id": "a-563ad601d16b",
+          "source_seq": 6
+        },
+        "outcome": "committed",
+        "error_code": null,
+        "error_message": null,
+        "latency_ms": 2426
+      }
+    ],
+    "recovered_final_text_length": 234,
+    "recovered_final_text_prefix": "**一、需求分析与测试计划**\n先读需求文档并理解业务目标，明确测试范围、验收标准和主要风险，再据此制定测试计划，安排进度、人员与资源。\n\n**二、测试设计与用例编写**\n按功能模块梳理正常流程、异常分支与边界条件，设计用例并写明前置条件、操作步骤和可判定的预期结果，然后组织评审，确认覆盖是否充分。\n\n**三、测试执行与缺陷跟踪**\n搭建测试环境并执行用例，记录实际结果；发现缺陷后提交并跟踪其修复，修复完成后做回归验证，最后汇总测试报告，评估版本是否达到发布标准。",
+    "recovered_contains_preclose_text": true,
+    "includes_transient_delta_on_replay": false,
+    "history_status": 200,
+    "history_contains_terminal": false,
+    "frame_types": [
+      "hello",
+      "capabilities",
+      "subscribed",
+      "turn.start",
+      "user.message",
+      "step.start",
+      "assistant.start",
+      "assistant.message",
+      "assistant.end",
+      "step.end",
+      "turn.end",
+      "replay.completed"
+    ]
+  },
+  "cancel_recovery": {
+    "session_id": "80b6df04-4ccd-4cf0-9d2c-e23d260770d1",
+    "turn_id": "80b6df04-4ccd-4cf0-9d2c-e23d260770d1:1",
+    "original_terminal": {
+      "type": "turn.end",
+      "durability": "persistent",
+      "cursor": 6,
+      "correlation": {
+        "turn": 1,
+        "turn_id": "80b6df04-4ccd-4cf0-9d2c-e23d260770d1:1",
+        "source_seq": 9
+      },
+      "reason": "cancelled"
+    },
+    "original_assistant_end": [],
+    "replayed_terminal": {
+      "type": "turn.end",
+      "durability": "persistent",
+      "cursor": 6,
+      "correlation": {
+        "turn": 1,
+        "turn_id": "80b6df04-4ccd-4cf0-9d2c-e23d260770d1:1",
+        "source_seq": 9
+      },
+      "reason": "cancelled"
+    },
+    "replay_terminal_matches": true,
+    "replay_command_rejections": [],
+    "frame_types": [
+      "hello",
+      "capabilities",
+      "subscribed",
+      "turn.start",
+      "user.message",
+      "step.start",
+      "assistant.start",
+      "step.end",
+      "turn.end",
+      "replay.completed"
+    ]
+  },
+  "sessions": [
+    "f67931fa-63a2-4e2d-933e-fdc7b5972126",
+    "25af8c57-ee3b-448f-8b15-d405857d7192",
+    "80b6df04-4ccd-4cf0-9d2c-e23d260770d1"
+  ],
+  "cleanup": [
+    {
+      "session_id": "f67931fa-63a2-4e2d-933e-fdc7b5972126",
+      "delete_status": 204
+    },
+    {
+      "session_id": "25af8c57-ee3b-448f-8b15-d405857d7192",
+      "delete_status": 204
+    },
+    {
+      "session_id": "80b6df04-4ccd-4cf0-9d2c-e23d260770d1",
+      "delete_status": 204
+    }
+  ],
+  "finished_at": "2026-12-19T07:51:40.764Z"
+}

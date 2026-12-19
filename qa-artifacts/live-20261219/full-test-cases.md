@@ -1,0 +1,3520 @@
+# AI 测试与评估平台全量测试用例（源码测试点清单）
+
+- 生成时间：2026-12-19T05:17:14.118Z
+- 代码基线：当前工作树 `feat/pilot-readiness`，HEAD `7e2a0afc`（含未提交改动）
+- 扫描结果：379 个测试文件，3420 个静态测试定义，231 条源码路由定义
+- 完整机器可读文件：[full-test-cases.csv](full-test-cases.csv)、[data/test-catalog.json](data/test-catalog.json)
+- 说明：静态定义按源码中的 `def test_*`、`test(...)`、`it(...)` 抽取；pytest 参数化会在隔离执行时展开为更多实例。本清单是测试点追踪矩阵，不等同于本次线上浏览器实际执行数。
+
+## 分层统计
+
+| 层级 | 数量 | 占比 |
+| --- | --- | --- |
+| API 集成/事务 | 2178 | 63.7% |
+| 前端浏览器 E2E | 447 | 13.1% |
+| 前端单元/组件 | 432 | 12.6% |
+| 部署/运维 | 135 | 3.9% |
+| Worker/后台作业 | 115 | 3.4% |
+| LightRAG 适配 | 47 | 1.4% |
+| Runner/沙箱 | 43 | 1.3% |
+| 离线评测工具 | 17 | 0.5% |
+| 媒体 MCP | 6 | 0.2% |
+
+## 业务域统计
+
+| 业务域 | 数量 | 占比 |
+| --- | --- | --- |
+| Agent 对话与运行时 | 996 | 29.1% |
+| 认证、账号与权限 | 538 | 15.7% |
+| 模型接入与用量 | 262 | 7.7% |
+| 用例生成与质量 | 248 | 7.3% |
+| 用例工作台与资产 | 212 | 6.2% |
+| 部署与上线保护 | 191 | 5.6% |
+| 平台基础与通用契约 | 179 | 5.2% |
+| 工作区与沙箱 | 156 | 4.6% |
+| 数据集与目录导入 | 131 | 3.8% |
+| 通用前端体验与可访问性 | 118 | 3.5% |
+| 知识库与检索 | 110 | 3.2% |
+| MCP 与工具 | 107 | 3.1% |
+| 用例评审与版本 | 92 | 2.7% |
+| 需求基线与影响分析 | 34 | 1.0% |
+| 通知、搜索与历史报告 | 31 | 0.9% |
+| 外部试点 | 15 | 0.4% |
+
+## 风险优先级
+
+| 优先级 | 数量 |
+| --- | --- |
+| P0 | 536 |
+| P1 | 2827 |
+| P2 | 57 |
+
+## 全量逐条测试点
+
+### Agent 对话与运行时（996）
+
+- **TC-0016** [P1] `test_text_attachment_lazy_read_manifest` — API 集成/事务；源码 `backend/api/tests/test_agent_attachments.py:23`
+- **TC-0017** [P1] `test_structured_text_attachment_uses_same_read_manifest` — API 集成/事务；源码 `backend/api/tests/test_agent_attachments.py:37`
+- **TC-0018** [P1] `test_text_attachment_inline_fallback_without_workspace` — API 集成/事务；源码 `backend/api/tests/test_agent_attachments.py:48`
+- **TC-0019** [P1] `test_stage_attachments_path_matches_manifest` — API 集成/事务；源码 `backend/api/tests/test_agent_attachments.py:59`
+- **TC-0020** [P1] `test_stage_attachments_isolates_uploaded_source_from_workspace_writes` — API 集成/事务；源码 `backend/api/tests/test_agent_attachments.py:83`
+- **TC-0021** [P1] `test_image_attachment_is_projected_as_internal_image_part` — API 集成/事务；源码 `backend/api/tests/test_agent_attachments.py:98`
+- **TC-0022** [P1] `test_image_parts_are_adapted_for_anthropic_and_openai_chat` — API 集成/事务；源码 `backend/api/tests/test_agent_attachments.py:111`
+- **TC-0023** [P1] `test_docx_with_entity_declaration_is_rejected` — API 集成/事务；源码 `backend/api/tests/test_agent_attachments.py:131`
+- **TC-0024** [P0] `test_confirm_spec_reexports_defaults` — API 集成/事务；源码 `backend/api/tests/test_agent_defaults.py:15`
+- **TC-0025** [P1] `test_default_run_matches_prd` — API 集成/事务；源码 `backend/api/tests/test_agent_defaults.py:21`
+- **TC-0026** [P1] `test_default_task_spec_skeleton` — API 集成/事务；源码 `backend/api/tests/test_agent_defaults.py:30`
+- **TC-0027** [P1] `test_slash_stress_spec_never_kind_stress` — API 集成/事务；源码 `backend/api/tests/test_agent_defaults.py:44`
+- **TC-0028** [P1] `test_expert_catalog_contract` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:43`
+- **TC-0029** [P1] `test_expert_projection_has_no_prompt_or_tools` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:51`
+- **TC-0030** [P1] `test_expert_tools_subset_of_platform_whitelist` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:63`
+- **TC-0031** [P1] `test_resolve_expert_falls_back_to_default` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:69`
+- **TC-0032** [P1] `test_get_expert_rejects_unknown_id_instead_of_falling_back` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:78`
+- **TC-0033** [P1] `test_expert_tools_narrow_only` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:87`
+- **TC-0034** [P1] `test_general_expert_receives_media_tools_only_after_media_gate_opens` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:99`
+- **TC-0035** [P1] `test_expert_tools_empty_intersection_is_fail_closed` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:108`
+- **TC-0036** [P1] `test_expert_prompt_segments_order_and_boundary` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:116`
+- **TC-0037** [P1] `test_testcase_expert_guides_worker_draft_instead_of_file_only_delivery` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:135`
+- **TC-0038** [P1] `test_expert_prompt_avoids_takeover_phrases` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:153`
+- **TC-0039** [P1] `test_expert_prompt_override_lifecycle_and_runtime_resolution` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:161`
+- **TC-0040** [P1] `test_expert_prompt_update_rejects_conflict_and_unsafe_content` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:196`
+- **TC-0041** [P1] `test_expert_prompt_corruption_is_fail_closed` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:223`
+- **TC-0042** [P1] `test_expert_prompt_preserves_other_entries` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:233`
+- **TC-0044** [P1] `test_expert_prompt_route_rolls_back_every_write_failure` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:264`
+- **TC-0045** [P1] `test_expert_prompt_route_conflict_keeps_committed_value` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:290`
+- **TC-0046** [P1] `test_submit_accepts_optional_agent_id` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:309`
+- **TC-0047** [P1] `test_submit_rejects_unknown_field` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:324`
+- **TC-0048** [P1] `test_agent_invoke_uses_langgraph_node` — API 集成/事务；源码 `backend/api/tests/test_agent_graph.py:44`
+- **TC-0049** [P1] `test_agent_astream_projects_gateway_events` — API 集成/事务；源码 `backend/api/tests/test_agent_graph.py:51`
+- **TC-0050** [P0] `test_agent_config_reads_profile_max_output_tokens` — API 集成/事务；源码 `backend/api/tests/test_agent_max_output_tokens.py:78`
+- **TC-0051** [P0] `test_agent_config_falls_back_to_8192_when_unset` — API 集成/事务；源码 `backend/api/tests/test_agent_max_output_tokens.py:85`
+- **TC-0052** [P0] `test_profile_create_schema_defaults_and_bounds` — API 集成/事务；源码 `backend/api/tests/test_agent_max_output_tokens.py:92`
+- **TC-0053** [P0] `test_profile_update_schema_optional_and_bounds` — API 集成/事务；源码 `backend/api/tests/test_agent_max_output_tokens.py:107`
+- **TC-0054** [P1] `test_single_turn_clean_completion` — API 集成/事务；源码 `backend/api/tests/test_agent_multiturn.py:92`
+- **TC-0055** [P1] `test_consecutive_turns_each_complete` — API 集成/事务；源码 `backend/api/tests/test_agent_multiturn.py:103`
+- **TC-0056** [P1] `test_no_internal_thought_events` — API 集成/事务；源码 `backend/api/tests/test_agent_multiturn.py:112`
+- **TC-0057** [P1] `test_system_prompt_skill_hints_present` — API 集成/事务；源码 `backend/api/tests/test_agent_multiturn.py:118`
+- **TC-0058** [P1] `test_gateway_invoke_accepts_config_param` — API 集成/事务；源码 `backend/api/tests/test_agent_multiturn.py:146`
+- **TC-0059** [P1] `test_gateway_ainvoke_accepts_config_param` — API 集成/事务；源码 `backend/api/tests/test_agent_multiturn.py:157`
+- **TC-0061** [P1] `test_after_orchestrator_branching` — API 集成/事务；源码 `backend/api/tests/test_agent_p1_guards.py:29`
+- **TC-0062** [P1] `test_out_of_view_error_includes_capability_guidance` — API 集成/事务；源码 `backend/api/tests/test_agent_p1_guards.py:34`
+- **TC-0063** [P1] `test_session_list_batches_active_tasks_without_per_session_fallback` — API 集成/事务；源码 `backend/api/tests/test_agent_performance.py:15`
+- **TC-0064** [P1] `test_env_read_scope_is_single_snapshot_and_resets_after_failure` — API 集成/事务；源码 `backend/api/tests/test_agent_performance.py:64`
+- **TC-0065** [P1] `test_prefs_from_task_spec_keeps_allowed_fields_only` — API 集成/事务；源码 `backend/api/tests/test_agent_prefs.py:15`
+- **TC-0066** [P1] `test_public_prefs_empty_when_missing` — API 集成/事务；源码 `backend/api/tests/test_agent_prefs.py:38`
+- **TC-0067** [P1] `test_public_prefs_projects_updated_at` — API 集成/事务；源码 `backend/api/tests/test_agent_prefs.py:45`
+- **TC-0068** [P1] `test_write_prefs_can_skip_commit` — API 集成/事务；源码 `backend/api/tests/test_agent_prefs.py:63`
+- **TC-0073** [P1] `test_fallback_title_collapses_and_truncates` — API 集成/事务；源码 `backend/api/tests/test_agent_title.py:16`
+- **TC-0074** [P1] `test_extract_title_plain_and_fenced` — API 集成/事务；源码 `backend/api/tests/test_agent_title.py:23`
+- **TC-0075** [P1] `test_extract_title_tolerates_prose_and_quotes` — API 集成/事务；源码 `backend/api/tests/test_agent_title.py:30`
+- **TC-0076** [P1] `test_extract_title_clamps_overlong` — API 集成/事务；源码 `backend/api/tests/test_agent_title.py:39`
+- **TC-0077** [P1] `test_extract_title_contract_violations_raise` — API 集成/事务；源码 `backend/api/tests/test_agent_title.py:55`
+- **TC-0078** [P1] `test_generate_title_uses_model_payload` — API 集成/事务；源码 `backend/api/tests/test_agent_title.py:62`
+- **TC-0079** [P1] `test_generate_title_falls_back_on_bad_json` — API 集成/事务；源码 `backend/api/tests/test_agent_title.py:74`
+- **TC-0080** [P1] `test_generate_title_falls_back_on_upstream_error` — API 集成/事务；源码 `backend/api/tests/test_agent_title.py:85`
+- **TC-0081** [P1] `test_generate_title_empty_text_skips_model` — API 集成/事务；源码 `backend/api/tests/test_agent_title.py:96`
+- **TC-0082** [P1] `test_schedule_title_runs_row_lock_off_event_loop` — API 集成/事务；源码 `backend/api/tests/test_agent_title.py:136`
+- **TC-0083** [P1] `test_schedule_title_generates_and_emits` — API 集成/事务；源码 `backend/api/tests/test_agent_title.py:175`
+- **TC-0084** [P1] `test_schedule_title_skips_custom_title` — API 集成/事务；源码 `backend/api/tests/test_agent_title.py:204`
+- **TC-0085** [P1] `test_schedule_title_keeps_renamed_row` — API 集成/事务；源码 `backend/api/tests/test_agent_title.py:219`
+- **TC-0086** [P1] `test_v2_title_row_lock_runs_off_event_loop` — API 集成/事务；源码 `backend/api/tests/test_agent_title.py:245`
+- **TC-0089** [P1] `test_approval_overdue_uses_card_created_at_idempotently` — API 集成/事务；源码 `backend/api/tests/test_approval_terminal.py:100`
+- **TC-0090** [P1] `test_approval_ack_expired_clears_card_no_resume` — API 集成/事务；源码 `backend/api/tests/test_approval_terminal.py:120`
+- **TC-0091** [P0] `test_stop_cancels_hanging_approval_and_completes` — API 集成/事务；源码 `backend/api/tests/test_approval_terminal.py:152`
+- **TC-0092** [P1] `test_stop_keeps_others_or_non_approval_cards` — API 集成/事务；源码 `backend/api/tests/test_approval_terminal.py:179`
+- **TC-0093** [P1] `test_stop_terminal_emit_failure_still_completes` — API 集成/事务；源码 `backend/api/tests/test_approval_terminal.py:208`
+- **TC-0094** [P1] `test_expiry_scan_clears_only_overdue_and_is_idempotent` — API 集成/事务；源码 `backend/api/tests/test_approval_terminal.py:232`
+- **TC-0095** [P1] `test_approval_ttl_sweep_takes_row_locks_off_event_loop` — API 集成/事务；源码 `backend/api/tests/test_approval_terminal.py:279`
+- **TC-0096** [P1] `test_approval_ack_voided_when_checkpoint_missing` — API 集成/事务；源码 `backend/api/tests/test_approval_terminal.py:309`
+- **TC-0097** [P1] `test_approval_ack_resumable_probe_passes` — API 集成/事务；源码 `backend/api/tests/test_approval_terminal.py:343`
+- **TC-0098** [P1] `test_clarify_resume_failure_broadcasts_card_type_clarify` — API 集成/事务；源码 `backend/api/tests/test_approval_terminal.py:371`
+- **TC-0099** [P1] `test_approval_resume_failure_still_card_type_approval` — API 集成/事务；源码 `backend/api/tests/test_approval_terminal.py:404`
+- **TC-0130** [P0] `test_save_dataset_rows_deletes_omitted_rows` — API 集成/事务；源码 `backend/api/tests/test_batch_save_delete.py:112`
+- **TC-0131** [P0] `test_save_dataset_rows_rejects_stale_version_before_replacing_rows` — API 集成/事务；源码 `backend/api/tests/test_batch_save_delete.py:125`
+- **TC-0132** [P0] `test_list_dataset_rows_returns_version_for_save_baseline` — API 集成/事务；源码 `backend/api/tests/test_batch_save_delete.py:141`
+- **TC-0136** [P1] `test_missing_blueprint_and_untyped_expert_rejected` — API 集成/事务；源码 `backend/api/tests/test_benchmark_preparation.py:213`
+- **TC-0137** [P1] `test_cross_session_and_revoked_visibility` — API 集成/事务；源码 `backend/api/tests/test_benchmark_preparation.py:223`
+- **TC-0173** [P1] `test_import_max_rows_constant` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:272`
+- **TC-0195** [P1] `test_close_pending_reviews_still_marks_notice_closed` — API 集成/事务；源码 `backend/api/tests/test_case_review_notifications.py:187`
+- **TC-0203** [P1] `test_request_diff_shows_changed_rows_and_column_definitions` — API 集成/事务；源码 `backend/api/tests/test_case_review_route.py:275`
+- **TC-0209** [P1] `test_legacy_approval_without_revision_is_only_historical` — API 集成/事务；源码 `backend/api/tests/test_case_review_route.py:408`
+- **TC-0222** [P0] `test_build_prompts_guides_risk_traceability_and_observable_cases` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:31`
+- **TC-0397** [P1] `test_inmemory_put_get_roundtrip` — API 集成/事务；源码 `backend/api/tests/test_checkpointer.py:37`
+- **TC-0398** [P1] `test_inmemory_latest_returns_most_recent` — API 集成/事务；源码 `backend/api/tests/test_checkpointer.py:52`
+- **TC-0399** [P1] `test_inmemory_thread_isolation` — API 集成/事务；源码 `backend/api/tests/test_checkpointer.py:63`
+- **TC-0400** [P1] `test_inmemory_put_writes_roundtrip` — API 集成/事务；源码 `backend/api/tests/test_checkpointer.py:76`
+- **TC-0401** [P1] `test_inmemory_list_orders_and_limits` — API 集成/事务；源码 `backend/api/tests/test_checkpointer.py:87`
+- **TC-0402** [P0] `test_inmemory_delete_thread_removes_all` — API 集成/事务；源码 `backend/api/tests/test_checkpointer.py:99`
+- **TC-0403** [P1] `test_inmemory_capacity_evicts_oldest` — API 集成/事务；源码 `backend/api/tests/test_checkpointer.py:110`
+- **TC-0405** [P1] `test_default_checkpointer_stays_in_memory` — API 集成/事务；源码 `backend/api/tests/test_checkpointer.py:153`
+- **TC-0408** [P1] `test_inmemory_visible_across_threads` — API 集成/事务；源码 `backend/api/tests/test_checkpointer.py:173`
+- **TC-0409** [P1] `test_cleanup_session_removes_prefixed_threads` — API 集成/事务；源码 `backend/api/tests/test_checkpointer.py:189`
+- **TC-0410** [P1] `test_cleanup_session_does_not_match_prefix_sibling` — API 集成/事务；源码 `backend/api/tests/test_checkpointer.py:223`
+- **TC-0411** [P1] `test_cleanup_session_blank_id_is_noop` — API 集成/事务；源码 `backend/api/tests/test_checkpointer.py:236`
+- **TC-0417** [P1] `test_posix_paths_are_classified_independently_from_windows_host` — API 集成/事务；源码 `backend/api/tests/test_command_risk.py:72`
+- **TC-0419** [P0] `test_clip_for_store_truncates_overlong_with_notice` — API 集成/事务；源码 `backend/api/tests/test_compact_trace.py:22`
+- **TC-0420** [P0] `test_store_put_clips_and_tracks_truncation` — API 集成/事务；源码 `backend/api/tests/test_compact_trace.py:37`
+- **TC-0421** [P0] `test_window_trim_stats_tail_window_meta` — API 集成/事务；源码 `backend/api/tests/test_compact_trace.py:64`
+- **TC-0422** [P0] `test_window_trim_stats_compact_reason_and_no_trim` — API 集成/事务；源码 `backend/api/tests/test_compact_trace.py:82`
+- **TC-0424** [P0] `test_delete_session_endpoint_is_registered` — API 集成/事务；源码 `backend/api/tests/test_contract_alignment.py:109`
+- **TC-0425** [P0] `test_delete_profile_blocked_when_referenced_by_agent` — API 集成/事务；源码 `backend/api/tests/test_contract_alignment.py:122`
+- **TC-0481** [P1] `test_save_dataset_rows_builds_items_without_full_table_reread` — API 集成/事务；源码 `backend/api/tests/test_dataset_row_counters.py:105`
+- **TC-0495** [P1] `test_rows_payload_rejects_duplicate_and_missing_row_no` — API 集成/事务；源码 `backend/api/tests/test_datasets_schema.py:109`
+- **TC-0517** [P1] `test_workbook_keeps_late_rows_and_all_sheets` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:102`
+- **TC-0526** [P1] `test_workbook_rows_and_xml_declarations_have_hard_limits` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:179`
+- **TC-0542** [P0] `test_non_db_exception_keeps_traceback_and_returns_500` — API 集成/事务；源码 `backend/api/tests/test_error_logging_redaction.py:127`
+- **TC-0557** [P0] `test_non_business_failure_keeps_code_and_traces_type_only` — API 集成/事务；源码 `backend/api/tests/test_exception_conventions.py:181`
+- **TC-0563** [P0] `test_concurrent_expert_updates` — API 集成/事务；源码 `backend/api/tests/test_expert_prompt_concurrency_pg.py:45`
+- **TC-0595** [P1] `test_validate_filename_accepts_agent_attachment_formats` — API 集成/事务；源码 `backend/api/tests/test_files.py:14`
+- **TC-0629** [P2] `test_grep_catastrophic_regex_times_out_and_keeps_loop_responsive` — API 集成/事务；源码 `backend/api/tests/test_grep_safety.py:167`
+- **TC-0637** [P0] `test_session_workspace_dir_rejects_non_uuid_identifiers` — API 集成/事务；源码 `backend/api/tests/test_h5_sandbox_injection.py:75`
+- **TC-0638** [P1] `test_parse_compact_accepts_valid_payload_and_fenced_json` — API 集成/事务；源码 `backend/api/tests/test_harness_compact.py:30`
+- **TC-0639** [P1] `test_parse_compact_rejects_invalid_payloads` — API 集成/事务；源码 `backend/api/tests/test_harness_compact.py:61`
+- **TC-0640** [P1] `test_summarize_empty_messages_returns_empty` — API 集成/事务；源码 `backend/api/tests/test_harness_compact.py:68`
+- **TC-0641** [P1] `test_summarize_keeps_recent_and_summarizes_history` — API 集成/事务；源码 `backend/api/tests/test_harness_compact.py:73`
+- **TC-0642** [P1] `test_summarize_keep_recent_zero_summarizes_all` — API 集成/事务；源码 `backend/api/tests/test_harness_compact.py:86`
+- **TC-0643** [P1] `test_summarize_truncates_overlong_body_with_marker` — API 集成/事务；源码 `backend/api/tests/test_harness_compact.py:97`
+- **TC-0644** [P1] `test_summarize_falls_back_to_index_ids_when_source_missing` — API 集成/事务；源码 `backend/api/tests/test_harness_compact.py:108`
+- **TC-0645** [P1] `test_summarize_default_keep_recent_matches_constant` — API 集成/事务；源码 `backend/api/tests/test_harness_compact.py:115`
+- **TC-0646** [P1] `test_recent_window_default_20_tail` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:39`
+- **TC-0647** [P1] `test_recent_window_compact_keep_from_truncates` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:47`
+- **TC-0648** [P1] `test_recent_window_keep_from_missing_ignored` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:54`
+- **TC-0650** [P1] `test_assemble_order_persona_skill_summary_stage_messages` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:78`
+- **TC-0651** [P1] `test_assemble_omits_empty_sections` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:99`
+- **TC-0652** [P1] `test_select_tool_defs_unregistered_excluded` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:105`
+- **TC-0653** [P1] `test_select_tool_defs_chat_returns_empty` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:118`
+- **TC-0654** [P1] `test_select_tool_defs_react_native_excludes_mcp` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:129`
+- **TC-0655** [P1] `test_skill_hint_lines_are_catalog_directory` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:155`
+- **TC-0656** [P1] `test_compact_summary_from_configurable` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:164`
+- **TC-0657** [P1] `test_assemble_injects_tool_defs` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:171`
+- **TC-0658** [P1] `test_truncate_with_marker_keeps_head_and_tail` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:181`
+- **TC-0659** [P1] `test_to_observation_redacts_and_truncates_with_source` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:191`
+- **TC-0660** [P1] `test_to_observation_marks_ok_and_failed` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:206`
+- **TC-0661** [P1] `test_to_observation_appends_repair_hint` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:215`
+- **TC-0662** [P1] `test_compact_summarize_keeps_recent_six` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:228`
+- **TC-0663** [P1] `test_compact_summarize_truncates_overlong` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:239`
+- **TC-0664** [P1] `test_parse_compact_strict_schema` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:247`
+- **TC-0665** [P1] `test_project_meter_matches_context_meter` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:262`
+- **TC-0666** [P1] `test_compute_meter_from_window_messages` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:278`
+- **TC-0667** [P1] `test_compute_meter_marks_compacted_summary` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:301`
+- **TC-0668** [P1] `test_node_event_kind_matches_api_persistent_events` — API 集成/事务；源码 `backend/api/tests/test_harness_contracts.py:48`
+- **TC-0669** [P1] `test_make_event_validates_kind` — API 集成/事务；源码 `backend/api/tests/test_harness_contracts.py:55`
+- **TC-0670** [P1] `test_is_persistent_all_kinds` — API 集成/事务；源码 `backend/api/tests/test_harness_contracts.py:61`
+- **TC-0671** [P1] `test_node_event_json_serializable` — API 集成/事务；源码 `backend/api/tests/test_harness_contracts.py:66`
+- **TC-0672** [P1] `test_node_event_has_no_callable_or_websocket_fields` — API 集成/事务；源码 `backend/api/tests/test_harness_contracts.py:81`
+- **TC-0673** [P1] `test_contracts_roundtrip_to_dict_from_dict` — API 集成/事务；源码 `backend/api/tests/test_harness_contracts.py:91`
+- **TC-0674** [P1] `test_contracts_json_serializable` — API 集成/事务；源码 `backend/api/tests/test_harness_contracts.py:122`
+- **TC-0675** [P1] `test_plan_artifact_schema_rejects_missing_fields` — API 集成/事务；源码 `backend/api/tests/test_harness_contracts.py:138`
+- **TC-0676** [P1] `test_plan_artifact_schema_rejects_extra_fields` — API 集成/事务；源码 `backend/api/tests/test_harness_contracts.py:156`
+- **TC-0677** [P1] `test_observation_redacted_default_true` — API 集成/事务；源码 `backend/api/tests/test_harness_contracts.py:174`
+- **TC-0678** [P1] `test_observation_from_dict_allows_missing_repair_hint` — API 集成/事务；源码 `backend/api/tests/test_harness_contracts.py:181`
+- **TC-0679** [P1] `test_task_session_state_serialization_roundtrip` — API 集成/事务；源码 `backend/api/tests/test_harness_contracts.py:189`
+- **TC-0680** [P1] `test_task_session_state_missing_info_forces_can_deliver_false` — API 集成/事务；源码 `backend/api/tests/test_harness_contracts.py:226`
+- **TC-0681** [P1] `test_evolve_task_state_advances_steps_and_records_evidence` — API 集成/事务；源码 `backend/api/tests/test_harness_contracts.py:241`
+- **TC-0682** [P1] `test_evolve_task_state_records_failure_without_rejecting_hypothesis` — API 集成/事务；源码 `backend/api/tests/test_harness_contracts.py:275`
+- **TC-0683** [P1] `test_evolve_task_state_does_not_advance_unmatched_tool` — API 集成/事务；源码 `backend/api/tests/test_harness_contracts.py:296`
+- **TC-0684** [P1] `test_registry_rejects_duplicate_register` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:45`
+- **TC-0685** [P1] `test_registry_get_unregistered_rejected` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:73`
+- **TC-0686** [P1] `test_default_registry_includes_bash` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:81`
+- **TC-0687** [P1] `test_tool_descriptions_limit_clarify_web_search_and_write` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:116`
+- **TC-0688** [P1] `test_tool_schema_validation_rejects_invalid_and_extra_arguments` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:128`
+- **TC-0689** [P1] `test_array_max_items_enforced_at_runtime` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:136`
+- **TC-0690** [P1] `test_registry_rejects_unsupported_tool_schema_keywords` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:152`
+- **TC-0691** [P1] `test_tool_schema_required_fields_must_be_declared` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:187`
+- **TC-0692** [P1] `test_read_image_output_schema_checks_display_projection` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:212`
+- **TC-0693** [P1] `test_seal_budget_if_exhausted_appends_error_once` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:268`
+- **TC-0694** [P1] `test_toolnode_rejection_keeps_native_call_id_and_skips_dispatch` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:299`
+- **TC-0695** [P1] `test_tool_batch_refill_keeps_original_block_order` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:351`
+- **TC-0696** [P1] `test_toolnode_batch_flushes_native_messages_once_in_original_order` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:382`
+- **TC-0697** [P1] `test_select_execution_wave_serial_when_flag_off` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:445`
+- **TC-0698** [P1] `test_select_execution_wave_parallel_reads_and_barriers` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:459`
+- **TC-0699** [P1] `test_toolnode_flag_off_still_one_call_per_visit` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:527`
+- **TC-0700** [P1] `test_toolnode_parallel_reads_one_visit` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:576`
+- **TC-0701** [P0] `test_toolnode_parallel_failure_does_not_cancel_sibling` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:665`
+- **TC-0702** [P0] `test_default_registry_concurrency_classes_not_in_all_defs` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:763`
+- **TC-0703** [P1] `test_toolnode_streams_scoped_progress_and_output` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:775`
+- **TC-0704** [P1] `test_all_defs_serializable_without_handler` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:829`
+- **TC-0705** [P1] `test_bash_no_blocklist_static_adjudication` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:836`
+- **TC-0706** [P1] `test_run_bash_delegates_to_sandbox` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:855`
+- **TC-0707** [P1] `test_run_bash_fail_closed_when_sandbox_unavailable` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:877`
+- **TC-0708** [P1] `test_bash_handler_engine_off_rejected` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:891`
+- **TC-0709** [P1] `test_read_write_edit_sandbox_escape_rejected` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:903`
+- **TC-0710** [P1] `test_read_write_edit_roundtrip` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:912`
+- **TC-0711** [P1] `test_edit_mismatch_observation_keeps_repair_hint` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:928`
+- **TC-0712** [P1] `test_read_edit_task_descriptions_include_preconditions` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:950`
+- **TC-0713** [P1] `test_read_file_safe_supports_offset_and_limit` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:961`
+- **TC-0714** [P1] `test_read_file_safe_default_limit_returns_first_2000_lines` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:985`
+- **TC-0715** [P1] `test_read_file_safe_accepts_the_agent_attachment_size_limit` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:1002`
+- **TC-0716** [P1] `test_read_file_safe_stops_on_character_budget_at_line_boundary` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:1009`
+- **TC-0717** [P1] `test_read_file_safe_reads_1000_lines_with_long_lines_in_one_call` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:1030`
+- **TC-0718** [P1] `test_clip_at_line_boundary_keeps_full_lines` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:1057`
+- **TC-0719** [P1] `test_read_handler_accepts_next_offset_alias` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:1068`
+- **TC-0720** [P0] `test_read_file_safe_large_file_pages_without_line_scan_timeout` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:1080`
+- **TC-0721** [P1] `test_read_file_safe_counts_final_line_without_newline` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:1104`
+- **TC-0722** [P1] `test_read_result_hides_full_content_from_display_data` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:1119`
+- **TC-0723** [P1] `test_task_plan_is_transient_and_never_creates_platform_task` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:1139`
+- **TC-0724** [P1] `test_execute_normalizes_exception_to_observation` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:1158`
+- **TC-0725** [P1] `test_execute_calls_handler_and_returns_ok` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:1173`
+- **TC-0726** [P1] `test_execute_rejects_without_handler` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:1185`
+- **TC-0727** [P0] `test_toolnode_timeout_and_frontend_event_payload` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:1196`
+- **TC-0728** [P1] `test_assert_no_orm_leak_rejects_bound_instance` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:1242`
+- **TC-0729** [P1] `test_worker_bridge_constants` — API 集成/事务；源码 `backend/api/tests/test_harness_execution.py:1257`
+- **TC-0730** [P1] `test_web_search_requires_server_side_service_configuration` — API 集成/事务；源码 `backend/api/tests/test_harness_execution_web.py:26`
+- **TC-0731** [P1] `test_web_search_projects_safe_structured_results` — API 集成/事务；源码 `backend/api/tests/test_harness_execution_web.py:37`
+- **TC-0732** [P1] `test_web_fetch_rejects_internal_targets` — API 集成/事务；源码 `backend/api/tests/test_harness_execution_web.py:68`
+- **TC-0733** [P1] `test_web_fetch_allows_public_target` — API 集成/事务；源码 `backend/api/tests/test_harness_execution_web.py:105`
+- **TC-0734** [P1] `test_web_fetch_content_budget_and_card_preview` — API 集成/事务；源码 `backend/api/tests/test_harness_execution_web.py:152`
+- **TC-0735** [P1] `test_web_fetch_streams_direct_plain_text_before_completion` — API 集成/事务；源码 `backend/api/tests/test_harness_execution_web.py:224`
+- **TC-0736** [P1] `test_web_fetch_trafilatura_markdown_extraction` — API 集成/事务；源码 `backend/api/tests/test_harness_execution_web.py:341`
+- **TC-0737** [P1] `test_web_fetch_falls_back_without_trafilatura` — API 集成/事务；源码 `backend/api/tests/test_harness_execution_web.py:368`
+- **TC-0738** [P1] `test_web_fetch_falls_back_when_trafilatura_raises` — API 集成/事务；源码 `backend/api/tests/test_harness_execution_web.py:380`
+- **TC-0739** [P1] `test_web_fetch_real_trafilatura_integration` — API 集成/事务；源码 `backend/api/tests/test_harness_execution_web.py:398`
+- **TC-0740** [P1] `test_web_fetch_integration_blocks_reachable_loopback` — API 集成/事务；源码 `backend/api/tests/test_harness_execution_web.py:446`
+- **TC-0741** [P1] `test_web_fetch_integration_execute_path_observation` — API 集成/事务；源码 `backend/api/tests/test_harness_execution_web.py:456`
+- **TC-0742** [P1] `test_web_fetch_integration_toolnode_event` — API 集成/事务；源码 `backend/api/tests/test_harness_execution_web.py:470`
+- **TC-0743** [P1] `test_web_fetch_integration_reachable_when_guard_disabled` — API 集成/事务；源码 `backend/api/tests/test_harness_execution_web.py:498`
+- **TC-0744** [P1] `test_firecrawl_request_enforces_wall_clock_deadline_on_slow_drip` — API 集成/事务；源码 `backend/api/tests/test_harness_execution_web.py:550`
+- **TC-0745** [P1] `test_fetch_direct_enforces_wall_clock_deadline_on_slow_drip` — API 集成/事务；源码 `backend/api/tests/test_harness_execution_web.py:568`
+- **TC-0746** [P1] `test_read_limited_response_stream_hides_probe_byte_and_honors_deadline` — API 集成/事务；源码 `backend/api/tests/test_harness_execution_web.py:614`
+- **TC-0747** [P1] `test_normalize_ok_result` — API 集成/事务；源码 `backend/api/tests/test_harness_feedback.py:32`
+- **TC-0748** [P1] `test_normalize_exception_does_not_raise` — API 集成/事务；源码 `backend/api/tests/test_harness_feedback.py:45`
+- **TC-0749** [P1] `test_normalize_app_error_uses_error_code` — API 集成/事务；源码 `backend/api/tests/test_harness_feedback.py:55`
+- **TC-0750** [P1] `test_gate_all_checks_pass` — API 集成/事务；源码 `backend/api/tests/test_harness_feedback.py:69`
+- **TC-0751** [P1] `test_gate_long_tool_rejected` — API 集成/事务；源码 `backend/api/tests/test_harness_feedback.py:75`
+- **TC-0752** [P1] `test_gate_unregistered_rejected` — API 集成/事务；源码 `backend/api/tests/test_harness_feedback.py:82`
+- **TC-0753** [P1] `test_gate_unknown_kind_rejected` — API 集成/事务；源码 `backend/api/tests/test_harness_feedback.py:89`
+- **TC-0754** [P1] `test_gate_required_slots_missing` — API 集成/事务；源码 `backend/api/tests/test_harness_feedback.py:97`
+- **TC-0755** [P1] `test_gate_file_not_owned_rejected` — API 集成/事务；源码 `backend/api/tests/test_harness_feedback.py:104`
+- **TC-0756** [P0] `test_gate_active_task_blocks_confirm` — API 集成/事务；源码 `backend/api/tests/test_harness_feedback.py:113`
+- **TC-0757** [P0] `test_gate_active_task_allows_cancel` — API 集成/事务；源码 `backend/api/tests/test_harness_feedback.py:124`
+- **TC-0758** [P1] `test_gate_stress_requires_quality_derivation` — API 集成/事务；源码 `backend/api/tests/test_harness_feedback.py:132`
+- **TC-0759** [P1] `test_catalog_only_exposes_platform_task_mcp_extensions` — API 集成/事务；源码 `backend/api/tests/test_harness_mcp.py:81`
+- **TC-0760** [P1] `test_catalog_exposes_media_mcp_only_when_enabled` — API 集成/事务；源码 `backend/api/tests/test_harness_mcp.py:96`
+- **TC-0761** [P1] `test_catalog_refresh_reflects_newly_registered_tool` — API 集成/事务；源码 `backend/api/tests/test_harness_mcp.py:112`
+- **TC-0762** [P1] `test_catalog_ignores_native_definition_with_server_metadata` — API 集成/事务；源码 `backend/api/tests/test_harness_mcp.py:124`
+- **TC-0763** [P1] `test_catalog_rejects_duplicate_tool_id` — API 集成/事务；源码 `backend/api/tests/test_harness_mcp.py:131`
+- **TC-0764** [P1] `test_catalog_rejects_short_name_conflict_across_servers` — API 集成/事务；源码 `backend/api/tests/test_harness_mcp.py:141`
+- **TC-0765** [P1] `test_catalog_infers_server_for_unscoped_tool` — API 集成/事务；源码 `backend/api/tests/test_harness_mcp.py:150`
+- **TC-0766** [P1] `test_manager_call_success_returns_tool_result` — API 集成/事务；源码 `backend/api/tests/test_harness_mcp.py:161`
+- **TC-0767** [P1] `test_manager_call_app_error_normalized_not_found` — API 集成/事务；源码 `backend/api/tests/test_harness_mcp.py:180`
+- **TC-0768** [P1] `test_manager_unknown_tool_returns_validation_without_raise` — API 集成/事务；源码 `backend/api/tests/test_harness_mcp.py:202`
+- **TC-0769** [P1] `test_manager_runtime_error_normalized_internal` — API 集成/事务；源码 `backend/api/tests/test_harness_mcp.py:218`
+- **TC-0770** [P0] `test_manager_timeout_returns_timeout_result` — API 集成/事务；源码 `backend/api/tests/test_harness_mcp.py:240`
+- **TC-0771** [P0] `test_manager_cancel_call_propagates_cancelled_error` — API 集成/事务；源码 `backend/api/tests/test_harness_mcp.py:262`
+- **TC-0772** [P1] `test_manager_close_is_idempotent_and_rejects_new_calls` — API 集成/事务；源码 `backend/api/tests/test_harness_mcp.py:289`
+- **TC-0773** [P1] `test_mcp_tools_router_lists_internal_catalog` — API 集成/事务；源码 `backend/api/tests/test_harness_mcp.py:308`
+- **TC-0774** [P1] `test_toolnode_native_tool_ignores_mcp_manager` — API 集成/事务；源码 `backend/api/tests/test_harness_mcp.py:348`
+- **TC-0775** [P1] `test_toolnode_failure_via_manager_keeps_error_payload` — API 集成/事务；源码 `backend/api/tests/test_harness_mcp.py:376`
+- **TC-0776** [P1] `test_graph_state_all_fields_json_serializable` — API 集成/事务；源码 `backend/api/tests/test_harness_memory.py:42`
+- **TC-0777** [P1] `test_graph_state_no_callable_or_websocket_fields` — API 集成/事务；源码 `backend/api/tests/test_harness_memory.py:48`
+- **TC-0778** [P1] `test_pending_events_append_reducer_accumulates` — API 集成/事务；源码 `backend/api/tests/test_harness_memory.py:57`
+- **TC-0779** [P1] `test_working_memory_reset_clears_observations_stop_flag` — API 集成/事务；源码 `backend/api/tests/test_harness_memory.py:66`
+- **TC-0780** [P1] `test_reset_working_respects_allows_replan_for_plan` — API 集成/事务；源码 `backend/api/tests/test_harness_memory.py:77`
+- **TC-0781** [P1] `test_to_serializable_request_strips_abort_and_api_key` — API 集成/事务；源码 `backend/api/tests/test_harness_memory.py:99`
+- **TC-0782** [P1] `test_new_working_initialises_empty` — API 集成/事务；源码 `backend/api/tests/test_harness_memory.py:116`
+- **TC-0783** [P1] `test_compressed_summary_original_window_priority` — API 集成/事务；源码 `backend/api/tests/test_harness_memory.py:122`
+- **TC-0784** [P1] `test_semantic_retrieve_not_available` — API 集成/事务；源码 `backend/api/tests/test_harness_memory.py:137`
+- **TC-0785** [P0] `test_metrics_counts_success_failure_timeout` — API 集成/事务；源码 `backend/api/tests/test_harness_metrics.py:183`
+- **TC-0786** [P1] `test_metrics_circuit_trips_on_infrastructure_failures` — API 集成/事务；源码 `backend/api/tests/test_harness_metrics.py:203`
+- **TC-0787** [P1] `test_metrics_business_errors_do_not_trip_circuit` — API 集成/事务；源码 `backend/api/tests/test_harness_metrics.py:216`
+- **TC-0788** [P1] `test_metrics_success_resets_consecutive_failures` — API 集成/事务；源码 `backend/api/tests/test_harness_metrics.py:225`
+- **TC-0789** [P1] `test_metrics_circuit_recovers_after_cooldown` — API 集成/事务；源码 `backend/api/tests/test_harness_metrics.py:235`
+- **TC-0790** [P1] `test_metrics_snapshot_and_reset` — API 集成/事务；源码 `backend/api/tests/test_harness_metrics.py:246`
+- **TC-0791** [P1] `test_manager_fast_rejects_when_circuit_open` — API 集成/事务；源码 `backend/api/tests/test_harness_metrics.py:259`
+- **TC-0792** [P1] `test_manager_records_latency_and_error_codes` — API 集成/事务；源码 `backend/api/tests/test_harness_metrics.py:278`
+- **TC-0794** [P1] `test_create_task_passes_quota_below_limit` — API 集成/事务；源码 `backend/api/tests/test_harness_metrics.py:316`
+- **TC-0796** [P1] `test_rest_create_task_quota_shared_rule` — API 集成/事务；源码 `backend/api/tests/test_harness_metrics.py:332`
+- **TC-0797** [P0] `test_is_cancelled_detects_terminated_status` — API 集成/事务；源码 `backend/api/tests/test_harness_metrics.py:370`
+- **TC-0798** [P1] `test_build_default_registry_includes_native_task_plan_and_mcp_task_bridge` — API 集成/事务；源码 `backend/api/tests/test_harness_metrics.py:379`
+- **TC-0799** [P1] `test_redact_strips_ticket_and_prompt` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:24`
+- **TC-0800** [P0] `test_forbidden_event_name` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:33`
+- **TC-0801** [P1] `test_tool_stream_events_are_transient` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:50`
+- **TC-0802** [P0] `test_tool_call_start_is_forbidden` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:58`
+- **TC-0803** [P1] `test_tool_approval_events_are_whitelisted` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:76`
+- **TC-0804** [P1] `test_tool_stream_events_whitelisted_and_skipped_by_event_id` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:85`
+- **TC-0805** [P1] `test_monotonic_event_id` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:98`
+- **TC-0806** [P1] `test_client_rejects_unknown_uplink` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:107`
+- **TC-0807** [P1] `test_client_accepts_tool_approval_ack_uplink` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:117`
+- **TC-0808** [P1] `test_l0_handshake_scripted` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:133`
+- **TC-0809** [P1] `test_l0_unknown_event` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:137`
+- **TC-0810** [P1] `test_l0_help` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:146`
+- **TC-0811** [P0] `test_l0_cancel_empty` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:155`
+- **TC-0812** [P0] `test_l0_stress_and_cancel_confirm` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:164`
+- **TC-0813** [P1] `test_l0_idempotent_client_message` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:173`
+- **TC-0814** [P1] `test_l0_help_then_idempotent_same_session` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:182`
+- **TC-0815** [P1] `test_l0_reconnect_replay` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:194`
+- **TC-0816** [P1] `test_l0_live_handshake` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l0.py:204`
+- **TC-0817** [P1] `test_enqueue_patch_is_safe` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l1.py:19`
+- **TC-0818** [P1] `test_l1_requires_allow_enqueue` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l1.py:25`
+- **TC-0819** [P1] `test_l1_enqueue_returns_task_id` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l1.py:35`
+- **TC-0820** [P1] `test_l2_scripted_chat_matches_contract` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l2.py:33`
+- **TC-0821** [P1] `test_l2_rejects_completed_before_think_final` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l2.py:42`
+- **TC-0822** [P1] `test_l2_rejects_one_char_think_frames` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l2.py:54`
+- **TC-0823** [P1] `test_l2_rejects_hidden_chain_of_thought` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_l2.py:66`
+- **TC-0824** [P1] `test_live_handshake_close_codes` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_live.py:107`
+- **TC-0825** [P0] `test_live_l0_unknown_and_cancel` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_live.py:130`
+- **TC-0826** [P0] `test_live_l0_stress_confirm_cancel` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_live.py:138`
+- **TC-0827** [P1] `test_live_l0_help_and_idempotent` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_live.py:145`
+- **TC-0828** [P1] `test_live_l0_reconnect_replay` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_live.py:160`
+- **TC-0829** [P0] `test_live_l1_confirm_enqueue` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_live.py:167`
+- **TC-0830** [P1] `test_live_l2_chat_contract` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_live.py:180`
+- **TC-0831** [P1] `test_live_l3_react_tool_contract` — API 集成/事务；源码 `backend/api/tests/test_harness_probe_live.py:191`
+- **TC-0832** [P1] `test_system_prompt_contains_five_sections` — API 集成/事务；源码 `backend/api/tests/test_harness_prompts.py:52`
+- **TC-0834** [P1] `test_system_prompt_allows_only_a_bounded_agent_overlay` — API 集成/事务；源码 `backend/api/tests/test_harness_prompts.py:71`
+- **TC-0835** [P1] `test_system_prompt_declares_platform_protocol_ownership` — API 集成/事务；源码 `backend/api/tests/test_harness_prompts.py:79`
+- **TC-0836** [P1] `test_system_prompt_anti_hallucination_clauses` — API 集成/事务；源码 `backend/api/tests/test_harness_prompts.py:87`
+- **TC-0837** [P1] `test_plan_schema_rejects_missing_extra_fields` — API 集成/事务；源码 `backend/api/tests/test_harness_prompts.py:96`
+- **TC-0838** [P1] `test_plan_parse_non_json_rejected` — API 集成/事务；源码 `backend/api/tests/test_harness_prompts.py:106`
+- **TC-0839** [P1] `test_react_parse_ignores_thought_field` — API 集成/事务；源码 `backend/api/tests/test_harness_prompts.py:113`
+- **TC-0840** [P1] `test_react_parse_fenced_json` — API 集成/事务；源码 `backend/api/tests/test_harness_prompts.py:123`
+- **TC-0841** [P1] `test_react_parse_json_with_surrounding_prose` — API 集成/事务；源码 `backend/api/tests/test_harness_prompts.py:129`
+- **TC-0842** [P1] `test_protocol_version_mismatch_raises_validation` — API 集成/事务；源码 `backend/api/tests/test_harness_prompts.py:136`
+- **TC-0843** [P1] `test_reflect_parse_verdict_enum` — API 集成/事务；源码 `backend/api/tests/test_harness_prompts.py:146`
+- **TC-0844** [P0] `test_system_prompt_no_secret_leak` — API 集成/事务；源码 `backend/api/tests/test_harness_prompts.py:154`
+- **TC-0845** [P1] `test_sandbox_echo_and_cwd` — API 集成/事务；源码 `backend/api/tests/test_harness_sandbox.py:31`
+- **TC-0846** [P1] `test_sandbox_workspace_writable` — API 集成/事务；源码 `backend/api/tests/test_harness_sandbox.py:39`
+- **TC-0847** [P0] `test_sandbox_timeout_kills_process_tree` — API 集成/事务；源码 `backend/api/tests/test_harness_sandbox.py:48`
+- **TC-0848** [P1] `test_sandbox_memory_limit_enforced` — API 集成/事务；源码 `backend/api/tests/test_harness_sandbox.py:55`
+- **TC-0849** [P1] `test_sandbox_no_network_isolated` — API 集成/事务；源码 `backend/api/tests/test_harness_sandbox.py:62`
+- **TC-0850** [P1] `test_sandbox_fork_bomb_blocked` — API 集成/事务；源码 `backend/api/tests/test_harness_sandbox.py:69`
+- **TC-0851** [P0] `test_is_sensitive_key_case_and_space_insensitive` — API 集成/事务；源码 `backend/api/tests/test_harness_secrets.py:14`
+- **TC-0852** [P0] `test_mask_partial_keeps_prefix_and_handles_empty` — API 集成/事务；源码 `backend/api/tests/test_harness_secrets.py:24`
+- **TC-0853** [P0] `test_mask_full_always_returns_mask` — API 集成/事务；源码 `backend/api/tests/test_harness_secrets.py:32`
+- **TC-0854** [P0] `test_redact_top_level_scalar_values` — API 集成/事务；源码 `backend/api/tests/test_harness_secrets.py:38`
+- **TC-0855** [P0] `test_redact_recurses_nested_structures_and_preserves_shape` — API 集成/事务；源码 `backend/api/tests/test_harness_secrets.py:54`
+- **TC-0856** [P0] `test_redact_is_pure_and_does_not_mutate_input` — API 集成/事务；源码 `backend/api/tests/test_harness_secrets.py:70`
+- **TC-0857** [P0] `test_redact_masks_sensitive_key_with_container_value` — API 集成/事务；源码 `backend/api/tests/test_harness_secrets.py:78`
+- **TC-0858** [P0] `test_redact_for_log_masks_sensitive_container_value` — API 集成/事务；源码 `backend/api/tests/test_harness_secrets.py:90`
+- **TC-0859** [P0] `test_redact_for_log_is_stricter_than_redact` — API 集成/事务；源码 `backend/api/tests/test_harness_secrets.py:96`
+- **TC-0860** [P0] `test_redact_keys_vocabulary_is_documented_set` — API 集成/事务；源码 `backend/api/tests/test_harness_secrets.py:104`
+- **TC-0861** [P0] `test_redact_args_for_log_hides_long_text_and_secrets` — API 集成/事务；源码 `backend/api/tests/test_harness_secrets.py:110`
+- **TC-0862** [P1] `test_recursive_redact_nested_dict_list` — API 集成/事务；源码 `backend/api/tests/test_harness_security.py:14`
+- **TC-0863** [P1] `test_redact_is_pure_function` — API 集成/事务；源码 `backend/api/tests/test_harness_security.py:37`
+- **TC-0864** [P1] `test_mask_partial_keeps_prefix` — API 集成/事务；源码 `backend/api/tests/test_harness_security.py:44`
+- **TC-0865** [P1] `test_is_sensitive_key_case_insensitive` — API 集成/事务；源码 `backend/api/tests/test_harness_security.py:50`
+- **TC-0866** [P1] `test_redact_for_log_masks_all` — API 集成/事务；源码 `backend/api/tests/test_harness_security.py:57`
+- **TC-0867** [P1] `test_redact_keeps_non_sensitive_values` — API 集成/事务；源码 `backend/api/tests/test_harness_security.py:63`
+- **TC-0868** [P1] `test_skill_catalog_only_exposes_testcase_hint` — API 集成/事务；源码 `backend/api/tests/test_harness_skills.py:33`
+- **TC-0869** [P1] `test_skill_hints_only_name_and_summary_no_full_doc` — API 集成/事务；源码 `backend/api/tests/test_harness_skills.py:40`
+- **TC-0870** [P0] `test_adjacent_turns_skill_injection_no_pollution` — API 集成/事务；源码 `backend/api/tests/test_harness_skills.py:51`
+- **TC-0871** [P1] `test_active_skill_kind_is_testcase` — API 集成/事务；源码 `backend/api/tests/test_harness_skills.py:70`
+- **TC-0872** [P1] `test_retired_skills_raise_validation` — API 集成/事务；源码 `backend/api/tests/test_harness_skills.py:76`
+- **TC-0873** [P1] `test_skill_file_requires_existence_before_loading` — API 集成/事务；源码 `backend/api/tests/test_harness_skills.py:93`
+- **TC-0875** [P1] `test_skill_file_edit_rejects_stale_revision_and_disabling_testcase` — API 集成/事务；源码 `backend/api/tests/test_harness_skills.py:114`
+- **TC-0876** [P0] `test_skill_file_edit_rejects_suspected_secret` — API 集成/事务；源码 `backend/api/tests/test_harness_skills.py:131`
+- **TC-0877** [P2] `test_active_skill_has_frontend_label` — API 集成/事务；源码 `backend/api/tests/test_harness_skills.py:145`
+- **TC-0878** [P1] `test_skill_file_rejects_takeover_on_write_and_read` — API 集成/事务；源码 `backend/api/tests/test_harness_skills.py:155`
+- **TC-0879** [P1] `test_skill_initialization_only_upgrades_unmodified_default` — API 集成/事务；源码 `backend/api/tests/test_harness_skills.py:208`
+- **TC-0881** [P1] `test_skill_write_lock_is_shared_across_processes` — API 集成/事务；源码 `backend/api/tests/test_harness_skills.py:287`
+- **TC-0882** [P1] `test_skill_initialization_does_not_create_or_enumerate_retired_files` — API 集成/事务；源码 `backend/api/tests/test_harness_skills.py:310`
+- **TC-0884** [P1] `test_ensure_creates_session_dir` — API 集成/事务；源码 `backend/api/tests/test_harness_workspace.py:22`
+- **TC-0885** [P1] `test_two_sessions_isolated_dirs` — API 集成/事务；源码 `backend/api/tests/test_harness_workspace.py:29`
+- **TC-0886** [P1] `test_invalid_session_id_rejected` — API 集成/事务；源码 `backend/api/tests/test_harness_workspace.py:37`
+- **TC-0887** [P1] `test_workspace_root_fallback` — API 集成/事务；源码 `backend/api/tests/test_harness_workspace.py:45`
+- **TC-0888** [P1] `test_sandbox_injected_via_configurable` — API 集成/事务；源码 `backend/api/tests/test_harness_workspace.py:50`
+- **TC-0892** [P1] `test_h0_chat_full_ws_pipeline_without_engine` — API 集成/事务；源码 `backend/api/tests/test_hybrid_e2e_h0_h3.py:229`
+- **TC-0897** [P1] `test_h3_agent_taor_plan_discover_done` — API 集成/事务；源码 `backend/api/tests/test_hybrid_e2e_h0_h3.py:336`
+- **TC-0898** [P1] `test_h3_agent_read_observation_failure_then_done` — API 集成/事务；源码 `backend/api/tests/test_hybrid_e2e_h0_h3.py:353`
+- **TC-0899** [P1] `test_h3_agent_out_of_view_tool_fail_closed` — API 集成/事务；源码 `backend/api/tests/test_hybrid_e2e_h0_h3.py:382`
+- **TC-0900** [P1] `test_multi_turn_engine_switching_on_one_session` — API 集成/事务；源码 `backend/api/tests/test_hybrid_e2e_h0_h3.py:400`
+- **TC-0907** [P1] `test_default_registry_passes_integrity_against_tool_and_skill_catalogs` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:127`
+- **TC-0910** [P1] `test_registry_rejects_unknown_skill_and_profile` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:177`
+- **TC-0912** [P1] `test_project_instructions_injected_before_agent_overlay` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:219`
+- **TC-0916** [P1] `test_extract_skill_examples_returns_section_body` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:276`
+- **TC-0917** [P1] `test_extract_skill_examples_empty_when_missing` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:291`
+- **TC-0918** [P1] `test_extract_skill_examples_disabled_skill_validation` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:300`
+- **TC-0937** [P1] `test_agents_directory_projects_sanitized_registry` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:363`
+- **TC-0983** [P1] `test_discover_node_narrows_allowed_tools` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:209`
+- **TC-1015** [P1] `test_reflect_clarify_stops_without_tools` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:345`
+- **TC-1016** [P1] `test_reflect_clarify_falls_back_to_default_question` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:360`
+- **TC-1024** [P1] `test_taor_repair_never_loops_forever` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:557`
+- **TC-1026** [P1] `test_taor_replan_reason_never_matches_skill_keywords` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:605`
+- **TC-1029** [P1] `test_hitl_guard_strict_blocks_memory` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_batch2.py:47`
+- **TC-1045** [P1] `test_persist_approval_writes_card_with_meta` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_hitl.py:220`
+- **TC-1046** [P1] `test_persist_approval_rejects_existing_card` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_hitl.py:250`
+- **TC-1049** [P1] `test_approval_ack_clears_card_and_resumes_once` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_hitl.py:313`
+- **TC-1050** [P1] `test_approval_ack_reject_no_resume` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_hitl.py:346`
+- **TC-1051** [P1] `test_approval_ack_repeated_after_clear_rejected` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_hitl.py:370`
+- **TC-1052** [P1] `test_approval_ack_missing_resume_nonce_rejected` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_hitl.py:381`
+- **TC-1053** [P1] `test_approval_ack_wrong_owner_or_kind_rejected` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_hitl.py:403`
+- **TC-1115** [P1] `test_gold_rows_over_limit_rejected_without_replacing_existing` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:387`
+- **TC-1140** [P1] `test_compacts_and_rebuilds_same_input_after_restart` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction.py:79`
+- **TC-1142** [P1] `test_incremental_summary_uses_previous_summary_without_old_raw_text` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction.py:125`
+- **TC-1143** [P1] `test_invalid_summary_preserves_original_and_does_not_retry` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction.py:151`
+- **TC-1144** [P1] `test_failed_summary_over_hard_budget_is_explicit_and_original_stays` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction.py:165`
+- **TC-1145** [P0] `test_cancellation_closes_summary_stream_and_budget_slot` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction.py:176`
+- **TC-1146** [P1] `test_real_graph_replay_and_call_budget_include_summary` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction.py:211`
+- **TC-1147** [P1] `test_summary_projection_never_exposes_private_text` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction.py:245`
+- **TC-1148** [P1] `test_small_context_and_uncompressible_latest_group` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction.py:257`
+- **TC-1149** [P1] `test_changed_source_is_rejected_and_open_tools_are_not_compacted` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction.py:272`
+- **TC-1150** [P1] `test_compacted_image_uses_durable_source_after_next_turn` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction.py:289`
+- **TC-1151** [P1] `test_proactive_summary_leaves_last_call_for_answer` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction.py:312`
+- **TC-1152** [P1] `test_reserved_answer_cannot_be_spent_by_parallel_expert` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction.py:328`
+- **TC-1153** [P1] `test_failed_summary_preserves_reserved_answer_against_queued_expert` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction.py:363`
+- **TC-1154** [P0] `test_failed_summary_releases_unused_answer_on_close_or_termination` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction.py:444`
+- **TC-1155** [P1] `test_compaction_call_limit_stops_without_discarding_history` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction.py:466`
+- **TC-1156** [P1] `test_preparation_budget_error_is_public_and_schema_valid` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction.py:491`
+- **TC-1157** [P1] `test_long_final_report_can_be_compacted_in_batches_on_next_turn` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction_batches.py:43`
+- **TC-1158** [P1] `test_smaller_window_batches_old_parallel_tool_groups_without_splitting_pairs` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction_batches.py:95`
+- **TC-1159** [P1] `test_sensitive_evidence_stops_before_older_constraints` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction_credentials.py:20`
+- **TC-1160** [P1] `test_security_words_without_credentials_remain_verbatim_evidence` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction_credentials.py:29`
+- **TC-1161** [P1] `test_clean_summary_does_not_reintroduce_credential_through_evidence` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction_credentials.py:39`
+- **TC-1162** [P1] `test_existing_evidence_is_verified_before_filtering_unsafe_prefix` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction_credentials.py:59`
+- **TC-1163** [P1] `test_summary_credential_is_rejected_without_saving_candidate` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction_credentials.py:95`
+- **TC-1164** [P1] `test_repeated_compaction_and_recovery_preserves_bounded_originals_and_source_ids` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction_fidelity.py:35`
+- **TC-1165** [P1] `test_one_prepare_reuses_candidate_estimates_and_next_prepare_reads_new_facts` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction_fidelity.py:89`
+- **TC-1166** [P1] `test_invalid_summary_reference_never_commits` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction_fidelity.py:125`
+- **TC-1168** [P1] `test_recovery_rejects_tampered_references_or_evidence` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction_fidelity.py:165`
+- **TC-1169** [P1] `test_legacy_summary_without_new_metadata_still_recovers_verbatim` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction_fidelity.py:180`
+- **TC-1170** [P1] `test_evidence_does_not_skip_newer_unrepresentable_correction_to_keep_old_rule` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction_fidelity.py:196`
+- **TC-1171** [P0] `test_pg_compaction_restores_after_reopen_without_rewriting_or_exposing_summary` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction_pg.py:61`
+- **TC-1172** [P1] `test_pg_compaction_does_not_cross_session_even_when_source_history_matches` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction_pg.py:103`
+- **TC-1173** [P1] `test_structured_refusal_never_advances_compaction_boundary` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction_refusal.py:19`
+- **TC-1174** [P1] `test_same_connection_resubscribe_preserves_controller` — API 集成/事务；源码 `backend/api/tests/test_loop_frontend_resync.py:8`
+- **TC-1175** [P1] `test_history_projection_excludes_private_state_and_inline_images` — API 集成/事务；源码 `backend/api/tests/test_loop_history.py:59`
+- **TC-1176** [P1] `test_history_redacts_credential_assignments_before_pagination` — API 集成/事务；源码 `backend/api/tests/test_loop_history.py:99`
+- **TC-1177** [P1] `test_history_keeps_safe_security_explanations` — API 集成/事务；源码 `backend/api/tests/test_loop_history.py:130`
+- **TC-1178** [P1] `test_history_rejects_mismatched_or_missing_runtime_identity` — API 集成/事务；源码 `backend/api/tests/test_loop_history.py:138`
+- **TC-1179** [P1] `test_history_pages_reassemble_the_public_message_without_silent_truncation` — API 集成/事务；源码 `backend/api/tests/test_loop_history.py:147`
+- **TC-1180** [P0] `test_three_sources_share_one_output_token_budget` — API 集成/事务；源码 `backend/api/tests/test_loop_history.py:172`
+- **TC-1181** [P1] `test_history_rejects_invalid_or_cross_scope_parameters` — API 集成/事务；源码 `backend/api/tests/test_loop_history.py:193`
+- **TC-1182** [P1] `test_history_rejects_current_call_and_future_sources` — API 集成/事务；源码 `backend/api/tests/test_loop_history.py:201`
+- **TC-1183** [P1] `test_history_requires_an_unresolved_active_history_call` — API 集成/事务；源码 `backend/api/tests/test_loop_history.py:209`
+- **TC-1184** [P1] `test_history_main_and_child_with_same_session_id_read_only_their_bound_log` — API 集成/事务；源码 `backend/api/tests/test_loop_history.py:223`
+- **TC-1186** [P1] `test_history_read_is_read_only_without_extra_approval` — API 集成/事务；源码 `backend/api/tests/test_loop_history.py:274`
+- **TC-1187** [P1] `test_history_real_wiring_exposes_tool_only_to_main_run` — API 集成/事务；源码 `backend/api/tests/test_loop_history.py:282`
+- **TC-1188** [P1] `test_each_main_expert_can_read_source_after_actual_compaction` — API 集成/事务；源码 `backend/api/tests/test_loop_history.py:301`
+- **TC-1189** [P1] `test_history_real_wiring_executes_bound_log_and_rechecks_actor` — API 集成/事务；源码 `backend/api/tests/test_loop_history.py:345`
+- **TC-1190** [P1] `test_pg_ws_read_edit_read_full_loop_card_acl_nonce_and_replay` — API 集成/事务；源码 `backend/api/tests/test_loop_integration_pg.py:174`
+- **TC-1191** [P1] `test_pg_command_idempotence_survives_new_service_and_changed_input_rejected` — API 集成/事务；源码 `backend/api/tests/test_loop_integration_pg.py:278`
+- **TC-1192** [P0] `test_pg_observer_disconnect_does_not_cancel_but_owner_cancel_settles` — API 集成/事务；源码 `backend/api/tests/test_loop_integration_pg.py:311`
+- **TC-1193** [P0] `test_pg_cancel_during_real_native_read_waits_for_guard_settlement` — API 集成/事务；源码 `backend/api/tests/test_loop_integration_pg.py:350`
+- **TC-1196** [P1] `test_pg_restart_recovers_unknown_tool_once_without_reexecuting` — API 集成/事务；源码 `backend/api/tests/test_loop_integration_pg.py:489`
+- **TC-1197** [P1] `test_pg_attach_waits_for_live_writer_then_recovers_and_accepts_next_turn` — API 集成/事务；源码 `backend/api/tests/test_loop_integration_pg.py:544`
+- **TC-1198** [P1] `test_legacy_cannot_write_quarantined_new_scope` — API 集成/事务；源码 `backend/api/tests/test_loop_legacy_guard.py:17`
+- **TC-1199** [P0] `test_legacy_unconfirmed_bash_result_remains_quarantined` — API 集成/事务；源码 `backend/api/tests/test_loop_legacy_guard.py:42`
+- **TC-1200** [P1] `test_source_header_and_constructor_compatibility` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:194`
+- **TC-1201** [P1] `test_resolver_freezes_and_excludes_credentials` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:212`
+- **TC-1202** [P1] `test_build_each_protocol` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:251`
+- **TC-1203** [P1] `test_url_single_version` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:265`
+- **TC-1204** [P1] `test_resolver_rejects_conflicts_and_missing_key` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:277`
+- **TC-1205** [P1] `test_chat_raw_arguments_usage_and_reasoning` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:296`
+- **TC-1206** [P1] `test_chat_source_messages_preserve_raw_and_error_results` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:336`
+- **TC-1207** [P1] `test_image_tool_result_converts_for_openai_and_anthropic` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:361`
+- **TC-1208** [P1] `test_eof_does_not_fabricate_done` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:387`
+- **TC-1209** [P0] `test_cancel_before_first_token_closes_stream` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:395`
+- **TC-1210** [P1] `test_error_classification_redacts_upstream` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:414`
+- **TC-1211** [P1] `test_error_classification_uses_safe_actionable_model_messages` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:431`
+- **TC-1212** [P1] `test_anthropic_signature_tool_roundtrip_and_cache` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:445`
+- **TC-1213** [P1] `test_anthropic_bad_json_preserves_fragments` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:490`
+- **TC-1214** [P1] `test_anthropic_rejects_missing_signature` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:511`
+- **TC-1215** [P1] `test_compatible_anthropic_unsigned_thinking_tool_roundtrip` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:524`
+- **TC-1216** [P1] `test_platform_multimodal_content` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:573`
+- **TC-1217** [P1] `test_protocol_state_compatibility_key_is_stable` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:598`
+- **TC-1218** [P1] `test_request_rejects_credentials_before_header` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:614`
+- **TC-1219** [P1] `test_compatible_reasoning_does_not_invent_model_or_budget_capabilities` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:626`
+- **TC-1220** [P1] `test_provider_chunks_feed_real_attempt_and_next_request` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:641`
+- **TC-1221** [P1] `test_attempt_fact_projection_preserves_source_arguments` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:675`
+- **TC-1222** [P1] `test_attempt_rejects_done_state_different_from_item_end` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:755`
+- **TC-1223** [P1] `test_codecs_reject_unknown_or_incomplete_history` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:786`
+- **TC-1224** [P1] `test_anthropic_merges_only_paired_results` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:794`
+- **TC-1225** [P1] `test_direct_helpers_do_not_discard_opaque_state_without_request` — API 集成/事务；源码 `backend/api/tests/test_loop_llm.py:809`
+- **TC-1226** [P1] `test_summary_tool_choice_keeps_history_and_does_not_leak` — API 集成/事务；源码 `backend/api/tests/test_loop_llm_sdk.py:27`
+- **TC-1227** [P1] `test_compatible_messages_sdk_loop_and_next_turn` — API 集成/事务；源码 `backend/api/tests/test_loop_llm_sdk.py:75`
+- **TC-1228** [P1] `test_real_sdk_decoding_and_resource_path` — API 集成/事务；源码 `backend/api/tests/test_loop_llm_sdk.py:294`
+- **TC-1229** [P1] `test_real_sdk_rate_limit_has_one_request` — API 集成/事务；源码 `backend/api/tests/test_loop_llm_sdk.py:332`
+- **TC-1230** [P0] `test_real_sdk_cancel_waiting_headers` — API 集成/事务；源码 `backend/api/tests/test_loop_llm_sdk.py:362`
+- **TC-1231** [P0] `test_real_sdk_cancel_body_closes_http_stream` — API 集成/事务；源码 `backend/api/tests/test_loop_llm_sdk.py:392`
+- **TC-1232** [P0] `test_runtime_cancel_prefix_next_request_has_no_opaque_or_partial_tools` — API 集成/事务；源码 `backend/api/tests/test_loop_llm_sdk.py:435`
+- **TC-1233** [P1] `test_all_sdk_clients_disable_redirects` — API 集成/事务；源码 `backend/api/tests/test_loop_llm_sdk.py:720`
+- **TC-1234** [P1] `test_private_recall_uses_locked_current_workspace_and_marks_before_commit` — API 集成/事务；源码 `backend/api/tests/test_loop_personal_memory.py:44`
+- **TC-1235** [P1] `test_personal_recall_never_queries_storage_outside_owner_private_scope` — API 集成/事务；源码 `backend/api/tests/test_loop_personal_memory.py:67`
+- **TC-1236** [P1] `test_empty_recall_does_not_mark_and_both_personal_sources_share_one_pending_marker` — API 集成/事务；源码 `backend/api/tests/test_loop_personal_memory.py:84`
+- **TC-1237** [P0] `test_wiring_updates_and_deletes_memory_without_reusing_previous_request` — API 集成/事务；源码 `backend/api/tests/test_loop_personal_memory.py:100`
+- **TC-1238** [P1] `test_failed_refresh_never_publishes_partial_or_previous_personal_context` — API 集成/事务；源码 `backend/api/tests/test_loop_personal_memory.py:165`
+- **TC-1239** [P1] `test_subagent_does_not_read_personal_memories` — API 集成/事务；源码 `backend/api/tests/test_loop_personal_memory.py:193`
+- **TC-1241** [P1] `test_personal_memory_is_included_in_actual_hard_input_budget` — API 集成/事务；源码 `backend/api/tests/test_loop_personal_memory.py:228`
+- **TC-1242** [P1] `test_memory_meter_uses_real_serialized_personal_segments_for_all_protocols` — API 集成/事务；源码 `backend/api/tests/test_loop_personal_memory.py:245`
+- **TC-1243** [P1] `test_memory_changes_during_summary_wait_are_refreshed_before_main_request` — API 集成/事务；源码 `backend/api/tests/test_loop_personal_memory.py:263`
+- **TC-1244** [P1] `test_preferences_validate_assets_and_only_keep_public_fields` — API 集成/事务；源码 `backend/api/tests/test_loop_preferences.py:52`
+- **TC-1245** [P1] `test_preferences_do_not_read_personal_rows_without_owner_private_scope` — API 集成/事务；源码 `backend/api/tests/test_loop_preferences.py:80`
+- **TC-1246** [P1] `test_malformed_or_missing_assets_do_not_mark_or_leak_preferences` — API 集成/事务；源码 `backend/api/tests/test_loop_preferences.py:96`
+- **TC-1247** [P1] `test_existing_privacy_marker_is_not_duplicated` — API 集成/事务；源码 `backend/api/tests/test_loop_preferences.py:105`
+- **TC-1248** [P1] `test_dirty_preferences_have_bounded_reference_count_and_length` — API 集成/事务；源码 `backend/api/tests/test_loop_preferences.py:113`
+- **TC-1249** [P1] `test_wiring_refreshes_private_prefs_for_every_model_request` — API 集成/事务；源码 `backend/api/tests/test_loop_preferences.py:126`
+- **TC-1251** [P1] `test_subagent_never_reads_personal_preferences` — API 集成/事务；源码 `backend/api/tests/test_loop_preferences.py:184`
+- **TC-1252** [P0] `test_confirmed_preferences_share_enqueue_transaction` — API 集成/事务；源码 `backend/api/tests/test_loop_preferences.py:202`
+- **TC-1253** [P1] `test_sharing_private_session_checks_personal_context_under_owner_lock` — API 集成/事务；源码 `backend/api/tests/test_loop_preferences.py:264`
+- **TC-1254** [P0] `test_pg_task_preferences_and_receipt_commit_atomically` — API 集成/事务；源码 `backend/api/tests/test_loop_preferences_pg.py:32`
+- **TC-1255** [P1] `test_pg_first_preferences_from_parallel_sessions_do_not_fail_enqueue` — API 集成/事务；源码 `backend/api/tests/test_loop_preferences_pg.py:55`
+- **TC-1256** [P1] `test_pg_preference_lock_refreshes_old_private_identity` — API 集成/事务；源码 `backend/api/tests/test_loop_preferences_pg.py:94`
+- **TC-1257** [P1] `test_efforts_use_provider_resolver` — API 集成/事务；源码 `backend/api/tests/test_loop_presentation.py:20`
+- **TC-1258** [P1] `test_preview_allowlist_empty_edit_and_truncation` — API 集成/事务；源码 `backend/api/tests/test_loop_presentation.py:28`
+- **TC-1259** [P1] `test_media_preview_projects_result_but_not_prompt_or_reference_image` — API 集成/事务；源码 `backend/api/tests/test_loop_presentation.py:38`
+- **TC-1260** [P1] `test_media_display_accepts_agent_wire_names` — API 集成/事务；源码 `backend/api/tests/test_loop_presentation.py:66`
+- **TC-1261** [P1] `test_platform_read_tools_project_arguments_and_results` — API 集成/事务；源码 `backend/api/tests/test_loop_presentation.py:81`
+- **TC-1262** [P1] `test_task_display_accepts_agent_wire_registry_and_mcp_names` — API 集成/事务；源码 `backend/api/tests/test_loop_presentation.py:101`
+- **TC-1263** [P1] `test_native_task_display_projects_real_plan_without_worker_fields` — API 集成/事务；源码 `backend/api/tests/test_loop_presentation.py:115`
+- **TC-1264** [P1] `test_task_plan_update_projects_a_dedicated_persistent_snapshot` — API 集成/事务；源码 `backend/api/tests/test_loop_presentation.py:141`
+- **TC-1265** [P1] `test_request_meter_matches_actual_wire_estimator` — API 集成/事务；源码 `backend/api/tests/test_loop_presentation.py:163`
+- **TC-1266** [P1] `test_request_meter_splits_native_and_mcp_tool_schemas` — API 集成/事务；源码 `backend/api/tests/test_loop_presentation.py:178`
+- **TC-1267** [P1] `test_request_summary_uses_native_tool_schema_shape` — API 集成/事务；源码 `backend/api/tests/test_loop_presentation.py:202`
+- **TC-1268** [P1] `test_reasoning_is_persistent_but_acl_trimmed_on_replay_and_snapshot` — API 集成/事务；源码 `backend/api/tests/test_loop_presentation.py:221`
+- **TC-1269** [P2] `test_question_array_roundtrip_preserves_comma_labels` — API 集成/事务；源码 `backend/api/tests/test_loop_presentation.py:234`
+- **TC-1270** [P1] `test_question_answers_keeps_checkbox_selection_and_custom_text` — API 集成/事务；源码 `backend/api/tests/test_loop_presentation.py:242`
+- **TC-1271** [P1] `test_json_result_credentials_are_redacted_before_stringification` — API 集成/事务；源码 `backend/api/tests/test_loop_presentation.py:253`
+- **TC-1273** [P1] `test_agent_ui_lists_only_safe_selectable_profile_metadata` — API 集成/事务；源码 `backend/api/tests/test_loop_profile_selection.py:111`
+- **TC-1274** [P1] `test_agent_ui_reads_env_once_and_reuses_default_profile` — API 集成/事务；源码 `backend/api/tests/test_loop_profile_selection.py:136`
+- **TC-1275** [P1] `test_compatible_default_profile_survives_global_reasoning_preference` — API 集成/事务；源码 `backend/api/tests/test_loop_profile_selection.py:170`
+- **TC-1277** [P1] `test_new_session_is_v2_and_client_cannot_create_legacy` — API 集成/事务；源码 `backend/api/tests/test_loop_rollout.py:18`
+- **TC-1278** [P1] `test_new_session_engine_is_persisted_and_listed` — API 集成/事务；源码 `backend/api/tests/test_loop_rollout.py:30`
+- **TC-1279** [P1] `test_legacy_socket_rejects_v2_before_accept_or_model` — API 集成/事务；源码 `backend/api/tests/test_loop_rollout.py:42`
+- **TC-1280** [P1] `test_legacy_socket_cannot_implicitly_create_new_session` — API 集成/事务；源码 `backend/api/tests/test_loop_rollout.py:55`
+- **TC-1281** [P1] `test_payload_and_instance_are_frozen` — API 集成/事务；源码 `backend/api/tests/test_loop_runner.py:39`
+- **TC-1282** [P0] `test_invalid_receipt_cannot_release_guard` — API 集成/事务；源码 `backend/api/tests/test_loop_runner.py:64`
+- **TC-1283** [P0] `test_conflicting_id_does_not_cancel_original_execution` — API 集成/事务；源码 `backend/api/tests/test_loop_runner.py:73`
+- **TC-1284** [P0] `test_submit_timeout_cancels_without_resubmit` — API 集成/事务；源码 `backend/api/tests/test_loop_runner.py:90`
+- **TC-1285** [P0] `test_cancel_before_submit_sends_only_tombstone` — API 集成/事务；源码 `backend/api/tests/test_loop_runner.py:107`
+- **TC-1286** [P0] `test_running_cancel_waits_for_actual_result` — API 集成/事务；源码 `backend/api/tests/test_loop_runner.py:126`
+- **TC-1287** [P0] `test_cancel_grace_timeout_remains_unknown` — API 集成/事务；源码 `backend/api/tests/test_loop_runner.py:156`
+- **TC-1288** [P0] `test_late_success_is_not_overwritten_by_cancel` — API 集成/事务；源码 `backend/api/tests/test_loop_runner.py:165`
+- **TC-1289** [P1] `test_instance_discovery_and_connection_ownership` — API 集成/事务；源码 `backend/api/tests/test_loop_runner.py:181`
+- **TC-1290** [P0] `test_shutdown_cancelling_cleanup_returns_unknown` — API 集成/事务；源码 `backend/api/tests/test_loop_runner.py:191`
+- **TC-1291** [P1] `test_async_client_real_http_lifecycle` — API 集成/事务；源码 `backend/api/tests/test_loop_runner_http.py:17`
+- **TC-1292** [P1] `test_history_selection_preserves_order_and_prefers_exact_suffix` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:36`
+- **TC-1293** [P1] `test_history_selection_rejects_reordering_or_rewriting` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:48`
+- **TC-1294** [P1] `test_history_selection_records_only_protocol_state_compatibility_drop` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:56`
+- **TC-1295** [P1] `test_runtime_template_reasoning_override_rebuilds_wire_options` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:247`
+- **TC-1296** [P1] `test_seven_nodes_tool_loop_second_turn_and_committed_publication` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:288`
+- **TC-1297** [P1] `test_tool_steps_use_next_seq_without_extra_full_history_reads` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:322`
+- **TC-1298** [P0] `test_start_turn_with_atomic_log_reads_committed_events_once` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:344`
+- **TC-1299** [P1] `test_run_tools_falls_back_when_log_lacks_next_seq` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:360`
+- **TC-1300** [P1] `test_retry_classification_stays_in_same_step` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:378`
+- **TC-1301** [P1] `test_failed_attempt_never_dispatches_or_enters_history` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:401`
+- **TC-1302** [P1] `test_terminal_model_calls_are_settled_without_dispatch` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:414`
+- **TC-1303** [P1] `test_max_steps_exceeds_langgraph_default_and_settles_once` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:427`
+- **TC-1304** [P1] `test_step_budget_reserves_summary_and_preserves_tool_history` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:444`
+- **TC-1305** [P1] `test_summary_preserves_upstream_failure_reason` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:484`
+- **TC-1307** [P1] `test_protocol_state_survives_tool_roundtrip_and_runtime_restart` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:527`
+- **TC-1308** [P1] `test_per_turn_dependencies_do_not_share_models_between_sessions` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:553`
+- **TC-1309** [P0] `test_immediate_cancel_keeps_source_interface_and_single_terminal` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:570`
+- **TC-1310** [P0] `test_stream_cancel_preserves_only_safe_text_and_closes_adapter` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:586`
+- **TC-1311** [P0] `test_submit_uses_atomic_log_identity_and_idempotent_receipt` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:645`
+- **TC-1312** [P1] `test_persistent_log_requires_explicit_owned_recovery` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:661`
+- **TC-1313** [P1] `test_truncated_provider_items_still_settle_declared_tool_calls` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:677`
+- **TC-1314** [P0] `test_cancel_during_retry_wait_does_not_issue_another_request` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:694`
+- **TC-1315** [P1] `test_attempt_error_closes_stream_and_does_not_expose_unclassified_exception` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:714`
+- **TC-1316** [P1] `test_recovery_publishes_known_queued_success_and_resumes_without_enqueue` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:737`
+- **TC-1317** [P0] `test_cancel_reuses_service_cancel_fact_and_preserves_caller_owned_log` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:764`
+- **TC-1318** [P1] `test_recovery_is_pure_ordered_idempotent_and_preserves_protocol_state` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime_recovery.py:35`
+- **TC-1319** [P1] `test_interleaved_message_cannot_hide_unresolved_tool_calls` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime_recovery.py:53`
+- **TC-1320** [P1] `test_open_history_is_only_allowed_for_live_node_boundary` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime_recovery.py:61`
+- **TC-1321** [P1] `test_tool_result_name_and_duplicate_result_are_rejected` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime_recovery.py:68`
+- **TC-1323** [P1] `test_incompatible_protocol_state_migrates_only_visible_text_history` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime_recovery.py:90`
+- **TC-1324** [P1] `test_recovery_closes_pending_interactions_even_after_turn_end` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime_recovery.py:119`
+- **TC-1325** [P0] `test_resolved_interaction_is_not_cancelled_again` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime_recovery.py:140`
+- **TC-1326** [P1] `test_queued_receipt_recovers_known_success_without_reenqueue` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime_recovery.py:152`
+- **TC-1327** [P1] `test_real_scheduler_read_edit_read_full_loop` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime_tools.py:51`
+- **TC-1328** [P1] `test_real_approval_result_matches_tool_body_and_next_request` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime_tools.py:73`
+- **TC-1329** [P0] `test_cancel_waiting_approval_settles_all_calls_without_starting` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime_tools.py:100`
+- **TC-1330** [P1] `test_invalid_json_and_unknown_tool_do_not_stop_valid_sibling` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime_tools.py:130`
+- **TC-1332** [P1] `test_pg_rolls_back_fact_message_and_cursor_together` — API 集成/事务；源码 `backend/api/tests/test_loop_store_pg.py:120`
+- **TC-1333** [P0] `test_pg_multi_projection_is_atomic_and_idempotent` — API 集成/事务；源码 `backend/api/tests/test_loop_store_pg.py:140`
+- **TC-1334** [P1] `test_pg_two_logs_exclude_writers_but_allow_readers` — API 集成/事务；源码 `backend/api/tests/test_loop_store_pg.py:158`
+- **TC-1335** [P1] `test_pg_worker_bridge_only_projects_business_and_deduplicates` — API 集成/事务；源码 `backend/api/tests/test_loop_store_pg.py:181`
+- **TC-1336** [P1] `test_pg_scope_quarantine_survives_restart_and_blocks_other_session` — API 集成/事务；源码 `backend/api/tests/test_loop_store_pg.py:208`
+- **TC-1337** [P1] `test_pg_parallel_reads_share_scope_but_writer_waits` — API 集成/事务；源码 `backend/api/tests/test_loop_store_pg.py:235`
+- **TC-1338** [P1] `test_test_database_target_validation` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:60`
+- **TC-1339** [P0] `test_zero_seq_atomic_turn_receipt_and_duplicate_client_input` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:134`
+- **TC-1340** [P0] `test_atomic_projection_failure_rolls_back_all_counters` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:154`
+- **TC-1341** [P1] `test_claim_excludes_second_writer_and_invalidated_connection_cannot_write` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:177`
+- **TC-1342** [P1] `test_write_transaction_uses_the_connection_holding_advisory_lock` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:191`
+- **TC-1343** [P1] `test_guard_rejects_invalid_result_without_releasing` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:209`
+- **TC-1344** [P1] `test_unknown_recovery_quarantine_and_evidence_bound_reconcile` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:227`
+- **TC-1345** [P1] `test_recovery_clears_exact_pending_card_in_same_transaction` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:255`
+- **TC-1346** [P1] `test_worker_actual_report_and_error_paths_emit_terminal_once` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:272`
+- **TC-1347** [P1] `test_snapshot_contains_tool_and_task_readmodels_at_same_high_water` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:302`
+- **TC-1348** [P0] `test_trace_pagination_includes_seq_zero_and_is_bounded` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:322`
+- **TC-1349** [P1] `test_backend_termination_mid_transaction_rolls_back_and_new_writer_can_claim` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:333`
+- **TC-1350** [P1] `test_each_result_status_preserves_exact_guard_link_and_is_idempotent` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:357`
+- **TC-1351** [P0] `test_legacy_quarantine_blocks_new_read_and_never_releases_from_new_result` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:372`
+- **TC-1352** [P1] `test_wrong_interaction_nonce_rolls_back_terminal_projection` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:394`
+- **TC-1353** [P1] `test_worker_backlog_and_late_outbox_do_not_duplicate_or_reopen_terminal` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:408`
+- **TC-1354** [P0] `test_worker_awaiting_case_confirmation_is_not_terminal` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:434`
+- **TC-1355** [P1] `test_process_exited_evidence_requires_request_fingerprint` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:449`
+- **TC-1356** [P1] `test_remote_known_result_requires_original_runner_stop_evidence` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:468`
+- **TC-1357** [P0] `test_pg_known_enqueue_recovers_succeeded_and_closes_confirmation` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:493`
+- **TC-1358** [P1] `test_pg_history_selection_replays_exact_trimmed_input_after_restart` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:533`
+- **TC-1359** [P1] `test_idle_bridge_skips_row_lock_but_still_bridges_new_work` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:577`
+- **TC-1360** [P1] `test_writer_connection_uses_dedicated_pool_for_default_factory` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:620`
+- **TC-1362** [P1] `test_gold_qa_excerpt_reads_only_prefixes_and_matches_full_text_result` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:661`
+- **TC-1363** [P1] `test_fragments_preserve_raw_arguments_and_model_order` — API 集成/事务；源码 `backend/api/tests/test_loop_stream.py:23`
+- **TC-1364** [P1] `test_invalid_arguments_are_retained_not_made_executable` — API 集成/事务；源码 `backend/api/tests/test_loop_stream.py:44`
+- **TC-1365** [P1] `test_provider_state_roundtrip_is_lossless_and_detached` — API 集成/事务；源码 `backend/api/tests/test_loop_stream.py:58`
+- **TC-1366** [P1] `test_invalid_provider_state_fails_closed` — API 集成/事务；源码 `backend/api/tests/test_loop_stream.py:85`
+- **TC-1367** [P1] `test_changed_tool_identity_and_chunk_after_done_are_rejected` — API 集成/事务；源码 `backend/api/tests/test_loop_stream.py:103`
+- **TC-1368** [P1] `test_native_task_aliases_keep_execution_and_snapshot_consistent` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:89`
+- **TC-1369** [P1] `test_native_task_aliases_do_not_weaken_validation` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:128`
+- **TC-1370** [P1] `test_task_tools_share_registry_schema_and_publish_safe_wire_names` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:134`
+- **TC-1371** [P1] `test_task_status_accepts_registered_wire_short_and_mcp_names` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:164`
+- **TC-1372** [P1] `test_rolling_parallel_barrier_and_order` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:194`
+- **TC-1373** [P1] `test_failure_bad_args_unknown_and_denial_do_not_failfast` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:229`
+- **TC-1375** [P0] `test_self_cancel_is_unknown_and_sibling_continues` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:277`
+- **TC-1376** [P1] `test_approval_denial_then_continue` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:291`
+- **TC-1377** [P0] `test_cancel_while_waiting_approval_never_dispatches` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:317`
+- **TC-1378** [P1] `test_real_workspace_write_edit_read_and_failure` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:344`
+- **TC-1379** [P1] `test_workspace_image_and_search_tools_are_parallel_and_keep_image_bytes_out_of_log` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:363`
+- **TC-1380** [P0] `test_workspace_search_tools_reject_traversal_and_bad_image_format` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:397`
+- **TC-1381** [P0] `test_alias_conflict_traversal_and_source_offsets` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:413`
+- **TC-1383** [P0] `test_cancel_real_thread_waits_for_actual_write` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:451`
+- **TC-1384** [P1] `test_runner_connection_unknown_and_no_raw_fallback` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:481`
+- **TC-1385** [P1] `test_result_contract_retains_six_statuses_and_model_body` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:498`
+- **TC-1386** [P1] `test_always_grant_is_scoped_and_controller_cleanup` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:509`
+- **TC-1387** [P1] `test_runner_receipt_evidence_controls_result` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:525`
+- **TC-1388** [P0] `test_non_bash_tool_timeout_records_failed_instead_of_invalid_status` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:555`
+- **TC-1389** [P0] `test_write_tool_timeout_quarantines_guard_instead_of_releasing` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:593`
+- **TC-1391** [P1] `test_approval_stable_short_identity_and_projection_fields` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:673`
+- **TC-1392** [P1] `test_mcp_join_preserves_actual_result_and_metrics` — API 集成/事务；源码 `backend/api/tests/test_loop_tools_mcp.py:16`
+- **TC-1393** [P0] `test_pg_real_results_release_with_commit` — API 集成/事务；源码 `backend/api/tests/test_loop_tools_pg.py:73`
+- **TC-1394** [P1] `test_pg_task_plan_commits_complete_snapshot_and_failed_draft_does_not_replace` — API 集成/事务；源码 `backend/api/tests/test_loop_tools_pg.py:86`
+- **TC-1395** [P1] `test_pg_unknown_quarantines_cross_session_and_reopen` — API 集成/事务；源码 `backend/api/tests/test_loop_tools_pg.py:123`
+- **TC-1396** [P1] `test_pg_failed_result_commit_keeps_guard` — API 集成/事务；源码 `backend/api/tests/test_loop_tools_pg.py:146`
+- **TC-1397** [P1] `test_prepare_does_not_commit_close_or_consume_card` — API 集成/事务；源码 `backend/api/tests/test_loop_tools_task_prepare.py:11`
+- **TC-1398** [P1] `test_prepare_rejects_retired_kind_before_resource_access` — API 集成/事务；源码 `backend/api/tests/test_loop_tools_task_prepare.py:21`
+- **TC-1400** [P1] `test_attach_recovers_abandoned_turn_before_replay` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:142`
+- **TC-1401** [P1] `test_attach_never_recovers_while_another_writer_is_live` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:158`
+- **TC-1402** [P1] `test_construction_failure_closes_all_owned_resources` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:233`
+- **TC-1403** [P1] `test_resource_close_failure_does_not_mask_construction_error` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:254`
+- **TC-1404** [P0] `test_cancellation_during_runner_handshake_closes_resources` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:271`
+- **TC-1405** [P1] `test_runner_callback_matches_bridge_dispatch` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:293`
+- **TC-1407** [P1] `test_subagent_switch_preserves_default_assistant` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:343`
+- **TC-1408** [P1] `test_preflight_preserves_history_for_compaction_and_applies_effort` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:359`
+- **TC-1409** [P1] `test_preflight_counts_image_blocks_as_vision_cost` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:382`
+- **TC-1410** [P1] `test_profile_overlay_is_dynamic_and_changes_request_fingerprint` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:406`
+- **TC-1411** [P1] `test_expert_prompt_refreshes_next_turn_without_mutating_active_request` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:442`
+- **TC-1412** [P1] `test_skill_snapshot_is_read_once_and_refreshes_next_turn` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:482`
+- **TC-1413** [P1] `test_skill_loading_requires_main_run_and_generation_tool` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:530`
+- **TC-1414** [P1] `test_invalid_skill_fails_before_model_or_tool_side_effects` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:565`
+- **TC-1415** [P0] `test_skill_token_attribution_uses_real_injected_segments` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:588`
+- **TC-1416** [P1] `test_preparation_child_uses_frozen_prompt_and_server_schema` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:624`
+- **TC-1417** [P1] `test_loop_system_prompt_locks_task_planning_and_completion_rules` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:649`
+- **TC-1418** [P1] `test_loop_system_prompt_limits_clarify_and_tool_scope` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:667`
+- **TC-1419** [P0] `test_profile_overlay_rejects_secret_or_takeover_text` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:686`
+- **TC-1420** [P1] `test_preflight_retains_images_and_checks_protocol_state` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:694`
+- **TC-1422** [P1] `test_stored_file_uses_storage_path_and_owner` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:726`
+- **TC-1423** [P1] `test_text_attachment_stages_into_session_workspace` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:743`
+- **TC-1424** [P1] `test_publish_matches_runtime_and_isolates_broken_observer` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:760`
+- **TC-1425** [P1] `test_interaction_response_before_future_registration` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:778`
+- **TC-1426** [P0] `test_business_confirmation_revalidates_and_enqueues_in_transaction` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:792`
+- **TC-1427** [P1] `test_model_switch_keeps_portable_history_and_drops_old_opaque_state` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:831`
+- **TC-1428** [P0] `test_controller_reconnects_during_grace_then_disconnect_timeout_cancels` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:871`
+- **TC-1429** [P1] `test_two_real_turns_keep_always_until_idle_disconnect` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:911`
+- **TC-1434** [P1] `test_idle_sessions_exceed_pool_and_reclaim_fresh_history` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:1110`
+- **TC-1435** [P1] `test_next_submit_waits_for_writer_cleanup` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:1140`
+- **TC-1436** [P0] `test_duplicate_message_and_recovery_error_release_writer` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:1181`
+- **TC-1437** [P0] `test_trace_limit_is_pushed_into_store` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:1198`
+- **TC-1438** [P1] `test_idle_entries_are_reaped_after_last_observer_leaves` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:1209`
+- **TC-1439** [P1] `test_turn_finishing_after_all_observers_left_is_reaped` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:1232`
+- **TC-1441** [P1] `test_command_requires_subscription_and_replay_has_no_effects` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_handler.py:212`
+- **TC-1442** [P1] `test_replay_boundary_precedes_new_rows_and_duplicates_are_ignored` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_handler.py:229`
+- **TC-1443** [P1] `test_bad_cursor_produces_bound_snapshot_and_blocks_mutations` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_handler.py:254`
+- **TC-1444** [P1] `test_live_gap_cannot_advance_cursor` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_handler.py:281`
+- **TC-1445** [P0] `test_idempotence_survives_connections_and_old_cancel_is_rejected` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_handler.py:295`
+- **TC-1447** [P1] `test_output_acl_is_checked_at_send_time_and_errors_are_sanitized` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_handler.py:347`
+- **TC-1448** [P1] `test_command_rejection_exposes_safe_actionable_reason` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_handler.py:368`
+- **TC-1449** [P1] `test_interaction_validation_rejection_projects_specific_reason` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_handler.py:391`
+- **TC-1450** [P2] `test_backpressure_drops_transient_then_closes_persistent_overflow` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_handler.py:426`
+- **TC-1451** [P0] `test_send_timeout_cancels_controller_and_releases_subscription` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_handler.py:441`
+- **TC-1452** [P1] `test_stream_frames_reuse_short_lived_acl_and_revocation_applies_after_ttl` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_handler.py:461`
+- **TC-1453** [P1] `test_restricted_frames_recheck_acl_even_inside_short_lived_cache` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_handler.py:504`
+- **TC-1454** [P1] `test_restricted_frames_recheck_acl_when_cache_is_stale_restricted` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_handler.py:526`
+- **TC-1455** [P1] `test_resync_snapshot_rechecks_acl_before_embedding_pending_card` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_handler.py:554`
+- **TC-1456** [P1] `test_invalid_commands_fail_closed` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:51`
+- **TC-1457** [P1] `test_submit_accepts_optional_controlled_profile_id` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:57`
+- **TC-1458** [P1] `test_invalid_json_is_safe` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:71`
+- **TC-1459** [P0] `test_fingerprint_canonical_defaults_and_trace_initial_seq` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:77`
+- **TC-1460** [P1] `test_approval_and_question_have_strict_identity` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:87`
+- **TC-1461** [P1] `test_assistant_fact_has_two_stable_projections_and_no_raw` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:109`
+- **TC-1462** [P1] `test_assistant_attempt_latency_is_projected_without_estimating_old_records` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:136`
+- **TC-1463** [P1] `test_summary_usage_projects_only_known_numeric_metadata` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:146`
+- **TC-1464** [P1] `test_summary_missing_or_invalid_usage_does_not_emit_zero_measurement` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:174`
+- **TC-1465** [P1] `test_summary_legacy_usage_keeps_missing_latency_and_turn_unknown` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:182`
+- **TC-1466** [P1] `test_real_graph_summary_usage_has_own_turn_and_step_without_assistant_attempt` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:194`
+- **TC-1467** [P1] `test_failed_attempt_projects_safe_error_message_and_platform_code` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:239`
+- **TC-1468** [P1] `test_tool_six_states_keep_identity_not_model_body` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:256`
+- **TC-1469** [P1] `test_tool_dispatch_projects_name_mapping_and_contract_without_arguments` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:270`
+- **TC-1470** [P2] `test_acl_placeholder_and_reasoning_filter` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:295`
+- **TC-1471** [P1] `test_approval_projection_carries_tier_risk_and_safe_argument_display` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:308`
+- **TC-1472** [P1] `test_approval_display_edges_do_not_fabricate_or_leak_previews` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:351`
+- **TC-1473** [P1] `test_approval_display_redacts_credentials_inside_command` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:381`
+- **TC-1474** [P1] `test_source_catalog_unknown_types_and_sensitive_paths` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:391`
+- **TC-1475** [P1] `test_catalog_matches_runtime_history_selection_and_legacy_attempts` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:405`
+- **TC-1476** [P1] `test_runtime_command_catalog_matches_store_receipt_without_semantic_reexecution` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:443`
+- **TC-1477** [P0] `test_command_trace_omits_raw_request_and_nested_credential_extensions` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:461`
+- **TC-1478** [P0] `test_history_selection_trace_keeps_metadata_only` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:482`
+- **TC-1479** [P0] `test_recursive_redaction_and_unknown_fact_trace` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:492`
+- **TC-1481** [P1] `test_catalog_transport_preserves_source_schema_field_descriptions` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:524`
+- **TC-1482** [P0] `test_trace_preserves_nonsecret_arguments_and_redacts_credentials` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:532`
+- **TC-1484** [P1] `test_durability_cannot_be_overridden` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:560`
+- **TC-1489** [P1] `test_parse_upload_rows_jsonl` — API 集成/事务；源码 `backend/api/tests/test_m2_gap_endpoints.py:62`
+- **TC-1490** [P1] `test_parse_upload_rows_csv` — API 集成/事务；源码 `backend/api/tests/test_m2_gap_endpoints.py:70`
+- **TC-1491** [P1] `test_parse_upload_rows_rejects_bad_structure` — API 集成/事务；源码 `backend/api/tests/test_m2_gap_endpoints.py:76`
+- **TC-1492** [P1] `test_parse_upload_rows_rejects_malformed_csv` — API 集成/事务；源码 `backend/api/tests/test_m2_gap_endpoints.py:99`
+- **TC-1493** [P2] `test_parse_upload_rows_rejects_overflow_csv_columns` — API 集成/事务；源码 `backend/api/tests/test_m2_gap_endpoints.py:106`
+- **TC-1494** [P1] `test_parse_upload_rows_csv_keeps_valid_quotes_commas_and_newlines` — API 集成/事务；源码 `backend/api/tests/test_m2_gap_endpoints.py:114`
+- **TC-1495** [P1] `test_parse_upload_rows_jsonl_accepts_cr_line_endings` — API 集成/事务；源码 `backend/api/tests/test_m2_gap_endpoints.py:129`
+- **TC-1508** [P1] `test_rankings_differ_on_same_query` — API 集成/事务；源码 `backend/api/tests/test_memory_recall_eval.py:18`
+- **TC-1509** [P1] `test_evaluate_reports_delta` — API 集成/事务；源码 `backend/api/tests/test_memory_recall_eval.py:24`
+- **TC-1510** [P1] `test_evaluate_marks_degraded_queries` — API 集成/事务；源码 `backend/api/tests/test_memory_recall_eval.py:35`
+- **TC-1511** [P1] `test_evaluate_rejects_mismatched_vectors` — API 集成/事务；源码 `backend/api/tests/test_memory_recall_eval.py:43`
+- **TC-1512** [P1] `test_metric_ignores_missing_expected` — API 集成/事务；源码 `backend/api/tests/test_memory_recall_eval.py:49`
+- **TC-1569** [P1] `test_lock_idle_session_rejects_when_any_card_pending` — API 集成/事务；源码 `backend/api/tests/test_pending_cards.py:38`
+- **TC-1570** [P1] `test_lock_idle_session_returns_session_when_idle` — API 集成/事务；源码 `backend/api/tests/test_pending_cards.py:48`
+- **TC-1581** [P1] `test_other_member_cannot_list_update_or_revoke` — API 集成/事务；源码 `backend/api/tests/test_personal_memory.py:119`
+- **TC-1582** [P1] `test_binding_requires_own_active_workspace` — API 集成/事务；源码 `backend/api/tests/test_personal_memory.py:130`
+- **TC-1583** [P0] `test_list_scope_search_pagination_and_deleted_workspace_management` — API 集成/事务；源码 `backend/api/tests/test_personal_memory.py:136`
+- **TC-1584** [P1] `test_explicit_credentials_rejected_without_echo` — API 集成/事务；源码 `backend/api/tests/test_personal_memory.py:153`
+- **TC-1585** [P1] `test_plain_security_words_remain_valid_and_dirty_history_is_filtered` — API 集成/事务；源码 `backend/api/tests/test_personal_memory.py:160`
+- **TC-1586** [P1] `test_request_contract_rejects_extra_or_invalid_fields_without_echo` — API 集成/事务；源码 `backend/api/tests/test_personal_memory.py:181`
+- **TC-1587** [P1] `test_update_requires_strict_positive_integer_version` — API 集成/事务；源码 `backend/api/tests/test_personal_memory.py:189`
+- **TC-1588** [P1] `test_quota_counts_active_memories_and_revoke_frees_capacity` — API 集成/事务；源码 `backend/api/tests/test_personal_memory.py:195`
+- **TC-1589** [P1] `test_recall_relevance_scope_budget_and_fresh_revisions` — API 集成/事务；源码 `backend/api/tests/test_personal_memory.py:205`
+- **TC-1590** [P1] `test_recall_has_no_unrelated_fact_fallback_and_revoked_workspace_is_excluded` — API 集成/事务；源码 `backend/api/tests/test_personal_memory.py:227`
+- **TC-1591** [P1] `test_database_failure_does_not_log_memory_sql_parameters` — API 集成/事务；源码 `backend/api/tests/test_personal_memory.py:238`
+- **TC-1592** [P1] `test_disabled_member_cannot_recall_or_write` — API 集成/事务；源码 `backend/api/tests/test_personal_memory.py:250`
+- **TC-1593** [P1] `test_pg_json_acl_and_corrupt_schema_do_not_leak_or_break_reads` — API 集成/事务；源码 `backend/api/tests/test_personal_memory_pg.py:42`
+- **TC-1595** [P1] `test_pg_optimistic_version_and_withdrawal_take_effect_immediately` — API 集成/事务；源码 `backend/api/tests/test_personal_memory_pg.py:93`
+- **TC-1601** [P1] `test_builtin_is_available_to_agent_using_environment` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:115`
+- **TC-1668** [P1] `test_profile_tool_call_mode_defaults_to_native_and_allows_legacy` — API 集成/事务；源码 `backend/api/tests/test_profile_schemas.py:74`
+- **TC-1673** [P1] `test_profile_probe_route_selects_agent_usage` — API 集成/事务；源码 `backend/api/tests/test_profile_tool_probe.py:176`
+- **TC-1705** [P1] `test_target_allows_any_host_when_allowlist_empty` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:27`
+- **TC-1710** [P1] `test_normalize_allows_absolute_inside_root` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:69`
+- **TC-1762** [P1] `test_agent_roundtrip_preserves_presentation_and_wire_state` — API 集成/事务；源码 `backend/api/tests/test_responses_presentation.py:172`
+- **TC-1785** [P1] `test_responses_agent_tool_roundtrip_and_next_turn` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:487`
+- **TC-1790** [P1] `test_agent_never_dispatches_tools_from_invalid_responses` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:650`
+- **TC-1800** [P0] `test_checkpoint_ttl_loop_runs_and_cancels` — API 集成/事务；源码 `backend/api/tests/test_runtime_checkpoint.py:11`
+- **TC-1832** [P1] `test_search_covers_assets_and_hides_private_sessions` — API 集成/事务；源码 `backend/api/tests/test_search.py:226`
+- **TC-1853** [P1] `test_task_create_returns_nested_task_id` — API 集成/事务；源码 `backend/api/tests/test_session_tasks.py:17`
+- **TC-1854** [P1] `test_task_get_missing_returns_none` — API 集成/事务；源码 `backend/api/tests/test_session_tasks.py:27`
+- **TC-1855** [P1] `test_task_update_assigns_owner_when_in_progress` — API 集成/事务；源码 `backend/api/tests/test_session_tasks.py:31`
+- **TC-1856** [P0] `test_task_update_deleted_hidden_from_list` — API 集成/事务；源码 `backend/api/tests/test_session_tasks.py:43`
+- **TC-1857** [P1] `test_task_update_respects_blocked_by` — API 集成/事务；源码 `backend/api/tests/test_session_tasks.py:57`
+- **TC-1858** [P1] `test_task_aliases_normalize_task_id` — API 集成/事务；源码 `backend/api/tests/test_session_tasks.py:72`
+- **TC-1859** [P1] `test_task_create_alias_subject` — API 集成/事务；源码 `backend/api/tests/test_session_tasks.py:79`
+- **TC-1860** [P1] `test_import_plan_steps_writes_parent_and_children` — API 集成/事务；源码 `backend/api/tests/test_session_tasks.py:85`
+- **TC-1861** [P1] `test_import_plan_steps_rejects_over_capacity` — API 集成/事务；源码 `backend/api/tests/test_session_tasks.py:101`
+- **TC-1862** [P1] `test_replace_plan_steps_only_replaces_native_plan_entries` — API 集成/事务；源码 `backend/api/tests/test_session_tasks.py:113`
+- **TC-1866** [P1] `test_registry_has_session_task_tools_not_colliding_with_queue` — API 集成/事务；源码 `backend/api/tests/test_session_tasks.py:187`
+- **TC-1867** [P1] `test_fallback_title_strips_references_and_markdown` — API 集成/事务；源码 `backend/api/tests/test_session_title.py:13`
+- **TC-1868** [P1] `test_auto_fill_session_titles_from_agent_events` — API 集成/事务；源码 `backend/api/tests/test_session_title.py:28`
+- **TC-1869** [P1] `test_auto_fill_session_titles_skips_custom_title` — API 集成/事务；源码 `backend/api/tests/test_session_title.py:52`
+- **TC-1870** [P1] `test_session_title_schema_validation` — API 集成/事务；源码 `backend/api/tests/test_session_title.py:64`
+- **TC-1871** [P1] `test_resolve_legacy_unbound_session_creates_session_dir` — API 集成/事务；源码 `backend/api/tests/test_session_workspace_binding.py:40`
+- **TC-1872** [P1] `test_resolve_bound_session_points_to_workspace_scope` — API 集成/事务；源码 `backend/api/tests/test_session_workspace_binding.py:47`
+- **TC-1873** [P0] `test_resolve_bound_session_scope_traversal_rejected` — API 集成/事务；源码 `backend/api/tests/test_session_workspace_binding.py:59`
+- **TC-1874** [P1] `test_resolve_bound_session_symlink_escape_rejected` — API 集成/事务；源码 `backend/api/tests/test_session_workspace_binding.py:68`
+- **TC-1875** [P1] `test_resolve_bound_session_missing_workspace_dir_fail_closed` — API 集成/事务；源码 `backend/api/tests/test_session_workspace_binding.py:83`
+- **TC-1876** [P1] `test_resolve_illegal_workspace_id_rejected` — API 集成/事务；源码 `backend/api/tests/test_session_workspace_binding.py:92`
+- **TC-1877** [P1] `test_ensure_workspace_scope_creates_missing_scope_dir` — API 集成/事务；源码 `backend/api/tests/test_session_workspace_binding.py:102`
+- **TC-1878** [P1] `test_ensure_workspace_scope_root_scope` — API 集成/事务；源码 `backend/api/tests/test_session_workspace_binding.py:111`
+- **TC-1879** [P1] `test_session_create_defaults_remain_unbound` — API 集成/事务；源码 `backend/api/tests/test_session_workspace_binding.py:119`
+- **TC-1880** [P1] `test_session_create_carries_binding_fields` — API 集成/事务；源码 `backend/api/tests/test_session_workspace_binding.py:127`
+- **TC-1881** [P1] `test_workspace_dir_for_requires_uuid_shape` — API 集成/事务；源码 `backend/api/tests/test_session_workspace_binding.py:133`
+- **TC-1882** [P1] `test_binding_guards_team_and_foreign_owner` — API 集成/事务；源码 `backend/api/tests/test_session_workspace_binding.py:155`
+- **TC-1902** [P1] `test_ws_reconnect_replays_persistent_not_transient` — API 集成/事务；源码 `backend/api/tests/test_stream_p3_integration.py:298`
+- **TC-1903** [P1] `test_team_transient_broadcast_stays_in_session` — API 集成/事务；源码 `backend/api/tests/test_stream_p3_integration.py:347`
+- **TC-1905** [P1] `test_toolcard_awaiting_approval_still_receives_result` — API 集成/事务；源码 `backend/api/tests/test_stream_p3_integration.py:448`
+- **TC-1915** [P1] `test_agent_metrics_route_returns_process_snapshot` — API 集成/事务；源码 `backend/api/tests/test_stream_rollout.py:146`
+- **TC-1917** [P1] `test_subagent_registry_has_exact_p1_tools` — API 集成/事务；源码 `backend/api/tests/test_subagent_collaboration.py:73`
+- **TC-1918** [P1] `test_retired_experts_are_hidden_and_cannot_spawn` — API 集成/事务；源码 `backend/api/tests/test_subagent_collaboration.py:84`
+- **TC-1919** [P1] `test_run_event_projection_removes_reasoning_and_protocol_state` — API 集成/事务；源码 `backend/api/tests/test_subagent_collaboration.py:110`
+- **TC-1920** [P1] `test_subagent_log_orders_and_isolates_runs` — API 集成/事务；源码 `backend/api/tests/test_subagent_collaboration.py:148`
+- **TC-1921** [P1] `test_two_experts_spawn_in_parallel_and_reuse_mutation_receipt` — API 集成/事务；源码 `backend/api/tests/test_subagent_collaboration.py:181`
+- **TC-1922** [P1] `test_wait_publishes_terminal_only_after_cleanup` — API 集成/事务；源码 `backend/api/tests/test_subagent_collaboration.py:243`
+- **TC-1923** [P0] `test_cancel_before_child_starts_settles_persistent_run` — API 集成/事务；源码 `backend/api/tests/test_subagent_collaboration.py:322`
+- **TC-1924** [P1] `test_child_setup_failure_settles_persistent_run` — API 集成/事务；源码 `backend/api/tests/test_subagent_collaboration.py:343`
+- **TC-1925** [P0] `test_cancel_without_runtime_preserves_terminal_and_aggregates` — API 集成/事务；源码 `backend/api/tests/test_subagent_collaboration.py:372`
+- **TC-1926** [P0] `test_group_cancel_latches_new_dispatch_but_replays_receipts` — API 集成/事务；源码 `backend/api/tests/test_subagent_collaboration.py:406`
+- **TC-1927** [P0] `test_second_wave_restores_running_and_allows_group_stop` — API 集成/事务；源码 `backend/api/tests/test_subagent_collaboration.py:443`
+- **TC-1928** [P1] `test_root_cleanup_persists_last_model_call` — API 集成/事务；源码 `backend/api/tests/test_subagent_collaboration.py:491`
+- **TC-1930** [P1] `test_subagent_outcome_unknown_quarantines_guard` — API 集成/事务；源码 `backend/api/tests/test_subagent_collaboration.py:581`
+- **TC-1931** [P1] `test_parallel_runs_share_graph_but_not_history_registry_or_events` — API 集成/事务；源码 `backend/api/tests/test_subagent_foundations.py:59`
+- **TC-1933** [P1] `test_real_scheduler_binds_child_run_and_routes_approval_without_changing_acl_session` — API 集成/事务；源码 `backend/api/tests/test_subagent_foundations.py:131`
+- **TC-1934** [P1] `test_parent_terminal_is_after_children_cleanup` — API 集成/事务；源码 `backend/api/tests/test_subagent_foundations.py:177`
+- **TC-1935** [P0] `test_repeated_cancel_does_not_cut_child_cleanup_short` — API 集成/事务；源码 `backend/api/tests/test_subagent_foundations.py:231`
+- **TC-1937** [P0] `test_recover_after_prestart_cancel_waits_for_children_and_preserves_cancelled_reason` — API 集成/事务；源码 `backend/api/tests/test_subagent_foundations.py:316`
+- **TC-1938** [P0] `test_shared_budget_last_slot_is_atomic_and_counts_failed_dispatch` — API 集成/事务；源码 `backend/api/tests/test_subagent_foundations.py:372`
+- **TC-1939** [P1] `test_loop_retry_uses_shared_budget_and_stops_without_an_extra_provider_call` — API 集成/事务；源码 `backend/api/tests/test_subagent_foundations.py:386`
+- **TC-1940** [P0] `test_waiting_for_model_capacity_does_not_spend_budget_and_cancel_releases_slot` — API 集成/事务；源码 `backend/api/tests/test_subagent_foundations.py:417`
+- **TC-1941** [P1] `test_per_run_limit_does_not_spend_other_run_allowance_and_closed_budget_rejects` — API 集成/事务；源码 `backend/api/tests/test_subagent_foundations.py:437`
+- **TC-1942** [P1] `test_children_limit_is_cumulative_and_rejection_does_not_create_coroutine` — API 集成/事务；源码 `backend/api/tests/test_subagent_foundations.py:452`
+- **TC-1943** [P1] `test_invalid_child_identity_cannot_fall_back_to_parent_namespace` — API 集成/事务；源码 `backend/api/tests/test_subagent_foundations.py:468`
+- **TC-2008** [P0] `test_trace_turns_summary_and_detail` — API 集成/事务；源码 `backend/api/tests/test_traces.py:139`
+- **TC-2009** [P0] `test_trace_private_session_not_visible` — API 集成/事务；源码 `backend/api/tests/test_traces.py:176`
+- **TC-2010** [P0] `test_trace_turn_validation` — API 集成/事务；源码 `backend/api/tests/test_traces.py:193`
+- **TC-2016** [P0] `test_parse_upload_rows_rejects_rows_as_soon_as_limit_exceeded` — API 集成/事务；源码 `backend/api/tests/test_upload_limits.py:147`
+- **TC-2023** [P0] `test_usage_recent_follows_visibility_and_soft_delete` — API 集成/事务；源码 `backend/api/tests/test_usage.py:179`
+- **TC-2026** [P1] `test_usage_summary_reads_loop_events_without_double_count` — API 集成/事务；源码 `backend/api/tests/test_usage.py:235`
+- **TC-2086** [P1] `test_create_returns_pending_preview` — API 集成/事务；源码 `backend/api/tests/test_workspace_exec_approval.py:33`
+- **TC-2088** [P1] `test_pop_is_one_shot` — API 集成/事务；源码 `backend/api/tests/test_workspace_exec_approval.py:51`
+- **TC-2089** [P1] `test_expired_item_is_not_returned` — API 集成/事务；源码 `backend/api/tests/test_workspace_exec_approval.py:59`
+- **TC-2091** [P1] `test_queue_evicts_oldest_when_full` — API 集成/事务；源码 `backend/api/tests/test_workspace_exec_approval.py:81`
+- **TC-2092** [P1] `test_memory_run_results_expire_and_are_bounded` — API 集成/事务；源码 `backend/api/tests/test_workspace_exec_approval.py:92`
+- **TC-2093** [P0] `test_remote_exec_concurrency_is_bounded_and_keeps_approval_when_full` — API 集成/事务；源码 `backend/api/tests/test_workspace_exec_approval.py:142`
+- **TC-2094** [P0] `test_remote_exec_slot_is_released_when_confirmation_fails` — API 集成/事务；源码 `backend/api/tests/test_workspace_exec_approval.py:173`
+- **TC-2112** [P1] `test_clarify_interrupts_before_any_result` — API 集成/事务；源码 `backend/api/tests/test_ws_clarify.py:91`
+- **TC-2113** [P1] `test_clarify_resume_with_structured_answers_continues` — API 集成/事务；源码 `backend/api/tests/test_ws_clarify.py:108`
+- **TC-2114** [P1] `test_clarify_resume_with_invalid_answers_fails_without_crash` — API 集成/事务；源码 `backend/api/tests/test_ws_clarify.py:133`
+- **TC-2115** [P1] `test_persist_clarify_writes_card_with_meta_and_whitelist` — API 集成/事务；源码 `backend/api/tests/test_ws_clarify.py:222`
+- **TC-2116** [P1] `test_persist_clarify_rejects_existing_any_card` — API 集成/事务；源码 `backend/api/tests/test_ws_clarify.py:249`
+- **TC-2117** [P1] `test_persist_clarify_rejects_bad_questions` — API 集成/事务；源码 `backend/api/tests/test_ws_clarify.py:262`
+- **TC-2118** [P1] `test_graph_interrupt_clarify_frame_persists_and_broadcasts` — API 集成/事务；源码 `backend/api/tests/test_ws_clarify.py:273`
+- **TC-2119** [P1] `test_clarify_reply_clears_card_emits_ack_and_resumes` — API 集成/事务；源码 `backend/api/tests/test_ws_clarify.py:308`
+- **TC-2120** [P1] `test_clarify_reply_required_missing_rejected_keeps_card` — API 集成/事务；源码 `backend/api/tests/test_ws_clarify.py:345`
+- **TC-2121** [P1] `test_clarify_reply_unknown_option_rejected` — API 集成/事务；源码 `backend/api/tests/test_ws_clarify.py:363`
+- **TC-2122** [P1] `test_clarify_reply_repeated_or_missing_card_rejected` — API 集成/事务；源码 `backend/api/tests/test_ws_clarify.py:378`
+- **TC-2123** [P1] `test_clarify_reply_wrong_owner_or_kind_rejected` — API 集成/事务；源码 `backend/api/tests/test_ws_clarify.py:390`
+- **TC-2124** [P1] `test_legacy_connection_rejects_disabled_and_stale_version_without_probes` — API 集成/事务；源码 `backend/api/tests/test_ws_connection_member_state.py:141`
+- **TC-2125** [P1] `test_legacy_connection_allows_valid_member_messages` — API 集成/事务；源码 `backend/api/tests/test_ws_connection_member_state.py:168`
+- **TC-2126** [P1] `test_legacy_connection_closes_internal_error_when_recheck_fails` — API 集成/事务；源码 `backend/api/tests/test_ws_connection_member_state.py:187`
+- **TC-2128** [P1] `test_only_expected_modules_depend_on_ws_router` — API 集成/事务；源码 `backend/api/tests/test_ws_lazy_imports.py:47`
+- **TC-2129** [P1] `test_lazy_imports_stay_inside_functions` — API 集成/事务；源码 `backend/api/tests/test_ws_lazy_imports.py:54`
+- **TC-2130** [P1] `test_lazy_imports_have_explanatory_comment` — API 集成/事务；源码 `backend/api/tests/test_ws_lazy_imports.py:64`
+- **TC-2131** [P1] `test_cache_holds_snapshot_not_orm` — API 集成/事务；源码 `backend/api/tests/test_ws_model_config_cache.py:57`
+- **TC-2132** [P1] `test_cache_hit_after_session_close_no_detached_error` — API 集成/事务；源码 `backend/api/tests/test_ws_model_config_cache.py:73`
+- **TC-2133** [P1] `test_cache_miss_reloads_profile` — API 集成/事务；源码 `backend/api/tests/test_ws_model_config_cache.py:99`
+- **TC-2135** [P1] `test_response_completed_keeps_public_identifiers` — API 集成/事务；源码 `backend/api/tests/test_ws_protocol.py:65`
+- **TC-2136** [P1] `test_next_event_id_uses_session_counter` — API 集成/事务；源码 `backend/api/tests/test_ws_protocol.py:81`
+- **TC-2137** [P1] `test_should_forward_worker_event` — API 集成/事务；源码 `backend/api/tests/test_ws_protocol.py:105`
+- **TC-2138** [P1] `test_forward_loop_pushes_worker_events_and_skips_agent_error` — API 集成/事务；源码 `backend/api/tests/test_ws_protocol.py:115`
+- **TC-2139** [P1] `test_replay_advances_cursor_and_skips_old_rows` — API 集成/事务；源码 `backend/api/tests/test_ws_replay.py:38`
+- **TC-2140** [P1] `test_replay_only_carries_cursor_when_no_rows` — API 集成/事务；源码 `backend/api/tests/test_ws_replay.py:60`
+- **TC-2141** [P1] `test_memory_ticket_single_use` — API 集成/事务；源码 `backend/api/tests/test_ws_tickets.py:17`
+- **TC-2142** [P1] `test_redis_set_nx_rejects_second_use` — API 集成/事务；源码 `backend/api/tests/test_ws_tickets.py:26`
+- **TC-2143** [P1] `test_ttl_from_jwt_payload_uses_remaining_seconds` — API 集成/事务；源码 `backend/api/tests/test_ws_tickets.py:38`
+- **TC-2144** [P1] `test_redis_client_is_shared_across_consumes` — API 集成/事务；源码 `backend/api/tests/test_ws_tickets.py:82`
+- **TC-2145** [P1] `test_redis_failure_enters_cooldown_and_falls_back` — API 集成/事务；源码 `backend/api/tests/test_ws_tickets.py:94`
+- **TC-2146** [P0] `test_turn_reservation_is_shared_across_connections` — API 集成/事务；源码 `backend/api/tests/test_ws_turn_concurrency.py:49`
+- **TC-2147** [P0] `test_stale_turn_cleanup_keeps_new_abort` — API 集成/事务；源码 `backend/api/tests/test_ws_turn_concurrency.py:68`
+- **TC-2148** [P0] `test_terminal_claim_is_exactly_once` — API 集成/事务；源码 `backend/api/tests/test_ws_turn_concurrency.py:84`
+- **TC-2149** [P0] `test_stop_requires_turn_owner` — API 集成/事务；源码 `backend/api/tests/test_ws_turn_concurrency.py:97`
+- **TC-2150** [P0] `test_replay_advances_cursor_when_no_rows` — API 集成/事务；源码 `backend/api/tests/test_ws_turn_concurrency.py:118`
+- **TC-2151** [P0] `test_hub_queues_persistent_event_during_replay` — API 集成/事务；源码 `backend/api/tests/test_ws_turn_concurrency.py:130`
+- **TC-2152** [P0] `test_hub_drops_transient_chunk_during_replay` — API 集成/事务；源码 `backend/api/tests/test_ws_turn_concurrency.py:157`
+- **TC-2153** [P1] `test_entry_closes_with_explicit_codes_when_service_or_ticket_is_missing` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:175`
+- **TC-2154** [P1] `test_handshake_accepts_each_single_use_ticket_only_once` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:190`
+- **TC-2159** [P1] `test_private_session_of_another_member_closes_without_leaking_content` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:355`
+- **TC-2160** [P1] `test_disabled_member_cannot_subscribe_or_receive_content` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:375`
+- **TC-2164** [P1] `test_handshake_announces_protocol_and_command_catalog` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:445`
+- **TC-2165** [P1] `test_ping_unsubscribe_and_resubscribe_keep_client_identity` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:464`
+- **TC-2166** [P1] `test_transient_publish_requires_ready_subscription_and_matching_session` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:510`
+- **TC-2167** [P1] `test_sender_drops_frames_of_other_sessions` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:542`
+- **TC-2168** [P1] `test_send_side_access_cache_is_bounded_by_ttl_and_session` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:559`
+- **TC-2169** [P1] `test_rejection_projects_only_whitelisted_reasons` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:638`
+- **TC-2170** [P1] `test_rejection_without_command_has_no_request_id` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:654`
+- **TC-2171** [P1] `test_command_without_subscription_closes_and_mutation_waits_for_replay` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:666`
+- **TC-2172** [P1] `test_switching_session_requires_unsubscribe_first` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:719`
+- **TC-2173** [P1] `test_invalid_frames_are_rejected_as_validation_without_echoing_input` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:765`
+- **TC-2174** [P1] `test_service_exception_becomes_sanitized_rejection` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:774`
+- **TC-2175** [P1] `test_malformed_persistent_rows_close_the_connection` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:802`
+- **TC-2176** [P1] `test_missing_snapshot_prefix_or_read_failure_closes_connection` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:823`
+- **TC-2178** [P0] `test_send_failure_closes_connection_and_releases_subscription` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:883`
+- **TC-2210** [P0] `test_delete_allows_same_kb_and_missing_record` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:243`
+- **TC-2305** [P0] `test_run_dataset_import_renews_lease_per_artifact` — Worker/后台作业；源码 `backend/worker/tests/test_dataset_import.py:79`
+- **TC-2323** [P1] `test_next_event_id_is_monotonic_and_per_session` — Worker/后台作业；源码 `backend/worker/tests/test_event_seq.py:20`
+- **TC-2325** [P1] `test_push_ws_injects_event_version_and_does_not_mutate_caller_payload` — Worker/后台作业；源码 `backend/worker/tests/test_events_vocab.py:10`
+- **TC-2326** [P1] `test_push_ws_skips_when_session_missing` — Worker/后台作业；源码 `backend/worker/tests/test_events_vocab.py:52`
+- **TC-2327** [P1] `test_push_ws_skips_without_session` — Worker/后台作业；源码 `backend/worker/tests/test_events_vocab.py:77`
+- **TC-2329** [P0] `test_sqlalchemy_error_redacts_parameters_and_traceback` — Worker/后台作业；源码 `backend/worker/tests/test_log_safety.py:20`
+- **TC-2330** [P0] `test_non_database_error_keeps_traceback` — Worker/后台作业；源码 `backend/worker/tests/test_log_safety.py:36`
+- **TC-2333** [P1] `test_success_preserves_evidence_actual_model_and_private_connection_in_memory` — Worker/后台作业；源码 `backend/worker/tests/test_model_case_compare_workbench.py:74`
+- **TC-2350** [P1] `test_budget_comparison_allows_the_exact_limit` — Worker/后台作业；源码 `backend/worker/tests/test_task_budget.py:104`
+- **TC-2351** [P1] `test_budget_limits_rereads_changed_settings_in_same_session` — Worker/后台作业；源码 `backend/worker/tests/test_task_budget.py:131`
+- **TC-2355** [P0] `test_independent_heartbeat_renews_during_blocked_execution` — Worker/后台作业；源码 `backend/worker/tests/test_task_leases.py:74`
+- **TC-2366** [P1] `test_idle_loop_sleeps_longer_between_empty_rounds` — Worker/后台作业；源码 `backend/worker/tests/test_task_retirement.py:102`
+- **TC-2382** [P1] `test_generation_uses_task_snapshot_profile_before_global_agent_profile` — Worker/后台作业；源码 `backend/worker/tests/test_testcase.py:450`
+- **TC-2389** [P1] `test_loop_exits_immediately_when_stop_requested_before_poll` — Worker/后台作业；源码 `backend/worker/tests/test_worker_shutdown.py:33`
+- **TC-2560** [P1] `快照允许保留窗口缺号，但拒绝倒序、重复和超出 H 的事实` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:18`
+- **TC-2561** [P1] `轨迹工具合并保留首个 cursor、全部来源与独立 attempt` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:27`
+- **TC-2562** [P1] `严格游标：重复丢弃，缺口停住，受限占位仍消费序号` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:37`
+- **TC-2563** [P1] `摘要用量按来源去重且可重放恢复，不产生助手或工具气泡` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:48`
+- **TC-2564** [P1] `任务抽屉只接受成功 task 的独立会话快照，调用草稿和失败结果均不覆盖` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:70`
+- **TC-2565** [P1] `四步模型、三个同名工具与下一回合：顺序和调用身份保持独立` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:83`
+- **TC-2566** [P1] `订阅和快照恢复服务端确认的控制权，不沿用断线前本地猜测` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:100`
+- **TC-2567** [P1] `模型开始帧迟于文本或思考增量到达时，不倒退显示状态` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:108`
+- **TC-2568** [P1] `失败模型调用保留平台错误码与安全中文摘要` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:119`
+- **TC-2569** [P1] `轨迹请求快照与助手提交分别成行，平台扩展归入参考页四类筛选` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:132`
+- **TC-2570** [P1] `重连回放 interrupted 收尾后，旧 active turn 不再阻塞下一条输入` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:161`
+- **TC-2571** [P1] `1000 chunks、450 条历史、最终校正和迟到片段不回写终态` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:169`
+- **TC-2572** [P1] `六态、恢复补偿与兄弟调用互不覆盖` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:182`
+- **TC-2573** [P1] `Worker 的 report 和百分比不代表任务结束` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:190`
+- **TC-2574** [P1] `任务卡片只接纳登记的三层名称，并用 Worker 事实刷新工具快照` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:196`
+- **TC-2575** [P1] `任务卡只在确认入库后改写等待入库文案，草稿和其它进度保持原句` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:213`
+- **TC-2576** [P1] `任务导航仅使用成功回执和关联 Worker 事实，保留查询参数原值` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:231`
+- **TC-2577** [P1] `确认卡只说明冻结来源类型和未知范围，不在参数详情暴露原文` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:251`
+- **TC-2578** [P0] `trace seq=0 独立去重，复制脱敏及安全链接` — 前端单元/组件；源码 `frontend/tests/agentLoop.test.mjs:284`
+- **TC-2579** [P1] `socket 写入时断线保留冻结请求，不伪造发送成功` — 前端单元/组件；源码 `frontend/tests/agentLoopWs.test.mjs:14`
+- **TC-2580** [P1] `AgentLoop 使用 v2 WebSocket 路径，短票只出现在握手查询参数` — 前端单元/组件；源码 `frontend/tests/agentLoopWs.test.mjs:28`
+- **TC-2581** [P1] `HTTP 环境缺少 randomUUID 时，仍可生成服务端接受的 UUID 请求标识` — 前端单元/组件；源码 `frontend/tests/agentLoopWs.test.mjs:42`
+- **TC-2582** [P1] `首次协商、缺口原连接恢复，快照在 H 后继续` — 前端单元/组件；源码 `frontend/tests/agentLoopWs.test.mjs:49`
+- **TC-2583** [P1] `同一冻结命令重复发送保持 ID 和负载，错误版本关闭` — 前端单元/组件；源码 `frontend/tests/agentLoopWs.test.mjs:68`
+- **TC-2584** [P1] `旧 v2.1 服务端协商时不发送新增 client_id` — 前端单元/组件；源码 `frontend/tests/agentLoopWs.test.mjs:79`
+- **TC-2585** [P1] `v2.3 协商保留稳定客户端身份并消费摘要计量持久帧` — 前端单元/组件；源码 `frontend/tests/agentLoopWs.test.mjs:88`
+- **TC-2586** [P1] `轨迹退订丢弃在途帧，重连按轨迹序号恢复且不自动重试拒绝的订阅` — 前端单元/组件；源码 `frontend/tests/agentLoopWs.test.mjs:106`
+- **TC-2587** [P1] `首个请求立即开始，聚焦与定时重叠复用同一在途请求` — 前端单元/组件；源码 `frontend/tests/agentUiRefresh.test.mjs:14`
+- **TC-2588** [P1] `切换会话或账号取消旧请求，乱序响应不覆盖新权限` — 前端单元/组件；源码 `frontend/tests/agentUiRefresh.test.mjs:30`
+- **TC-2589** [P1] `失败可立即重试；卸载后取消请求且不再更新视图` — 前端单元/组件；源码 `frontend/tests/agentUiRefresh.test.mjs:46`
+- **TC-2757** [P1] `工作台初始化不再预加载旧栈偏好、模型和确认卡选项` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:164`
+- **TC-2758** [P1] `切换会话后旧权限档位响应不串写到新草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:174`
+- **TC-2759** [P1] `Responses 摘要 Markdown、阶段分段与真实文件下载入口` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:191`
+- **TC-2760** [P1] `重复聚焦合并能力请求，刷新期间可发送，切会话拒绝旧响应` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:290`
+- **TC-2761** [P1] `后台空闲释放后使用原游标恢复，快速切回复用原连接` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:316`
+- **TC-2762** [P1] `新建会话固定采用 AgentLoop transport` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:341`
+- **TC-2763** [P1] `HTTP 缺少 randomUUID 时新建会话、附件、发送和工具结果回流完整可用` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:352`
+- **TC-2765** [P1] `交互抽屉支持收起与展开，收起时保留作答内容且可恢复展开继续作答` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:428`
+- **TC-2766** [P1] `窄屏交互抽屉保持在输入框上方且不产生横向溢出` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:465`
+- **TC-2767** [P1] `草稿工作区浮层不扩张空状态布局，Task 卡片接收 MCP 名与 Worker 实时事件` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:482`
+- **TC-2768** [P1] `用例任务待确认时从智能体任务卡进入真实草稿深链` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:521`
+- **TC-2769** [P1] `用例确认入库后任务卡不再显示等待确认` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:534`
+- **TC-2770** [P1] `已保存的生成范围展示裁剪和批次，不显示待生成后确认` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:547`
+- **TC-2771** [P1] `专家选择写入本轮 turn.submit 的 agent_id` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:560`
+- **TC-2772** [P1] `协议档选择会同步收窄思考强度并冻结到本轮请求` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:572`
+- **TC-2773** [P1] `${profile.model} 思考滑块拖动、方向键与 WS 请求一致` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:584`
+- **TC-2774** [P1] `仅支持关闭的模型明确说明不可调节` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:616`
+- **TC-2775** [P1] `首次订阅超时保留草稿，迟到回放不自动发送，原请求可手动重试` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:625`
+- **TC-2776** [P1] `消息操作和真实模型指标遵循持久事件字段` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:644`
+- **TC-2777** [P1] `多步工具内审批、attempt 结束不解锁发送、切会话不取消、轨迹可用` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:668`
+- **TC-2778** [P1] `草稿会话新建工作区遵守 60 字，列表失败不伪装成空目录` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:719`
+- **TC-2779** [P1] `历史附件按 file_id 缓存：成功项先显示，404 与后续持久帧不重复请求` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:782`
+- **TC-2780** [P1] `卡片和表格目录只有用例生成，不暴露停用技能` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentSkills.spec.ts:23`
+- **TC-2781** [P1] `目录不读取正文，打开预览才读单个技能并提示回合快照` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentSkills.spec.ts:37`
+- **TC-2782** [P1] `保存携带当前修订，目录与刷新预览同步新摘要和版本` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentSkills.spec.ts:47`
+- **TC-2783** [P1] `修订冲突不改目录或草稿，不显示保存成功` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentSkills.spec.ts:68`
+- **TC-3085** [P1] `模型目录失败可重试，不显示未启用 Agent 的配置；同 Model ID 提醒` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:477`
+- **TC-3123** [P0] `深色下轨迹选区行、轮次标记与 JSON Schema 文本满足 AA 对比度` — 前端浏览器 E2E；源码 `frontend/tests/e2e/traceThemeContrast.spec.ts:52`
+- **TC-3177** [P1] `切换专家后旧成功或失败响应都不能覆盖新草稿` — 前端单元/组件；源码 `frontend/tests/expertPromptEditor.test.mjs:17`
+- **TC-3178** [P1] `刷新清除旧修订且加载中不能保存，关闭后请求失效` — 前端单元/组件；源码 `frontend/tests/expertPromptEditor.test.mjs:33`
+- **TC-3179** [P1] `保存使用文档 ID 与修订，重复提交被拒绝，新输入不被响应覆盖` — 前端单元/组件；源码 `frontend/tests/expertPromptEditor.test.mjs:49`
+- **TC-3180** [P1] `保存失败保留草稿，恢复内置不自动写入` — 前端单元/组件；源码 `frontend/tests/expertPromptEditor.test.mjs:70`
+- **TC-3181** [P1] `旧保存完成不能回写到后来打开的专家` — 前端单元/组件；源码 `frontend/tests/expertPromptEditor.test.mjs:89`
+- **TC-3182** [P1] `发布基线与旧覆盖文本一致时仍可保存以清除覆盖` — 前端单元/组件；源码 `frontend/tests/expertPromptEditor.test.mjs:105`
+- **TC-3261** [P1] `draft：惰性初始化，同会话复用，不同会话隔离` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:42`
+- **TC-3262** [P1] `open：同会话复用连接，不重复创建；新会话各自建连` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:52`
+- **TC-3263** [P1] `turn.submit 受理：清冻结内容与附件、解锁提交，并撤销 object URL` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:63`
+- **TC-3264** [P1] `turn.submit 受理：用户已编辑下一轮内容时保留编辑` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:86`
+- **TC-3265** [P1] `turn.submit 受理且存在活动回合：标记 controlled` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:99`
+- **TC-3266** [P1] `command.rejected：记录错误、保留草稿内容、解锁提交与交互` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:111`
+- **TC-3267** [P1] `交互 respond 持久终态：resolved 匹配（interaction_id + 三 correlation）后结算` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:124`
+- **TC-3268** [P1] `交互 resolved 但 correlation 不匹配：不结算（迟到/串轮防护）` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:153`
+- **TC-3270** [P0] `cancelRequestId 匹配的 command.rejected：清除取消中并记录错误` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:183`
+- **TC-3271** [P1] `无关帧：不清除 pending，不产生副作用` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:193`
+- **TC-3272** [P1] `remove：关闭连接、撤销附件并清理会话数据` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:206`
+- **TC-3273** [P1] `close：清理全部会话与仅有草稿的会话` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:219`
+- **TC-3274** [P1] `onRevoke：微任务后移除会话并回调页面（服务端已判定不可访问）` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:231`
+- **TC-3275** [P1] `send：委托给已建连接并透传命令` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:242`
+- **TC-3276** [P1] `快速切回不重建，后台空闲满一分钟释放连接并保留草稿及完整游标状态` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:249`
+- **TC-3277** [P1] `活动回合、交互、未确认请求、隔离执行和 Worker 任务不被回收` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:281`
+- **TC-3278** [P1] `恢复状态最多保留十份，淘汰后从零回放但不删除草稿，注销清空所有缓存` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:309`
+- **TC-3279** [P1] `有效模型增量重置空闲时间，心跳不会无限续期` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:359`
+- **TC-3280** [P1] `adoptDraft：新会话建好后把草稿槽位迁到真实会话，原槽位清空` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:383`
+- **TC-3281** [P1] `markControlled：只标记已存在的会话状态，未知会话不创建空状态` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:399`
+- **TC-3320** [P1] `start 只注册一次，stop 清理` — 前端单元/组件；源码 `frontend/tests/pollingLoop.test.mjs:20`
+- **TC-3321** [P1] `同一时刻只允许一个在飞请求` — 前端单元/组件；源码 `frontend/tests/pollingLoop.test.mjs:29`
+- **TC-3322** [P1] `后台标签页暂停轮询` — 前端单元/组件；源码 `frontend/tests/pollingLoop.test.mjs:46`
+- **TC-3323** [P1] `可关闭后台暂停` — 前端单元/组件；源码 `frontend/tests/pollingLoop.test.mjs:58`
+- **TC-3324** [P1] `enabled 返回 false 时跳过本轮` — 前端单元/组件；源码 `frontend/tests/pollingLoop.test.mjs:69`
+- **TC-3338** [P1] `agent-conversation 缺少目标地址或口令时退出码 2` — 前端单元/组件；源码 `frontend/tests/realEnvGuards.test.mjs:88`
+- **TC-3358** [P1] `loopSessionDot：无 store 状态时仅按快照 active_task（running/queued）` — 前端单元/组件；源码 `frontend/tests/sessionList.test.mjs:10`
+- **TC-3359** [P1] `loopSessionDot：连接非 online 优先 offline` — 前端单元/组件；源码 `frontend/tests/sessionList.test.mjs:17`
+- **TC-3360** [P1] `loopSessionDot：活动回合或运行中任务（含等待用例确认）为 running` — 前端单元/组件；源码 `frontend/tests/sessionList.test.mjs:22`
+- **TC-3361** [P1] `loopSessionDot：phase 终态映射 failed/succeeded` — 前端单元/组件；源码 `frontend/tests/sessionList.test.mjs:29`
+- **TC-3362** [P2] `tooltip：loop 会话文案与状态点判定同源` — 前端单元/组件；源码 `frontend/tests/sessionList.test.mjs:35`
+- **TC-3363** [P2] `sessionStatusFilterLabel：五档文案，未知回落“状态”` — 前端单元/组件；源码 `frontend/tests/sessionList.test.mjs:42`
+- **TC-3364** [P1] `filterSessionsByStatus：all 原样返回（不复制），其余按状态点过滤` — 前端单元/组件；源码 `frontend/tests/sessionList.test.mjs:51`
+- **TC-3365** [P2] `技能标签、摘要和类型目录只保留用例生成` — 前端单元/组件；源码 `frontend/tests/skillLabels.test.mjs:5`
+- **TC-3366** [P2] `已移除或未知技能不显示为可用能力` — 前端单元/组件；源码 `frontend/tests/skillLabels.test.mjs:13`
+- **TC-3396** [P1] `pickAgent：未知 ID 回落 default 标记项，无默认时为 null` — 前端单元/组件；源码 `frontend/tests/workspaceDerived.test.mjs:142`
+- **TC-3404** [P1] `test_waits_for_real_result_then_scores` — 离线评测工具；源码 `tools/agent-eval/tests/test_quality.py:38`
+- **TC-3405** [P1] `test_same_input_for_both_profiles_failed_side_does_not_score` — 离线评测工具；源码 `tools/agent-eval/tests/test_quality.py:55`
+- **TC-3406** [P1] `test_partial_result_never_passes_full_quality_gate` — 离线评测工具；源码 `tools/agent-eval/tests/test_quality.py:72`
+- **TC-3407** [P1] `test_enqueue_and_terminal_failures_remain_unscored` — 离线评测工具；源码 `tools/agent-eval/tests/test_quality.py:83`
+- **TC-3408** [P0] `test_timeout_never_reposts_or_creates_quality_score` — 离线评测工具；源码 `tools/agent-eval/tests/test_quality.py:103`
+- **TC-3409** [P1] `test_fixture_quotes_and_manual_counts` — 离线评测工具；源码 `tools/agent-eval/tests/test_quality.py:110`
+- **TC-3410** [P1] `test_poll_failure_saves_phase_and_id_without_raw_transport` — 离线评测工具；源码 `tools/agent-eval/tests/test_quality_export.py:28`
+- **TC-3411** [P1] `test_non_contract_error_codes_are_not_exported` — 离线评测工具；源码 `tools/agent-eval/tests/test_quality_export.py:39`
+- **TC-3412** [P1] `test_malformed_candidate_is_not_copied_to_artifacts` — 离线评测工具；源码 `tools/agent-eval/tests/test_quality_export.py:52`
+- **TC-3413** [P1] `test_malformed_model_metadata_is_not_copied_to_artifacts` — 离线评测工具；源码 `tools/agent-eval/tests/test_quality_export.py:63`
+- **TC-3414** [P1] `test_incomplete_human_review_preserves_unknown_for_its_own_metric` — 离线评测工具；源码 `tools/agent-eval/tests/test_quality_export.py:83`
+- **TC-3415** [P1] `test_partial_peer_keeps_individual_facts_out_of_comparison` — 离线评测工具；源码 `tools/agent-eval/tests/test_review_comparison.py:14`
+- **TC-3416** [P1] `test_incomplete_review_and_mismatched_source_are_not_comparable` — 离线评测工具；源码 `tools/agent-eval/tests/test_review_comparison.py:43`
+- **TC-3417** [P1] `test_duplicate_or_unpaired_job_cannot_be_compared` — 离线评测工具；源码 `tools/agent-eval/tests/test_review_comparison.py:65`
+- **TC-3418** [P1] `test_missing_review_rows_and_failed_side_cannot_make_complete_comparison` — 离线评测工具；源码 `tools/agent-eval/tests/test_review_comparison.py:79`
+
+### 认证、账号与权限（538）
+
+- **TC-0004** [P0] `test_overview_counts` — API 集成/事务；源码 `backend/api/tests/test_admin_overview.py:154`
+- **TC-0005** [P0] `test_capability_center_is_removed` — API 集成/事务；源码 `backend/api/tests/test_admin_overview.py:168`
+- **TC-0006** [P0] `test_overview_audit_section` — API 集成/事务；源码 `backend/api/tests/test_admin_overview.py:175`
+- **TC-0007** [P0] `test_audit_logs_filter_by_action_and_target` — API 集成/事务；源码 `backend/api/tests/test_admin_overview.py:188`
+- **TC-0008** [P0] `test_audit_action_options_come_from_real_rows` — API 集成/事务；源码 `backend/api/tests/test_admin_overview.py:204`
+- **TC-0009** [P0] `test_guard_endpoints_require_authentication` — API 集成/事务；源码 `backend/api/tests/test_admin_workspace_guards.py:20`
+- **TC-0010** [P0] `test_guard_endpoints_reject_member_role` — API 集成/事务；源码 `backend/api/tests/test_admin_workspace_guards.py:32`
+- **TC-0011** [P0] `test_release_rejects_running_execution` — API 集成/事务；源码 `backend/api/tests/test_admin_workspace_guards.py:68`
+- **TC-0012** [P0] `test_release_quarantined_execution_keeps_evidence` — API 集成/事务；源码 `backend/api/tests/test_admin_workspace_guards.py:80`
+- **TC-0013** [P0] `test_release_unknown_execution_is_not_found` — API 集成/事务；源码 `backend/api/tests/test_admin_workspace_guards.py:113`
+- **TC-0043** [P1] `test_expert_prompt_route_commits_matching_audit` — API 集成/事务；源码 `backend/api/tests/test_agent_experts.py:245`
+- **TC-0069** [P0] `test_agent_skill_management_requires_authentication` — API 集成/事务；源码 `backend/api/tests/test_agent_skill_admin.py:32`
+- **TC-0070** [P0] `test_agent_prompt_management_requires_authentication` — API 集成/事务；源码 `backend/api/tests/test_agent_skill_admin.py:41`
+- **TC-0071** [P0] `test_agent_expert_prompt_management_requires_authentication` — API 集成/事务；源码 `backend/api/tests/test_agent_skill_admin.py:53`
+- **TC-0072** [P0] `test_agent_skill_audit_failure_restores_previous_file` — API 集成/事务；源码 `backend/api/tests/test_agent_skill_admin.py:68`
+- **TC-0100** [P1] `test_accepts_letter_digit_combo` — API 集成/事务；源码 `backend/api/tests/test_auth.py:102`
+- **TC-0101** [P0] `test_rejects_invalid_password` — API 集成/事务；源码 `backend/api/tests/test_auth.py:108`
+- **TC-0102** [P1] `test_unknown_user_rejected` — API 集成/事务；源码 `backend/api/tests/test_auth.py:118`
+- **TC-0103** [P1] `test_disabled_user_rejected` — API 集成/事务；源码 `backend/api/tests/test_auth.py:124`
+- **TC-0104** [P0] `test_wrong_password_rejected` — API 集成/事务；源码 `backend/api/tests/test_auth.py:129`
+- **TC-0105** [P1] `test_auth_endpoints_require_login` — API 集成/事务；源码 `backend/api/tests/test_auth.py:143`
+- **TC-0106** [P1] `test_logout_clears_cookie` — API 集成/事务；源码 `backend/api/tests/test_auth.py:151`
+- **TC-0107** [P1] `test_locks_after_repeated_failures` — API 集成/事务；源码 `backend/api/tests/test_auth.py:163`
+- **TC-0108** [P1] `test_success_clears_failure_window` — API 集成/事务；源码 `backend/api/tests/test_auth.py:173`
+- **TC-0109** [P1] `test_login_failure_tracker_stays_bounded` — API 集成/事务；源码 `backend/api/tests/test_auth.py:184`
+- **TC-0110** [P1] `test_omitted_remember_keeps_persistent_cookie` — API 集成/事务；源码 `backend/api/tests/test_auth.py:201`
+- **TC-0111** [P1] `test_remember_false_is_session_cookie` — API 集成/事务；源码 `backend/api/tests/test_auth.py:209`
+- **TC-0112** [P1] `test_remember_true_sets_max_age` — API 集成/事务；源码 `backend/api/tests/test_auth.py:218`
+- **TC-0113** [P0] `test_token_without_subject_is_401_not_500` — API 集成/事务；源码 `backend/api/tests/test_auth.py:228`
+- **TC-0114** [P1] `test_locked_identity_is_not_evicted_by_identity_flood` — API 集成/事务；源码 `backend/api/tests/test_auth.py:242`
+- **TC-0115** [P1] `test_new_target_is_tracked_when_cache_is_full_of_locked_bait` — API 集成/事务；源码 `backend/api/tests/test_auth.py:258`
+- **TC-0202** [P1] `test_review_writes_require_the_revision_the_user_read` — API 集成/事务；源码 `backend/api/tests/test_case_review_route.py:260`
+- **TC-0205** [P1] `test_new_content_approval_resolves_objection_with_audit` — API 集成/事务；源码 `backend/api/tests/test_case_review_route.py:318`
+- **TC-0217** [P0] `test_delete_keeps_rows_and_writes_audit` — API 集成/事务；源码 `backend/api/tests/test_case_set_delete.py:171`
+- **TC-0300** [P0] `test_restore_keeps_requirement_gate_but_never_reuses_score_or_changes_original_task` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:140`
+- **TC-0301** [P0] `test_restored_unreadable_source_cannot_be_treated_as_manual_draft` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:174`
+- **TC-0302** [P1] `test_coverage_edits_require_reverification_and_keep_reordering_valid` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:190`
+- **TC-0303** [P0] `test_page_draft_can_select_confirmed_baseline_without_inheriting_navigation_source` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:236`
+- **TC-0304** [P0] `test_confirm_blocks_changes_requested_review` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:263`
+- **TC-0305** [P0] `test_confirm_blocks_outstanding_objection_even_when_state_is_reviewing` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:277`
+- **TC-0306** [P0] `test_confirm_requires_pending_manual_review_to_finish_or_be_withdrawn` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:290`
+- **TC-0307** [P1] `test_content_edit_invalidates_approved_review_and_pending_request` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:303`
+- **TC-0308** [P1] `test_rename_does_not_invalidate_review` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:325`
+- **TC-0309** [P1] `test_ai_review_same_revision_deduplicates_without_exposing_foreign_job` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:335`
+- **TC-0310** [P0] `test_confirm_blocks_current_inflight_ai_review` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:347`
+- **TC-0311** [P1] `test_ended_case_set_cannot_enqueue_ai_review` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:359`
+- **TC-0312** [P0] `test_confirm_blocks_incomplete_actual_rows_even_with_waiver` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:371`
+- **TC-0313** [P0] `test_confirm_blocks_failed_current_revision_ai_review` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:387`
+- **TC-0314** [P0] `test_confirm_accepts_current_pass_and_counts_actual_rows` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:398`
+- **TC-0315** [P1] `test_edit_preserves_failed_review_as_stale_and_requires_rereview` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:410`
+- **TC-0316** [P1] `test_review_history_cannot_be_bypassed_by_clearing_checks` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:435`
+- **TC-0317** [P1] `test_ai_review_must_explicitly_cover_all_actual_rows` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:446`
+- **TC-0318** [P1] `test_real_repaired_generation_78_point_review_is_not_admitted` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:460`
+- **TC-0319** [P0] `test_confirm_known_strategy_blocks_missing_branches_but_positive_only_is_allowed` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:476`
+- **TC-0320** [P0] `test_manual_draft_can_confirm_without_ai_or_default_strategy` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:490`
+- **TC-0321** [P1] `test_ai_review_queue_reuses_task_text_and_revision` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:498`
+- **TC-0322** [P1] `test_generate_enqueues_without_calling_the_model` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:524`
+- **TC-0323** [P1] `test_generate_rejects_foreign_file_before_model_call` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:538`
+- **TC-0324** [P1] `test_excel_source_uses_original_filename_with_bin_storage` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:551`
+- **TC-0325** [P1] `test_docx_source_is_read_for_queue_and_task_review` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:567`
+- **TC-0326** [P1] `test_invalid_document_is_rejected_before_queue_or_provider` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:594`
+- **TC-0327** [P1] `test_generate_applies_requested_weights_and_drops_model_identity` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:611`
+- **TC-0328** [P1] `test_generate_uses_shared_output_budget` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:625`
+- **TC-0329** [P1] `test_generate_keeps_successful_batches_and_flags_partial` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:642`
+- **TC-0330** [P0] `test_generate_reports_timeout_when_every_batch_times_out` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:664`
+- **TC-0331** [P1] `test_generate_rejects_when_selected_strategy_has_no_cases` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:675`
+- **TC-0332** [P1] `test_candidates_create_one_complete_draft` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:687`
+- **TC-0333** [P1] `test_candidates_http_create_preserves_extension_in_export` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:707`
+- **TC-0334** [P1] `test_candidates_write_failure_rolls_back_entire_draft` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:745`
+- **TC-0335** [P1] `test_save_keeps_source_quality_warnings` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:763`
+- **TC-0337** [P1] `test_save_empty_clears_last_row_and_recomputes_checks` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:803`
+- **TC-0338** [P0] `test_stale_snapshot_cannot_delete_another_save` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:812`
+- **TC-0339** [P0] `test_empty_draft_cannot_be_confirmed` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:831`
+- **TC-0340** [P1] `test_save_columns_and_rows_conflict_without_partial_metadata` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:840`
+- **TC-0341** [P1] `test_independent_column_update_invalidates_stale_cases` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:854`
+- **TC-0342** [P1] `test_stale_independent_column_update_does_not_overwrite` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:865`
+- **TC-0343** [P1] `test_independent_column_update_rejects_null_without_db_error` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:882`
+- **TC-0344** [P1] `test_update_case_set_rejects_explicit_null_name` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:892`
+- **TC-0345** [P1] `test_update_case_set_null_name_http_returns_validation` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:906`
+- **TC-0346** [P1] `test_update_dataset_rejects_explicit_null_required_fields` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:924`
+- **TC-0347** [P1] `test_update_dataset_allows_clearing_schema_and_folder` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:944`
+- **TC-0348** [P1] `test_terminal_set_rejects_save_and_ai_fill` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:966`
+- **TC-0349** [P0] `test_confirm_requires_waiver_when_source_p0_is_missing` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:979`
+- **TC-0350** [P0] `test_confirm_expired_set_cannot_succeed_before_expiry_scan` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1010`
+- **TC-0351** [P0] `test_confirm_rejects_revision_not_reviewed_by_user` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1020`
+- **TC-0352** [P0] `test_confirm_uses_case_set_then_task_locks_and_refreshes_stale_state` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1034`
+- **TC-0353** [P0] `test_cancel_transitions_case_set_and_task_together` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1056`
+- **TC-0354** [P0] `test_stale_cancel_cannot_discard_unreviewed_revision` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1064`
+- **TC-0355** [P0] `test_task_cancel_transitions_draft_with_case_set_first_lock` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1077`
+- **TC-0356** [P1] `test_ending_draft_closes_pending_review_and_safe_notification` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1096`
+- **TC-0357** [P0] `test_running_legacy_stress_cancel_is_plain_cancellation` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1130`
+- **TC-0358** [P0] `test_agent_task_cancel_also_discards_generated_draft` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1139`
+- **TC-0359** [P1] `test_map_rejects_published_dataset_without_legacy_write` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1150`
+- **TC-0360** [P1] `test_map_rejects_generated_draft_without_legacy_write` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1163`
+- **TC-0361** [P1] `test_ai_fill_rejects_foreign_ids_and_filters_metadata` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1176`
+- **TC-0362** [P1] `test_ai_fill_rechecks_state_after_model_returns` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1189`
+- **TC-0363** [P1] `test_append_import_recomputes_checks_from_entire_set` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1206`
+- **TC-0364** [P1] `test_create_and_import_excel_commits_one_complete_set` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1228`
+- **TC-0365** [P1] `test_invalid_excel_does_not_create_empty_case_set` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1250`
+- **TC-0366** [P1] `test_new_set_import_rolls_back_after_write_failure` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1263`
+- **TC-0367** [P1] `test_stale_replace_import_preserves_newer_cases` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1288`
+- **TC-0368** [P1] `test_import_repeated_ids_update_one_local_row` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1310`
+- **TC-0369** [P1] `test_generate_dedupes_duplicate_names_before_quota` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1339`
+- **TC-0370** [P1] `test_coverage_check_returns_uncovered_points` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1356`
+- **TC-0371** [P1] `test_coverage_check_requires_source_and_parseable_output` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1374`
+- **TC-0372** [P1] `test_generate_flags_pending_items_and_reports_missing_name` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1387`
+- **TC-0373** [P1] `test_compare_returns_both_sides_when_one_model_fails` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1404`
+- **TC-0374** [P0] `test_historical_confirmed_task_detail_follows_case_set_without_rewriting_rows` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1454`
+- **TC-0375** [P0] `test_generated_draft_detail_keeps_waiting_for_confirmation` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1475`
+- **TC-0376** [P0] `test_cancelled_detail_replaces_waiting_copy_and_keeps_timeout_message` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1491`
+- **TC-0377** [P0] `test_confirm_persists_current_progress_message` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1508`
+- **TC-0378** [P0] `test_cancel_persists_discarded_progress_message` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1524`
+- **TC-0379** [P0] `test_non_testcase_task_is_not_relabelled_as_confirmed` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1534`
+- **TC-0380** [P1] `test_paginated_directory_uses_unique_order_for_same_created_time` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1546`
+- **TC-0381** [P1] `test_directory_pages_and_search_include_501st_set` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:1560`
+- **TC-0382** [P1] `test_case_endpoints_require_auth` — API 集成/事务；源码 `backend/api/tests/test_cases_schema.py:58`
+- **TC-0423** [P0] `test_is_window_eligible_only_user_assistant` — API 集成/事务；源码 `backend/api/tests/test_compact_trace.py:101`
+- **TC-0435** [P0] `test_release_lifecycle_requires_two_people_and_writes_audit` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:415`
+- **TC-0448** [P0] `test_admin_role_grants_no_bypass_in_release_review` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:989`
+- **TC-0482** [P1] `test_upload_dataset_file_returns_counters_and_writes_audit` — API 集成/事务；源码 `backend/api/tests/test_dataset_row_counters.py:176`
+- **TC-0487** [P1] `test_dataset_endpoints_require_auth` — API 集成/事务；源码 `backend/api/tests/test_datasets_schema.py:44`
+- **TC-0511** [P1] `test_dispatch_endpoints_require_auth` — API 集成/事务；源码 `backend/api/tests/test_dispatch.py:77`
+- **TC-0609** [P1] `test_compare_retry_rechecks_profile_authorization` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:199`
+- **TC-0634** [P0] `test_owned_file_ids_aggregates_user_attachment_file_ids` — API 集成/事务；源码 `backend/api/tests/test_h5_sandbox_injection.py:52`
+- **TC-0636** [P0] `test_owned_file_ids_returns_empty_when_no_user_attachments` — API 集成/事务；源码 `backend/api/tests/test_h5_sandbox_injection.py:70`
+- **TC-0649** [P1] `test_window_filters_non_user_assistant` — API 集成/事务；源码 `backend/api/tests/test_harness_context.py:60`
+- **TC-0793** [P1] `test_create_task_quota_rejected_with_audit` — API 集成/事务；源码 `backend/api/tests/test_harness_metrics.py:299`
+- **TC-0795** [P1] `test_count_active_tasks_filters_by_user` — API 集成/事务；源码 `backend/api/tests/test_harness_metrics.py:327`
+- **TC-0833** [P1] `test_system_prompt_user_config_cannot_override` — API 集成/事务；源码 `backend/api/tests/test_harness_prompts.py:60`
+- **TC-0880** [P0] `test_skill_mutations_recheck_after_concurrent_admin_edit` — API 集成/事务；源码 `backend/api/tests/test_harness_skills.py:230`
+- **TC-0893** [P1] `test_h1_direct_slash_engine_audit` — API 集成/事务；源码 `backend/api/tests/test_hybrid_e2e_h0_h3.py:245`
+- **TC-0925** [P1] `test_l0_router_node_agent_keeps_real_engine_audit` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:159`
+- **TC-0932** [P1] `test_main_switch_on_chat_carries_router_audit` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:299`
+- **TC-0936** [P1] `test_router_audit_from_update_helper` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:351`
+- **TC-0943** [P0] `test_ack_unauthorized_member_rejected` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_confirm_card.py:346`
+- **TC-1055** [P1] `test_kb_endpoints_require_auth` — API 集成/事务；源码 `backend/api/tests/test_kb.py:32`
+- **TC-1056** [P1] `test_kb_upload_endpoints_require_auth` — API 集成/事务；源码 `backend/api/tests/test_kb.py:39`
+- **TC-1141** [P1] `test_same_turn_preserves_latest_user_and_parallel_tool_group` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction.py:107`
+- **TC-1167** [P0] `test_literal_path_is_not_reference_and_oversized_user_original_is_not_truncated` — API 集成/事务；源码 `backend/api/tests/test_loop_compaction_fidelity.py:145`
+- **TC-1185** [P1] `test_history_uses_real_bridge_authorization_and_persistent_scheduler_result` — API 集成/事务；源码 `backend/api/tests/test_loop_history.py:235`
+- **TC-1194** [P0] `test_pg_denied_or_cancelled_approval_never_edits` — API 集成/事务；源码 `backend/api/tests/test_loop_integration_pg.py:410`
+- **TC-1195** [P1] `test_pg_expired_nonce_cannot_authorize_edit` — API 集成/事务；源码 `backend/api/tests/test_loop_integration_pg.py:455`
+- **TC-1240** [P1] `test_latest_multimodal_user_only_contributes_text_to_recall_query` — API 集成/事务；源码 `backend/api/tests/test_loop_personal_memory.py:210`
+- **TC-1250** [P1] `test_wiring_does_not_send_preferences_when_audit_commit_fails` — API 集成/事务；源码 `backend/api/tests/test_loop_preferences.py:168`
+- **TC-1272** [P1] `test_authorized_profile_selects_requested_agent_profile_and_revalidates_effort` — API 集成/事务；源码 `backend/api/tests/test_loop_profile_selection.py:88`
+- **TC-1276** [P1] `test_server_model_capabilities_match_each_authorized_request` — API 集成/事务；源码 `backend/api/tests/test_loop_profile_selection.py:196`
+- **TC-1306** [P0] `test_service_restart_is_distinct_and_preserves_prior_user_cancel` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime.py:502`
+- **TC-1322** [P1] `test_user_multimodal_content_is_preserved_without_mutating_facts` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime_recovery.py:80`
+- **TC-1361** [P1] `test_session_title_backfill_reads_only_first_user_message_per_session` — API 集成/事务；源码 `backend/api/tests/test_loop_store_recovery.py:635`
+- **TC-1382** [P1] `test_permissions_rechecked_after_approval` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:426`
+- **TC-1390** [P0] `test_ask_user_question_waits_for_user_instead_of_tool_timeout` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:648`
+- **TC-1399** [P1] `test_quota_audit_commit_belongs_to_caller` — API 集成/事务；源码 `backend/api/tests/test_loop_tools_task_prepare.py:30`
+- **TC-1406** [P1] `test_permission_context_is_rechecked` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:326`
+- **TC-1421** [P1] `test_initial_budget_failure_does_not_accept_user_fact` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:714`
+- **TC-1431** [P1] `test_permission_revoked_during_build_does_not_accept_input` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:1017`
+- **TC-1440** [P1] `test_ticket_authentication_and_missing_service` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_handler.py:190`
+- **TC-1446** [P0] `test_trace_permission_is_independent_and_seq_zero_replays` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_handler.py:322`
+- **TC-1480** [P1] `test_snapshot_preserves_ui_messages_but_rechecks_interaction_permission` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:507`
+- **TC-1483** [P1] `test_user_multimodal_history_is_not_sent_as_raw_semantic_content` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:545`
+- **TC-1485** [P1] `test_compaction_user_evidence_is_validated_and_never_projected` — API 集成/事务；源码 `backend/api/tests/test_loop_ws_protocol.py:566`
+- **TC-1486** [P1] `test_gap_endpoints_require_auth` — API 集成/事务；源码 `backend/api/tests/test_m2_gap_endpoints.py:31`
+- **TC-1496** [P1] `test_media_config_rejects_member_role` — API 集成/事务；源码 `backend/api/tests/test_mcp_router.py:11`
+- **TC-1526** [P1] `test_queue_detail_retry_preserve_validated_evidence_and_permissions` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:230`
+- **TC-1558** [P1] `test_fabrication_repair_then_reject_with_audit` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p3.py:146`
+- **TC-1573** [P1] `test_normalize_falls_back_to_default` — API 集成/事务；源码 `backend/api/tests/test_permission_tier.py:10`
+- **TC-1574** [P1] `test_sandbox_mode_per_tier` — API 集成/事务；源码 `backend/api/tests/test_permission_tier.py:17`
+- **TC-1575** [P1] `test_read_and_interaction_always_auto` — API 集成/事务；源码 `backend/api/tests/test_permission_tier.py:24`
+- **TC-1576** [P1] `test_side_effect_tools_tier1_only` — API 集成/事务；源码 `backend/api/tests/test_permission_tier.py:36`
+- **TC-1577** [P1] `test_bash_normal_per_tier` — API 集成/事务；源码 `backend/api/tests/test_permission_tier.py:42`
+- **TC-1578** [P1] `test_bash_destructive_always_approval` — API 集成/事务；源码 `backend/api/tests/test_permission_tier.py:50`
+- **TC-1579** [P1] `test_bash_disaster_always_deny` — API 集成/事务；源码 `backend/api/tests/test_permission_tier.py:55`
+- **TC-1580** [P1] `test_crud_versions_revocation_and_body_free_audit` — API 集成/事务；源码 `backend/api/tests/test_personal_memory.py:94`
+- **TC-1594** [P1] `test_pg_quota_user_lock_prevents_parallel_201st_memory` — API 集成/事务；源码 `backend/api/tests/test_personal_memory_pg.py:58`
+- **TC-1596** [P0] `test_pg_memory_and_audit_rollback_together` — API 集成/事务；源码 `backend/api/tests/test_personal_memory_pg.py:113`
+- **TC-1597** [P1] `test_member_feedback_is_single_row_and_audit_excludes_free_text` — API 集成/事务；源码 `backend/api/tests/test_pilot_feedback.py:97`
+- **TC-1599** [P0] `test_feedback_summary_is_admin_only_and_preserves_unknown_denominators` — API 集成/事务；源码 `backend/api/tests/test_pilot_feedback.py:150`
+- **TC-1606** [P0] `test_builtin_mutations_denied_before_write_or_probe` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:187`
+- **TC-1613** [P0] `test_owner_and_admin_can_use_diagnostics_while_other_member_sees_not_found` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:298`
+- **TC-1625** [P0] `test_preview_seed_without_admin_still_retires_demo_workers` — API 集成/事务；源码 `backend/api/tests/test_preview_seed_retirement.py:250`
+- **TC-1626** [P0] `test_platform_profile_visible_to_all_but_managed_by_admin_only` — API 集成/事务；源码 `backend/api/tests/test_profile_access.py:26`
+- **TC-1630** [P0] `test_builtin_platform_profile_checkable_by_admin_but_not_manageable` — API 集成/事务；源码 `backend/api/tests/test_profile_access.py:81`
+- **TC-1661** [P1] `test_authorized_turn_uses_profile_default_not_legacy_setting` — API 集成/事务；源码 `backend/api/tests/test_profile_reasoning.py:206`
+- **TC-1700** [P1] `test_old_or_other_template_probe_cannot_authorize_runtime` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:381`
+- **TC-1719** [P0] `test_password_mode_does_not_require_key_name` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:156`
+- **TC-1720** [P0] `test_password_mode_requires_password_at_connect` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:166`
+- **TC-1721** [P1] `test_unknown_auth_type_is_rejected` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:175`
+- **TC-1801** [P0] `test_denied_error_code_maps_in_client` — API 集成/事务；源码 `backend/api/tests/test_sandbox_escalation.py:147`
+- **TC-1802** [P0] `test_denied_triggers_escalation_card_and_approve_replays` — API 集成/事务；源码 `backend/api/tests/test_sandbox_escalation.py:154`
+- **TC-1803** [P0] `test_denied_escalation_reject_no_replay` — API 集成/事务；源码 `backend/api/tests/test_sandbox_escalation.py:209`
+- **TC-1804** [P0] `test_escalation_disabled_denied_is_plain_failure` — API 集成/事务；源码 `backend/api/tests/test_sandbox_escalation.py:239`
+- **TC-1835** [P1] `test_search_memory_is_scoped_to_current_user` — API 集成/事务；源码 `backend/api/tests/test_search.py:298`
+- **TC-1836** [P0] `test_access_token_includes_auth_version` — API 集成/事务；源码 `backend/api/tests/test_security.py:6`
+- **TC-1844** [P0] `test_reset_other_password_requires_current_password` — API 集成/事务；源码 `backend/api/tests/test_security_hardening.py:245`
+- **TC-1845** [P0] `test_reset_other_password_rejects_wrong_current_password` — API 集成/事务；源码 `backend/api/tests/test_security_hardening.py:262`
+- **TC-1846** [P0] `test_reset_other_password_succeeds_with_current_password` — API 集成/事务；源码 `backend/api/tests/test_security_hardening.py:278`
+- **TC-1847** [P0] `test_reset_own_password_needs_no_current_password` — API 集成/事务；源码 `backend/api/tests/test_security_hardening.py:298`
+- **TC-1848** [P1] `test_security_headers_are_added_when_missing` — API 集成/事务；源码 `backend/api/tests/test_security_headers.py:30`
+- **TC-1849** [P1] `test_existing_sandbox_csp_is_kept` — API 集成/事务；源码 `backend/api/tests/test_security_headers.py:37`
+- **TC-1850** [P1] `test_write_without_origin_and_same_host_are_allowed` — API 集成/事务；源码 `backend/api/tests/test_security_headers.py:43`
+- **TC-1851** [P1] `test_cross_site_write_is_rejected` — API 集成/事务；源码 `backend/api/tests/test_security_headers.py:51`
+- **TC-1852** [P0] `test_pending_confirm_is_only_visible_to_its_author` — API 集成/事务；源码 `backend/api/tests/test_session_messages_visibility.py:9`
+- **TC-1863** [P1] `test_ask_user_question_validates_and_projects_answers` — API 集成/事务；源码 `backend/api/tests/test_session_tasks.py:139`
+- **TC-1864** [P1] `test_ask_user_question_keeps_blank_lines_and_splits_multi` — API 集成/事务；源码 `backend/api/tests/test_session_tasks.py:155`
+- **TC-1865** [P1] `test_ask_user_question_rejects_empty` — API 集成/事务；源码 `backend/api/tests/test_session_tasks.py:178`
+- **TC-1883** [P1] `test_session_routes_require_login` — API 集成/事务；源码 `backend/api/tests/test_session_workspace_binding.py:163`
+- **TC-1893** [P0] `test_fresh_admin_with_weak_password_is_fatal_in_production` — API 集成/事务；源码 `backend/api/tests/test_startup_security.py:80`
+- **TC-1894** [P0] `test_fresh_admin_with_weak_password_only_warns_in_development` — API 集成/事务；源码 `backend/api/tests/test_startup_security.py:91`
+- **TC-1895** [P0] `test_existing_admin_still_on_default_password_only_warns` — API 集成/事务；源码 `backend/api/tests/test_startup_security.py:101`
+- **TC-1896** [P0] `test_existing_admin_already_changed_password_is_silent` — API 集成/事务；源码 `backend/api/tests/test_startup_security.py:113`
+- **TC-1897** [P0] `test_strong_bootstrap_password_is_silent` — API 集成/事务；源码 `backend/api/tests/test_startup_security.py:121`
+- **TC-1898** [P0] `test_weak_admin_password_detection` — API 集成/事务；源码 `backend/api/tests/test_startup_security.py:130`
+- **TC-1914** [P0] `test_parallel_denied_when_metrics_tripped` — API 集成/事务；源码 `backend/api/tests/test_stream_rollout.py:129`
+- **TC-1929** [P0] `test_subagent_log_creates_and_releases_workspace_guard` — API 集成/事务；源码 `backend/api/tests/test_subagent_collaboration.py:533`
+- **TC-1932** [P1] `test_child_approval_keeps_authorization_session_and_cannot_clear_root_gate` — API 集成/事务；源码 `backend/api/tests/test_subagent_foundations.py:95`
+- **TC-1947** [P0] `test_inflight_limit_reads_admin_setting_not_only_the_constant` — API 集成/事务；源码 `backend/api/tests/test_sync_model_slot.py:97`
+- **TC-1948** [P1] `test_rest_testcase_rejects_foreign_file_before_enqueue` — API 集成/事务；源码 `backend/api/tests/test_task_creation_audit.py:65`
+- **TC-1949** [P1] `test_rest_testcase_accepts_own_file` — API 集成/事务；源码 `backend/api/tests/test_task_creation_audit.py:74`
+- **TC-1950** [P1] `test_quota_lock_allows_parallel_user_foreign_key_references` — API 集成/事务；源码 `backend/api/tests/test_task_creation_audit.py:81`
+- **TC-1951** [P1] `test_rerun_rechecks_source_file_owner` — API 集成/事务；源码 `backend/api/tests/test_task_creation_audit.py:100`
+- **TC-1952** [P1] `test_rerun_enforces_personal_active_task_quota` — API 集成/事务；源码 `backend/api/tests/test_task_creation_audit.py:110`
+- **TC-1953** [P0] `test_rerun_cannot_bypass_session_confirmation` — API 集成/事务；源码 `backend/api/tests/test_task_creation_audit.py:121`
+- **TC-1954** [P1] `test_rest_rejects_retired_task_creation` — API 集成/事务；源码 `backend/api/tests/test_task_creation_audit.py:136`
+- **TC-1955** [P1] `test_retired_task_cannot_rerun_or_enqueue` — API 集成/事务；源码 `backend/api/tests/test_task_creation_audit.py:145`
+- **TC-1956** [P1] `test_agent_preparation_rejects_retired_kind_before_asset_checks` — API 集成/事务；源码 `backend/api/tests/test_task_creation_audit.py:162`
+- **TC-1957** [P1] `test_quota_message_points_to_pending_drafts` — API 集成/事务；源码 `backend/api/tests/test_task_creation_audit.py:171`
+- **TC-1958** [P1] `test_owned_task_missing_raises_not_found` — API 集成/事务；源码 `backend/api/tests/test_task_permissions.py:79`
+- **TC-1959** [P0] `test_owned_task_non_creator_denied` — API 集成/事务；源码 `backend/api/tests/test_task_permissions.py:88`
+- **TC-1960** [P1] `test_owned_task_creator_allowed` — API 集成/事务；源码 `backend/api/tests/test_task_permissions.py:98`
+- **TC-1961** [P0] `test_cancel_terminal_task_is_idempotent` — API 集成/事务；源码 `backend/api/tests/test_task_permissions.py:106`
+- **TC-1962** [P0] `test_cancel_by_non_creator_is_unauthorized_without_side_effects` — API 集成/事务；源码 `backend/api/tests/test_task_permissions.py:116`
+- **TC-1963** [P0] `test_cancel_by_creator_marks_cancelled_with_audit` — API 集成/事务；源码 `backend/api/tests/test_task_permissions.py:134`
+- **TC-1984** [P0] `test_status_unauthorized` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:286`
+- **TC-1989** [P0] `test_cancel_unauthorized` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:346`
+- **TC-2028** [P1] `test_accepts_normal_name` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:21`
+- **TC-2029** [P1] `test_rejects_dot_and_dotdot` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:25`
+- **TC-2030** [P1] `test_rejects_separators_and_too_long` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:30`
+- **TC-2031** [P1] `test_empty_scope_returns_base` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:39`
+- **TC-2032** [P1] `test_nested_scope_resolves` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:44`
+- **TC-2033** [P1] `test_nonexistent_leaf_allowed` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:50`
+- **TC-2034** [P1] `test_dotdot_rejected` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:56`
+- **TC-2035** [P1] `test_symlink_escape_rejected` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:61`
+- **TC-2036** [P1] `test_missing_base_rejected` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:74`
+- **TC-2037** [P1] `test_lists_one_level_sorted_dirs_first` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:82`
+- **TC-2038** [P1] `test_symlink_exposed_without_follow` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:93`
+- **TC-2039** [P1] `test_missing_dir_raises_not_found` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:105`
+- **TC-2040** [P1] `test_create_and_idempotent` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:113`
+- **TC-2041** [P1] `test_rejects_same_name_symlink` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:121`
+- **TC-2042** [P1] `test_rejects_bad_name` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:132`
+- **TC-2043** [P1] `test_list_requires_auth` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:140`
+- **TC-2044** [P1] `test_create_requires_auth` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:145`
+- **TC-2045** [P1] `test_rename_requires_auth` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:149`
+- **TC-2046** [P0] `test_delete_requires_auth` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:153`
+- **TC-2047** [P1] `test_purge_requires_auth` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:157`
+- **TC-2048** [P1] `test_files_requires_auth` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:161`
+- **TC-2049** [P1] `test_folder_create_requires_auth` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:165`
+- **TC-2050** [P1] `test_raw_file_requires_auth` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:169`
+- **TC-2051** [P1] `test_upload_requires_auth` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:173`
+- **TC-2052** [P1] `test_router_module_surface` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:181`
+- **TC-2053** [P1] `test_accepts_sixty_chars` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:194`
+- **TC-2054** [P1] `test_rejects_sixty_one_chars` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:198`
+- **TC-2055** [P1] `test_file_names_keep_long_limit` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces.py:205`
+- **TC-2056** [P1] `test_create_and_read_text_file` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces_files.py:13`
+- **TC-2057** [P1] `test_update_file_content` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces_files.py:30`
+- **TC-2058** [P1] `test_binary_file_detection` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces_files.py:39`
+- **TC-2059** [P1] `test_nested_file_creation` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces_files.py:49`
+- **TC-2060** [P1] `test_rename_file` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces_files.py:59`
+- **TC-2061** [P1] `test_rename_directory` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces_files.py:68`
+- **TC-2062** [P0] `test_delete_file_and_directory` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces_files.py:76`
+- **TC-2063** [P1] `test_prevent_root_deletion` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces_files.py:92`
+- **TC-2064** [P0] `test_path_traversal_prevention` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces_files.py:99`
+- **TC-2065** [P1] `test_get_file_tree` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces_files.py:109`
+- **TC-2066** [P1] `test_save_workspace_file_stream` — API 集成/事务；源码 `backend/api/tests/test_user_workspaces_files.py:127`
+- **TC-2067** [P1] `test_extra_field_is_rejected_with_field_detail` — API 集成/事务；源码 `backend/api/tests/test_users_validation.py:94`
+- **TC-2068** [P1] `test_create_member_without_role_succeeds` — API 集成/事务；源码 `backend/api/tests/test_users_validation.py:108`
+- **TC-2069** [P0] `test_cannot_disable_last_active_admin` — API 集成/事务；源码 `backend/api/tests/test_users_validation.py:131`
+- **TC-2070** [P0] `test_can_disable_admin_when_another_admin_exists` — API 集成/事务；源码 `backend/api/tests/test_users_validation.py:142`
+- **TC-2071** [P1] `test_members_with_equal_creation_time_are_stably_paginated` — API 集成/事务；源码 `backend/api/tests/test_users_validation.py:151`
+- **TC-2072** [P0] `test_non_admin_directory_masks_other_users_contact_and_login` — API 集成/事务；源码 `backend/api/tests/test_users_validation.py:209`
+- **TC-2073** [P0] `test_admin_directory_keeps_all_contact_and_login_values` — API 集成/事务；源码 `backend/api/tests/test_users_validation.py:250`
+- **TC-2077** [P1] `test_workspace_pagination_limits_scans_and_keeps_total` — API 集成/事务；源码 `backend/api/tests/test_workspace_audit.py:21`
+- **TC-2078** [P1] `test_workspace_projects_configured_quota` — API 集成/事务；源码 `backend/api/tests/test_workspace_audit.py:41`
+- **TC-2079** [P1] `test_raw_workspace_content_is_sandboxed` — API 集成/事务；源码 `backend/api/tests/test_workspace_audit.py:51`
+- **TC-2080** [P1] `test_attachment_content_is_sandboxed` — API 集成/事务；源码 `backend/api/tests/test_workspace_audit.py:64`
+- **TC-2081** [P1] `test_upload_stream_does_not_read_whole_file` — API 集成/事务；源码 `backend/api/tests/test_workspace_audit.py:85`
+- **TC-2082** [P1] `test_stream_failure_preserves_existing_file` — API 集成/事务；源码 `backend/api/tests/test_workspace_audit.py:119`
+- **TC-2083** [P1] `test_stream_accepts_exact_limit_in_chunks` — API 集成/事务；源码 `backend/api/tests/test_workspace_audit.py:143`
+- **TC-2084** [P1] `test_upload_replacement_quota_uses_existing_size` — API 集成/事务；源码 `backend/api/tests/test_workspace_audit.py:152`
+- **TC-2085** [P1] `test_sandboxed_media_response_preserves_range` — API 集成/事务；源码 `backend/api/tests/test_workspace_audit.py:180`
+- **TC-2087** [P1] `test_get_requires_same_workspace_and_user` — API 集成/事务；源码 `backend/api/tests/test_workspace_exec_approval.py:42`
+- **TC-2090** [P1] `test_run_result_is_scoped_to_the_same_user` — API 集成/事务；源码 `backend/api/tests/test_workspace_exec_approval.py:66`
+- **TC-2095** [P1] `test_configure_none_stays_passthrough_and_shutdown_fails_closed` — API 集成/事务；源码 `backend/api/tests/test_workspace_guard_lifecycle.py:25`
+- **TC-2096** [P1] `test_shutdown_still_allows_workspace_none_tools` — API 集成/事务；源码 `backend/api/tests/test_workspace_guard_lifecycle.py:41`
+- **TC-2127** [P1] `test_hub_revoke_user_closes_only_target_member_connections` — API 集成/事务；源码 `backend/api/tests/test_ws_connection_member_state.py:207`
+- **TC-2134** [P1] `test_user_echo_uses_user_message_event` — API 集成/事务；源码 `backend/api/tests/test_ws_protocol.py:37`
+- **TC-2155** [P1] `test_authorize_derives_access_from_ownership_and_role` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:257`
+- **TC-2156** [P1] `test_authorize_rejects_invisible_sessions_and_unusable_accounts` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:278`
+- **TC-2157** [P1] `test_authorize_limits_interaction_cards_to_their_author` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:285`
+- **TC-2158** [P0] `test_member_cannot_subscribe_trace_but_admin_gets_diagnostics` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:301`
+- **TC-2161** [P1] `test_authenticate_returns_principal_with_auth_version` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:392`
+- **TC-2162** [P1] `test_authorize_compares_connection_auth_version` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:401`
+- **TC-2163** [P1] `test_auth_version_change_rejects_commands_then_closes_on_next_poll` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:410`
+- **TC-2177** [P1] `test_snapshot_authorization_failures_map_to_close_codes` — API 集成/事务；源码 `backend/api/tests/test_ws_v2.py:864`
+- **TC-2236** [P1] `test_authentication_fails_closed` — Runner/沙箱；源码 `backend/runner/tests/test_executions.py:146`
+- **TC-2245** [P0] `test_exec_argv_drops_caps_in_child_userns_after_mounts` — Runner/沙箱；源码 `backend/runner/tests/test_kernel_cancellation.py:96`
+- **TC-2246** [P0] `test_probe_sandbox_requires_net_and_userns` — Runner/沙箱；源码 `backend/runner/tests/test_kernel_cancellation.py:168`
+- **TC-2252** [P0] `test_linux_child_userns_blocks_umount_and_sibling_access` — Runner/沙箱；源码 `backend/runner/tests/test_kernel_cancellation.py:376`
+- **TC-2331** [P1] `test_consume_rechecks_current_user_and_profile_before_model` — Worker/后台作业；源码 `backend/worker/tests/test_model_case_compare_workbench.py:34`
+- **TC-2525** [P0] `审计筛选：默认不限制日期，规范化副本不修改草稿，64 码点限制与空白收敛` — 前端单元/组件；源码 `frontend/tests/adminAudit.test.mjs:15`
+- **TC-2526** [P0] `审计日期：本地开始日包含，结束日下一天零点排除，不漏最后一毫秒` — 前端单元/组件；源码 `frontend/tests/adminAudit.test.mjs:32`
+- **TC-2527** [P0] `审计日期：夏令时单日实际 23/25 小时，不能用固定 86400000 毫秒` — 前端单元/组件；源码 `frontend/tests/adminAudit.test.mjs:48`
+- **TC-2528** [P0] `审计日期：拒绝非法、逆序和无法取下一日的日期，不发出无效 ISO` — 前端单元/组件；源码 `frontend/tests/adminAudit.test.mjs:63`
+- **TC-2529** [P0] `审计分页：只投影真实六种参数，每页 50，拒绝非法或溢出页码` — 前端单元/组件；源码 `frontend/tests/adminAudit.test.mjs:70`
+- **TC-2530** [P0] `审计快捷日期：按日历跨月和闰年，选项本身不生成查询` — 前端单元/组件；源码 `frontend/tests/adminAudit.test.mjs:79`
+- **TC-2531** [P0] `审计展示：中文动作复用，未知/原型标识保持原文，筛选摘要不伪造数量` — 前端单元/组件；源码 `frontend/tests/adminAudit.test.mjs:89`
+- **TC-2532** [P0] `审计展示：操作人缺失不推断系统，新旧对象兼容，长 ID 显式预览` — 前端单元/组件；源码 `frontend/tests/adminAudit.test.mjs:97`
+- **TC-2533** [P0] `审计时间：年份、秒与毫秒保留，缺失/非法值不冒充本次时间` — 前端单元/组件；源码 `frontend/tests/adminAudit.test.mjs:112`
+- **TC-2534** [P0] `审计明细：0、false、null、空文本、数组和嵌套对象不被过滤` — 前端单元/组件；源码 `frontend/tests/adminAudit.test.mjs:122`
+- **TC-2535** [P0] `审计明细：明确凭据递归脱敏，camelCase/头部/前缀识别但不误伤 Token 用量` — 前端单元/组件；源码 `frontend/tests/adminAudit.test.mjs:133`
+- **TC-2536** [P0] `审计明细：深复制保留未知/原型 JSON 键，原文和打开快照互不污染` — 前端单元/组件；源码 `frontend/tests/adminAudit.test.mjs:157`
+- **TC-2537** [P0] `审计响应：合法空页/旧字段/未知值可读，坏行、重复、坏 total 和过量不补零` — 前端单元/组件；源码 `frontend/tests/adminAudit.test.mjs:172`
+- **TC-2538** [P0] `审计操作目录：必须真实标识与整数次数，未知原型动作允许但重复/坏项拒绝` — 前端单元/组件；源码 `frontend/tests/adminAudit.test.mjs:189`
+- **TC-2539** [P0] `getSettings 返回本地设置` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:64`
+- **TC-2540** [P0] `updateSettings 合并字段并返回新设置` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:71`
+- **TC-2541** [P0] `listAuditLogs 在 mock 下返回空页` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:82`
+- **TC-2542** [P0] `listAgentSkills 返回示例技能目录` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:90`
+- **TC-2543** [P0] `getAgentSkill 返回技能正文与修订指纹` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:98`
+- **TC-2544** [P0] `getAgentSkill 对不存在的技能抛 NOT_FOUND 404` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:108`
+- **TC-2545** [P0] `updateAgentSkill 写入新正文并换新修订指纹` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:113`
+- **TC-2546** [P0] `listAgentExpertPrompts 返回专家目录且不含提示词正文` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:128`
+- **TC-2547** [P0] `getAgentExpertPrompt 返回未覆盖的内置提示词` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:138`
+- **TC-2548** [P0] `getAgentExpertPrompt 对通用助手抛 VALIDATION 400` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:147`
+- **TC-2549** [P0] `getAgentExpertPrompt 对未知专家抛 NOT_FOUND 404` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:152`
+- **TC-2550** [P0] `updateAgentExpertPrompt 修订指纹不一致时抛 CONCURRENCY 409` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:157`
+- **TC-2551** [P0] `updateAgentExpertPrompt 拒绝空正文与超长正文` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:165`
+- **TC-2552** [P0] `updateAgentExpertPrompt 保存后覆盖标记随内容变化` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:178`
+- **TC-2553** [P0] `updateAgentExpertPrompt 还原内置内容时覆盖标记回落到 false` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:194`
+- **TC-2554** [P0] `updateAgentExpertPrompt 归一化换行并去除首尾空白` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:204`
+- **TC-2555** [P0] `getAgentPrompt 返回固定核心提示词与空补充层` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:216`
+- **TC-2556** [P0] `updateAgentPrompt 写入补充层` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:224`
+- **TC-2557** [P0] `listAgentExpertPrompts 的 overridden 跟随已保存的提示词` — 前端单元/组件；源码 `frontend/tests/adminMock.test.mjs:235`
+- **TC-2683** [P0] `create 无本地用户时 owner 回落到 admin` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:140`
+- **TC-2725** [P0] `首屏只读、中文操作摘要与真实 total，明细不挤进主表` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:73`
+- **TC-2726** [P0] `明确三页前后切换，服务端 offset/limit 正确且不追加旧行` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:92`
+- **TC-2727** [P0] `动作与对象草稿统一显式查询，真实组合过滤后重置全部条件` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:129`
+- **TC-2728** [P0] `未提交草稿不影响当前页刷新和翻页，新查询才返回第一页` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:154`
+- **TC-2729** [P0] `快捷日期只改草稿，本地整日查询采用排除的下一日零点并保留最后毫秒记录` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:173`
+- **TC-2730** [P0] `动作目录失败仍可输入真实标识精确查询，空结果与重置可用` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:191`
+- **TC-2731** [P0] `目录重试独立单飞，异常目录不冒充正常空，未知操作不漏项` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:211`
+- **TC-2732** [P0] `初次读取失败数量仍未知，重试才显示真实日志，不回显错误原文` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:232`
+- **TC-2733** [P0] `失败保留成功条件与页码，重试固定失败查询而非新草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:246`
+- **TC-2734** [P0] `旧成功/旧失败与旧 finally 不覆盖新查询，取消信号及请求代数同时生效` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:267`
+- **TC-2735** [P0] `重复表单提交、刷新与翻页均单飞，变更条件可接替在途分页` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:295`
+- **TC-2736** [P0] `畸形/重复/缺 total 返回保留旧页，不静默丢行或转换成零结果` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:323`
+- **TC-2737** [P0] `总数变化造成空页时如实提示，返回第一页而不是假装全库没有日志` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:341`
+- **TC-2738** [P0] `详情完整 ID/原始时间/嵌套零值与 JSON 保留，明确凭据隐藏且关闭恢复焦点` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:356`
+- **TC-2739** [P0] `详情展示为深复制快照，同一毫秒刷新和原响应变动不污染打开记录` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:385`
+- **TC-2740** [P0] `未知操作/非法时间/缺人和空明细不伪造，旧对象字段保留完整详情` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:409`
+- **TC-2741** [P0] `明细与操作人恶意 HTML 只作文字，不插入标签、不执行脚本` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:440`
+- **TC-2742** [P0] `scenario.label + '同步清理日志和详情，在途旧读取不能回写'` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:464`
+- **TC-2743** [P0] `同身份资料刷新不重读日志，不丢草稿条件或已打开快照` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:488`
+- **TC-2744** [P0] `服务端目录 403 即使身份未变也清除记录并取消在途日志，迟到不恢复` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:499`
+- **TC-2745** [P0] `卸载撤销在途读取与详情，重新挂载只接收新实例响应` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:515`
+- **TC-2746** [P0] `'无管理权限首次打开不读取任何日志或目录：' + query` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:535`
+- **TC-2747** [P0] `真实 HTTP 客户端仅 GET 既有端点，传递全部参数与取消信号，缺 items 不补空` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:542`
+- **TC-2748** [P0] `审计日志 ' + theme + ' ' + width + 'px 正文 16px、主题对比度、手机卡片与内部滚动` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminAudit.spec.ts:585`
+- **TC-2749** [P0] `平台概览：五组指标与任务分布渲染` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminConsole.spec.ts:78`
+- **TC-2750** [P0] `审计日志：默认分页、下一页与显式动作查询` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminConsole.spec.ts:100`
+- **TC-2751** [P0] `直达技能页也会解析默认 Agent 档，提示词弹窗只读取该档配置` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminProfilesSkills.spec.ts:117`
+- **TC-2752** [P0] `从其它 Tab 切入技能页时加载默认 Agent 档，切换前不请求协议档` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminProfilesSkills.spec.ts:138`
+- **TC-2753** [P0] `技能页延迟的旧默认档响应不会覆盖协议档页新选定的默认档` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminProfilesSkills.spec.ts:154`
+- **TC-2754** [P0] `默认 Agent 档不可用（${scenario.name}）时按钮禁用且技能目录仍显示` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminProfilesSkills.spec.ts:195`
+- **TC-2755** [P0] `读取默认 Agent 档失败时静默禁用按钮，不阻断技能目录` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminProfilesSkills.spec.ts:208`
+- **TC-2756** [P0] `协议档页回传不可用默认档后切到技能页仍禁用 Agent 提示词` — 前端浏览器 E2E；源码 `frontend/tests/e2e/adminProfilesSkills.spec.ts:219`
+- **TC-2764** [P1] `工具审批和 ask_user_question 在输入框上方抽屉处理，题型与自定义答案完整回传` — 前端浏览器 E2E；源码 `frontend/tests/e2e/agentLoop.spec.ts:378`
+- **TC-2824** [P1] `末页切换每页条数后回到第一页并保留数据` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:157`
+- **TC-2825** [P1] `智能体草稿显示真实批次及截断，切到历史草稿后不沿用旧范围` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:169`
+- **TC-2826** [P1] `智能体草稿可提供选定原文补生成，人工采纳前不改草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:185`
+- **TC-2827** [P1] `智能体原文补生成在切出再切回后不会接管草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:202`
+- **TC-2828** [P1] `智能体原文补生成按 Unicode 码点限制输入，不发送超限请求` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:224`
+- **TC-2829** [P1] `智能体补充原文输入框随明暗主题切换并保持窄屏可读` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:238`
+- **TC-2830** [P1] `候选补漏只发送勾选原文，原候选编辑与选择保持不变` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:252`
+- **TC-2831** [P1] `未读部分从原粘贴快照提取，补生成失败不吞掉候选或所选片段` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:292`
+- **TC-2832** [P1] `需求变更影响说明未关联风险和截断的原因明细` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:340`
+- **TC-2833** [P1] `需求变更复核按集合展示证据，只对可编辑草稿发起既有评审` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:380`
+- **TC-2834** [P1] `待复核需求不计入覆盖，逐项确认时绑定当前修订` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:460`
+- **TC-2835** [P1] `从已确认绑定基线只为选中条目补生成，人工采纳后才追加草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:489`
+- **TC-2836** [P1] `绑定同一基线的两份草稿不会复用迟到的覆盖结果` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:507`
+- **TC-2837** [P1] `补生成在途时切出再切回同一草稿，迟到的候选只留在生成记录` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:528`
+- **TC-2838** [P1] `评审负责人可重试并搜索跨页成员，停用成员不可选` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:559`
+- **TC-2839** [P1] `切集后迟到的成员目录不会覆盖新目录` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:596`
+- **TC-2840** [P1] `成员目录超过读取上限时明确提示且可重试` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:622`
+- **TC-2841** [P1] `人工评审阻止未保存正文发起或批准` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:634`
+- **TC-2842** [P1] `人工评审发送已读修订并忽略切集后的迟到结果` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:648`
+- **TC-2843** [P1] `人工评审可查看旧请求和当前正文差异` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:679`
+- **TC-2844** [P1] `人工评审关闭前提示未提交的意见并保留输入` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:699`
+- **TC-2845** [P1] `主表按八个业务字段排序，测试策略不冒充用例分类` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:732`
+- **TC-2846** [P1] `八字段编辑后保存重载不丢值，测试策略和扩展数据仍完整` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:745`
+- **TC-2847** [P1] `用例分类 ${classification} 可选择、保存并重载` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:774`
+- **TC-2848** [P1] `旧空字段和历史分类不被补成虚假步骤或自动改类` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:789`
+- **TC-2849** [P1] `已入库版本可以查看完整八字段，但没有可写控件或保存入口` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:804`
+- **TC-2850** [P1] `搜索包含子模块、测试点和步骤，长文本展开只改变显示` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:821`
+- **TC-2851** [P1] `键盘导航遵循新列顺序，进入步骤时打开完整编辑` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:844`
+- **TC-2852** [P1] `Enter 和 Escape 结束行内编辑后恢复网格，描述仍可换行` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:864`
+- **TC-2853** [P1] `PRD 生成请求遵循真实后端字段契约` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:906`
+- **TC-2854** [P1] `任务深链优先于当前用例集，保留未保存草稿并等待 Worker 生成` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:923`
+- **TC-2855** [P1] `编辑往返保留真实 ID、固定字段和扩展数据` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:944`
+- **TC-2856** [P1] `保存失败阻止确认入库和保存并切换` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:953`
+- **TC-2857** [P1] `他人更新草稿后拒绝旧版本保存，保留本地编辑供人工核对` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:968`
+- **TC-2858** [P1] `确认入库检查修订号，旧页面不能确认他人更新的草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:992`
+- **TC-2859** [P1] `草稿明确显示 AI 评审${sample.title}，不混同结构自检` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1006`
+- **TC-2860** [P1] `高分但未评审全部用例不能显示通过，入库失败保留草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1018`
+- **TC-2861** [P1] `保存新修订保留旧评审并显示过期，先保存再核对不能一次直接入库` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1031`
+- **TC-2862** [P1] `用例页未保存时不创建评审，保存后通过异步作业核对当前修订` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1044`
+- **TC-2863** [P1] `其他成员正在评审时显示状态，不轮询其个人作业` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1067`
+- **TC-2864** [P1] `在途 AI 评审阻断确认并保留草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1088`
+- **TC-2865** [P1] `用例保存中打开评审不发请求，保存完成也不自动消耗模型调用` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1097`
+- **TC-2866** [P1] `显式待澄清预期显示待补全，后端拒绝入库后仍可编辑` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1114`
+- **TC-2867** [P1] `确认期限已过的草稿不再允许编辑或入库` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1127`
+- **TC-2868** [P1] `废弃草稿保留只读记录并显示真实状态` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1137`
+- **TC-2869** [P1] `侧栏废弃 B 不清除当前 A 的未保存草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1152`
+- **TC-2870** [P1] `旧页面不能废弃他人已更新的草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1165`
+- **TC-2871** [P1] `失败和已取消的任务深链不再显示永久生成中` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1175`
+- **TC-2872** [P1] `迟到的用例集响应不能覆盖后来选择的用例集` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1183`
+- **TC-2873** [P1] `保存期间的新编辑保持待保存，新行回写服务端 ID` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1195`
+- **TC-2874** [P1] `Excel 与 XMind 导出触发真实文件下载` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1214`
+- **TC-2875** [P1] `Excel 导入入口将当前集修订号传给导入接口并刷新用例` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1224`
+- **TC-2876** [P1] `当前集有未保存草稿时只能导入新集，导入完成仍保护原草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1235`
+- **TC-2877** [P1] `新集 Excel 导入失败时不先创建空用例集，且保留文件以便重试` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1252`
+- **TC-2878** [P1] `确认操作等待正在保存的请求，保存后展示最新自检并等待再次确认` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1268`
+- **TC-2879** [P1] `直接确认未保存编辑时仅保存草稿，第二次点击才入库` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1290`
+- **TC-2880** [P1] `放弃旧草稿切换后，旧保存响应不清除新用例集草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1301`
+- **TC-2881** [P1] `删除最后一行保存空数组，加载中不允许新增或确认` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1319`
+- **TC-2882** [P1] `真实六策略候选可筛选且保存规范名称，旧策略别名兼容加载` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1334`
+- **TC-2883** [P1] `用例生成入队请求保持短超时，客户端仍等待 280 秒预算` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1365`
+- **TC-2884** [P0] `真实超时转为中文 TIMEOUT 错误，主动取消与路由中止不被误判为超时` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1414`
+- **TC-2885** [P1] `候选完整审核后原子保存为新草稿，步骤与功能点可在详细编辑中修改` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1448`
+- **TC-2886** [P1] `原子采纳失败保留候选且不创建空集` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1476`
+- **TC-2887** [P1] `当前草稿保存失败后可重试，候选不重复追加` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1487`
+- **TC-2888** [P1] `当前草稿修订冲突时保留候选并提示核对，不诱导重复重试` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1507`
+- **TC-2889** [P1] `已编辑候选关闭后重开仍保留，重新生成需确认覆盖` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1519`
+- **TC-2890** [P1] `覆盖重新生成失败时仍保留已编辑候选` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1535`
+- **TC-2891** [P1] `原草稿未保存时新生成草稿仍可从侧栏找回` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1549`
+- **TC-2892** [P1] `已入库集仍可把生成候选保存到新草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1560`
+- **TC-2893** [P1] `上传需求文件通过 source_doc_id 生成，数量可调至 1–80` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1571`
+- **TC-2894** [P1] `需求文件选择支持 ${suffix.toUpperCase()}，生成只传文件 ID` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1588`
+- **TC-2895** [P1] `需求文件慢上传显示进度，且请求使用 180 秒超时` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1605`
+- **TC-2896** [P1] `替换需求文件上传失败时保留之前可用的来源` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1627`
+- **TC-2897** [P1] `窄屏仍可操作保存、确认及候选审核抽屉` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1641`
+- **TC-2898** [P1] `六策略允许明确输入整数百分比，合计错误时阻止生成` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1660`
+- **TC-2899** [P1] `新草稿保存未完成时不能返回或修改候选，旧响应只完成本次采纳` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1677`
+- **TC-2900** [P1] `推导请求进行中冻结来源和策略，不能并行采纳旧候选` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1695`
+- **TC-2901** [P1] `详情弹窗打开时不能切集，原行变化也不能写入别的用例` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1713`
+- **TC-2902** [P1] `当前草稿拒绝保存时可改存新草稿，失败不移除旧行，成功仅移除本批行` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1726`
+- **TC-2903** [P1] `旧保存请求不含本批候选时保留审核列表，重试后才清除候选` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1756`
+- **TC-2904** [P1] `用例表格在工作台内部滚动，长列表不会被裁掉` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1776`
+- **TC-2905** [P1] `目录首批未包含的旧集合可通过深链直接读取` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1811`
+- **TC-2906** [P1] `任务深链可根据任务事实打开目录未包含的集合` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1826`
+- **TC-2907** [P1] `集合深链 ${sample.status} 显示对应状态` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1847`
+- **TC-2908** [P1] `目录通过服务端分页和名称搜索访问旧集合并保留当前稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesAudit.spec.ts:1859`
+- **TC-2917** [P1] `末页切换每页条数后回到第一页并保留数据` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:225`
+- **TC-2918** [P1] `保存失败不能切换数据集，当前草稿继续可保存` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:237`
+- **TC-2919** [P1] `直接新建遇到保存失败不创建新集，也不丢当前草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:248`
+- **TC-2920** [P1] `保存响应迟到时不清除保存期间的新编辑` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:261`
+- **TC-2921** [P1] `切换到 B 后，A 的迟到保存响应不清除 B 草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:278`
+- **TC-2922** [P1] `保存期间 A 到 B 再到 A，旧响应不能提升重新加载行的版本` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:297`
+- **TC-2923** [P1] `切换到 B 后，A 的迟到行数据不覆盖 B 草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:318`
+- **TC-2924** [P1] `放弃 A 草稿切换 B 时，等待 B 行数据期间不显示 A 的旧行` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:334`
+- **TC-2925** [P1] `A 草稿覆盖上传成功后读取新版本，旧草稿不能再次保存` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:348`
+- **TC-2926** [P1] `取消或失败的覆盖上传仍保留 A 草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:369`
+- **TC-2927** [P1] `A 保存尚未完成时不能开始覆盖上传` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:390`
+- **TC-2928** [P1] `覆盖上传尚未完成时不能关闭弹窗或保存旧草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:404`
+- **TC-2929** [P1] `其他标签页覆盖上传后，旧草稿保存被拒且仍留在页面` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:422`
+- **TC-2930** [P1] `脏草稿修改评分指标后仍沿用旧版本，不能覆盖外部新行` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:444`
+- **TC-2931** [P1] `未编辑的旧行在元信息更新后仍用行版本校验` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:458`
+- **TC-2932** [P1] `活动数据集被外部删除后刷新列表仍保留旧草稿，保存不误写其他集` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:472`
+- **TC-2933** [P1] `上传新数据集后保留已选中的黄金 QA 资产` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:493`
+- **TC-2934** [P1] `A 的迟到生成结果不会写进切换到 B 的合成抽屉` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:507`
+- **TC-2935** [P1] `新建数据集上传失败后重试复用同一空数据集` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:530`
+- **TC-2936** [P1] `新建数据集上传失败后取消会清理空数据集` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:547`
+- **TC-2937** [P1] `上传结果不确定时取消不删除可能已入库的数据集` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:560`
+- **TC-2938** [P1] `未保存数据集离开路由前确认，保存并离开后写入服务端` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:575`
+- **TC-2939** [P1] `离开时保存失败可留在本页或明确放弃草稿离开` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:592`
+- **TC-2940** [P1] `未保存数据集阻止 beforeunload，干净状态不阻止` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:611`
+- **TC-2941** [P1] `表格搜索框输入空格不被网格键盘导航劫持` — 前端浏览器 E2E；源码 `frontend/tests/e2e/datasetsAudit.spec.ts:624`
+- **TC-3019** [P1] `未登录访问受保护页面跳转登录页` — 前端浏览器 E2E；源码 `frontend/tests/e2e/loginFlow.spec.ts:43`
+- **TC-3020** [P1] `空表单提交给出字段级提示且不发登录请求` — 前端浏览器 E2E；源码 `frontend/tests/e2e/loginFlow.spec.ts:51`
+- **TC-3021** [P1] `凭证错误时展示全局错误横幅并停留登录页` — 前端浏览器 E2E；源码 `frontend/tests/e2e/loginFlow.spec.ts:68`
+- **TC-3022** [P1] `登录成功后进入主工作区，已登录再访问登录页会跳回智能体` — 前端浏览器 E2E；源码 `frontend/tests/e2e/loginFlow.spec.ts:80`
+- **TC-3023** [P1] `登录等待只反映真实请求，不展示尚未发生的步骤` — 前端浏览器 E2E；源码 `frontend/tests/e2e/loginFlow.spec.ts:94`
+- **TC-3024** [P1] `回车只发起一次登录请求` — 前端浏览器 E2E；源码 `frontend/tests/e2e/loginFlow.spec.ts:113`
+- **TC-3025** [P1] `取消记住我时请求体为 remember=false，失败不清除已记住的用户名` — 前端浏览器 E2E；源码 `frontend/tests/e2e/loginFlow.spec.ts:128`
+- **TC-3026** [P1] `登录成功且记住我时只保存用户名` — 前端浏览器 E2E；源码 `frontend/tests/e2e/loginFlow.spec.ts:148`
+- **TC-3027** [P1] `登录页不请求外网字体` — 前端浏览器 E2E；源码 `frontend/tests/e2e/loginFlow.spec.ts:166`
+- **TC-3028** [P1] `账号申请和密码重置入口说明真实处理方式` — 前端浏览器 E2E；源码 `frontend/tests/e2e/loginFlow.spec.ts:179`
+- **TC-3029** [P1] `知识库侧栏名称和页面标题一致` — 前端浏览器 E2E；源码 `frontend/tests/e2e/loginFlow.spec.ts:190`
+- **TC-3030** [P1] `能力中心入口已下线，旧地址落到 404` — 前端浏览器 E2E；源码 `frontend/tests/e2e/loginFlow.spec.ts:202`
+- **TC-3031** [P1] `登录后返回经过白名单清理的用例链接，不保留票据` — 前端浏览器 E2E；源码 `frontend/tests/e2e/loginFlow.spec.ts:225`
+- **TC-3032** [P1] `登录回跳拒绝外部地址` — 前端浏览器 E2E；源码 `frontend/tests/e2e/loginFlow.spec.ts:240`
+- **TC-3033** [P1] `返回用例页时保留目录搜索和分页` — 前端浏览器 E2E；源码 `frontend/tests/e2e/loginFlow.spec.ts:250`
+- **TC-3052** [P1] `撤销${patch.role ? '管理员角色' : '账号资格'}立即清空快照与详情，旧响应不泄露` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:344`
+- **TC-3087** [P0] `${admin ? '管理员' : '成员'}三字段添加个人模型，不要求供应商或模板` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelManagement.spec.ts:85`
+- **TC-3130** [P1] `开通新成员：只提交契约内字段，不带 role` — 前端浏览器 E2E；源码 `frontend/tests/e2e/userCreate.spec.ts:50`
+- **TC-3131** [P1] `开通新成员：服务端返回字段错误时标红对应输入框` — 前端浏览器 E2E；源码 `frontend/tests/e2e/userCreate.spec.ts:70`
+- **TC-3132** [P1] `主路由入口及宽窄屏展示正常，资料保留失效范围` — 前端浏览器 E2E；源码 `frontend/tests/e2e/userMemories.spec.ts:81`
+- **TC-3133** [P1] `用户主动创建、更正、按版本删除完整闭环` — 前端浏览器 E2E；源码 `frontend/tests/e2e/userMemories.spec.ts:99`
+- **TC-3134** [P1] `搜索、全局筛选和后续分页都由接口查询` — 前端浏览器 E2E；源码 `frontend/tests/e2e/userMemories.spec.ts:120`
+- **TC-3135** [P1] `旧版本更正冲突保留草稿、刷新列表且不能重试覆盖` — 前端浏览器 E2E；源码 `frontend/tests/e2e/userMemories.spec.ts:135`
+- **TC-3136** [P1] `删除遇到版本冲突刷新列表，不自动删除新版本` — 前端浏览器 E2E；源码 `frontend/tests/e2e/userMemories.spec.ts:148`
+- **TC-3137** [P1] `失效工作区阻止保存，只有明确选择全局才发送 null` — 前端浏览器 E2E；源码 `frontend/tests/e2e/userMemories.spec.ts:160`
+- **TC-3138** [P1] `${creating ? '新建' : '更正'}时工作区动态失效后保留草稿，当前编辑器可明确改选范围重试` — 前端浏览器 E2E；源码 `frontend/tests/e2e/userMemories.spec.ts:173`
+- **TC-3139** [P1] `真正记忆不可访问的404继续保护旧版本，不误判为范围失效` — 前端浏览器 E2E；源码 `frontend/tests/e2e/userMemories.spec.ts:205`
+- **TC-3140** [P1] `范围复验遇到网络故障时可在编辑器重试且保留草稿和版本` — 前端浏览器 E2E；源码 `frontend/tests/e2e/userMemories.spec.ts:221`
+- **TC-3141** [P1] `保存等待期间禁用提交、输入和关闭，避免重复或目标变化` — 前端浏览器 E2E；源码 `frontend/tests/e2e/userMemories.spec.ts:245`
+- **TC-3150** [P1] `取消工作区切换后保存仍写原工作区，并保留未保存内容` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceAudit.spec.ts:52`
+- **TC-3151** [P1] `先发后到的文件读取不能覆盖后选文件` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceAudit.spec.ts:64`
+- **TC-3152** [P1] `保存期间的新编辑仍标记未保存` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceAudit.spec.ts:76`
+- **TC-3153** [P1] `工作区选择器继续加载后续分页` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceAudit.spec.ts:93`
+- **TC-3154** [P1] `确认切换清除旧文件，下一次保存归属新工作区` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceAudit.spec.ts:100`
+- **TC-3155** [P1] `${action} 保留当前文件未保存的草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceAudit.spec.ts:115`
+- **TC-3156** [P1] `未保存文件离开路由前确认，保存并离开写入原工作区` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceAudit.spec.ts:142`
+- **TC-3157** [P1] `未保存文件阻止 beforeunload，保存后不再阻止` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceAudit.spec.ts:161`
+- **TC-3168** [P0] `密码认证工作区提供独立的「SSH 密码」入口` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceSshPassword.spec.ts:42`
+- **TC-3169** [P0] `保存密码后请求头会带上 base64 密码，且密码不写入浏览器存储` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceSshPassword.spec.ts:47`
+- **TC-3170** [P0] `刷新页面后密码失效，请求不再携带密码头` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceSshPassword.spec.ts:69`
+- **TC-3171** [P0] `升级前残留在 sessionStorage 的旧密码会被清理` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceSshPassword.spec.ts:82`
+- **TC-3220** [P0] `create 无本地用户时 owner 回落到 admin` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:128`
+- **TC-3256** [P1] `登录回跳拒绝控制字符和反斜杠，保留允许的站内参数` — 前端单元/组件；源码 `frontend/tests/loginReturn.test.mjs:5`
+- **TC-3257** [P1] `登录回跳保留报告详情、管理端和 MCP 深链的允许参数` — 前端单元/组件；源码 `frontend/tests/loginReturn.test.mjs:14`
+- **TC-3258** [P1] `登录回跳保留 /agent 会话与 /kb 知识库深链标识，并丢弃危险或重复参数` — 前端单元/组件；源码 `frontend/tests/loginReturn.test.mjs:28`
+- **TC-3259** [P1] `登录回跳保留旧 /tasks 深链的 id 与 task_id 参数` — 前端单元/组件；源码 `frontend/tests/loginReturn.test.mjs:45`
+- **TC-3269** [P1] `user.message 回显：按 client_message_id 匹配结算并清冻结内容` — 前端单元/组件；源码 `frontend/tests/loopStore.test.mjs:168`
+- **TC-3335** [P0] `requireRealPassword 只接受显式且非空的口令` — 前端单元/组件；源码 `frontend/tests/realEnvGuards.test.mjs:62`
+- **TC-3337** [P0] `ui-full 缺少 UI_BASE_URL 或 UI_PASSWORD 时退出码 2 且不连默认公网` — 前端单元/组件；源码 `frontend/tests/realEnvGuards.test.mjs:76`
+- **TC-3371** [P0] `SSH 密码只按工作区隔离保存，未保存时不附加请求头` — 前端单元/组件；源码 `frontend/tests/sshPasswordVault.test.mjs:25`
+- **TC-3372** [P0] `清除单个、空密码与登出全清` — 前端单元/组件；源码 `frontend/tests/sshPasswordVault.test.mjs:35`
+- **TC-3373** [P0] `请求头编码支持中文与特殊字符（UTF-8 后 base64，仅含可见 ASCII）` — 前端单元/组件；源码 `frontend/tests/sshPasswordVault.test.mjs:48`
+- **TC-3374** [P0] `升级清理只删除旧版 SSH 密码键，不影响其它会话存储` — 前端单元/组件；源码 `frontend/tests/sshPasswordVault.test.mjs:55`
+- **TC-3375** [P0] `无浏览器存储时清理静默跳过` — 前端单元/组件；源码 `frontend/tests/sshPasswordVault.test.mjs:65`
+
+### 模型接入与用量（262）
+
+- **TC-0001** [P1] `test_remaining_protocols_call_their_native_adapters` — API 集成/事务；源码 `backend/api/tests/test_adapters.py:30`
+- **TC-0002** [P1] `test_unknown_protocol_is_rejected_before_network_call` — API 集成/事务；源码 `backend/api/tests/test_adapters.py:76`
+- **TC-0116** [P1] `test_background_template_reaches_real_sdk_http` — API 集成/事务；源码 `backend/api/tests/test_background_reasoning.py:74`
+- **TC-0117** [P1] `test_invalid_probe_is_rejected_before_http` — API 集成/事务；源码 `backend/api/tests/test_background_reasoning.py:97`
+- **TC-0119** [P1] `test_api_compare_snapshot_and_fill_preserve_probe_and_personal_scope` — API 集成/事务；源码 `backend/api/tests/test_background_reasoning.py:113`
+- **TC-0426** [P0] `test_delete_profile_allowed_when_not_referenced` — API 集成/事务；源码 `backend/api/tests/test_contract_alignment.py:133`
+- **TC-0581** [P1] `test_fetch_remote_models_openai_format` — API 集成/事务；源码 `backend/api/tests/test_fetch_models.py:35`
+- **TC-0582** [P1] `test_fetch_remote_models_preserves_cursorapi_parameters` — API 集成/事务；源码 `backend/api/tests/test_fetch_models.py:56`
+- **TC-0583** [P1] `test_fetch_remote_models_ollama_format` — API 集成/事务；源码 `backend/api/tests/test_fetch_models.py:93`
+- **TC-0584** [P1] `test_fetch_remote_models_anthropic_format` — API 集成/事务；源码 `backend/api/tests/test_fetch_models.py:113`
+- **TC-0585** [P1] `test_fetch_remote_models_error_raising` — API 集成/事务；源码 `backend/api/tests/test_fetch_models.py:149`
+- **TC-0586** [P1] `test_service_base_url_suffix_stripping` — API 集成/事务；源码 `backend/api/tests/test_fetch_models.py:165`
+- **TC-0587** [P1] `test_anthropic_model_list_roots` — API 集成/事务；源码 `backend/api/tests/test_fetch_models.py:182`
+- **TC-0588** [P1] `test_fetch_remote_models_deepseek_anthropic_subpath_fallback` — API 集成/事务；源码 `backend/api/tests/test_fetch_models.py:197`
+- **TC-0589** [P1] `test_fetch_remote_models_404_not_found` — API 集成/事务；源码 `backend/api/tests/test_fetch_models.py:226`
+- **TC-0590** [P1] `test_redirect_handler_revalidates_redirect_target` — API 集成/事务；源码 `backend/api/tests/test_fetch_models.py:246`
+- **TC-0591** [P0] `test_fetch_remote_models_rejects_oversized_response` — API 集成/事务；源码 `backend/api/tests/test_fetch_models.py:279`
+- **TC-0592** [P0] `test_fetch_remote_models_enforces_total_timeout` — API 集成/事务；源码 `backend/api/tests/test_fetch_models.py:294`
+- **TC-0593** [P1] `test_resolve_env_api_key_for_url` — API 集成/事务；源码 `backend/api/tests/test_fetch_models.py:320`
+- **TC-0627** [P1] `test_grep_passes_model_input_via_stdin_not_argv` — API 集成/事务；源码 `backend/api/tests/test_grep_safety.py:119`
+- **TC-0926** [P1] `test_l1_success_adopts_result_and_consumes_budget` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:171`
+- **TC-0929** [P1] `test_l1_budget_exhausted_falls_back` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:251`
+- **TC-0930** [P1] `test_l1_disabled_never_calls_model` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:270`
+- **TC-0933** [P1] `test_s1_zero_tools_no_plan_single_model_call` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:315`
+- **TC-0935** [P1] `test_direct_zero_model_defensive_rejection` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:339`
+- **TC-0980** [P1] `test_plan_node_l0_fallback_on_bad_protocol` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:174`
+- **TC-0981** [P1] `test_plan_node_l0_fallback_on_model_error` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:183`
+- **TC-0988** [P1] `test_orchestrator_budget_exhausted_guard` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:304`
+- **TC-0998** [P1] `test_reflect_protocol_accepts_five_verdicts` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:120`
+- **TC-0999** [P1] `test_reflect_protocol_rejects_unknown_verdict` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:127`
+- **TC-1000** [P1] `test_reflect_protocol_accepts_repair_hint` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:135`
+- **TC-1008** [P1] `test_reflect_missing_plan_rejects_without_model` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:240`
+- **TC-1017** [P1] `test_reflect_skips_l3_when_budget_exhausted` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:369`
+- **TC-1023** [P1] `test_taor_tool_result_reaches_model_input` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:523`
+- **TC-1122** [P1] `test_embed_texts_builds_endpoint_and_payload` — API 集成/事务；源码 `backend/api/tests/test_llm_embeddings.py:54`
+- **TC-1123** [P1] `test_embed_texts_keeps_full_endpoint` — API 集成/事务；源码 `backend/api/tests/test_llm_embeddings.py:67`
+- **TC-1124** [P1] `test_embed_texts_rejects_incomplete_config` — API 集成/事务；源码 `backend/api/tests/test_llm_embeddings.py:78`
+- **TC-1125** [P1] `test_embed_texts_normalizes_upstream_errors` — API 集成/事务；源码 `backend/api/tests/test_llm_embeddings.py:87`
+- **TC-1126** [P1] `test_embed_texts_rejects_shape_mismatch` — API 集成/事务；源码 `backend/api/tests/test_llm_embeddings.py:97`
+- **TC-1127** [P0] `test_embed_texts_normalizes_timeout` — API 集成/事务；源码 `backend/api/tests/test_llm_embeddings.py:112`
+- **TC-1536** [P1] `test_breaker_isolated_per_profile` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p1.py:206`
+- **TC-1543** [P1] `test_usage_accumulates_across_model_calls` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p1.py:348`
+- **TC-1544** [P1] `test_terminal_events_carry_turn_stats_usage` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p1.py:362`
+- **TC-1560** [P1] `test_newapi_sdk_reasoning_and_tool_roundtrip` — API 集成/事务；源码 `backend/api/tests/test_newapi_reasoning.py:46`
+- **TC-1561** [P1] `test_newapi_saved_capabilities_require_matching_probe` — API 集成/事务；源码 `backend/api/tests/test_newapi_reasoning.py:93`
+- **TC-1563** [P1] `test_newapi_messages_budget_fallback` — API 集成/事务；源码 `backend/api/tests/test_newapi_reasoning.py:117`
+- **TC-1564** [P1] `test_probe_failure_keeps_safe_actionable_category` — API 集成/事务；源码 `backend/api/tests/test_newapi_reasoning.py:140`
+- **TC-1565** [P1] `test_responses_probe_recognizes_both_reasoning_events` — API 集成/事务；源码 `backend/api/tests/test_newapi_reasoning.py:164`
+- **TC-1566** [P1] `test_openai_max_effort_is_model_specific` — API 集成/事务；源码 `backend/api/tests/test_newapi_reasoning.py:199`
+- **TC-1600** [P1] `test_builtin_bootstrap_is_idempotent_and_keeps_existing_models` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:98`
+- **TC-1602** [P1] `test_incomplete_builtin_does_not_replace_existing_default` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:126`
+- **TC-1603** [P1] `test_builtin_file_values_override_process_including_empty_key` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:136`
+- **TC-1604** [P1] `test_builtin_validates_url_without_network` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:154`
+- **TC-1605** [P1] `test_builtin_output_is_readonly_and_never_contains_key` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:163`
+- **TC-1607** [P1] `test_removed_builtin_config_never_uses_legacy_key` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:197`
+- **TC-1609** [P1] `test_discovery_does_not_borrow_another_profiles_key` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:238`
+- **TC-1610** [P1] `test_configured_builtin_default_cannot_be_replaced` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:254`
+- **TC-1611** [P1] `test_retaining_builtin_default_does_not_write_aliases` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:264`
+- **TC-1612** [P1] `test_member_cannot_run_diagnostics_on_platform_profile` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:280`
+- **TC-1615** [P1] `test_profile_diagnostics_return_429_when_slots_exhausted_before_outbound` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:389`
+- **TC-1627** [P1] `test_personal_profile_is_owner_scoped` — API 集成/事务；源码 `backend/api/tests/test_profile_access.py:37`
+- **TC-1628** [P1] `test_create_scope_defaults_and_denies_member_platform_request` — API 集成/事务；源码 `backend/api/tests/test_profile_access.py:52`
+- **TC-1629** [P1] `test_can_check_profile_matrix` — API 集成/事务；源码 `backend/api/tests/test_profile_access.py:74`
+- **TC-1631** [P1] `test_require_checkable_profile_enforces_visibility_then_check_rights` — API 集成/事务；源码 `backend/api/tests/test_profile_access.py:104`
+- **TC-1632** [P0] `test_profile_check_uses_shared_protocol_timeout` — API 集成/事务；源码 `backend/api/tests/test_profile_check.py:42`
+- **TC-1633** [P1] `test_member_cannot_check_platform_profile` — API 集成/事务；源码 `backend/api/tests/test_profile_check.py:69`
+- **TC-1634** [P1] `test_check_saved_profile_uses_runtime_wire` — API 集成/事务；源码 `backend/api/tests/test_profile_check_stream.py:27`
+- **TC-1635** [P1] `test_stale_probe_cannot_claim_new_max_verified` — API 集成/事务；源码 `backend/api/tests/test_profile_check_stream.py:78`
+- **TC-1636** [P1] `test_check_closes_stream_and_client` — API 集成/事务；源码 `backend/api/tests/test_profile_check_stream.py:93`
+- **TC-1637** [P1] `test_check_preserves_safe_sdk_error` — API 集成/事务；源码 `backend/api/tests/test_profile_check_stream.py:129`
+- **TC-1638** [P1] `test_credentials_require_same_origin` — API 集成/事务；源码 `backend/api/tests/test_profile_credential_scope.py:25`
+- **TC-1639** [P1] `test_profile_edits_reject_cross_origin_before_network` — API 集成/事务；源码 `backend/api/tests/test_profile_credential_scope.py:31`
+- **TC-1640** [P1] `test_explicit_replacement_key_is_used_for_new_origin` — API 集成/事务；源码 `backend/api/tests/test_profile_credential_scope.py:51`
+- **TC-1641** [P1] `test_auxiliary_endpoint_edit_cannot_reuse_hidden_key` — API 集成/事务；源码 `backend/api/tests/test_profile_credential_scope.py:65`
+- **TC-1642** [P1] `test_unsaved_model_list_does_not_borrow_environment_credentials` — API 集成/事务；源码 `backend/api/tests/test_profile_credential_scope.py:85`
+- **TC-1643** [P1] `test_environment_file_keeps_url_and_key_paired` — API 集成/事务；源码 `backend/api/tests/test_profile_credential_scope.py:99`
+- **TC-1644** [P1] `test_legacy_llm_alias_requires_explicit_endpoint` — API 集成/事务；源码 `backend/api/tests/test_profile_credential_scope.py:108`
+- **TC-1645** [P1] `test_profile_connection_does_not_bind_unscoped_global_key` — API 集成/事务；源码 `backend/api/tests/test_profile_credential_scope.py:117`
+- **TC-1646** [P1] `test_profile_connection_reuses_global_key_only_on_matching_endpoint` — API 集成/事务；源码 `backend/api/tests/test_profile_credential_scope.py:126`
+- **TC-1647** [P1] `test_profile_env_write_without_fchmod` — API 集成/事务；源码 `backend/api/tests/test_profile_env.py:17`
+- **TC-1648** [P1] `test_profile_env_supports_multiple_profiles_without_key_collision` — API 集成/事务；源码 `backend/api/tests/test_profile_env.py:29`
+- **TC-1651** [P1] `test_media_mcp_env_preserves_key_when_only_switching_models` — API 集成/事务；源码 `backend/api/tests/test_profile_env.py:139`
+- **TC-1652** [P1] `test_full_url_reaches_transport_unchanged` — API 集成/事务；源码 `backend/api/tests/test_profile_full_url.py:21`
+- **TC-1654** [P1] `test_full_url_persists_per_profile_and_rolls_back` — API 集成/事务；源码 `backend/api/tests/test_profile_full_url.py:76`
+- **TC-1655** [P1] `test_supplier_efforts_reach_real_sdk_body` — API 集成/事务；源码 `backend/api/tests/test_profile_reasoning.py:40`
+- **TC-1656** [P1] `test_fixed_thinking_is_not_advertised_as_off` — API 集成/事务；源码 `backend/api/tests/test_profile_reasoning.py:120`
+- **TC-1657** [P1] `test_provider_endpoint_wins_over_hosted_model_brand` — API 集成/事务；源码 `backend/api/tests/test_profile_reasoning.py:128`
+- **TC-1658** [P1] `test_bailian_hosted_models_use_model_specific_thinking` — API 集成/事务；源码 `backend/api/tests/test_profile_reasoning.py:137`
+- **TC-1659** [P1] `test_qwen38_budget_stays_below_total_output_limit` — API 集成/事务；源码 `backend/api/tests/test_profile_reasoning.py:147`
+- **TC-1660** [P1] `test_minimax_reasoning_details_survive_real_sdk_replay` — API 集成/事务；源码 `backend/api/tests/test_profile_reasoning.py:162`
+- **TC-1663** [P1] `test_model_id_can_be_longer_than_generated_display_name` — API 集成/事务；源码 `backend/api/tests/test_profile_schemas.py:17`
+- **TC-1665** [P1] `test_profile_url_rejects_link_local_metadata_target` — API 集成/事务；源码 `backend/api/tests/test_profile_schemas.py:33`
+- **TC-1666** [P1] `test_profile_create_accepts_embedding_and_reranker_configs` — API 集成/事务；源码 `backend/api/tests/test_profile_schemas.py:43`
+- **TC-1667** [P1] `test_profile_update_keeps_endpoint_configs_optional` — API 集成/事务；源码 `backend/api/tests/test_profile_schemas.py:65`
+- **TC-1669** [P1] `test_tool_probe_real_sdk` — API 集成/事务；源码 `backend/api/tests/test_profile_tool_probe.py:61`
+- **TC-1670** [P0] `test_tool_probe_timeout_and_close` — API 集成/事务；源码 `backend/api/tests/test_profile_tool_probe.py:100`
+- **TC-1671** [P1] `test_tool_probe_is_separate_and_uses_verified_effort` — API 集成/事务；源码 `backend/api/tests/test_profile_tool_probe.py:125`
+- **TC-1672** [P1] `test_tool_stage_respects_remaining_total_budget` — API 集成/事务；源码 `backend/api/tests/test_profile_tool_probe.py:150`
+- **TC-1675** [P1] `test_probe_message_does_not_claim_tool_success_from_text` — API 集成/事务；源码 `backend/api/tests/test_profile_tool_probe.py:229`
+- **TC-1676** [P1] `test_saved_tool_status_invalidates_with_credentials_or_template` — API 集成/事务；源码 `backend/api/tests/test_profile_tool_probe.py:239`
+- **TC-1677** [P1] `test_aliyun_template_directory_matches_model_family_and_keeps_generic_fallback` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:40`
+- **TC-1678** [P1] `test_template_cannot_cross_provider_or_protocol` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:56`
+- **TC-1679** [P1] `test_every_profile_vendor_has_a_non_generic_template` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:77`
+- **TC-1680** [P1] `test_minimax_china_endpoint_is_detected_by_host_before_model_brand` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:84`
+- **TC-1681** [P1] `test_explicit_numeric_template_uses_integer_wire_options` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:93`
+- **TC-1682** [P1] `test_template_projection_only_exposes_real_probe_successes` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:103`
+- **TC-1683** [P1] `test_unverified_template_cannot_send_thinking_request` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:123`
+- **TC-1684** [P1] `test_template_turns_off_thinking_without_model_name_fallback` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:129`
+- **TC-1685** [P1] `test_probe_rejects_completed_stream_without_reasoning_evidence` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:151`
+- **TC-1686** [P1] `test_probe_accepts_reasoning_delta_as_evidence` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:169`
+- **TC-1687** [P0] `test_probe_runs_all_template_efforts_concurrently` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:187`
+- **TC-1688** [P1] `test_rate_limited_efforts_retry_serially` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:213`
+- **TC-1689** [P1] `test_rate_limit_retry_has_total_deadline` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:240`
+- **TC-1691** [P1] `test_numeric_effort_wire_contract` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:292`
+- **TC-1692** [P1] `test_real_effort_levels_do_not_collapse_to_same_request` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:303`
+- **TC-1694** [P1] `test_kimi_off_does_not_send_invalid_default_temperature` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:320`
+- **TC-1695** [P1] `test_kimi_messages_uses_output_config_effort_without_unsupported_budget` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:327`
+- **TC-1696** [P1] `test_deepseek_messages_uses_thinking_and_output_effort` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:336`
+- **TC-1697** [P1] `test_nvidia_messages_uses_standard_budget_and_requires_probe` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:345`
+- **TC-1698** [P1] `test_anthropic_compatible_switch_templates_preserve_standard_thinking_wire` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:363`
+- **TC-1699** [P1] `test_switch_templates_only_expose_one_enabled_state` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:373`
+- **TC-1701** [P1] `test_probe_rejects_false_off_and_incomplete_results` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:398`
+- **TC-1702** [P0] `test_total_deadline_cancels_continuously_active_stream` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:406`
+- **TC-1703** [P0] `test_probe_keeps_production_token_budget` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:429`
+- **TC-1704** [P1] `test_clamped_budget_does_not_expose_duplicate_levels` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:444`
+- **TC-1758** [P1] `test_protocol_history_isolation_matrix` — API 集成/事务；源码 `backend/api/tests/test_responses_presentation.py:91`
+- **TC-1759** [P1] `test_reasoning_completion_recovers_suffix_once` — API 集成/事务；源码 `backend/api/tests/test_responses_presentation.py:129`
+- **TC-1760** [P1] `test_reasoning_rejects_damaged_completion` — API 集成/事务；源码 `backend/api/tests/test_responses_presentation.py:147`
+- **TC-1761** [P1] `test_multiple_reasoning_parts_and_snapshot_only` — API 集成/事务；源码 `backend/api/tests/test_responses_presentation.py:164`
+- **TC-1764** [P1] `test_terminal_snapshot_completes_text_once` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:53`
+- **TC-1765** [P1] `test_terminal_snapshot_rejects_missing_or_conflicting_text` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:66`
+- **TC-1766** [P1] `test_empty_terminal_snapshot_rebuilds_verified_single_text` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:75`
+- **TC-1767** [P1] `test_empty_terminal_snapshot_without_verified_done_remains_invalid` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:87`
+- **TC-1768** [P1] `test_empty_terminal_snapshot_never_rebuilds_tool_state` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:95`
+- **TC-1769** [P1] `test_text_completion_conflicts_are_rejected` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:106`
+- **TC-1770** [P1] `test_identical_completion_is_idempotent` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:125`
+- **TC-1771** [P1] `test_empty_terminal_rejects_other_observed_items` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:138`
+- **TC-1772** [P1] `test_empty_terminal_rejects_conflicting_item_or_part` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:150`
+- **TC-1773** [P1] `test_empty_terminal_preserves_verified_complete_item` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:172`
+- **TC-1774** [P1] `test_nonempty_terminal_also_checks_completed_snapshots` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:189`
+- **TC-1775** [P1] `test_sdk_missing_id_replays_three_turns_without_synthetic_identity` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:205`
+- **TC-1776** [P1] `test_text_reconciliation_uses_content_indexes_and_refusals` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:251`
+- **TC-1777** [P1] `test_sdk_partial_stream_matches_persisted_snapshot` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:267`
+- **TC-1778** [P1] `test_sdk_empty_terminal_snapshot_replays_verified_done_text` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:293`
+- **TC-1779** [P1] `test_responses_urls_and_schema` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:349`
+- **TC-1780** [P1] `test_sdk_request_usage_and_exact_url` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:358`
+- **TC-1781** [P1] `test_tool_stream_and_encrypted_reasoning_replay` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:402`
+- **TC-1782** [P1] `test_sync_stream_failure_never_executes_tools` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:455`
+- **TC-1783** [P0] `test_images_invalid_arguments_and_cancellation` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:464`
+- **TC-1784** [P1] `test_sync_non_success_is_rejected` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:478`
+- **TC-1786** [P1] `test_self_hosted_vendor_templates_match_runtime` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:544`
+- **TC-1787** [P1] `test_vendor_effort_sdk_wire` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:573`
+- **TC-1788** [P1] `test_sync_responses_max_effort_uses_model_mapping` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:614`
+- **TC-1789** [P1] `test_responses_interleaved_tools_keep_arguments_separate` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:629`
+- **TC-1884** [P1] `test_api_models_share_single_source` — API 集成/事务；源码 `backend/api/tests/test_shared_models.py:50`
+- **TC-1885** [P1] `test_all_expected_tables_present` — API 集成/事务；源码 `backend/api/tests/test_shared_models.py:55`
+- **TC-1886** [P1] `test_all_foreign_keys_resolve` — API 集成/事务；源码 `backend/api/tests/test_shared_models.py:59`
+- **TC-1906** [P1] `test_parse_profile_ids_strips_blanks` — API 集成/事务；源码 `backend/api/tests/test_stream_rollout.py:17`
+- **TC-1907** [P1] `test_profile_id_from_configurable` — API 集成/事务；源码 `backend/api/tests/test_stream_rollout.py:23`
+- **TC-1916** [P1] `test_streamable_provider_initializes_calls_and_validates_output` — API 集成/事务；源码 `backend/api/tests/test_streamable_mcp_provider.py:27`
+- **TC-1946** [P1] `test_sync_ai_routes_hold_a_slot_only_around_the_model_call` — API 集成/事务；源码 `backend/api/tests/test_sync_model_slot.py:70`
+- **TC-1970** [P1] `test_run_config_accepts_judge_profile_id` — API 集成/事务；源码 `backend/api/tests/test_task_schema.py:102`
+- **TC-1971** [P1] `test_run_config_use_judge_requires_judge_profile` — API 集成/事务；源码 `backend/api/tests/test_task_schema.py:121`
+- **TC-1972** [P1] `test_run_config_judge_profile_ignored_without_use_judge` — API 集成/事务；源码 `backend/api/tests/test_task_schema.py:134`
+- **TC-2001** [P1] `test_web_engine_rejects_unimplemented_provider` — API 集成/事务；源码 `backend/api/tests/test_tool_aliases.py:84`
+- **TC-2022** [P1] `test_usage_summary_aggregates` — API 集成/事务；源码 `backend/api/tests/test_usage.py:145`
+- **TC-2024** [P1] `test_usage_summary_marks_truncated_sample` — API 集成/事务；源码 `backend/api/tests/test_usage.py:196`
+- **TC-2025** [P1] `test_usage_summary_skips_message_body` — API 集成/事务；源码 `backend/api/tests/test_usage.py:212`
+- **TC-2027** [P1] `test_usage_summary_days_validation` — API 集成/事务；源码 `backend/api/tests/test_usage.py:281`
+- **TC-2075** [P1] `test_task_has_progress_mapping` — API 集成/事务；源码 `backend/api/tests/test_worker_models.py:29`
+- **TC-2076** [P1] `test_eval_write_path_columns_present` — API 集成/事务；源码 `backend/api/tests/test_worker_models.py:35`
+- **TC-2102** [P1] `test_invalidate_recomputes_usage` — API 集成/事务；源码 `backend/api/tests/test_workspace_quota.py:98`
+- **TC-2107** [P1] `test_put_content_budget_uses_existing_file_size` — API 集成/事务；源码 `backend/api/tests/test_workspace_text_quota.py:65`
+- **TC-2272** [P0] `test_run_requires_internal_token` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:394`
+- **TC-2273** [P0] `test_run_fails_closed_when_token_unconfigured` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:401`
+- **TC-2275** [P1] `test_worker_background_reasoning_wire` — Worker/后台作业；源码 `backend/worker/tests/test_background_reasoning.py:31`
+- **TC-2276** [P1] `test_worker_rejects_invalid_probe_before_network` — Worker/后台作业；源码 `backend/worker/tests/test_background_reasoning.py:60`
+- **TC-2277** [P1] `test_worker_snapshot_and_caller_preserve_reasoning_and_scope` — Worker/后台作业；源码 `backend/worker/tests/test_background_reasoning.py:73`
+- **TC-2278** [P1] `test_task_executor_uses_selected_model_and_verified_off` — Worker/后台作业；源码 `backend/worker/tests/test_background_reasoning.py:99`
+- **TC-2297** [P1] `test_rotation_makes_progress_with_continuous_imports_and_both_model_queues` — Worker/后台作业；源码 `backend/worker/tests/test_claim_capacity.py:98`
+- **TC-2318** [P1] `test_unavailable_owner_job_fails_before_model` — Worker/后台作业；源码 `backend/worker/tests/test_disabled_account_jobs.py:75`
+- **TC-2334** [P1] `test_worker_builtin_uses_dedicated_environment` — Worker/后台作业；源码 `backend/worker/tests/test_platform_model.py:10`
+- **TC-2335** [P1] `test_worker_missing_builtin_key_does_not_fallback` — Worker/后台作业；源码 `backend/worker/tests/test_platform_model.py:33`
+- **TC-2336** [P1] `test_worker_personal_model_never_inherits_builtin_credentials` — Worker/后台作业；源码 `backend/worker/tests/test_platform_model.py:46`
+- **TC-2337** [P0] `test_post_json_rejects_oversized_response` — Worker/后台作业；源码 `backend/worker/tests/test_protocol.py:8`
+- **TC-2338** [P1] `test_responses_worker_wire_usage_and_failure` — Worker/后台作业；源码 `backend/worker/tests/test_protocol.py:31`
+- **TC-2339** [P1] `test_full_endpoint_is_used_unchanged` — Worker/后台作业；源码 `backend/worker/tests/test_protocol.py:62`
+- **TC-2340** [P1] `test_worker_protocol_url_accepts_optional_v1_suffix` — Worker/后台作业；源码 `backend/worker/tests/test_protocol.py:93`
+- **TC-2341** [P1] `test_worker_protocol_disables_thinking_on_aliyun_maas` — Worker/后台作业；源码 `backend/worker/tests/test_protocol.py:113`
+- **TC-2342** [P1] `test_call_protocol_normalizes_finish_reason` — Worker/后台作业；源码 `backend/worker/tests/test_protocol.py:133`
+- **TC-2343** [P1] `test_post_json_enforces_wall_clock_deadline` — Worker/后台作业；源码 `backend/worker/tests/test_protocol.py:148`
+- **TC-2344** [P1] `test_connection_reset_mid_body_is_upstream` — Worker/后台作业；源码 `backend/worker/tests/test_protocol.py:168`
+- **TC-2345** [P1] `test_call_protocol_rejects_link_local_endpoint_before_network` — Worker/后台作业；源码 `backend/worker/tests/test_protocol.py:182`
+- **TC-2346** [P1] `test_worker_models_share_single_source` — Worker/后台作业；源码 `backend/worker/tests/test_shared_models.py:12`
+- **TC-2348** [P1] `test_usage_over_the_configured_limit_stops_the_task` — Worker/后台作业；源码 `backend/worker/tests/test_task_budget.py:68`
+- **TC-2349** [P1] `test_missing_usage_does_not_invent_a_ledger_row` — Worker/后台作业；源码 `backend/worker/tests/test_task_budget.py:91`
+- **TC-2597** [P1] `待澄清：完整占位词识别，大小写不敏感` — 前端单元/组件；源码 `frontend/tests/caseModel.test.mjs:19`
+- **TC-2598** [P1] `待澄清：带序号或冒号的显式标记识别` — 前端单元/组件；源码 `frontend/tests/caseModel.test.mjs:25`
+- **TC-2599** [P1] `待澄清：正常业务描述不误判为占位` — 前端单元/组件；源码 `frontend/tests/caseModel.test.mjs:31`
+- **TC-2600** [P1] `策略：旧别名只在读取边界兼容` — 前端单元/组件；源码 `frontend/tests/caseModel.test.mjs:38`
+- **TC-2601** [P1] `策略：缺失时回落到正向` — 前端单元/组件；源码 `frontend/tests/caseModel.test.mjs:47`
+- **TC-2602** [P1] `转换：缺省字段补齐，编号按序号补零` — 前端单元/组件；源码 `frontend/tests/caseModel.test.mjs:52`
+- **TC-2603** [P1] `转换：服务端行字段映射到页面模型` — 前端单元/组件；源码 `frontend/tests/caseModel.test.mjs:62`
+- **TC-2604** [P1] `转换：步骤为字符串时按行拆分，非字符串项被丢弃` — 前端单元/组件；源码 `frontend/tests/caseModel.test.mjs:77`
+- **TC-2605** [P1] `转换：固定字段之外的未知字段收进 extras，保存时可原样带回` — 前端单元/组件；源码 `frontend/tests/caseModel.test.mjs:82`
+- **TC-2607** [P1] `覆盖检查响应：完整结构按契约映射` — 前端单元/组件；源码 `frontend/tests/caseModel.test.mjs:101`
+- **TC-2608** [P1] `覆盖检查响应：畸形 200 返回 null，不能补成空清单成功` — 前端单元/组件；源码 `frontend/tests/caseModel.test.mjs:118`
+- **TC-3063** [P1] `默认是用例生成对比，无隐式需求/模型选择，历史查询独立且只读` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:67`
+- **TC-3064** [P1] `原文准备只读，规则/条数/六策略显式确认后才入队一次` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:78`
+- **TC-3065** [P1] `无编号来源可人工摘录原文，改摘要或勾选范围后必须重新确认` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:101`
+- **TC-3066** [P1] `异步作业未完成不展示假进度；连点不会重复调用模型` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:135`
+- **TC-3067** [P1] `八字段、不同角色/输入、长文与结构提示完整展示，结构分不作胜者` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:149`
+- **TC-3068** [P1] `预期文字不同只标提示，错误业务分支索引不强配，遗漏候选仍完整` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:171`
+- **TC-3069** [P1] `搜索/对照筛选不丢选择，清空筛选后候选仍可逐条采纳` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:187`
+- **TC-3070** [P1] `人工覆盖须选择具体用例，编号线索不自动算覆盖或双方漏测` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:202`
+- **TC-3071** [P1] `失败侧只能未知，不把超时作为未覆盖的低分模型` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:217`
+- **TC-3072** [P1] `400 保存失败后保留选中内容，延迟重试仅创建一份草稿且不入库` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:225`
+- **TC-3073** [P1] `采纳最多 80 条，全选超限不截断或清空原选择，保存保留完整分支` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:250`
+- **TC-3074** [P1] `保存连点和离开保护单飞，未得到真实结果不离开或重建草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:281`
+- **TC-3075** [P1] `网络/5xx 不确定保存结果锁住重试，仍保留选中候选` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:296`
+- **TC-3076** [P1] `已保存后明确另存时使用新的保存意图` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:320`
+- **TC-3077** [P1] `来源变化立即失效，旧结果和选择保留但不可采纳；恢复条件后才能继续` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:337`
+- **TC-3078** [P1] `新一轮失败不会覆盖上一轮结果，确认弹窗未回答不调用模型` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:351`
+- **TC-3079** [P1] `本人旧作业恢复只读，缺快照不补造规则/参数/用量` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:374`
+- **TC-3080** [P1] `裁剪历史不当完整需求重新生成，草稿删除不妨碍结果查看或重建重复草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:385`
+- **TC-3081** [P1] `上传本人文件后按文件 ID 解析，原文裁剪有明确提醒` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:401`
+- **TC-3082** [P1] `上传失败可再次选择同一文件，只有真实成功后才能解析` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:414`
+- **TC-3083** [P1] `来源解析迟到不得覆盖新正文，失效后解除 busy 可继续新准备` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:436`
+- **TC-3084** [P1] `恢复请求乱序与卸载失效，后到旧结果不会替换新记录或继续轮询` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:457`
+- **TC-3086** [P2] `${theme} ${width}px：真实组件 16px、4.5:1 语义文字、无页面横向溢出` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelCaseCompare.spec.ts:495`
+- **TC-3088** [P1] `编辑个人模型的 Key 默认空白，直接保存保持旧配置` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelManagement.spec.ts:109`
+- **TC-3089** [P1] `打开高级设置不会自动选择思考模板或改用探测添加` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelManagement.spec.ts:123`
+- **TC-3090** [P1] `旧模板编辑保留模板并走探测更新，目录推荐不覆盖原配置` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelManagement.spec.ts:136`
+- **TC-3091** [P1] `管理员卡片和表格均不能编辑或删除内置模型` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelManagement.spec.ts:149`
+- **TC-3092** [P1] `没有内置环境配置时旧平台模型仍可见` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelManagement.spec.ts:166`
+- **TC-3093** [P1] `只有个人模型时列表照常展示，不依赖平台模型是否存在` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelManagement.spec.ts:174`
+- **TC-3094** [P1] `新增缺少 Key 时不保存或调用上游` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modelManagement.spec.ts:182`
+- **TC-3301** [P1] `模型对比：八业务字段保持用户约定顺序，策略独立` — 前端单元/组件；源码 `frontend/tests/modelCaseCompare.test.mjs:14`
+- **TC-3302** [P1] `模型对比：0、false、对象与待补全原值不被空值兜底吃掉` — 前端单元/组件；源码 `frontend/tests/modelCaseCompare.test.mjs:19`
+- **TC-3303** [P1] `模型对比：只剔除身份和工作流状态，不修改业务扩展和源对象` — 前端单元/组件；源码 `frontend/tests/modelCaseCompare.test.mjs:27`
+- **TC-3304** [P1] `模型对比：相同内容不抹掉名称、大小写、内部空白、类型或扩展差异` — 前端单元/组件；源码 `frontend/tests/modelCaseCompare.test.mjs:39`
+- **TC-3305** [P1] `模型对比：坏索引、重复建议及遗漏候选不会吞掉或重复展示条目` — 前端单元/组件；源码 `frontend/tests/modelCaseCompare.test.mjs:49`
+- **TC-3306** [P1] `模型对比：前提、步骤、策略、分类与扩展不同不接受错误强配` — 前端单元/组件；源码 `frontend/tests/modelCaseCompare.test.mjs:60`
+- **TC-3307** [P1] `模型对比：两侧同名分支按选择索引保存，不自动去重，不采纳失败侧` — 前端单元/组件；源码 `frontend/tests/modelCaseCompare.test.mjs:71`
+- **TC-3308** [P1] `模型对比：旧记录不补造对应和覆盖，失败侧不会有虚构候选` — 前端单元/组件；源码 `frontend/tests/modelCaseCompare.test.mjs:80`
+- **TC-3309** [P1] `模型对比：人工原文摘录使用码点偏移，emoji与真实边界一致` — 前端单元/组件；源码 `frontend/tests/modelCaseCompare.test.mjs:88`
+- **TC-3310** [P1] `模型对比：人工覆盖只数显式判断，没有关联建议驱动的双方漏测` — 前端单元/组件；源码 `frontend/tests/modelCaseCompare.test.mjs:100`
+- **TC-3311** [P1] `模型对比：缺供应商实测标志时显示未知，真实零值仍保留` — 前端单元/组件；源码 `frontend/tests/modelCaseCompare.test.mjs:107`
+- **TC-3325** [P1] `新建供应商包含 New API 与 Ollama` — 前端单元/组件；源码 `frontend/tests/profileVendors.test.mjs:11`
+- **TC-3326** [P1] `供应商协议矩阵保存各自官方 Base URL` — 前端单元/组件；源码 `frontend/tests/profileVendors.test.mjs:15`
+- **TC-3327** [P1] `没有官方兼容层的供应商不伪造协议入口` — 前端单元/组件；源码 `frontend/tests/profileVendors.test.mjs:31`
+- **TC-3328** [P1] `编辑时只按已登记协议地址恢复供应商` — 前端单元/组件；源码 `frontend/tests/profileVendors.test.mjs:37`
+- **TC-3329** [P1] `模型品牌与托管供应商严格分离` — 前端单元/组件；源码 `frontend/tests/profileVendors.test.mjs:42`
+- **TC-3330** [P1] `供应商图标不受 OpenAI 兼容适配器和模型名称干扰` — 前端单元/组件；源码 `frontend/tests/profileVendors.test.mjs:52`
+- **TC-3331** [P1] `路径型模型 ID 仍按品牌显示，未知模型稳定兜底` — 前端单元/组件；源码 `frontend/tests/profileVendors.test.mjs:64`
+- **TC-3332** [P1] `Responses 和自建服务预设不会伪造公网端点或模型` — 前端单元/组件；源码 `frontend/tests/profileVendors.test.mjs:71`
+- **TC-3333** [P1] `New API 档改名后仍按已保存模板恢复供应商和品牌` — 前端单元/组件；源码 `frontend/tests/profileVendors.test.mjs:82`
+- **TC-3352** [P1] `${protocol} 取消前缀实时与重连一致，下一轮不会继承旧阶段` — 前端单元/组件；源码 `frontend/tests/responsePresentation.test.mjs:11`
+- **TC-3379** [P0] `formatTokens: 准确格式化各区间 Token 数值` — 前端单元/组件；源码 `frontend/tests/turnSummary.test.mjs:10`
+- **TC-3381** [P0] `calculateTurnSummaries: 单轮多次 ReAct 步骤正确累加 Token 与用时，并在轮次结尾输出` — 前端单元/组件；源码 `frontend/tests/turnSummary.test.mjs:30`
+- **TC-3390** [P1] `conversationMetricsFrom：空、缺 attempts、缺 usage 均不虚增` — 前端单元/组件；源码 `frontend/tests/workspaceDerived.test.mjs:61`
+- **TC-3395** [P1] `pickProfile：优先草稿选择，未知 ID 回落平台默认` — 前端单元/组件；源码 `frontend/tests/workspaceDerived.test.mjs:133`
+
+### 用例生成与质量（248）
+
+- **TC-0014** [P0] `test_concurrent_intent_waits_and_commits_once` — API 集成/事务；源码 `backend/api/tests/test_adoption_intents_pg.py:51`
+- **TC-0015** [P1] `test_failed_transaction_leaves_intent_available` — API 集成/事务；源码 `backend/api/tests/test_adoption_intents_pg.py:105`
+- **TC-0128** [P0] `test_save_cases_deletes_omitted_cases` — API 集成/事务；源码 `backend/api/tests/test_batch_save_delete.py:86`
+- **TC-0129** [P0] `test_save_cases_keeps_all_when_full_list_sent` — API 集成/事务；源码 `backend/api/tests/test_batch_save_delete.py:99`
+- **TC-0134** [P1] `test_frozen_prompt_and_no_private_contract_leak` — API 集成/事务；源码 `backend/api/tests/test_benchmark_preparation.py:169`
+- **TC-0145** [P1] `test_enqueue_lock_serializes_second_request` — API 集成/事务；源码 `backend/api/tests/test_case_ai_review_enqueue_pg.py:50`
+- **TC-0149** [P1] `test_score_empty_cases_is_zero` — API 集成/事务；源码 `backend/api/tests/test_case_compare.py:28`
+- **TC-0150** [P1] `test_missing_p0_cannot_keep_grade_a` — API 集成/事务；源码 `backend/api/tests/test_case_compare.py:35`
+- **TC-0151** [P1] `test_richer_case_outranks_name_only_case` — API 集成/事务；源码 `backend/api/tests/test_case_compare.py:54`
+- **TC-0152** [P1] `test_compare_marks_tie_and_shared_feature_point` — API 集成/事务；源码 `backend/api/tests/test_case_compare.py:61`
+- **TC-0153** [P1] `test_failed_side_does_not_count_as_a_low_score` — API 集成/事务；源码 `backend/api/tests/test_case_compare.py:74`
+- **TC-0154** [P1] `test_compare_request_requires_two_distinct_profiles` — API 集成/事务；源码 `backend/api/tests/test_case_compare.py:88`
+- **TC-0156** [P0] `test_public_scope_keeps_truncation_and_batches_and_drops_source_text` — API 集成/事务；源码 `backend/api/tests/test_case_confirm_progress.py:31`
+- **TC-0159** [P1] `test_parse_standard_testcase_tools_headers` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:55`
+- **TC-0183** [P1] `test_scope_projects_failed_and_not_started_sections_in_order` — API 集成/事务；源码 `backend/api/tests/test_case_generation_scope.py:12`
+- **TC-0184** [P1] `test_only_reads_clipped_source_and_marks_partial_batch` — API 集成/事务；源码 `backend/api/tests/test_case_generation_scope.py:37`
+- **TC-0185** [P1] `test_batch_excerpt_returns_only_focus_with_original_details` — API 集成/事务；源码 `backend/api/tests/test_case_generation_scope.py:52`
+- **TC-0215** [P0] `test_case_detail_returns_safe_generation_scope_for_its_task` — API 集成/事务；源码 `backend/api/tests/test_case_set_delete.py:128`
+- **TC-0216** [P0] `test_case_detail_keeps_legacy_and_invalid_generation_scope_unknown` — API 集成/事务；源码 `backend/api/tests/test_case_set_delete.py:147`
+- **TC-0221** [P1] `test_build_prompts_contains_ratio_and_source` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:20`
+- **TC-0223** [P1] `test_generation_uses_five_business_classifications_without_changing_strategy_contract` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:44`
+- **TC-0224** [P1] `test_parse_cases_tolerates_fences_and_prose` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:60`
+- **TC-0225** [P1] `test_parse_cases_rejects_invalid_payload` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:67`
+- **TC-0226** [P1] `test_rebalance_keeps_valid_branches_when_total_is_within_limit` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:78`
+- **TC-0227** [P1] `test_rebalance_uses_requested_weights_and_excludes_zero_weight` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:90`
+- **TC-0228** [P1] `test_rebalance_excludes_unknown_strategy` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:99`
+- **TC-0229** [P1] `test_parse_cases_removes_model_controlled_metadata` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:109`
+- **TC-0230** [P1] `test_selfcheck_flags_missing_core_positive_and_negative` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:121`
+- **TC-0231** [P1] `test_selfcheck_flags_positive_without_core` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:130`
+- **TC-0232** [P1] `test_selfcheck_passes_with_core_positive_and_negative` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:140`
+- **TC-0233** [P1] `test_scale_contract_constants` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:149`
+- **TC-0234** [P1] `test_clip_source_reports_truncation` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:155`
+- **TC-0235** [P1] `test_parse_cases_normalizes_strategy_and_priority_aliases` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:166`
+- **TC-0236** [P1] `test_selfcheck_only_checks_strategies_with_positive_weight` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:176`
+- **TC-0237** [P1] `test_rebalance_reports_dropped_unknown_and_over_quota` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:185`
+- **TC-0238** [P1] `test_dedupe_cases_keeps_first_and_counts_duplicates` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:198`
+- **TC-0239** [P1] `test_extract_json_array_is_shared_tolerance_point` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:212`
+- **TC-0240** [P1] `test_build_coverage_prompt_lists_case_summary` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:224`
+- **TC-0241** [P1] `test_parse_coverage_caps_items_and_tolerates_strings` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:236`
+- **TC-0242** [P1] `test_generation_budget_scales_with_case_count` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:253`
+- **TC-0243** [P1] `test_parse_cases_reports_entries_dropped_for_missing_name` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:262`
+- **TC-0244** [P1] `test_dedupe_cases_keeps_different_names_even_when_body_matches` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:275`
+- **TC-0245** [P1] `test_requirement_rules_extracts_numbered_and_constraint_lines` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:289`
+- **TC-0246** [P1] `test_requirement_rules_keeps_numbered_requirement_rows` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:299`
+- **TC-0247** [P1] `test_build_prompts_requires_numbered_coverage` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:313`
+- **TC-0248** [P1] `test_format_steps_numbers_semicolon_actions` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:322`
+- **TC-0249** [P1] `test_dedupe_cases_keeps_similar_names_without_branch_evidence` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:332`
+- **TC-0250** [P1] `test_dedupe_cases_keeps_pending_cases_without_content_signature` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:344`
+- **TC-0251** [P1] `test_dedupe_keeps_same_name_requirement_with_different_branch` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:359`
+- **TC-0252** [P1] `test_dedupe_preserves_case_sensitive_and_whitespace_input_boundaries` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:376`
+- **TC-0253** [P1] `test_real_30_case_golden_keeps_403_409_413_415_and_all_strategies` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:384`
+- **TC-0254** [P1] `test_selfcheck_reports_missing_selected_strategies_and_risk_ratio` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:397`
+- **TC-0255** [P1] `test_review_prompt_keeps_precondition_and_late_assertions_and_selected_weights` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:407`
+- **TC-0256** [P1] `test_mark_pending_complete_flags_missing_expected_or_steps` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:421`
+- **TC-0257** [P1] `test_explicit_clarification_is_incomplete` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:431`
+- **TC-0258** [P1] `test_pending_business_status_is_not_a_clarification_marker` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:437`
+- **TC-0259** [P1] `test_nonfinite_ai_score_cannot_crash_or_become_a_passing_score` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:446`
+- **TC-0260** [P1] `test_split_sections_uses_markdown_headings` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:451`
+- **TC-0261** [P1] `test_split_sections_falls_back_to_length_blocks` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:465`
+- **TC-0262** [P1] `test_split_sections_returns_empty_for_blank_source` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:473`
+- **TC-0263** [P1] `test_split_sections_stops_at_higher_level_heading` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:476`
+- **TC-0264** [P1] `test_split_sections_keeps_same_level_nested_subsections` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:492`
+- **TC-0265** [P2] `test_module_label_strips_numbering_and_tags` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:508`
+- **TC-0266** [P1] `test_build_prompts_pins_module_when_given` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:515`
+- **TC-0267** [P1] `test_build_review_prompt_includes_cases_and_dimensions` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:524`
+- **TC-0268** [P1] `test_review_prompt_includes_business_branches_and_source_evidence` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:535`
+- **TC-0269** [P1] `test_review_prompt_bounds_extra_fields_and_marks_truncation` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:552`
+- **TC-0270** [P1] `test_parse_review_normalizes_and_clamps` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:561`
+- **TC-0271** [P1] `test_parse_review_rejects_non_object` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:575`
+- **TC-0272** [P1] `test_dedupe_keeps_cases_with_different_requirement_ids` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:580`
+- **TC-0273** [P1] `test_rebalance_keeps_later_requirement_beyond_strategy_quota` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:599`
+- **TC-0274** [P1] `test_selfcheck_flags_missing_p0_requirement_id` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:615`
+- **TC-0275** [P1] `test_plan_splits_unheaded_source_by_case_count` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:633`
+- **TC-0276** [P1] `test_plan_keeps_heading_modules_and_respects_hard_cap` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:644`
+- **TC-0277** [P1] `test_plan_distributes_exact_target_across_sections` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:658`
+- **TC-0278** [P1] `test_plan_merges_sections_when_fewer_cases_than_sections` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:702`
+- **TC-0279** [P1] `test_plan_three_sections_six_cases_keeps_three_batches` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:722`
+- **TC-0280** [P1] `test_plan_small_request_is_single_batch` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:730`
+- **TC-0281** [P1] `test_salvage_cases_keeps_complete_objects_from_truncated_output` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:736`
+- **TC-0282** [P1] `test_build_prompts_focus_limits_batch_scope` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:745`
+- **TC-0283** [P1] `test_prepare_generated_cases_drops_wording_duplicates_and_warns` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:768`
+- **TC-0284** [P1] `test_reduce_wording_duplicates_keeps_real_branch_differences` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:798`
+- **TC-0285** [P1] `test_quality_warnings_flag_contradiction_gap_and_invented_constraint` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:825`
+- **TC-0286** [P0] `test_near_duplicate_tax_id_cases_are_flagged_not_deleted` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:886`
+- **TC-0287** [P1] `test_build_prompts_states_consistency_and_branch_limits` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:902`
+- **TC-0288** [P1] `test_real_30_case_golden_is_not_flagged_by_quality_warnings` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:917`
+- **TC-0289** [P1] `test_partition_returns_exact_group_count` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:925`
+- **TC-0290** [P1] `test_plan_generation_batches_handles_four_rules_three_parts` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:932`
+- **TC-0291** [P1] `test_split_sections_single_parent_does_not_duplicate_nested_child` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:940`
+- **TC-0292** [P1] `test_split_sections_keeps_preamble_before_first_heading` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:956`
+- **TC-0293** [P1] `test_normalize_case_clips_fields_to_save_contract` — API 集成/事务；源码 `backend/api/tests/test_casegen.py:964`
+- **TC-0294** [P1] `test_casegen_metrics_aggregates` — API 集成/事务；源码 `backend/api/tests/test_casegen_metrics.py:165`
+- **TC-0295** [P1] `test_casegen_metrics_skips_review_body_and_task_progress` — API 集成/事务；源码 `backend/api/tests/test_casegen_metrics.py:204`
+- **TC-0296** [P1] `test_casegen_metrics_one_day` — API 集成/事务；源码 `backend/api/tests/test_casegen_metrics.py:227`
+- **TC-0297** [P1] `test_casegen_metrics_marks_truncated_sample` — API 集成/事务；源码 `backend/api/tests/test_casegen_metrics.py:237`
+- **TC-0298** [P1] `test_casegen_metrics_validates_days` — API 集成/事务；源码 `backend/api/tests/test_casegen_metrics.py:253`
+- **TC-0299** [P1] `test_current_approved_state_does_not_distinguish_manual_review` — API 集成/事务；源码 `backend/api/tests/test_casegen_metrics.py:259`
+- **TC-0598** [P1] `test_records_union_paginates_after_stable_sort_and_keeps_private_jobs` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:41`
+- **TC-0599** [P1] `test_records_filters_before_count_and_page` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:70`
+- **TC-0600** [P1] `test_records_rejects_invalid_filters` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:83`
+- **TC-0601** [P0] `test_deleted_result_set_has_no_link_and_task_is_not_duplicated` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:90`
+- **TC-0602** [P1] `test_safe_detail_and_failure_projection` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:104`
+- **TC-0603** [P1] `test_failed_review_exposes_only_safe_diagnostics_to_owner` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:122`
+- **TC-0604** [P0] `test_public_request_cannot_smuggle_nested_secrets` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:137`
+- **TC-0605** [P1] `test_retry_rejects_active_and_foreign_jobs_without_enqueue` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:145`
+- **TC-0606** [P1] `test_retry_copies_only_validated_source_and_preserves_old_result` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:157`
+- **TC-0607** [P1] `test_retry_invalid_original_input_leaves_no_new_job` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:175`
+- **TC-0608** [P0] `test_review_retry_uses_current_revision_and_rechecks_deleted_set` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:183`
+- **TC-0610** [P1] `test_candidate_adoption_links_only_after_successful_save` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:215`
+- **TC-0611** [P1] `test_adoption_intent_replays_original_draft_and_rejects_different_payload` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:234`
+- **TC-0612** [P1] `test_adoption_intent_replays_append_before_revision_check` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:256`
+- **TC-0613** [P1] `test_adoption_intent_is_scoped_to_actor_and_operation` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:270`
+- **TC-0614** [P1] `test_failed_adoption_rolls_back_receipt_as_well_as_draft` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:284`
+- **TC-0615** [P0] `test_adoption_receipt_lookup_is_private_and_respects_deleted_set` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:301`
+- **TC-0616** [P1] `test_adoption_http_receipt_replays_and_conflicts` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:321`
+- **TC-0617** [P1] `test_invalid_candidate_origin_does_not_create_draft` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:349`
+- **TC-0618** [P1] `test_adoption_commit_failure_rolls_back_link_and_entire_draft` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:360`
+- **TC-0619** [P1] `test_conflicting_save_never_changes_adoption_link` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:376`
+- **TC-0620** [P1] `test_http_records_and_retry_are_serializable_and_enforce_owner` — API 集成/事务；源码 `backend/api/tests/test_generation_records.py:389`
+- **TC-0904** [P1] `test_cache_prompt_parts_keep_l3_overlay_outside_static_segments` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:79`
+- **TC-1027** [P1] `test_hitl_guard_off_when_hybrid_disabled` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_batch2.py:35`
+- **TC-1028** [P1] `test_hitl_guard_off_when_postgres` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_batch2.py:41`
+- **TC-1030** [P1] `test_hitl_guard_non_strict_warns_only` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_batch2.py:56`
+- **TC-1031** [P1] `test_hitl_guard_case_insensitive` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_batch2.py:62`
+- **TC-1032** [P1] `test_instance_id_explicit_wins` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_batch2.py:74`
+- **TC-1033** [P1] `test_instance_id_auto_derived_nonempty` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_batch2.py:80`
+- **TC-1034** [P1] `test_instance_id_strips_whitespace` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_batch2.py:89`
+- **TC-1035** [P1] `test_health_exposes_instance_id` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_batch2.py:98`
+- **TC-1085** [P0] `test_delete_documents_is_batched` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:199`
+- **TC-1086** [P0] `test_delete_documents_stops_on_failed_batch` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:214`
+- **TC-1087** [P1] `test_document_statuses_is_batched` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:229`
+- **TC-1088** [P1] `test_document_statuses_keeps_earlier_batches_on_failure` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:246`
+- **TC-1513** [P1] `test_source_unicode_offsets_and_original_evidence_not_rewritten` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:57`
+- **TC-1514** [P1] `test_source_candidate_and_long_line_limits_are_explicit` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:70`
+- **TC-1515** [P1] `test_invalid_evidence_never_becomes_generation_rule` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:86`
+- **TC-1516** [P1] `test_evidence_limits_duplicates_and_non_lists` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:94`
+- **TC-1517** [P1] `test_same_point_different_branch_not_force_aligned` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:110`
+- **TC-1518** [P1] `test_expected_difference_is_hint_not_semantic_conflict` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:116`
+- **TC-1519** [P1] `test_alignment_keeps_every_case_once_and_true_extensions` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:124`
+- **TC-1520** [P1] `test_findings_with_actual_value_and_requirement_links_are_only_hints` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:135`
+- **TC-1521** [P1] `test_compare_uses_common_prompts_snapshot_and_no_connection_projection` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:148`
+- **TC-1522** [P1] `test_provider_usage_missing_or_invalid_is_not_measured` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:181`
+- **TC-1523** [P1] `test_retry_missing_usage_does_not_report_partial_sum_as_total` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:193`
+- **TC-1524** [P1] `test_prepare_route_clips_without_model_or_entity_write` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:210`
+- **TC-1525** [P1] `test_prepare_route_checks_file_ownership_before_read` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:220`
+- **TC-1527** [P1] `test_source_drift_or_bad_evidence_rejected_before_queue` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:256`
+- **TC-1528** [P1] `test_history_projection_never_truncates_evidence_into_false_span` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:272`
+- **TC-1529** [P1] `test_history_projection_drops_duplicate_ids_and_total_evidence_over_budget` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:285`
+- **TC-1530** [P1] `test_schema_rejects_boolean_evidence_or_offset` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:300`
+- **TC-1531** [P1] `test_merged_candidates_save_new_draft_without_inheriting_review` — API 集成/事务；源码 `backend/api/tests/test_model_case_compare_workbench.py:306`
+- **TC-1725** [P1] `test_report_list_batches_relations` — API 集成/事务；源码 `backend/api/tests/test_reports_list.py:101`
+- **TC-1966** [P1] `test_testcase_generation_options_are_snapshotted_and_validated` — API 集成/事务；源码 `backend/api/tests/test_task_schema.py:48`
+- **TC-1967** [P0] `test_confirm_card_validates_generation_options_without_dropping_them` — API 集成/事务；源码 `backend/api/tests/test_task_schema.py:68`
+- **TC-1974** [P1] `test_task_create_schema_only_accepts_testcase_with_source` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:180`
+- **TC-1997** [P1] `test_task_aliases_fill_description_and_prompt` — API 集成/事务；源码 `backend/api/tests/test_tool_aliases.py:44`
+- **TC-2240** [P1] `test_recycle_endpoint_rotates_generation_only_when_idle` — Runner/沙箱；源码 `backend/runner/tests/test_executions.py:203`
+- **TC-2279** [P0] `test_expired_generate_job_skips_model` — Worker/后台作业；源码 `backend/worker/tests/test_case_ai_lease.py:9`
+- **TC-2280** [P0] `test_succeed_refuses_job_with_expired_lease` — Worker/后台作业；源码 `backend/worker/tests/test_case_ai_lease.py:26`
+- **TC-2281** [P0] `test_recover_expired_jobs_handles_sqlite_naive_timestamp` — Worker/后台作业；源码 `backend/worker/tests/test_case_ai_lease.py:44`
+- **TC-2282** [P1] `test_stale_or_missing_revision_fails_before_model` — Worker/后台作业；源码 `backend/worker/tests/test_case_ai_quality.py:35`
+- **TC-2283** [P1] `test_review_checks_revision_after_wait_and_keeps_full_input` — Worker/后台作业；源码 `backend/worker/tests/test_case_ai_quality.py:53`
+- **TC-2284** [P0] `test_late_review_does_not_apply_after_lease_recovery` — Worker/后台作业；源码 `backend/worker/tests/test_case_ai_quality.py:91`
+- **TC-2285** [P0] `test_late_review_rechecks_lease_and_set_status` — Worker/后台作业；源码 `backend/worker/tests/test_case_ai_quality.py:113`
+- **TC-2286** [P1] `test_review_commit_failure_rolls_back_history_checks_and_success` — Worker/后台作业；源码 `backend/worker/tests/test_case_ai_quality.py:136`
+- **TC-2287** [P1] `test_repeated_consumption_does_not_duplicate_review` — Worker/后台作业；源码 `backend/worker/tests/test_case_ai_quality.py:158`
+- **TC-2288** [P1] `test_review_retains_actual_usage_for_each_model_attempt` — Worker/后台作业；源码 `backend/worker/tests/test_case_ai_quality.py:174`
+- **TC-2289** [P1] `test_waiting_review_rechecks_committed_state` — Worker/后台作业；源码 `backend/worker/tests/test_case_ai_review_postgres.py:77`
+- **TC-2290** [P0] `test_concurrent_duplicate_consumers_commit_one_review` — Worker/后台作业；源码 `backend/worker/tests/test_case_ai_review_postgres.py:131`
+- **TC-2291** [P1] `test_interrupted_commit_rolls_back_all_review_writes` — Worker/后台作业；源码 `backend/worker/tests/test_case_ai_review_postgres.py:151`
+- **TC-2294** [P1] `test_page_ai_is_claimed_before_testcase_when_a_slot_is_free` — Worker/后台作业；源码 `backend/worker/tests/test_claim_capacity.py:56`
+- **TC-2298** [P1] `test_skip_locked_claim_skips_held_testcase_row` — Worker/后台作业；源码 `backend/worker/tests/test_claim_skip_locked_postgres.py:27`
+- **TC-2320** [P1] `test_testcase_task_stops_when_owner_unavailable` — Worker/后台作业；源码 `backend/worker/tests/test_disabled_account_jobs.py:143`
+- **TC-2332** [P1] `test_bad_snapshot_or_same_profile_fails_before_caller` — Worker/后台作业；源码 `backend/worker/tests/test_model_case_compare_workbench.py:63`
+- **TC-2347** [P1] `test_real_usage_under_the_limit_is_written_and_generation_continues` — Worker/后台作业；源码 `backend/worker/tests/test_task_budget.py:51`
+- **TC-2361** [P0] `test_generation_stops_after_batch_when_lease_lost` — Worker/后台作业；源码 `backend/worker/tests/test_task_leases.py:186`
+- **TC-2362** [P0] `test_generation_fails_fast_when_total_budget_exhausted` — Worker/后台作业；源码 `backend/worker/tests/test_task_leases.py:235`
+- **TC-2363** [P0] `test_cancel_non_testcase_tasks_is_idempotent` — Worker/后台作业；源码 `backend/worker/tests/test_task_retirement.py:27`
+- **TC-2364** [P1] `test_worker_only_claims_testcase_even_before_legacy_cleanup` — Worker/后台作业；源码 `backend/worker/tests/test_task_retirement.py:56`
+- **TC-2369** [P1] `test_excel_source_reads_uuid_storage_path` — Worker/后台作业；源码 `backend/worker/tests/test_testcase.py:35`
+- **TC-2370** [P1] `test_docx_source_reads_original_type_and_full_text` — Worker/后台作业；源码 `backend/worker/tests/test_testcase.py:50`
+- **TC-2371** [P1] `test_missing_source_reports_safe_error_without_internal_storage_path` — Worker/后台作业；源码 `backend/worker/tests/test_testcase.py:65`
+- **TC-2372** [P1] `test_invalid_document_fails_before_worker_provider_call` — Worker/后台作业；源码 `backend/worker/tests/test_testcase.py:81`
+- **TC-2373** [P1] `test_worker_rechecks_source_owner_before_any_provider_call` — Worker/后台作业；源码 `backend/worker/tests/test_testcase.py:101`
+- **TC-2374** [P1] `test_generated_items_protect_identity_and_mark_missing_expected` — Worker/后台作业；源码 `backend/worker/tests/test_testcase.py:122`
+- **TC-2375** [P1] `test_generation_persists_only_while_task_still_owns_execution` — Worker/后台作业；源码 `backend/worker/tests/test_testcase.py:142`
+- **TC-2376** [P1] `test_generation_honors_snapshot_count_and_weights` — Worker/后台作业；源码 `backend/worker/tests/test_testcase.py:194`
+- **TC-2377** [P1] `test_generation_keeps_short_model_output_with_target_quota` — Worker/后台作业；源码 `backend/worker/tests/test_testcase.py:235`
+- **TC-2378** [P1] `test_unheaded_60_case_request_is_split_and_keeps_partial_success` — Worker/后台作业；源码 `backend/worker/tests/test_testcase.py:314`
+- **TC-2379** [P0] `test_all_batches_timing_out_reports_timeout_not_upstream` — Worker/后台作业；源码 `backend/worker/tests/test_testcase.py:361`
+- **TC-2380** [P1] `test_truncated_batch_keeps_complete_objects_when_retry_also_truncates` — Worker/后台作业；源码 `backend/worker/tests/test_testcase.py:381`
+- **TC-2381** [P0] `test_confirmation_expiry_only_cancels_eligible_locked_rows` — Worker/后台作业；源码 `backend/worker/tests/test_testcase.py:400`
+- **TC-2383** [P0] `test_generation_survives_snapshot_profile_deleted_during_model_call` — Worker/后台作业；源码 `backend/worker/tests/test_testcase.py:491`
+- **TC-2384** [P1] `test_generation_retries_once_with_larger_budget_when_truncated` — Worker/后台作业；源码 `backend/worker/tests/test_testcase.py:547`
+- **TC-2385** [P1] `test_generation_fails_with_budget_error_when_still_truncated` — Worker/后台作业；源码 `backend/worker/tests/test_testcase.py:574`
+- **TC-2558** [P1] `仅保存操作标识，不能覆盖或误删未核对的意图` — 前端单元/组件；源码 `frontend/tests/adoptionIntent.test.mjs:11`
+- **TC-2559** [P1] `浏览器存储不可用或损坏时不开始新的保存` — 前端单元/组件；源码 `frontend/tests/adoptionIntent.test.mjs:22`
+- **TC-2611** [P1] `质量比率：零分母显示未知，不把无样本伪装成 0% 表现` — 前端单元/组件；源码 `frontend/tests/casegenMetrics.test.mjs:6`
+- **TC-2612** [P1] `质量比率：人工增补后的超过 100% 比值不裁剪，不另推算成功率分母` — 前端单元/组件；源码 `frontend/tests/casegenMetrics.test.mjs:15`
+- **TC-2613** [P1] `历史评分：缺失与真实零分分开，显示精度统一` — 前端单元/组件；源码 `frontend/tests/casegenMetrics.test.mjs:20`
+- **TC-2614** [P1] `运行耗时：缺失不推算，零耗时仍保留` — 前端单元/组件；源码 `frontend/tests/casegenMetrics.test.mjs:28`
+- **TC-2615** [P1] `趋势：生成与确认共用两者最大值，零值不画最小活动柱` — 前端单元/组件；源码 `frontend/tests/casegenMetrics.test.mjs:36`
+- **TC-2616** [P1] `趋势：完整 90 天参与尺度计算，不截断早期高值或修改原序列` — 前端单元/组件；源码 `frontend/tests/casegenMetrics.test.mjs:46`
+- **TC-2617** [P1] `最近记录：关键词和状态仅过滤传入快照，保留原顺序与数据` — 前端单元/组件；源码 `frontend/tests/casegenMetrics.test.mjs:55`
+- **TC-2618** [P1] `运行状态：词汇与生成记录一致，未知状态不归为成功或失败` — 前端单元/组件；源码 `frontend/tests/casegenMetrics.test.mjs:70`
+- **TC-2657** [P1] `getAdoptionIntent 在 mock 下抛 NOT_FOUND 404` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:416`
+- **TC-2658** [P1] `generationRecords 把用例任务映射为 generate 记录` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:422`
+- **TC-2659** [P1] `generationRecords 按 kind 与状态过滤` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:433`
+- **TC-2660** [P1] `generationRecords 按关键字过滤任务 ID 与创建者` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:446`
+- **TC-2661** [P1] `generationRecords 按 offset 与 limit 分页` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:457`
+- **TC-2807** [P1] `生成概览、历史参考与统计范围分层，缺模型不猜测` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casegenQuality.spec.ts:38`
+- **TC-2808** [P1] `已通过状态包含直接入库，不能作为人工评审通过数` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casegenQuality.spec.ts:56`
+- **TC-2809** [P1] `空时间窗引导到智能体，不展示虚构零分或保证直接生成会计入` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casegenQuality.spec.ts:66`
+- **TC-2810** [P1] `缺历史评分、耗时和零分母分别显示占位，真实零分保留` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casegenQuality.spec.ts:78`
+- **TC-2811** [P1] `超过上限的样本和最多 50 条局部记录都有明确说明` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casegenQuality.spec.ts:97`
+- **TC-2812** [P1] `配对趋势不把确认裁到生成量，零值没有假活动柱` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casegenQuality.spec.ts:115`
+- **TC-2813** [P1] `90 天完整保留，单 Tab 入口可用方向键/Home/End 查看零点` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casegenQuality.spec.ts:135`
+- **TC-2814** [P1] `只有零数量的运行仍保留完整日期和运行事实` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casegenQuality.spec.ts:159`
+- **TC-2815** [P1] `搜索和状态筛选只影响最近记录，无匹配可清除` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casegenQuality.spec.ts:172`
+- **TC-2816** [P1] `失败且无集合的运行可直达记录，ID 查询由路由编码而不是拼接` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casegenQuality.spec.ts:187`
+- **TC-2817** [P1] `用例集和全部记录使用独立入口，不误触发任务集合定位` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casegenQuality.spec.ts:199`
+- **TC-2818** [P1] `连续切换范围只接纳最后响应，旧${stale}不能覆盖新快照` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casegenQuality.spec.ts:216`
+- **TC-2819** [P1] `新区间加载和失败保留明确标记的旧快照，重试成功后更新` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casegenQuality.spec.ts:233`
+- **TC-2820** [P1] `首次失败显示错误而不是无数据，可重试` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casegenQuality.spec.ts:251`
+- **TC-2821** [P1] `刷新快速连点仅发一次请求，相同时间范围不重复加载` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casegenQuality.spec.ts:261`
+- **TC-2822** [P1] `卸载后旧${outcome}和收尾失效，新实例不出现旧结果` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casegenQuality.spec.ts:272`
+- **TC-2823** [P2] `质量看板 ${theme} ${width}px 保持正文与控件字号、对比度和内部滚动` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casegenQuality.spec.ts:288`
+- **TC-2951** [P1] `入口在空库、普通草稿、已入库只读和未完成任务状态均可使用` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:143`
+- **TC-2952** [P1] `已入库的只读集合仍能查看记录，不借成功状态改变集合` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:154`
+- **TC-2953** [P1] `统一分页和状态过滤在服务端执行，失败不会伪装为空列表` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:162`
+- **TC-2954** [P1] `重试须再次确认，新作业入队不复活历史记录，失败不报成功` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:185`
+- **TC-2955** [P1] `恢复原候选及裁剪警告，保存失败保留人工编辑，成功才关联草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:201`
+- **TC-2956** [P1] `新草稿响应未知时先查同一回执，不重复创建` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:222`
+- **TC-2957** [P1] `追加响应未知时先查回执，再以原快照和意图恢复` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:238`
+- **TC-2958** [P1] `追加回执重放后若草稿已被更新，保留本地内容并提示冲突` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:256`
+- **TC-2959** [P1] `刷新后可用不含正文的标识核对上次采纳` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:272`
+- **TC-2960** [P1] `恢复历史对比先选模型侧，保存沿用对比作业身份且不新调用模型` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:290`
+- **TC-2961** [P1] `生成弹窗的新调用保留 job_id，人工保存时才关联生成记录` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:305`
+- **TC-2962** [P1] `已有候选需要确认替换，取消恢复后人工编辑仍完整` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:317`
+- **TC-2963** [P1] `追加保存失败不重复追加，阻止替换未保存批次，重试带原 job_id` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:330`
+- **TC-2964** [P1] `查看结果集合沿用未保存草稿保护，保存失败时不切换或丢稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:359`
+- **TC-2965** [P1] `历史 AI 评审详情只读，不把旧通过结论当成当前版本或触发新评审` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:380`
+- **TC-2966** [P1] `停用任务历史与报告保留但不显示取消和重跑，即使查看自己的历史任务` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:390`
+- **TC-2967** [P1] `轮询只在打开且前台可见时进行，关闭后不再请求` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:403`
+- **TC-2968** [P1] `筛选乱序和关闭后的在途响应不会覆盖当前结果` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:424`
+- **TC-2969** [P2] `生成记录 ${width}px ${theme} 不横向溢出且字体保持可读` — 前端浏览器 E2E；源码 `frontend/tests/e2e/generationRecords.spec.ts:445`
+- **TC-3190** [P1] `生成记录：处理完成与入库状态分开，不虚构未知进度` — 前端单元/组件；源码 `frontend/tests/generationRecords.test.mjs:5`
+- **TC-3191** [P1] `生成记录：旧 id/task_id 深链只打开记录，保留无冲突参数和锚点` — 前端单元/组件；源码 `frontend/tests/generationRecords.test.mjs:16`
+- **TC-3398** [P0] `contextMeterFrom：上游真实 prompt_tokens 覆盖估算，缺失时保留估算` — 前端单元/组件；源码 `frontend/tests/workspaceDerived.test.mjs:161`
+
+### 用例工作台与资产（212）
+
+- **TC-0118** [P1] `test_three_field_model_without_template_keeps_compatibility` — API 集成/事务；源码 `backend/api/tests/test_background_reasoning.py:106`
+- **TC-0146** [P1] `test_asset_search_stats_and_tags` — API 集成/事务；源码 `backend/api/tests/test_case_assets.py:127`
+- **TC-0147** [P1] `test_asset_similarity_candidates` — API 集成/事务；源码 `backend/api/tests/test_case_assets.py:168`
+- **TC-0148** [P1] `test_asset_backfill_and_missing` — API 集成/事务；源码 `backend/api/tests/test_case_assets.py:190`
+- **TC-0158** [P1] `test_parse_platform_export_headers` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:36`
+- **TC-0160** [P1] `test_parse_simple_module_name_steps_expected` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:73`
+- **TC-0161** [P1] `test_parse_header_not_on_first_row_and_skip_empty_name` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:92`
+- **TC-0162** [P1] `test_parse_strategy_and_priority_aliases` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:108`
+- **TC-0163** [P1] `test_parse_legacy_seed_strategy_aliases` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:124`
+- **TC-0164** [P1] `test_parse_extra_columns_go_to_extras` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:143`
+- **TC-0165** [P1] `test_parse_rejects_unknown_workbook` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:154`
+- **TC-0166** [P1] `test_parse_rejects_missing_header` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:160`
+- **TC-0167** [P1] `test_template_round_trip` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:167`
+- **TC-0168** [P1] `test_parse_eight_business_headers` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:180`
+- **TC-0169** [P1] `test_parse_clips_long_fields_to_case_contract` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:198`
+- **TC-0170** [P1] `test_new_template_orders_business_fields_before_compatible_metadata` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:220`
+- **TC-0171** [P1] `test_export_round_trip_keeps_business_fields_strategy_and_legacy_classification` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:236`
+- **TC-0172** [P1] `test_legacy_test_point_header_remains_case_name` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:265`
+- **TC-0174** [P1] `test_export_untrusted_strings_as_literal_text_and_round_trip` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:287`
+- **TC-0175** [P1] `test_import_rejects_xml_entities_before_loading_workbook` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:321`
+- **TC-0176** [P1] `test_import_rejects_duplicate_archive_entries` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:338`
+- **TC-0177** [P1] `test_import_reuses_office_archive_limits` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:351`
+- **TC-0178** [P1] `test_import_checks_input_size_in_shared_parser` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:365`
+- **TC-0179** [P1] `test_import_ignores_forged_dimensions_and_reads_actual_rows` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:375`
+- **TC-0180** [P1] `test_import_bounds_physical_scan_not_only_valid_case_count` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:387`
+- **TC-0181** [P1] `test_import_streams_first_matching_sheet_once` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:400`
+- **TC-0182** [P1] `test_import_valid_case_limit_remains_compatible` — API 集成/事务；源码 `backend/api/tests/test_case_excel.py:428`
+- **TC-0214** [P0] `test_delete_hides_from_list_and_detail` — API 集成/事务；源码 `backend/api/tests/test_case_set_delete.py:119`
+- **TC-0218** [P0] `test_delete_is_idempotent_for_confirmed_set` — API 集成/事务；源码 `backend/api/tests/test_case_set_delete.py:184`
+- **TC-0219** [P0] `test_deleting_pending_draft_cancels_its_waiting_task` — API 集成/事务；源码 `backend/api/tests/test_case_set_delete.py:192`
+- **TC-0220** [P0] `test_deleting_confirmed_set_leaves_task_untouched` — API 集成/事务；源码 `backend/api/tests/test_case_set_delete.py:208`
+- **TC-0383** [P1] `test_case_set_create_rejects_extra_field` — API 集成/事务；源码 `backend/api/tests/test_cases_schema.py:66`
+- **TC-0384** [P1] `test_from_candidates_requires_one_to_eighty_cases` — API 集成/事务；源码 `backend/api/tests/test_cases_schema.py:72`
+- **TC-0385** [P1] `test_case_set_rejects_duplicate_column_key` — API 集成/事务；源码 `backend/api/tests/test_cases_schema.py:81`
+- **TC-0386** [P1] `test_case_in_accepts_extension_keys` — API 集成/事务；源码 `backend/api/tests/test_cases_schema.py:93`
+- **TC-0387** [P1] `test_case_in_requires_core_fields` — API 集成/事务；源码 `backend/api/tests/test_cases_schema.py:100`
+- **TC-0388** [P1] `test_cases_payload_rejects_duplicate_id_and_accepts_empty` — API 集成/事务；源码 `backend/api/tests/test_cases_schema.py:107`
+- **TC-0389** [P0] `test_case_confirm_schema` — API 集成/事务；源码 `backend/api/tests/test_cases_schema.py:121`
+- **TC-0390** [P0] `test_case_cancel_schema_default` — API 集成/事务；源码 `backend/api/tests/test_cases_schema.py:130`
+- **TC-0391** [P1] `test_case_map_schema` — API 集成/事务；源码 `backend/api/tests/test_cases_schema.py:136`
+- **TC-0392** [P1] `test_ai_generate_requires_source` — API 集成/事务；源码 `backend/api/tests/test_cases_schema.py:145`
+- **TC-0393** [P1] `test_ai_generate_max_count_bounds` — API 集成/事务；源码 `backend/api/tests/test_cases_schema.py:153`
+- **TC-0394** [P1] `test_ai_generate_strategy_weights_passthrough` — API 集成/事务；源码 `backend/api/tests/test_cases_schema.py:164`
+- **TC-0395** [P1] `test_ai_generate_rejects_invalid_strategy_weights` — API 集成/事务；源码 `backend/api/tests/test_cases_schema.py:173`
+- **TC-0396** [P1] `test_ai_fill_requires_case_ids` — API 集成/事务；源码 `backend/api/tests/test_cases_schema.py:179`
+- **TC-0489** [P1] `test_dataset_create_rejects_extra_field` — API 集成/事务；源码 `backend/api/tests/test_datasets_schema.py:58`
+- **TC-1093** [P1] `test_upload_parses_original_format_and_keeps_original` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:110`
+- **TC-1094** [P1] `test_upload_failure_is_explicit_preserves_original_without_index` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:134`
+- **TC-1095** [P1] `test_upload_index_rejection_has_safe_reason_not_success` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:151`
+- **TC-1096** [P1] `test_empty_or_external_upload_rejected_before_persistence` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:163`
+- **TC-1097** [P1] `test_upload_byte_limit_is_not_silent_truncation` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:172`
+- **TC-1098** [P1] `test_query_without_gold_is_unknown_not_zero` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:179`
+- **TC-1099** [P1] `test_query_real_zero_and_gold_identity_are_preserved` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:188`
+- **TC-1100** [P1] `test_query_metrics_use_actual_order_and_source_not_chunk_prefix` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:199`
+- **TC-1101** [P1] `test_missing_metric_denominators_are_independent` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:216`
+- **TC-1102** [P1] `test_legacy_whitespace_reference_remains_unknown` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:224`
+- **TC-1103** [P1] `test_gold_exact_priority_contains_and_ambiguity` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:233`
+- **TC-1104** [P1] `test_duplicate_equivalent_gold_and_other_library_do_not_create_ambiguity` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:248`
+- **TC-1105** [P2] `test_real_local_fallback_is_labelled_and_library_scoped` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:258`
+- **TC-1106** [P1] `test_upstream_client_errors_fail_safely_without_local_fallback` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:270`
+- **TC-1107** [P1] `test_actual_upstream_null_bad_json_or_encoding_is_safe_failure` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:290`
+- **TC-1108** [P2] `test_actual_unavailable_upstream_uses_labelled_local_fallback` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:301`
+- **TC-1109** [P1] `test_malformed_upstream_is_failure_not_empty_search` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:325`
+- **TC-1110** [P1] `test_invalid_similarity_is_unknown_not_zero` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:333`
+- **TC-1111** [P1] `test_query_top_k_enforced_even_if_upstream_returns_more` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:341`
+- **TC-1112** [P1] `test_invalid_query_rejected_before_retrieval` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:349`
+- **TC-1113** [P1] `test_external_chat_reports_source_and_answer_containment` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:356`
+- **TC-1114** [P1] `test_external_context_without_document_id_remains_readable` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:371`
+- **TC-1116** [P1] `test_gold_invalid_encoding_syntax_or_extension_rejected` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:399`
+- **TC-1117** [P1] `test_gold_csv_parser_error_is_safe_validation` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:407`
+- **TC-1118** [P1] `test_gold_csv_syntax_error_does_not_replace_previous_set` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:415`
+- **TC-1119** [P1] `test_gold_csv_valid_quoted_multiline_round_trip` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:429`
+- **TC-1120** [P0] `test_delete_kb_takes_same_kb_row_lock_as_gold_upload` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:439`
+- **TC-1121** [P1] `test_gold_byte_limit_rejected_before_parsing_and_persistence` — API 集成/事务；源码 `backend/api/tests/test_kb_workbench.py:458`
+- **TC-1562** [P1] `test_newapi_plain_model_has_no_reasoning_fields` — API 集成/事务；源码 `backend/api/tests/test_newapi_reasoning.py:107`
+- **TC-1572** [P1] `test_store_card_keeps_task_spec_fields_as_is` — API 集成/事务；源码 `backend/api/tests/test_pending_cards.py:75`
+- **TC-1608** [P1] `test_three_field_create_is_personal_and_empty_edit_key_is_preserved` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:211`
+- **TC-1616** [P1] `test_profile_update_rejects_null_required_fields` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:418`
+- **TC-1617** [P1] `test_profile_update_keeps_optional_null_fields_compatible` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:446`
+- **TC-1662** [P1] `test_profile_create_accepts_only_three_connection_fields` — API 集成/事务；源码 `backend/api/tests/test_profile_schemas.py:9`
+- **TC-1664** [P1] `test_three_fields_reject_whitespace_only_required_values` — API 集成/事务；源码 `backend/api/tests/test_profile_schemas.py:25`
+- **TC-1693** [P1] `test_adaptive_anthropic_and_gemini_levels_use_correct_fields` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:309`
+- **TC-1746** [P1] `test_impact_counts_unique_cases_across_all_sets_and_retains_reasons` — API 集成/事务；源码 `backend/api/tests/test_requirements_route.py:391`
+- **TC-1831** [P1] `test_derive_messages_falls_back_to_legacy_output_field` — API 集成/事务；源码 `backend/api/tests/test_scheduler_result_shape.py:104`
+- **TC-1964** [P1] `test_task_out_lifts_case_set_id_from_result_snapshot` — API 集成/事务；源码 `backend/api/tests/test_task_schema.py:11`
+- **TC-1969** [P1] `test_stress_requires_successful_parent_reference_field` — API 集成/事务；源码 `backend/api/tests/test_task_schema.py:91`
+- **TC-1986** [P1] `test_status_old_eval_does_not_expose_case_set_id` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:314`
+- **TC-2007** [P1] `test_fields_repair_hint_takes_priority` — API 集成/事务；源码 `backend/api/tests/test_tool_error_hint.py:68`
+- **TC-2237** [P1] `test_new_execution_rejects_unsafe_fields` — Runner/沙箱；源码 `backend/runner/tests/test_executions.py:163`
+- **TC-2304** [P1] `test_reserved_source_columns_do_not_override_platform_fields` — Worker/后台作业；源码 `backend/worker/tests/test_dataset_import.py:61`
+- **TC-2313** [P1] `test_valid_csv_artifact_keeps_multiline_quoted_fields` — Worker/后台作业；源码 `backend/worker/tests/test_dataset_import.py:319`
+- **TC-2593** [P1] `用例分类：新建只提供用户指定的五类，顺序稳定且不混入测试策略` — 前端单元/组件；源码 `frontend/tests/caseClassification.test.mjs:5`
+- **TC-2594** [P1] `用例分类：已有五类不会增加其他选项或改变保存值` — 前端单元/组件；源码 `frontend/tests/caseClassification.test.mjs:13`
+- **TC-2595** [P1] `用例分类：历史 ZD 保持原值，只在当前记录出现且不能重新选择` — 前端单元/组件；源码 `frontend/tests/caseClassification.test.mjs:21`
+- **TC-2596** [P1] `用例分类：运行时早期 P0 值不被静默改成其他分类` — 前端单元/组件；源码 `frontend/tests/caseClassification.test.mjs:27`
+- **TC-2609** [P1] `补生成只拼接所选去重片段，保留内部空白与大小写` — 前端单元/组件；源码 `frontend/tests/caseSupplement.test.mjs:5`
+- **TC-2610** [P1] `补生成预算按 Unicode 码点计算，超限只拒绝不丢尾部` — 前端单元/组件；源码 `frontend/tests/caseSupplement.test.mjs:12`
+- **TC-2619** [P1] `listSets 按名称过滤并分页` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:94`
+- **TC-2620** [P1] `listSets 分页切片不改变总数` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:103`
+- **TC-2621** [P1] `getSet 返回用例集与用例列表` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:112`
+- **TC-2622** [P1] `getSet 对不存在的用例集抛 NOT_FOUND 404` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:119`
+- **TC-2623** [P1] `listFolders 在 mock 下返回空数组` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:124`
+- **TC-2624** [P1] `createSet 新建草稿并置顶到列表` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:131`
+- **TC-2625** [P1] `createSetFromCandidates 复用 createSet 并写入候选` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:142`
+- **TC-2626** [P1] `updateSet 对不存在的用例集抛 NOT_FOUND 404` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:155`
+- **TC-2627** [P1] `updateSet 修改名称与扩展列` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:160`
+- **TC-2628** [P1] `saveCases 修订号一致时保存并递增修订` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:173`
+- **TC-2629** [P0] `saveCases 修订号不一致时抛 CONCURRENCY 409` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:183`
+- **TC-2630** [P1] `saveCases 对不存在的用例集抛 NOT_FOUND 404` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:192`
+- **TC-2631** [P0] `confirmSet 修订号一致时置为已确认` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:197`
+- **TC-2632** [P0] `confirmSet 传 ok=false 时置为已废弃` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:206`
+- **TC-2633** [P0] `confirmSet 修订号不一致时抛 CONCURRENCY 409` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:214`
+- **TC-2634** [P0] `confirmSet 对不存在的用例集静默返回` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:223`
+- **TC-2635** [P0] `cancelSet 修订号一致时置为已废弃` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:229`
+- **TC-2636** [P0] `cancelSet 修订号不一致时抛 CONCURRENCY 409` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:237`
+- **TC-2637** [P0] `cancelSet 对不存在的用例集抛 NOT_FOUND 404` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:243`
+- **TC-2638** [P1] `removeSet 删除后不再出现在列表` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:250`
+- **TC-2639** [P1] `removeSet 对不存在的用例集抛 NOT_FOUND 404` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:258`
+- **TC-2640** [P1] `mapCases 把指定用例标记为已映射` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:263`
+- **TC-2641** [P1] `generateCases 返回未落库候选与丢弃统计` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:280`
+- **TC-2642** [P1] `prepareCompareSource 缺少正文时抛 VALIDATION` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:288`
+- **TC-2643** [P1] `prepareCompareSource 超长正文按 20000 字符截断` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:293`
+- **TC-2644** [P1] `compareCases 返回两侧运行与对照结果` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:301`
+- **TC-2646** [P1] `checkCoverage 返回未覆盖清单与用例数` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:321`
+- **TC-2647** [P1] `aiFillCases 按请求的用例 ID 逐条返回补全候选` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:332`
+- **TC-2648** [P1] `exportSet 返回当前用例的 JSON Blob` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:342`
+- **TC-2649** [P1] `downloadImportTemplate 返回模板 Blob` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:349`
+- **TC-2650** [P1] `importExcel 修订号一致时递增修订并返回导入结果` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:356`
+- **TC-2651** [P0] `importExcel 修订号不一致时抛 CONCURRENCY 409` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:365`
+- **TC-2652** [P1] `importExcel 对不存在的用例集抛 NOT_FOUND 404` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:374`
+- **TC-2653** [P1] `importExcelAsNew 先建集再导入并返回新集合 ID` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:382`
+- **TC-2654** [P1] `createFolder 返回新建目录` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:395`
+- **TC-2655** [P1] `updateFolder 名称缺失时回落为默认名` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:402`
+- **TC-2656** [P0] `deleteFolder 在 mock 下静默返回` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:409`
+- **TC-2787** [P1] `分类、策略与来源按原值展示，分页使用已提交条件` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseAssetsWorkbench.spec.ts:66`
+- **TC-2788** [P1] `概览失败不伪装为零，查重成功空态和失败态分离` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseAssetsWorkbench.spec.ts:85`
+- **TC-2789** [P1] `关闭并重开查重抽屉后，迟到候选不覆盖新会话` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseAssetsWorkbench.spec.ts:97`
+- **TC-2790** [P1] `标签未保存需确认，保存进行中不允许关闭抽屉` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseAssetsWorkbench.spec.ts:111`
+- **TC-2791** [P1] `403 清空列表与概览，过期响应不能恢复旧资产` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseAssetsWorkbench.spec.ts:134`
+- **TC-2792** [P1] `窄屏使用内部横向滚动且正文字号不小于 16px` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseAssetsWorkbench.spec.ts:145`
+- **TC-2805** [P0] `草稿用例集：右键删除并确认后从列表移除` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseSetDelete.spec.ts:43`
+- **TC-2806** [P0] `已入库用例集：确认文案说明只归档，不承诺不可恢复` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseSetDelete.spec.ts:62`
+- **TC-2909** [P1] `草稿在页面停留期间跨过确认期限后立即只读并关闭编辑` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesExpiry.spec.ts:90`
+- **TC-2910** [P1] `确认超时后离开未保存草稿提供明确放弃出口` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesExpiry.spec.ts:121`
+- **TC-2911** [P1] `在已编辑单元格内点击不会覆盖原始值，到期取消后恢复原值` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesExpiry.spec.ts:138`
+- **TC-2912** [P2] `${theme} ${width}px：八字段长文本可读，编号固定且表格不撑宽页面` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesFieldsLayout.spec.ts:6`
+- **TC-2913** [P2] `草稿用例集顶栏在 ${viewport.width}×${viewport.height} 不塌陷` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesToolbarLayout.spec.ts:99`
+- **TC-2914** [P2] `已入库用例集展示只读提示，不再提示可编辑` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesToolbarLayout.spec.ts:108`
+- **TC-2915** [P2] `全局搜索面板在失焦后仍可用 Esc 关闭` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesToolbarLayout.spec.ts:123`
+- **TC-2916** [P2] `用例表空态不被 1700px 表格横向裁切` — 前端浏览器 E2E；源码 `frontend/tests/e2e/casesToolbarLayout.spec.ts:135`
+- **TC-2979** [P1] `首屏分区、真实状态/45 篇目录与 20 条本地分页，不自动调用检索/模型` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:93`
+- **TC-2980** [P1] `文档正文完整可读，不继承旧样式的两行截断，正文和元信息均 16px` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:104`
+- **TC-2981** [P1] `文档过滤只筛当前目录，未知状态原样显示、保留原预览和真实总数` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:113`
+- **TC-2982** [P1] `文档分页 20/20/5，内部滚动翻页复位，完整 ID 本地查找不触发写入` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:127`
+- **TC-2983** [P1] `预览参数只读取字符滑窗，返回真实参数，不重建索引或自动查询` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:146`
+- **TC-2984** [P1] `预览 A→B→A 乱序与迟到失败不覆盖当前文档` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:160`
+- **TC-2985** [P1] `正文按原文转义，脚本/HTML 不能变成页面节点` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:173`
+- **TC-2986** [P1] `空问题不检索，模式与条数编辑不自动调用，显式提交真实 Top-K` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:185`
+- **TC-2987** [P1] `无参考问答时不评分，真实零相似度不消失、来源不按 hash 伪造` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:202`
+- **TC-2988** [P1] `有金标的 1 分和真实 0 分分别保留，参考集版本与原问题完整显示` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:215`
+- **TC-2989** [P1] `有歧义的参考不任意选取，没有召回明确真实空态不显示示例` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:225`
+- **TC-2990** [P1] `本地兜底来源与词元分数明确标注，不冒充向量相似度` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:236`
+- **TC-2991** [P1] `查询参数草稿不改写成功快照，失败保留旧结果，重试发送失败请求而非新草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:244`
+- **TC-2992** [P1] `键盘和按钮共用同步单飞，在途强行连点不新增模型请求` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:261`
+- **TC-2993** [P1] `查询返回的问题或模式不一致时拒绝本次结果，不静默拼接旧数据` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:271`
+- **TC-2994** [P1] `召回片段只定位真实来源文档，不把引擎 hash 当作预览片段` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:279`
+- **TC-2995** [P1] `知识库 A→B→A 旧查询及旧文档不能回写，重新打开 A 仍为新上下文` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:289`
+- **TC-2996** [P1] `任何读取 401/403 都清空旧资产并撤销其它读请求，迟到结果不恢复数据` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:308`
+- **TC-2997** [P1] `身份变化及卸载使在途响应失效，不给新账号显示旧候选/检索` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:319`
+- **TC-2998** [P1] `身份 A→B→A 后旧创建回执不关闭新表单、不解除新创建的在途保护` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:332`
+- **TC-2999** [P1] `身份 A→B→A 后旧核心库回执不清除新操作的单飞保护` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:355`
+- **TC-3000** [P1] `参考问答目录按需读取，明确元信息/版本，不伪造全文` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:375`
+- **TC-3001** [P1] `候选生成须显式点击，来源/截断可见，取消放弃保留候选且不会保存` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:388`
+- **TC-3002** [P1] `候选重新生成失败不丢失原批次，确认前不能偷偷覆盖已有候选` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:404`
+- **TC-3003** [P1] `候选保存先确认集合与同名覆盖风险，失败文件/候选保留不自动重试` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:421`
+- **TC-3004** [P1] `上传失败不是成功提示，保留文件/失败 ID 并刷新真实 failed 文档` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:442`
+- **TC-3005** [P1] `上传在途不能切库或导航，关闭后文件列表重置，旧身份成功不能回写` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:460`
+- **TC-3006** [P1] `参考文件同名覆盖须确认，取消不上传，重新打开不沿用旧文件` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:475`
+- **TC-3007** [P1] `文档读取失败保留旧状态但可见，不把失败响应变成空目录` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:492`
+- **TC-3008** [P1] `畸形目录或正文响应显示错误，不用空库/空正文掩盖服务异常` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:502`
+- **TC-3009** [P1] `图谱同目标刷新单飞，关闭重开后旧图不能覆盖新图，失败保留上次图` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:517`
+- **TC-3010** [P1] `图谱读取授权失效清空整个知识库，而不只关闭抽屉` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:538`
+- **TC-3011** [P1] `外部库不显示本地文档/图谱/生成，询问只发绑定服务请求且来源未知保留` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:547`
+- **TC-3012** [P2] `布局 ${theme} ${width}px：正文/控件 16px、内部滚动、无页面横向溢出和语义色达标` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:565`
+- **TC-3013** [P2] `图谱布局 ${theme} ${width}px：实际节点/关系标签 16px，画布与侧栏无横向溢出` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbWorkbench.spec.ts:602`
+- **TC-3124** [P2] `${theme}：正文、导航与组件库共用字号` — 前端浏览器 E2E；源码 `frontend/tests/e2e/typography.spec.ts:31`
+- **TC-3125** [P2] `${theme}：${width}px 对话正文不降字号，输入与轨迹保持可读` — 前端浏览器 E2E；源码 `frontend/tests/e2e/typography.spec.ts:49`
+- **TC-3126** [P1] `${view}：表头与单元格正文清晰，长表在工作台内滚动` — 前端浏览器 E2E；源码 `frontend/tests/e2e/typography.spec.ts:75`
+- **TC-3127** [P1] `手机模型弹窗的说明与输入框放大后仍可完整操作` — 前端浏览器 E2E；源码 `frontend/tests/e2e/typography.spec.ts:88`
+- **TC-3128** [P1] `低高度桌面导航保持完整行高，超出部分可滚动` — 前端浏览器 E2E；源码 `frontend/tests/e2e/typography.spec.ts:111`
+- **TC-3129** [P1] `浏览器默认字体放大 125% 时原生与组件库一起放大且不撑宽手机页` — 前端浏览器 E2E；源码 `frontend/tests/e2e/typography.spec.ts:128`
+- **TC-3148** [P1] `用量、质量、资产和通知页都能打开空态` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workbenchPages.spec.ts:79`
+- **TC-3149** [P1] `用量加载失败后可以重试` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workbenchPages.spec.ts:98`
+- **TC-3175** [P1] `getErrorStatus / getErrorFields：只认正确形状，其余返回 undefined` — 前端单元/组件；源码 `frontend/tests/errorMessage.test.mjs:20`
+- **TC-3183** [P1] `长度类错误翻译成中文并保留上限` — 前端单元/组件；源码 `frontend/tests/fieldErrors.test.mjs:7`
+- **TC-3184** [P1] `必填与契约外字段用短结论，不加冒号` — 前端单元/组件；源码 `frontend/tests/fieldErrors.test.mjs:18`
+- **TC-3185** [P1] `多个字段只取前两条，其余折叠成计数` — 前端单元/组件；源码 `frontend/tests/fieldErrors.test.mjs:23`
+- **TC-3186** [P1] `未收录的字段名与英文原因原样保留，不吞信息` — 前端单元/组件；源码 `frontend/tests/fieldErrors.test.mjs:32`
+- **TC-3187** [P1] `空值与空对象返回空串，避免弹出空提示` — 前端单元/组件；源码 `frontend/tests/fieldErrors.test.mjs:39`
+- **TC-3188** [P1] `通用文案常量与后端保持一致` — 前端单元/组件；源码 `frontend/tests/fieldErrors.test.mjs:46`
+- **TC-3244** [P1] `知识库比例：真实 0/1 保留，缺失/数字字符串/无穷/布尔不变成分数` — 前端单元/组件；源码 `frontend/tests/kbWorkbench.test.mjs:15`
+- **TC-3245** [P1] `知识库目录：完整验证，异常与重复不伪装空列表，未知数量保持 null` — 前端单元/组件；源码 `frontend/tests/kbWorkbench.test.mjs:20`
+- **TC-3246** [P1] `知识库文档：失败/未知状态保留，重复与坏条目不变成暂无文档` — 前端单元/组件；源码 `frontend/tests/kbWorkbench.test.mjs:29`
+- **TC-3247** [P1] `知识库预览与问答：校验真实 ID、整数计数与当前库归属` — 前端单元/组件；源码 `frontend/tests/kbWorkbench.test.mjs:38`
+- **TC-3248** [P1] `知识库查询：真实零分与引擎来源、独立参考副本保留，不按 hash 猜文档` — 前端单元/组件；源码 `frontend/tests/kbWorkbench.test.mjs:48`
+- **TC-3249** [P1] `知识库查询：缺参考/歧义/无匹配时不使用服务器旧版零分作结论` — 前端单元/组件；源码 `frontend/tests/kbWorkbench.test.mjs:60`
+- **TC-3250** [P1] `知识库查询：无期望文档和无参考答案分开处理，不掩盖另一组真实分数` — 前端单元/组件；源码 `frontend/tests/kbWorkbench.test.mjs:71`
+- **TC-3251** [P1] `知识库查询：畸形条目、参考依据与矛盾来源明确失败，不用示例补齐` — 前端单元/组件；源码 `frontend/tests/kbWorkbench.test.mjs:79`
+- **TC-3252** [P1] `知识库图谱：真实空图可显示，跨库/坏实体/坏关系/重复实体不伪装空图` — 前端单元/组件；源码 `frontend/tests/kbWorkbench.test.mjs:89`
+- **TC-3253** [P1] `知识库筛选：只作用于读取目录，保留原顺序/选择并支持完整 ID` — 前端单元/组件；源码 `frontend/tests/kbWorkbench.test.mjs:104`
+- **TC-3254** [P1] `知识库上传：大小边界和真实支持格式一致，不接受旧 Office/图片` — 前端单元/组件；源码 `frontend/tests/kbWorkbench.test.mjs:113`
+- **TC-3255** [P1] `知识库状态/来源/日期：失败不显示在建，未知原值不冒充平台事实` — 前端单元/组件；源码 `frontend/tests/kbWorkbench.test.mjs:123`
+
+### 部署与上线保护（191）
+
+- **TC-0060** [P1] `test_after_orchestrator_ignores_workflow_failed` — API 集成/事务；源码 `backend/api/tests/test_agent_p1_guards.py:21`
+- **TC-0336** [P1] `test_save_reorders_ids_recomputes_checks_and_ignores_workflow_fields` — API 集成/事务；源码 `backend/api/tests/test_cases_audit.py:786`
+- **TC-0499** [P1] `test_admission_lock_lifetime` — API 集成/事务；源码 `backend/api/tests/test_deploy_guard.py:13`
+- **TC-0500** [P0] `test_real_linux_flock_blocks_new_turn_until_deploy_releases` — API 集成/事务；源码 `backend/api/tests/test_deploy_guard.py:43`
+- **TC-0501** [P0] `test_barrier_blocks_competing_submission_until_released` — API 集成/事务；源码 `backend/api/tests/test_deploy_legacy_barrier.py:54`
+- **TC-0502** [P1] `test_active_main_and_experts_are_counted_without_changes` — API 集成/事务；源码 `backend/api/tests/test_deploy_legacy_barrier.py:79`
+- **TC-0503** [P1] `test_missing_runtime_table_never_reports_idle` — API 集成/事务；源码 `backend/api/tests/test_deploy_legacy_barrier.py:92`
+- **TC-0504** [P0] `test_parent_channel_failure_releases_barrier` — API 集成/事务；源码 `backend/api/tests/test_deploy_legacy_barrier.py:105`
+- **TC-0630** [P1] `test_compose_injects_h5_settings_and_isolates_runner_network` — API 集成/事务；源码 `backend/api/tests/test_h5_deployment_contract.py:6`
+- **TC-0631** [P1] `test_nginx_routes_websocket_by_session_id` — API 集成/事务；源码 `backend/api/tests/test_h5_deployment_contract.py:23`
+- **TC-0632** [P1] `test_nginx_preserves_forwarded_proto_for_origin_guard` — API 集成/事务；源码 `backend/api/tests/test_h5_deployment_contract.py:38`
+- **TC-0633** [P1] `test_h5_multi_api_override_removes_host_port_collision` — API 集成/事务；源码 `backend/api/tests/test_h5_deployment_contract.py:47`
+- **TC-0874** [P1] `test_skill_file_header_and_workflow_are_loaded_in_two_steps` — API 集成/事务；源码 `backend/api/tests/test_harness_skills.py:101`
+- **TC-0883** [P1] `test_testcase_workflow_quality_contract` — API 集成/事务；源码 `backend/api/tests/test_harness_skills.py:326`
+- **TC-0894** [P0] `test_h2_workflow_issues_confirm_card` — API 集成/事务；源码 `backend/api/tests/test_hybrid_e2e_h0_h3.py:260`
+- **TC-0902** [P1] `test_assemble_segments_with_workflow_keeps_order_and_cacheable` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:58`
+- **TC-0922** [P1] `test_l0_concept_questions_never_enter_workflow` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:136`
+- **TC-0923** [P1] `test_l0_retired_quality_then_stress_still_enters_rejection_workflow` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:145`
+- **TC-0924** [P1] `test_l0_router_node_workflow_no_model_no_downgrade_stamp` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:150`
+- **TC-0927** [P1] `test_l1_workflow_without_execution_intent_falls_back_to_l0_chat` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:202`
+- **TC-0951** [P1] `test_w0_selects_only_testcase_and_rejects_retired_skills` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:57`
+- **TC-0952** [P1] `test_w0_rag_fail_closed` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:70`
+- **TC-0953** [P1] `test_w0_ambiguous_and_empty_reject_without_guessing` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:78`
+- **TC-0954** [P1] `test_w0_rejects_concept_question_before_skill_selection` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:89`
+- **TC-0955** [P1] `test_w0_adopts_enabled_l1_skill_before_keyword_matching` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:98`
+- **TC-0956** [P1] `test_w0_rejects_quality_then_stress` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:107`
+- **TC-0957** [P1] `test_w1_testcase_needs_no_profile_asset` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:119`
+- **TC-0958** [P1] `test_w2_loads_testcase_and_rejects_retired_skills` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:125`
+- **TC-0959** [P1] `test_w3_only_testcase_passes_kind_gate` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:134`
+- **TC-0960** [P1] `test_w3_probe_active_task_blocks` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:145`
+- **TC-0961** [P1] `test_w4_builds_task_spec_from_defaults` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:154`
+- **TC-0962** [P1] `test_w4_merges_explicit_case_source_without_changing_kind` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:162`
+- **TC-0963** [P1] `test_w4_keeps_testcase_generation_options` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:171`
+- **TC-0964** [P0] `test_w5_requires_confirm_context` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:185`
+- **TC-0965** [P0] `test_w5_confirm_missing_case_source_rejected` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:191`
+- **TC-0966** [P0] `test_w5_confirm_reports_invalid_generation_options` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:204`
+- **TC-0967** [P0] `test_w5_confirm_passes_and_updates_spec` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:222`
+- **TC-0968** [P1] `test_w6_enqueue_requires_db_factory` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:234`
+- **TC-0969** [P1] `test_w6_enqueues_once` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:242`
+- **TC-0970** [P1] `test_w7_summarize_with_engine_audit` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:265`
+- **TC-0971** [P1] `test_dag_full_path_five_runs_identical` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:338`
+- **TC-0972** [P1] `test_dag_retired_task_intents_fail_closed` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:366`
+- **TC-0973** [P1] `test_workflow_state_serializable` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:390`
+- **TC-0974** [P1] `test_switch_off_chat_snapshot_without_engine` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_workflow.py:407`
+- **TC-1331** [P0] `test_cancel_dispatched_tool_drains_before_releasing_runtime` — API 集成/事务；源码 `backend/api/tests/test_loop_runtime_tools.py:154`
+- **TC-1374** [P0] `test_cancel_drains_preserves_known_and_marks_remainder` — API 集成/事务；源码 `backend/api/tests/test_loop_tools.py:248`
+- **TC-1430** [P0] `test_resource_drain_survives_caller_cancellation` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:993`
+- **TC-1432** [P0] `test_deploy_rejection_releases_resources_without_accepting_input` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:1036`
+- **TC-1433** [P1] `test_service_close_drains_all_entries_after_runtime_error` — API 集成/事务；源码 `backend/api/tests/test_loop_wiring.py:1063`
+- **TC-1550** [P1] `test_native_multi_tool_calls_queue_drains` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p2.py:242`
+- **TC-1690** [P1] `test_new_models_and_deployment_ids_remain_probeable` — API 集成/事务；源码 `backend/api/tests/test_reasoning_templates.py:274`
+- **TC-1936** [P0] `test_parent_drain_preserves_cleanup_of_already_cancelled_child` — API 集成/事务；源码 `backend/api/tests/test_subagent_foundations.py:267`
+- **TC-2315** [P1] `test_claim_admission_lock_lifetime` — Worker/后台作业；源码 `backend/worker/tests/test_deploy_guard.py:12`
+- **TC-2316** [P0] `test_real_linux_flock_blocks_claim_until_deploy_releases` — Worker/后台作业；源码 `backend/worker/tests/test_deploy_guard.py:45`
+- **TC-2317** [P1] `test_unavailable_lock_directory_does_not_block_claims` — Worker/后台作业；源码 `backend/worker/tests/test_deploy_guard.py:58`
+- **TC-2390** [P1] `test_vendor_and_application_assets_remain_complete` — 部署/运维；源码 `deploy/tests/test_build_artifacts.py:62`
+- **TC-2391** [P1] `test_build_without_vendor_chunks_still_succeeds` — 部署/运维；源码 `deploy/tests/test_build_artifacts.py:73`
+- **TC-2392** [P1] `test_backend_only` — 部署/运维；源码 `deploy/tests/test_classify_changes.py:20`
+- **TC-2393** [P1] `test_frontend_only` — 部署/运维；源码 `deploy/tests/test_classify_changes.py:25`
+- **TC-2394** [P1] `test_worker_only` — 部署/运维；源码 `deploy/tests/test_classify_changes.py:30`
+- **TC-2395** [P1] `test_runner_only` — 部署/运维；源码 `deploy/tests/test_classify_changes.py:36`
+- **TC-2396** [P1] `test_shared_change_runs_api_worker_and_runner` — 部署/运维；源码 `deploy/tests/test_classify_changes.py:42`
+- **TC-2397** [P1] `test_migration_also_runs_backend` — 部署/运维；源码 `deploy/tests/test_classify_changes.py:51`
+- **TC-2398** [P1] `test_deploy_surface` — 部署/运维；源码 `deploy/tests/test_classify_changes.py:58`
+- **TC-2399** [P1] `test_real_dockerfiles_and_dockerignore_run_deploy_gate` — 部署/运维；源码 `deploy/tests/test_classify_changes.py:64`
+- **TC-2400** [P1] `test_ci_config_runs_everything` — 部署/运维；源码 `deploy/tests/test_classify_changes.py:79`
+- **TC-2401** [P1] `test_migration_guard_change_runs_everything` — 部署/运维；源码 `deploy/tests/test_classify_changes.py:83`
+- **TC-2402** [P1] `test_docs_or_tools_change_nothing` — 部署/运维；源码 `deploy/tests/test_classify_changes.py:88`
+- **TC-2403** [P1] `test_mixed_changes_union` — 部署/运维；源码 `deploy/tests/test_classify_changes.py:94`
+- **TC-2404** [P1] `test_nginx_and_robots_changes_run_deploy_contract` — 部署/运维；源码 `deploy/tests/test_classify_changes.py:102`
+- **TC-2405** [P1] `test_backend_contract_inputs_keep_backend_and_run_deploy` — 部署/运维；源码 `deploy/tests/test_classify_changes.py:111`
+- **TC-2406** [P1] `test_env_example_change_runs_deploy_contract` — 部署/运维；源码 `deploy/tests/test_classify_changes.py:124`
+- **TC-2407** [P1] `test_depends_on_targets_exist` — 部署/运维；源码 `deploy/tests/test_compose_consistency.py:98`
+- **TC-2408** [P1] `test_retired_stress_service_not_referenced` — 部署/运维；源码 `deploy/tests/test_compose_consistency.py:109`
+- **TC-2409** [P1] `test_all_services_have_bounded_logging` — 部署/运维；源码 `deploy/tests/test_compose_consistency.py:124`
+- **TC-2410** [P1] `test_every_service_references_bounded_logging_anchor` — 部署/运维；源码 `deploy/tests/test_compose_consistency.py:148`
+- **TC-2411** [P0] `test_stop_grace_period_exceeds_engine_shutdown_grace` — 部署/运维；源码 `deploy/tests/test_compose_consistency.py:171`
+- **TC-2412** [P1] `test_duration_parser_rejects_bare_integer` — 部署/运维；源码 `deploy/tests/test_compose_consistency.py:188`
+- **TC-2413** [P0] `test_env_example_keeps_stop_grace_above_shutdown_grace` — 部署/运维；源码 `deploy/tests/test_compose_consistency.py:197`
+- **TC-2414** [P1] `test_exact_target_on_development_branch_fails_without_marking_success` — 部署/运维；源码 `deploy/tests/test_deploy_target_guard.py:79`
+- **TC-2415** [P1] `test_exact_target_does_not_overwrite_dirty_tracked_files` — 部署/运维；源码 `deploy/tests/test_deploy_target_guard.py:96`
+- **TC-2416** [P1] `test_exact_target_does_not_overwrite_untracked_files` — 部署/运维；源码 `deploy/tests/test_deploy_target_guard.py:128`
+- **TC-2417** [P1] `test_exact_target_does_not_overwrite_ignored_files` — 部署/运维；源码 `deploy/tests/test_deploy_target_guard.py:131`
+- **TC-2418** [P1] `test_exact_target_does_not_replace_untracked_parent_file` — 部署/运维；源码 `deploy/tests/test_deploy_target_guard.py:134`
+- **TC-2419** [P1] `test_exact_target_with_new_files_can_be_deployed` — 部署/运维；源码 `deploy/tests/test_deploy_target_guard.py:151`
+- **TC-2420** [P1] `test_explicit_empty_base_does_not_fall_back_to_server_marker` — 部署/运维；源码 `deploy/tests/test_deploy_target_guard.py:166`
+- **TC-2421** [P1] `test_missing_base_falls_back_to_server_marker` — 部署/运维；源码 `deploy/tests/test_deploy_target_guard.py:173`
+- **TC-2422** [P1] `test_manual_development_branch_without_target_retains_existing_behavior` — 部署/运维；源码 `deploy/tests/test_deploy_target_guard.py:179`
+- **TC-2423** [P1] `test_exact_target_accepts_detached_head_when_equal` — 部署/运维；源码 `deploy/tests/test_deploy_target_guard.py:187`
+- **TC-2424** [P0] `test_deploy_current_head_deploys_rollback_target_without_syncing_origin` — 部署/运维；源码 `deploy/tests/test_deploy_target_guard.py:194`
+- **TC-2425** [P1] `test_deploy_current_head_survives_script_reload` — 部署/运维；源码 `deploy/tests/test_deploy_target_guard.py:209`
+- **TC-2426** [P1] `test_missing_known_hosts_fails_preflight_before_deploy_step` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:65`
+- **TC-2427** [P1] `test_deploy_step_receives_known_hosts_for_strict_host_key_check` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:97`
+- **TC-2428** [P1] `test_automatic_gate_checks_source_event_and_repository` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:105`
+- **TC-2429** [P1] `test_deploy_workflow_changes_trigger_pr_checks` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:116`
+- **TC-2430** [P1] `test_worker_and_runner_pr_conditions_use_classifier_outputs` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:126`
+- **TC-2431** [P1] `test_manual_gate_checks_recent_successful_main_pushes_against_git` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:141`
+- **TC-2432** [P1] `test_force_choice_is_forwarded_to_both_planners_and_compose` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:149`
+- **TC-2433** [P1] `test_forced_compose_actually_recreates_only_requested_services` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:157`
+- **TC-2434** [P1] `test_compose_keeps_normal_and_local_build_behavior` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:174`
+- **TC-2435** [P1] `test_nginx_body_limit_covers_dataset_upload_contract` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:192`
+- **TC-2436** [P1] `test_nginx_root_static_misses_do_not_fallback_to_spa_html` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:202`
+- **TC-2437** [P1] `test_nginx_bind_config_change_forces_recreate_and_checks_syntax` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:210`
+- **TC-2438** [P1] `test_ghcr_cleanup_strips_tag_before_prefix_match` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:217`
+- **TC-2439** [P1] `test_ci_isolation_database_and_six_pg_test_variables_align` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:224`
+- **TC-2440** [P0] `test_every_ci_and_deploy_job_declares_bounded_timeout_minutes` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:250`
+- **TC-2441** [P1] `test_ci_pins_pytest_and_runs_ruff_for_runner_and_worker` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:276`
+- **TC-2442** [P1] `test_agent_eval_pins_requests_exact_version` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:295`
+- **TC-2443** [P1] `test_ci_deploy_scripts_bash_syntax_covers_all_deploy_shell_scripts` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:301`
+- **TC-2444** [P1] `test_nginx_websocket_and_forwarded_proto_contract_in_deploy_job` — 部署/运维；源码 `deploy/tests/test_deploy_workflow_gate.py:311`
+- **TC-2445** [P1] `test_ignores_skipped_deploy_jobs_and_uses_actual_target` — 部署/运维；源码 `deploy/tests/test_deployed_baseline.py:32`
+- **TC-2446** [P1] `test_old_unknown_or_unfinished_jobs_fall_back_to_full_build` — 部署/运维；源码 `deploy/tests/test_deployed_baseline.py:42`
+- **TC-2447** [P1] `test_completion_order_wins_over_workflow_creation_order` — 部署/运维；源码 `deploy/tests/test_deployed_baseline.py:50`
+- **TC-2448** [P1] `test_ambiguous_completion_times_fall_back_to_full_build` — 部署/运维；源码 `deploy/tests/test_deployed_baseline.py:60`
+- **TC-2449** [P1] `test_old_success_without_verified_step_is_not_a_baseline` — 部署/运维；源码 `deploy/tests/test_deployed_baseline.py:68`
+- **TC-2450** [P1] `test_newer_unverified_success_invalidates_an_older_verified_baseline` — 部署/运维；源码 `deploy/tests/test_deployed_baseline.py:76`
+- **TC-2451** [P0] `test_newer_failed_or_cancelled_deploy_invalidates_older_success` — 部署/运维；源码 `deploy/tests/test_deployed_baseline.py:85`
+- **TC-2452** [P0] `test_newer_verified_success_restores_baseline_after_failure` — 部署/运维；源码 `deploy/tests/test_deployed_baseline.py:98`
+- **TC-2453** [P1] `test_incomplete_deploy_job_in_completed_run_is_not_trusted` — 部署/运维；源码 `deploy/tests/test_deployed_baseline.py:108`
+- **TC-2454** [P1] `test_failed_or_skipped_verified_step_is_not_a_baseline` — 部署/运维；源码 `deploy/tests/test_deployed_baseline.py:116`
+- **TC-2455** [P1] `test_workflow_records_precise_target_in_deploy_job_name` — 部署/运维；源码 `deploy/tests/test_deployed_baseline.py:127`
+- **TC-2456** [P1] `test_target_script_must_advertise_compatible_deployment_safety_contract` — 部署/运维；源码 `deploy/tests/test_deployed_baseline.py:134`
+- **TC-2457** [P1] `test_wait_and_idle_can_deploy` — 部署/运维；源码 `deploy/tests/test_drain_agents.py:91`
+- **TC-2458** [P1] `test_uncertain_or_active_never_deploy` — 部署/运维；源码 `deploy/tests/test_drain_agents.py:99`
+- **TC-2459** [P1] `test_legacy_stop_keeps_database_barrier` — 部署/运维；源码 `deploy/tests/test_drain_agents.py:109`
+- **TC-2460** [P0] `test_failed_bootstrap_restores_original_container` — 部署/运维；源码 `deploy/tests/test_drain_agents.py:116`
+- **TC-2461** [P1] `test_unhealthy_new_api_does_not_mark_success` — 部署/运维；源码 `deploy/tests/test_drain_agents.py:123`
+- **TC-2462** [P1] `test_drain_precedes_first_container_update` — 部署/运维；源码 `deploy/tests/test_drain_agents.py:129`
+- **TC-2463** [P1] `test_deployed_api_health_precedes_success_marker` — 部署/运维；源码 `deploy/tests/test_drain_agents.py:136`
+- **TC-2464** [P0] `test_worker_only_release_checks_database_and_live_worker` — 部署/运维；源码 `deploy/tests/test_drain_agents.py:147`
+- **TC-2465** [P1] `test_compose_query_failure_is_fail_closed` — 部署/运维；源码 `deploy/tests/test_drain_agents.py:183`
+- **TC-2466** [P1] `test_paused_api_and_worker_skipped_when_not_deployed` — 部署/运维；源码 `deploy/tests/test_drain_agents.py:204`
+- **TC-2467** [P1] `test_paused_new_container_fails_deployment` — 部署/运维；源码 `deploy/tests/test_drain_agents.py:227`
+- **TC-2468** [P1] `test_stopped_api_and_worker_keeps_state_and_skips_checks` — 部署/运维；源码 `deploy/tests/test_drain_agents.py:255`
+- **TC-2469** [P1] `test_drain_worker_tasks_blocks_until_idle_or_fails_closed` — 部署/运维；源码 `deploy/tests/test_drain_agents.py:297`
+- **TC-2470** [P1] `test_entry_smoke_requires_proxy_health_and_commit_match` — 部署/运维；源码 `deploy/tests/test_drain_agents.py:339`
+- **TC-2471** [P1] `test_recycle_runner_only_warns_when_busy` — 部署/运维；源码 `deploy/tests/test_drain_agents.py:396`
+- **TC-2472** [P1] `test_deploy_script_wires_gates_before_marker_and_unset_local_tags` — 部署/运维；源码 `deploy/tests/test_drain_agents.py:420`
+- **TC-2473** [P1] `test_exact_success_and_tool_or_document_only_descendants_pass` — 部署/运维；源码 `deploy/tests/test_manual_ci_gate.py:46`
+- **TC-2474** [P1] `test_runtime_and_workflow_changes_and_reverted_runtime_are_rejected` — 部署/运维；源码 `deploy/tests/test_manual_ci_gate.py:56`
+- **TC-2475** [P1] `test_wrong_source_status_and_nonancestor_are_rejected` — 部署/运维；源码 `deploy/tests/test_manual_ci_gate.py:70`
+- **TC-2476** [P1] `test_unrelated_branch_success_is_not_a_main_ancestor` — 部署/运维；源码 `deploy/tests/test_manual_ci_gate.py:79`
+- **TC-2477** [P1] `test_target_must_equal_checked_out_commit` — 部署/运维；源码 `deploy/tests/test_manual_ci_gate.py:88`
+- **TC-2478** [P1] `test_single_head_passes` — 部署/运维；源码 `deploy/tests/test_migration_heads.py:39`
+- **TC-2479** [P1] `test_two_heads_fail` — 部署/运维；源码 `deploy/tests/test_migration_heads.py:44`
+- **TC-2480** [P1] `test_merge_revision_joins_two_heads` — 部署/运维；源码 `deploy/tests/test_migration_heads.py:50`
+- **TC-2481** [P1] `test_duplicate_revision_is_rejected` — 部署/运维；源码 `deploy/tests/test_migration_heads.py:57`
+- **TC-2482** [P1] `test_missing_directory_is_rejected` — 部署/运维；源码 `deploy/tests/test_migration_heads.py:63`
+- **TC-2483** [P1] `test_dangling_parent_is_rejected` — 部署/运维；源码 `deploy/tests/test_migration_heads.py:66`
+- **TC-2484** [P1] `test_compose_injects_documented_security_and_runtime_switches` — 部署/运维；源码 `deploy/tests/test_ops_hardening_contract.py:22`
+- **TC-2485** [P1] `test_dead_config_comments_removed` — 部署/运维；源码 `deploy/tests/test_ops_hardening_contract.py:39`
+- **TC-2486** [P1] `test_nginx_and_uvicorn_access_logs_do_not_record_query_strings` — 部署/运维；源码 `deploy/tests/test_ops_hardening_contract.py:53`
+- **TC-2487** [P1] `test_backend_dockerignore_uses_build_context_root` — 部署/运维；源码 `deploy/tests/test_ops_hardening_contract.py:64`
+- **TC-2488** [P1] `test_operational_scripts_use_current_repository` — 部署/运维；源码 `deploy/tests/test_ops_hardening_contract.py:70`
+- **TC-2489** [P1] `test_self_signed_san_matches_ip_or_domain` — 部署/运维；源码 `deploy/tests/test_ops_hardening_contract.py:94`
+- **TC-2490** [P1] `test_backup_requires_encryption_unless_explicitly_allowed` — 部署/运维；源码 `deploy/tests/test_ops_hardening_contract.py:127`
+- **TC-2491** [P1] `test_backup_archives_db_files_and_encrypts_with_age` — 部署/运维；源码 `deploy/tests/test_ops_hardening_contract.py:140`
+- **TC-2492** [P2] `test_backup_upload_failure_keeps_local_copy_and_fails` — 部署/运维；源码 `deploy/tests/test_ops_hardening_contract.py:198`
+- **TC-2493** [P1] `test_documentation_skips_build_and_deploy` — 部署/运维；源码 `deploy/tests/test_plan_services.py:57`
+- **TC-2494** [P1] `test_explicit_redeploy_builds_every_service_even_without_runtime_changes` — 部署/运维；源码 `deploy/tests/test_plan_services.py:65`
+- **TC-2495** [P1] `test_forced_github_matrix_matches_server_plan` — 部署/运维；源码 `deploy/tests/test_plan_services.py:77`
+- **TC-2496** [P1] `test_watch_filter_skips_tools_and_docs_but_keeps_runtime_inputs` — 部署/运维；源码 `deploy/tests/test_plan_services.py:91`
+- **TC-2497** [P1] `test_api_change_does_not_rebuild_runner` — 部署/运维；源码 `deploy/tests/test_plan_services.py:109`
+- **TC-2498** [P1] `test_mcp_runtime_prompt_is_not_documentation` — 部署/运维；源码 `deploy/tests/test_plan_services.py:114`
+- **TC-2499** [P1] `test_new_mcp_is_discovered` — 部署/运维；源码 `deploy/tests/test_plan_services.py:119`
+- **TC-2500** [P1] `test_shared_dependency_includes_mcp_consumer` — 部署/运维；源码 `deploy/tests/test_plan_services.py:127`
+- **TC-2501** [P1] `test_deploy_script_reuses_images` — 部署/运维；源码 `deploy/tests/test_plan_services.py:135`
+- **TC-2502** [P1] `test_compose_build_inputs_fall_back_to_full_build` — 部署/运维；源码 `deploy/tests/test_plan_services.py:146`
+- **TC-2503** [P1] `test_failed_commit_is_included_in_next_deploy` — 部署/运维；源码 `deploy/tests/test_plan_services.py:152`
+- **TC-2504** [P1] `test_move_rebuilds_source_and_destination` — 部署/运维；源码 `deploy/tests/test_plan_services.py:159`
+- **TC-2505** [P1] `test_invalid_baseline_builds_all` — 部署/运维；源码 `deploy/tests/test_plan_services.py:167`
+- **TC-2506** [P1] `test_backend_tests_do_not_rebuild_runtime` — 部署/运维；源码 `deploy/tests/test_plan_services.py:173`
+- **TC-2507** [P2] `test_json_copy_and_shared_dockerignore` — 部署/运维；源码 `deploy/tests/test_plan_services.py:178`
+- **TC-2508** [P1] `test_running_database_is_a_backup_source` — 部署/运维；源码 `deploy/tests/test_postgres_backup_guard.py:55`
+- **TC-2509** [P1] `test_stopped_container_blocks_migration_backup` — 部署/运维；源码 `deploy/tests/test_postgres_backup_guard.py:59`
+- **TC-2510** [P1] `test_persistent_volume_without_container_blocks_migration_backup` — 部署/运维；源码 `deploy/tests/test_postgres_backup_guard.py:64`
+- **TC-2511** [P1] `test_resolved_custom_compose_project_volume_blocks_migration_backup` — 部署/运维；源码 `deploy/tests/test_postgres_backup_guard.py:69`
+- **TC-2512** [P1] `test_empty_install_can_create_database_without_backup` — 部署/运维；源码 `deploy/tests/test_postgres_backup_guard.py:74`
+- **TC-2513** [P1] `test_stopped_database_does_not_block_deployment_without_backup_requirement` — 部署/运维；源码 `deploy/tests/test_postgres_backup_guard.py:79`
+- **TC-2514** [P1] `test_volume_query_failure_blocks_backup_decision` — 部署/运维；源码 `deploy/tests/test_postgres_backup_guard.py:83`
+- **TC-2515** [P1] `test_capability_does_not_initialize_agent_graph` — 部署/运维；源码 `deploy/tests/test_probe_agent_guard.py:45`
+- **TC-2516** [P1] `test_bootstrap_health_does_not_initialize_agent_graph` — 部署/运维；源码 `deploy/tests/test_probe_agent_guard.py:50`
+- **TC-2517** [P1] `test_missing_guard_is_distinct_from_broken_guard` — 部署/运维；源码 `deploy/tests/test_probe_agent_guard.py:55`
+- **TC-2518** [P1] `test_unhealthy_or_wrong_version_still_fails` — 部署/运维；源码 `deploy/tests/test_probe_agent_guard.py:61`
+- **TC-2519** [P1] `test_production_security_defaults` — 部署/运维；源码 `deploy/tests/test_server_setup_contract.py:24`
+- **TC-2520** [P0] `test_secrets_come_from_random_sources` — 部署/运维；源码 `deploy/tests/test_server_setup_contract.py:34`
+- **TC-2521** [P1] `test_env_file_references_generated_variables` — 部署/运维；源码 `deploy/tests/test_server_setup_contract.py:48`
+- **TC-2522** [P1] `test_env_file_permissions_restricted` — 部署/运维；源码 `deploy/tests/test_server_setup_contract.py:60`
+- **TC-2523** [P1] `test_existing_bind_host_only_backfilled_when_missing` — 部署/运维；源码 `deploy/tests/test_server_setup_contract.py:65`
+- **TC-2524** [P1] `test_existing_lightrag_key_preserved_unless_empty` — 部署/运维；源码 `deploy/tests/test_server_setup_contract.py:78`
+- **TC-3339** [P0] `agent-quality 缺少 AGENT_QA_PASSWORD 时退出码 2（不再 docker inspect）` — 前端单元/组件；源码 `frontend/tests/realEnvGuards.test.mjs:100`
+
+### 平台基础与通用契约（179）
+
+- **TC-0003** [P1] `test_finish_reason_normalized_for_truncation_detection` — API 集成/事务；源码 `backend/api/tests/test_adapters.py:90`
+- **TC-0087** [P1] `test_production_disables_docs_and_openapi_by_default` — API 集成/事务；源码 `backend/api/tests/test_api_docs_config.py:8`
+- **TC-0088** [P1] `test_development_and_explicit_override_enable_docs` — API 集成/事务；源码 `backend/api/tests/test_api_docs_config.py:18`
+- **TC-0124** [P1] `test_bash_dangerous_command_executes_directly_without_interrupt` — API 集成/事务；源码 `backend/api/tests/test_bash_hitl.py:99`
+- **TC-0126** [P1] `test_resume_after_passthrough_is_noop_observation` — API 集成/事务；源码 `backend/api/tests/test_bash_hitl.py:144`
+- **TC-0127** [P1] `test_bash_never_shares_parallel_wave` — API 集成/事务；源码 `backend/api/tests/test_bash_hitl.py:170`
+- **TC-0133** [P1] `test_blueprint_to_parallel_data_and_scoring` — API 集成/事务；源码 `backend/api/tests/test_benchmark_preparation.py:139`
+- **TC-0135** [P1] `test_bad_refs_rejected_before_child_created` — API 集成/事务；源码 `backend/api/tests/test_benchmark_preparation.py:189`
+- **TC-0139** [P1] `test_semantic_gaps_and_hidden_answers_rejected` — API 集成/事务；源码 `backend/api/tests/test_benchmark_preparation.py:275`
+- **TC-0141** [P1] `test_same_call_replays_same_deliverable_and_new_run_is_immutable` — API 集成/事务；源码 `backend/api/tests/test_benchmark_preparation.py:318`
+- **TC-0143** [P1] `test_combined_material_limit_is_not_silent_truncation` — API 集成/事务；源码 `backend/api/tests/test_benchmark_preparation.py:353`
+- **TC-0155** [P0] `test_projection_covers_pending_confirmed_and_discarded_states` — API 集成/事务；源码 `backend/api/tests/test_case_confirm_progress.py:13`
+- **TC-0157** [P0] `test_snapshot_copy_receives_saved_scope_without_rewriting_the_event_body` — API 集成/事务；源码 `backend/api/tests/test_case_confirm_progress.py:52`
+- **TC-0404** [P1] `test_cleanup_removes_orphaned_threads` — API 集成/事务；源码 `backend/api/tests/test_checkpointer.py:128`
+- **TC-0406** [P1] `test_default_checkpointer_is_process_singleton` — API 集成/事务；源码 `backend/api/tests/test_checkpointer.py:158`
+- **TC-0407** [P1] `test_pg_writes_upsert_is_idempotent` — API 集成/事务；源码 `backend/api/tests/test_checkpointer.py:163`
+- **TC-0412** [P1] `test_pg_checkpointer_roundtrip_sqlite` — API 集成/事务；源码 `backend/api/tests/test_checkpointer.py:246`
+- **TC-0413** [P1] `test_disaster` — API 集成/事务；源码 `backend/api/tests/test_command_risk.py:52`
+- **TC-0414** [P1] `test_destructive` — API 集成/事务；源码 `backend/api/tests/test_command_risk.py:57`
+- **TC-0415** [P1] `test_normal` — API 集成/事务；源码 `backend/api/tests/test_command_risk.py:62`
+- **TC-0416** [P1] `test_quote_aware_split_ignores_quoted_separators` — API 集成/事务；源码 `backend/api/tests/test_command_risk.py:66`
+- **TC-0418** [P1] `test_substitution_promotes_risk` — API 集成/事务；源码 `backend/api/tests/test_command_risk.py:79`
+- **TC-0427** [P1] `test_get_task_readable_by_any_member` — API 集成/事务；源码 `backend/api/tests/test_contract_alignment.py:145`
+- **TC-0428** [P1] `test_task_summary_aggregates_all_members` — API 集成/事务；源码 `backend/api/tests/test_contract_alignment.py:155`
+- **TC-0429** [P1] `test_task_out_lifts_top_level_refs` — API 集成/事务；源码 `backend/api/tests/test_contract_alignment.py:163`
+- **TC-0430** [P1] `test_parse_bound_default_passthrough` — API 集成/事务；源码 `backend/api/tests/test_contract_alignment.py:176`
+- **TC-0431** [P1] `test_parse_bound_iso_and_z_suffix` — API 集成/事务；源码 `backend/api/tests/test_contract_alignment.py:183`
+- **TC-0432** [P1] `test_parse_bound_rejects_invalid` — API 集成/事务；源码 `backend/api/tests/test_contract_alignment.py:191`
+- **TC-0516** [P1] `test_original_kind_without_filename_extension` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:96`
+- **TC-0518** [P1] `test_pdf_extracts_every_text_page` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:110`
+- **TC-0519** [P1] `test_unsupported_binary_format_is_explicitly_rejected` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:118`
+- **TC-0520** [P1] `test_binary_disguised_as_text_is_rejected` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:125`
+- **TC-0521** [P1] `test_corrupt_documents_have_safe_error` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:132`
+- **TC-0522** [P1] `test_pdf_without_readable_text_is_rejected` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:140`
+- **TC-0523** [P1] `test_xml_entities_rejected_before_expansion` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:147`
+- **TC-0527** [P1] `test_pdf_page_limit_and_configuration_isolation` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:195`
+- **TC-0528** [P1] `test_input_and_output_limits_are_explicit` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:206`
+- **TC-0529** [P1] `test_compressed_pdf_stream_has_bounded_decompression` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:216`
+- **TC-0530** [P1] `test_long_docx_is_staged_and_readable_after_inline_limit` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:223`
+- **TC-0536** [P0] `test_concurrent_staging_is_idempotent_and_complete` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:302`
+- **TC-0537** [P1] `test_db_exception_returns_unified_500_without_leaking_params` — API 集成/事务；源码 `backend/api/tests/test_error_logging_redaction.py:54`
+- **TC-0538** [P1] `test_exception_handler_fallback_without_middleware_redacts_db_params` — API 集成/事务；源码 `backend/api/tests/test_error_logging_redaction.py:76`
+- **TC-0539** [P1] `test_helper_redacts_chained_sqlalchemy_errors` — API 集成/事务；源码 `backend/api/tests/test_error_logging_redaction.py:90`
+- **TC-0540** [P1] `test_helper_detects_sqlalchemy_inside_exception_group` — API 集成/事务；源码 `backend/api/tests/test_error_logging_redaction.py:109`
+- **TC-0541** [P1] `test_helper_rejects_malformed_sqlstate` — API 集成/事务；源码 `backend/api/tests/test_error_logging_redaction.py:115`
+- **TC-0543** [P1] `test_normal_request_passes_through_middleware` — API 集成/事务；源码 `backend/api/tests/test_error_logging_redaction.py:141`
+- **TC-0544** [P1] `test_real_app_registers_safe_error_middleware_inside_cors_and_headers` — API 集成/事务；源码 `backend/api/tests/test_error_logging_redaction.py:148`
+- **TC-0545** [P1] `test_error_code_enum_matches_contract` — API 集成/事务；源码 `backend/api/tests/test_errors.py:6`
+- **TC-0546** [P1] `test_error_code_default_status_mapping` — API 集成/事务；源码 `backend/api/tests/test_errors.py:25`
+- **TC-0547** [P1] `test_unknown_route_returns_unified_error_body` — API 集成/事务；源码 `backend/api/tests/test_errors.py:40`
+- **TC-0548** [P1] `test_registry_covers_node_contract_and_emitter_only_kinds` — API 集成/事务；源码 `backend/api/tests/test_event_vocab.py:24`
+- **TC-0552** [P1] `test_event_vocab_mismatch_policy` — API 集成/事务；源码 `backend/api/tests/test_event_vocab.py:80`
+- **TC-0553** [P1] `test_translate_event_rejects_unknown_kind_fail_closed` — API 集成/事务；源码 `backend/api/tests/test_event_vocab.py:90`
+- **TC-0555** [P1] `test_poller_skips_unknown_event_in_gray_mode` — API 集成/事务；源码 `backend/api/tests/test_event_vocab.py:126`
+- **TC-0556** [P1] `test_poller_fail_closed_emits_error_once_in_strict_mode` — API 集成/事务；源码 `backend/api/tests/test_event_vocab.py:158`
+- **TC-0558** [P1] `test_business_error_keeps_its_own_code_after_cleanup` — API 集成/事务；源码 `backend/api/tests/test_exception_conventions.py:213`
+- **TC-0559** [P1] `test_bash_engine_three_tiers` — API 集成/事务；源码 `backend/api/tests/test_exec_policy.py:24`
+- **TC-0560** [P1] `test_worker_visibility_three_tiers` — API 集成/事务；源码 `backend/api/tests/test_exec_policy.py:34`
+- **TC-0564** [P1] `test_parse_contexts_objects_and_ignores_plain_context_when_array_present` — API 集成/事务；源码 `backend/api/tests/test_external_chat.py:18`
+- **TC-0565** [P1] `test_parse_falls_back_to_context_string` — API 集成/事务；源码 `backend/api/tests/test_external_chat.py:38`
+- **TC-0566** [P1] `test_parse_limits_context_rows` — API 集成/事务；源码 `backend/api/tests/test_external_chat.py:53`
+- **TC-0567** [P1] `test_parse_rejects_missing_choices` — API 集成/事务；源码 `backend/api/tests/test_external_chat.py:62`
+- **TC-0568** [P1] `test_ask_rejects_non_http_before_network` — API 集成/事务；源码 `backend/api/tests/test_external_chat.py:67`
+- **TC-0569** [P1] `test_ask_hides_upstream_body` — API 集成/事务；源码 `backend/api/tests/test_external_chat.py:77`
+- **TC-0570** [P1] `test_ask_reads_contexts_from_response` — API 集成/事务；源码 `backend/api/tests/test_external_chat.py:94`
+- **TC-0571** [P0] `test_ask_maps_timeout` — API 集成/事务；源码 `backend/api/tests/test_external_chat.py:114`
+- **TC-0572** [P1] `test_ask_rejects_link_local_and_redirects_are_not_followed` — API 集成/事务；源码 `backend/api/tests/test_external_chat.py:124`
+- **TC-0573** [P1] `test_read_bounded_chunks_by_read1_and_never_reads_past_limit` — API 集成/事务；源码 `backend/api/tests/test_external_chat.py:142`
+- **TC-0574** [P1] `test_read_bounded_falls_back_to_read_without_read1_and_checks_deadline` — API 集成/事务；源码 `backend/api/tests/test_external_chat.py:164`
+- **TC-0575** [P1] `test_ask_enforces_wall_clock_deadline_on_slow_drip` — API 集成/事务；源码 `backend/api/tests/test_external_chat.py:188`
+- **TC-0576** [P1] `test_absolute_path_inside_base_allowed` — API 集成/事务；源码 `backend/api/tests/test_external_whitelist_path.py:14`
+- **TC-0577** [P1] `test_absolute_path_outside_base_rejected` — API 集成/事务；源码 `backend/api/tests/test_external_whitelist_path.py:24`
+- **TC-0579** [P1] `test_absolute_path_rejected_when_disabled` — API 集成/事务；源码 `backend/api/tests/test_external_whitelist_path.py:46`
+- **TC-0594** [P1] `test_file_access_matches_string_and_object_refs_only` — API 集成/事务；源码 `backend/api/tests/test_file_access.py:52`
+- **TC-0621** [P1] `test_grep_keeps_include_binary_and_boundary_behavior` — API 集成/事务；源码 `backend/api/tests/test_grep_safety.py:31`
+- **TC-0623** [P1] `test_grep_default_limits_match_contract` — API 集成/事务；源码 `backend/api/tests/test_grep_safety.py:66`
+- **TC-0624** [P0] `test_grep_skips_oversized_file_and_marks_truncated` — API 集成/事务；源码 `backend/api/tests/test_grep_safety.py:73`
+- **TC-0625** [P1] `test_grep_truncates_overlong_line_and_keeps_line_numbers` — API 集成/事务；源码 `backend/api/tests/test_grep_safety.py:85`
+- **TC-0626** [P1] `test_grep_maps_invalid_worker_output_to_internal` — API 集成/事务；源码 `backend/api/tests/test_grep_safety.py:100`
+- **TC-0628** [P1] `test_grep_files_safe_times_out_on_catastrophic_regex` — API 集成/事务；源码 `backend/api/tests/test_grep_safety.py:153`
+- **TC-0889** [P1] `test_health` — API 集成/事务；源码 `backend/api/tests/test_health.py:9`
+- **TC-0891** [P1] `test_ready_ok_when_database_available` — API 集成/事务；源码 `backend/api/tests/test_health.py:45`
+- **TC-0895** [P0] `test_h2_confirm_replay_enqueues_once_via_w6` — API 集成/事务；源码 `backend/api/tests/test_hybrid_e2e_h0_h3.py:287`
+- **TC-0896** [P0] `test_h2_confirm_replay_missing_source_not_enqueued` — API 集成/事务；源码 `backend/api/tests/test_hybrid_e2e_h0_h3.py:314`
+- **TC-0901** [P1] `test_assemble_segments_rendering_byte_identical_to_assemble` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:37`
+- **TC-0903** [P1] `test_assemble_segments_omits_empty_sections` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:71`
+- **TC-0905** [P1] `test_anthropic_system_param_breakpoint_on_last_cacheable` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:102`
+- **TC-0906** [P1] `test_anthropic_system_param_disabled_returns_plain_string` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:117`
+- **TC-0908** [P1] `test_default_registry_is_shared_runtime_instance` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:143`
+- **TC-0911** [P1] `test_registry_duplicate_register_rejected` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:201`
+- **TC-0913** [P1] `test_project_instructions_empty_keeps_legacy_output` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:234`
+- **TC-0914** [P1] `test_takeover_wording_rejected_in_l2_and_l3` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:249`
+- **TC-0915** [P1] `test_normal_instructions_not_rejected` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:267`
+- **TC-0938** [P0] `test_w5_emits_confirm_card_and_completes_turn` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_confirm_card.py:181`
+- **TC-0939** [P0] `test_confirm_card_defaults_match_backend_source` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_confirm_card.py:209`
+- **TC-0940** [P0] `test_w5_records_confirm_id_and_stops_chain` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_confirm_card.py:231`
+- **TC-0941** [P0] `test_confirm_replay_merges_spec_and_enqueues_via_w6` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_confirm_card.py:256`
+- **TC-0942** [P0] `test_replay_missing_case_source_stops_in_place` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_confirm_card.py:288`
+- **TC-0944** [P0] `test_ack_repeat_or_missing_card_rejected` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_confirm_card.py:360`
+- **TC-0945** [P0] `test_ack_validation_failure_keeps_card` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_confirm_card.py:374`
+- **TC-0947** [P0] `test_ack_ok_merges_patch_clears_card_and_replays` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_confirm_card.py:403`
+- **TC-0948** [P0] `test_ack_active_turn_keeps_pending_card` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_confirm_card.py:423`
+- **TC-0950** [P0] `test_ack_cancel_only_clears_card` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_confirm_card.py:499`
+- **TC-0977** [P1] `test_discover_stable_for_same_input` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:137`
+- **TC-0978** [P1] `test_discover_missing_general_fails_closed` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:146`
+- **TC-0979** [P1] `test_plan_node_parses_and_initializes_state` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:165`
+- **TC-0982** [P1] `test_plan_node_rejects_step_count_out_of_range` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:193`
+- **TC-0985** [P1] `test_orchestrator_done_hands_off_to_reflect` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:271`
+- **TC-0989** [P1] `test_orchestrator_parse_retry_cap` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:315`
+- **TC-0990** [P1] `test_orchestrator_repeat_read_guard` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:325`
+- **TC-0993** [P1] `test_taor_full_cycle_with_real_read` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:429`
+- **TC-1007** [P1] `test_reflect_turn_failed_never_passes` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:229`
+- **TC-1009** [P1] `test_reflect_first_failure_emits_repair_observation` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:248`
+- **TC-1010** [P1] `test_reflect_repair_hint_falls_back_to_generic_advice` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:267`
+- **TC-1011** [P1] `test_reflect_second_failure_triggers_bounded_replan` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:275`
+- **TC-1012** [P1] `test_reflect_rejects_when_ladder_exhausted` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:294`
+- **TC-1013** [P1] `test_reflect_rejects_when_replan_disabled` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:314`
+- **TC-1014** [P1] `test_reflect_pass_emits_final_text` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:329`
+- **TC-1018** [P1] `test_reflect_ignores_invalid_l3_output` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:380`
+- **TC-1019** [P1] `test_reflect_caps_repair_by_hard_limit` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:388`
+- **TC-1022** [P1] `test_taor_repair_then_replan_then_pass` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:493`
+- **TC-1025** [P1] `test_taor_ladder_terminates_with_reject` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:580`
+- **TC-1036** [P1] `test_default_registry_contains_four_workers` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_drill_switch.py:29`
+- **TC-1038** [P1] `test_drill_off_run_script_request_falls_back_to_general` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_drill_switch.py:38`
+- **TC-1041** [P1] `test_drill_on_mixed_capabilities_falls_back_to_general` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_drill_switch.py:66`
+- **TC-1042** [P1] `test_intent_keywords_produce_run_script_capabilities` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_drill_switch.py:80`
+- **TC-1043** [P1] `test_plain_question_never_requests_run_script` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_drill_switch.py:85`
+- **TC-1047** [P0] `test_confirm_card_now_carries_h5_meta` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_hitl.py:261`
+- **TC-1048** [P0] `test_confirm_card_duplicate_issue_rejected` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_hitl.py:280`
+- **TC-1061** [P1] `test_parse_expected_normalizes_variants` — API 集成/事务；源码 `backend/api/tests/test_kb.py:92`
+- **TC-1062** [P1] `test_decode_text_tries_encodings` — API 集成/事务；源码 `backend/api/tests/test_kb.py:100`
+- **TC-1063** [P1] `test_chunk_text_basic` — API 集成/事务；源码 `backend/api/tests/test_kb.py:107`
+- **TC-1064** [P1] `test_parse_qa_items_keeps_known_doc_ids` — API 集成/事务；源码 `backend/api/tests/test_kb.py:118`
+- **TC-1065** [P1] `test_parse_qa_items_ignores_unexpected_expected_doc_ids_types` — API 集成/事务；源码 `backend/api/tests/test_kb.py:133`
+- **TC-1066** [P1] `test_parse_qa_items_keeps_string_and_mixed_list_doc_ids` — API 集成/事务；源码 `backend/api/tests/test_kb.py:145`
+- **TC-1067** [P1] `test_chunk_text_single_short` — API 集成/事务；源码 `backend/api/tests/test_kb.py:155`
+- **TC-1068** [P1] `test_kb_doc_list_projects_metadata_only` — API 集成/事务；源码 `backend/api/tests/test_kb_doc_list.py:84`
+- **TC-1069** [P1] `test_kb_list_counts_documents_without_loading_text` — API 集成/事务；源码 `backend/api/tests/test_kb_doc_list.py:113`
+- **TC-1070** [P0] `test_kb_delete_document_skips_text` — API 集成/事务；源码 `backend/api/tests/test_kb_doc_list.py:133`
+- **TC-1571** [P1] `test_store_card_filters_whitelist_and_attaches_meta` — API 集成/事务；源码 `backend/api/tests/test_pending_cards.py:53`
+- **TC-1723** [P1] `test_switch_connection_drops_opaque_state` — API 集成/事务；源码 `backend/api/tests/test_replay_connection_scope.py:14`
+- **TC-1724** [P1] `test_same_connection_keeps_state_across_effort_changes` — API 集成/事务；源码 `backend/api/tests/test_replay_connection_scope.py:37`
+- **TC-1755** [P1] `test_verified_phase_survives_gateway_repair_and_replay` — API 集成/事务；源码 `backend/api/tests/test_responses_presentation.py:25`
+- **TC-1756** [P1] `test_conflicting_phase_remains_invalid` — API 集成/事务；源码 `backend/api/tests/test_responses_presentation.py:53`
+- **TC-1757** [P1] `test_terminal_can_declare_previously_unknown_phase` — API 集成/事务；源码 `backend/api/tests/test_responses_presentation.py:67`
+- **TC-1763** [P1] `test_write_download_path_only_from_success` — API 集成/事务；源码 `backend/api/tests/test_responses_presentation.py:229`
+- **TC-1887** [P1] `test_is_production_normalizes_value` — API 集成/事务；源码 `backend/api/tests/test_startup_security.py:32`
+- **TC-1888** [P1] `test_non_production_values` — API 集成/事务；源码 `backend/api/tests/test_startup_security.py:37`
+- **TC-1889** [P1] `test_safe_production_config_has_no_findings` — API 集成/事务；源码 `backend/api/tests/test_startup_security.py:41`
+- **TC-1890** [P0] `test_weak_secret_key_is_fatal_in_production` — API 集成/事务；源码 `backend/api/tests/test_startup_security.py:50`
+- **TC-1891** [P0] `test_weak_secret_key_only_warns_outside_production` — API 集成/事务；源码 `backend/api/tests/test_startup_security.py:61`
+- **TC-1892** [P1] `test_empty_kek_and_insecure_cookie_never_block_startup` — API 集成/事务；源码 `backend/api/tests/test_startup_security.py:73`
+- **TC-1899** [P0] `test_lifespan_refuses_to_start_with_default_secret_in_production` — API 集成/事务；源码 `backend/api/tests/test_startup_security.py:134`
+- **TC-1908** [P1] `test_native_stream_default_all_native` — API 集成/事务；源码 `backend/api/tests/test_stream_rollout.py:30`
+- **TC-1909** [P1] `test_parallel_requires_flag_and_allowlist` — API 集成/事务；源码 `backend/api/tests/test_stream_rollout.py:46`
+- **TC-1965** [P1] `test_task_create_accepts_frontend_config_wrapper` — API 集成/事务；源码 `backend/api/tests/test_task_schema.py:26`
+- **TC-1973** [P1] `test_run_config_sample_size_capped_at_1000` — API 集成/事务；源码 `backend/api/tests/test_task_schema.py:148`
+- **TC-2011** [P0] `test_read_upload_limited_rejects_declared_oversize_without_read` — API 集成/事务；源码 `backend/api/tests/test_upload_limits.py:82`
+- **TC-2012** [P0] `test_read_upload_limited_reads_at_most_limit_plus_one` — API 集成/事务；源码 `backend/api/tests/test_upload_limits.py:92`
+- **TC-2013** [P0] `test_read_upload_limited_accepts_exact_limit` — API 集成/事务；源码 `backend/api/tests/test_upload_limits.py:101`
+- **TC-2015** [P0] `test_upload_slot_works_across_asyncio_runs` — API 集成/事务；源码 `backend/api/tests/test_upload_limits.py:129`
+- **TC-2293** [P1] `test_lock_is_taken_before_count_and_full_queue_claims_nothing` — Worker/后台作业；源码 `backend/worker/tests/test_claim_capacity.py:17`
+- **TC-2295** [P1] `test_second_claim_stops_when_the_single_slot_is_taken` — Worker/后台作业；源码 `backend/worker/tests/test_claim_capacity.py:69`
+- **TC-2296** [P1] `test_running_page_ai_counts_toward_the_same_limit` — Worker/后台作业；源码 `backend/worker/tests/test_claim_capacity.py:84`
+- **TC-2299** [P1] `test_two_connections_cannot_both_claim_when_the_limit_is_one` — Worker/后台作业；源码 `backend/worker/tests/test_claim_skip_locked_postgres.py:68`
+- **TC-2319** [P1] `test_active_owner_generate_job_still_succeeds` — Worker/后台作业；源码 `backend/worker/tests/test_disabled_account_jobs.py:108`
+- **TC-2328** [P1] `test_local_poll_and_heartbeat_are_required_even_when_governed` — Worker/后台作业；源码 `backend/worker/tests/test_health.py:10`
+- **TC-2353** [P0] `test_expired_legacy_task_is_recovered_without_external_calls` — Worker/后台作业；源码 `backend/worker/tests/test_task_leases.py:45`
+- **TC-2354** [P0] `test_heartbeat_cannot_renew_lost_or_expired_claim` — Worker/后台作业；源码 `backend/worker/tests/test_task_leases.py:60`
+- **TC-2356** [P0] `test_initial_heartbeat_database_error_prevents_execution` — Worker/后台作业；源码 `backend/worker/tests/test_task_leases.py:102`
+- **TC-2357** [P0] `test_expired_lease_is_treated_as_cancelled_before_recovery` — Worker/后台作业；源码 `backend/worker/tests/test_task_leases.py:113`
+- **TC-2359** [P0] `test_old_executor_cannot_overwrite_recovered_failure` — Worker/后台作业；源码 `backend/worker/tests/test_task_leases.py:154`
+- **TC-2360** [P0] `test_lease_lost_registry_marks_and_clears` — Worker/后台作业；源码 `backend/worker/tests/test_task_leases.py:174`
+- **TC-2365** [P1] `test_idle_poll_backs_off_and_resets_on_work` — Worker/后台作业；源码 `backend/worker/tests/test_task_retirement.py:90`
+- **TC-2367** [P1] `test_claim_running_task_locks_and_returns_running_task` — Worker/后台作业；源码 `backend/worker/tests/test_task_state.py:44`
+- **TC-2368** [P1] `test_claim_running_task_rejects_existing_terminal_task` — Worker/后台作业；源码 `backend/worker/tests/test_task_state.py:54`
+- **TC-2386** [P1] `test_request_stop_sets_event_without_raising` — Worker/后台作业；源码 `backend/worker/tests/test_worker_shutdown.py:9`
+- **TC-2387** [P1] `test_install_signal_handlers_registers_sigterm_and_sigint` — Worker/后台作业；源码 `backend/worker/tests/test_worker_shutdown.py:17`
+- **TC-2388** [P1] `test_wait_for_next_round_returns_immediately_when_stop_is_set` — Worker/后台作业；源码 `backend/worker/tests/test_worker_shutdown.py:25`
+
+### 工作区与沙箱（156）
+
+- **TC-0505** [P1] `test_fresh_idle_stays_idle` — API 集成/事务；源码 `backend/api/tests/test_dispatch.py:40`
+- **TC-0506** [P1] `test_fresh_busy_stays_busy` — API 集成/事务；源码 `backend/api/tests/test_dispatch.py:43`
+- **TC-0507** [P1] `test_stale_busy_becomes_offline` — API 集成/事务；源码 `backend/api/tests/test_dispatch.py:46`
+- **TC-0508** [P1] `test_missing_heartbeat_is_offline` — API 集成/事务；源码 `backend/api/tests/test_dispatch.py:50`
+- **TC-0509** [P1] `test_naive_heartbeat_treated_as_utc` — API 集成/事务；源码 `backend/api/tests/test_dispatch.py:53`
+- **TC-0510** [P1] `test_explicit_states_preserved` — API 集成/事务；源码 `backend/api/tests/test_dispatch.py:58`
+- **TC-0513** [P1] `test_registered_worker_can_join_and_heartbeat_is_separate_from_governance` — API 集成/事务；源码 `backend/api/tests/test_dispatch.py:132`
+- **TC-0533** [P1] `test_symlink_attachment_directory_cannot_write_outside_sandbox` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:262`
+- **TC-0534** [P1] `test_existing_symlink_target_is_not_advertised_or_overwritten` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:274`
+- **TC-0561** [P1] `test_discover_default_still_excludes_sandbox` — API 集成/事务；源码 `backend/api/tests/test_exec_policy.py:42`
+- **TC-0562** [P1] `test_drill_enabled_discover_selects_sandbox` — API 集成/事务；源码 `backend/api/tests/test_exec_policy.py:52`
+- **TC-0578** [P1] `test_symlink_escape_rejected` — API 集成/事务；源码 `backend/api/tests/test_external_whitelist_path.py:33`
+- **TC-0580** [P1] `test_relative_path_still_confined_to_workspace` — API 集成/事务；源码 `backend/api/tests/test_external_whitelist_path.py:52`
+- **TC-0596** [P1] `test_validate_filename_rejects_unsupported_format` — API 集成/事务；源码 `backend/api/tests/test_files.py:19`
+- **TC-0597** [P1] `test_save_upload_stream_writes_in_chunks_and_returns_digest` — API 集成/事务；源码 `backend/api/tests/test_files.py:27`
+- **TC-0622** [P1] `test_grep_skips_symlink_outside_workspace` — API 集成/事务；源码 `backend/api/tests/test_grep_safety.py:50`
+- **TC-0976** [P1] `test_discover_sandbox_never_selected` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:125`
+- **TC-1037** [P1] `test_config_default_keeps_sandbox_excluded` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_drill_switch.py:34`
+- **TC-1039** [P1] `test_drill_on_selects_sandbox_with_bash_view` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_drill_switch.py:48`
+- **TC-1040** [P1] `test_drill_on_partial_run_script_request_still_selects_sandbox` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_drill_switch.py:57`
+- **TC-1706** [P1] `test_target_rejects_host_outside_allowlist` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:36`
+- **TC-1707** [P1] `test_target_requires_absolute_root` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:43`
+- **TC-1708** [P1] `test_target_accepts_whitelisted_host` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:50`
+- **TC-1709** [P0] `test_normalize_blocks_traversal` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:60`
+- **TC-1711** [P1] `test_normalize_root_slash_permits_any_absolute` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:77`
+- **TC-1712** [P1] `test_key_name_rejects_path_segments` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:84`
+- **TC-1713** [P1] `test_key_dir_missing_is_reported` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:93`
+- **TC-1714** [P1] `test_symlink_component_is_rejected` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:117`
+- **TC-1715** [P1] `test_missing_leaf_is_allowed_when_parents_are_real` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:128`
+- **TC-1716** [P1] `test_symlink_root_is_rejected` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:138`
+- **TC-1717** [P1] `test_absolute_root_rejects_link_component` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:145`
+- **TC-1718** [P1] `test_local_workspace_is_not_treated_as_ssh` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:152`
+- **TC-1722** [P1] `test_key_mode_still_requires_key_name` — API 集成/事务；源码 `backend/api/tests/test_remote_workspace.py:182`
+- **TC-1805** [P1] `test_nonzero_exit_code_maps_to_validation_with_snippet` — API 集成/事务；源码 `backend/api/tests/test_sandbox_kernel_exit_code.py:38`
+- **TC-1806** [P1] `test_zero_exit_code_returns_output` — API 集成/事务；源码 `backend/api/tests/test_sandbox_kernel_exit_code.py:47`
+- **TC-1807** [P1] `test_zero_exit_code_empty_output_fallback` — API 集成/事务；源码 `backend/api/tests/test_sandbox_kernel_exit_code.py:53`
+- **TC-1816** [P1] `test_run_ok_sends_payload_and_returns_output` — API 集成/事务；源码 `backend/api/tests/test_sandbox_runner_client.py:48`
+- **TC-1817** [P1] `test_run_network_mode_carried_in_policy` — API 集成/事务；源码 `backend/api/tests/test_sandbox_runner_client.py:78`
+- **TC-1818** [P1] `test_run_stream_forwards_ndjson_output` — API 集成/事务；源码 `backend/api/tests/test_sandbox_runner_client.py:106`
+- **TC-1819** [P1] `test_run_empty_command_rejected_before_http` — API 集成/事务；源码 `backend/api/tests/test_sandbox_runner_client.py:143`
+- **TC-1820** [P1] `test_run_maps_runner_error_codes` — API 集成/事务；源码 `backend/api/tests/test_sandbox_runner_client.py:161`
+- **TC-1821** [P1] `test_run_network_failure_fail_closed` — API 集成/事务；源码 `backend/api/tests/test_sandbox_runner_client.py:172`
+- **TC-1822** [P1] `test_run_bad_json_fail_closed` — API 集成/事务；源码 `backend/api/tests/test_sandbox_runner_client.py:180`
+- **TC-1823** [P1] `test_probe_ok` — API 集成/事务；源码 `backend/api/tests/test_sandbox_runner_client.py:198`
+- **TC-1824** [P1] `test_probe_fail_closed` — API 集成/事务；源码 `backend/api/tests/test_sandbox_runner_client.py:204`
+- **TC-1825** [P1] `test_same_scope_shares_gate` — API 集成/事务；源码 `backend/api/tests/test_sandbox_scope_gate.py:39`
+- **TC-1827** [P0] `test_concurrent_holders_never_exceed_one` — API 集成/事务；源码 `backend/api/tests/test_sandbox_scope_gate.py:48`
+- **TC-1828** [P1] `test_run_sandboxed_busy_when_gate_held` — API 集成/事务；源码 `backend/api/tests/test_sandbox_scope_gate.py:74`
+- **TC-1901** [P1] `test_bwrap_bash_serial_barrier_when_parallel_enabled` — API 集成/事务；源码 `backend/api/tests/test_stream_p3_integration.py:186`
+- **TC-1999** [P1] `test_bash_policy_rejects_sandbox_escape_and_background` — API 集成/事务；源码 `backend/api/tests/test_tool_aliases.py:66`
+- **TC-2000** [P0] `test_bash_timeout_is_capped_at_sandbox_wall` — API 集成/事务；源码 `backend/api/tests/test_tool_aliases.py:77`
+- **TC-2097** [P1] `test_write_rejected_when_projected_exceeds_quota` — API 集成/事务；源码 `backend/api/tests/test_workspace_quota.py:29`
+- **TC-2098** [P1] `test_write_allowed_within_quota` — API 集成/事务；源码 `backend/api/tests/test_workspace_quota.py:37`
+- **TC-2099** [P1] `test_quota_disabled_skips_check` — API 集成/事务；源码 `backend/api/tests/test_workspace_quota.py:42`
+- **TC-2100** [P1] `test_volume_watermark_takes_precedence` — API 集成/事务；源码 `backend/api/tests/test_workspace_quota.py:49`
+- **TC-2101** [P1] `test_volume_probe_failure_fails_closed` — API 集成/事务；源码 `backend/api/tests/test_workspace_quota.py:73`
+- **TC-2103** [P1] `test_write_file_safe_quota_rejects_and_leaves_nothing` — API 集成/事务；源码 `backend/api/tests/test_workspace_quota.py:110`
+- **TC-2104** [P1] `test_edit_file_safe_quota_rejects_net_growth` — API 集成/事务；源码 `backend/api/tests/test_workspace_quota.py:125`
+- **TC-2105** [P1] `test_edit_file_safe_net_shrink_allowed_within_quota` — API 集成/事务；源码 `backend/api/tests/test_workspace_quota.py:138`
+- **TC-2106** [P1] `test_put_content_rejects_over_quota_and_preserves_original` — API 集成/事务；源码 `backend/api/tests/test_workspace_text_quota.py:43`
+- **TC-2108** [P1] `test_create_file_enforces_quota` — API 集成/事务；源码 `backend/api/tests/test_workspace_text_quota.py:88`
+- **TC-2109** [P1] `test_create_file_quota_counts_utf8_bytes` — API 集成/事务；源码 `backend/api/tests/test_workspace_text_quota.py:111`
+- **TC-2110** [P1] `test_zero_quota_disables_limit` — API 集成/事务；源码 `backend/api/tests/test_workspace_text_quota.py:129`
+- **TC-2111** [P1] `test_ssh_put_content_does_not_acquire_local_row_lock` — API 集成/事务；源码 `backend/api/tests/test_workspace_text_quota.py:146`
+- **TC-2232** [P0] `test_concurrent_duplicate_dispatch_executes_once` — Runner/沙箱；源码 `backend/runner/tests/test_executions.py:71`
+- **TC-2233** [P0] `test_cancel_needs_tree_evidence_and_bypasses_slots` — Runner/沙箱；源码 `backend/runner/tests/test_executions.py:96`
+- **TC-2234** [P0] `test_cancel_before_submit_leaves_tombstone` — Runner/沙箱；源码 `backend/runner/tests/test_executions.py:122`
+- **TC-2238** [P1] `test_slots_and_receipt_capacity_do_not_reexecute` — Runner/沙箱；源码 `backend/runner/tests/test_executions.py:170`
+- **TC-2239** [P1] `test_engine_unavailable_fails_before_launch` — Runner/沙箱；源码 `backend/runner/tests/test_executions.py:184`
+- **TC-2241** [P1] `test_recycle_endpoint_refuses_while_execution_is_running` — Runner/沙箱；源码 `backend/runner/tests/test_executions.py:226`
+- **TC-2242** [P0] `test_normalize_mode` — Runner/沙箱；源码 `backend/runner/tests/test_kernel_cancellation.py:34`
+- **TC-2243** [P0] `test_build_exec_argv_modes` — Runner/沙箱；源码 `backend/runner/tests/test_kernel_cancellation.py:44`
+- **TC-2244** [P0] `test_build_exec_argv_binds_scope_when_workspace_root_given` — Runner/沙箱；源码 `backend/runner/tests/test_kernel_cancellation.py:70`
+- **TC-2247** [P0] `test_probe_sandbox_succeeds_only_when_both_namespaces_work` — Runner/沙箱；源码 `backend/runner/tests/test_kernel_cancellation.py:197`
+- **TC-2248** [P0] `test_kernel_control_paths` — Runner/沙箱；源码 `backend/runner/tests/test_kernel_cancellation.py:224`
+- **TC-2249** [P0] `test_cancel_before_spawn` — Runner/沙箱；源码 `backend/runner/tests/test_kernel_cancellation.py:252`
+- **TC-2250** [P0] `test_engine_unavailable_is_fail_closed` — Runner/沙箱；源码 `backend/runner/tests/test_kernel_cancellation.py:262`
+- **TC-2251** [P0] `test_linux_cancel_kills_setsid_descendants` — Runner/沙箱；源码 `backend/runner/tests/test_kernel_cancellation.py:275`
+- **TC-2253** [P0] `test_linux_probe_sandbox_reports_ready` — Runner/沙箱；源码 `backend/runner/tests/test_kernel_cancellation.py:417`
+- **TC-2254** [P1] `test_health` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:100`
+- **TC-2255** [P0] `test_concurrent_runs_never_exceed_max_workers` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:110`
+- **TC-2256** [P1] `test_busy_when_slots_exhausted` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:142`
+- **TC-2257** [P1] `test_run_ok_passes_kernel_and_returns_output` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:157`
+- **TC-2258** [P1] `test_run_nested_scope_accepted` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:180`
+- **TC-2259** [P1] `test_run_network_mode_forwarded` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:197`
+- **TC-2260** [P1] `test_run_legacy_mode_normalized` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:214`
+- **TC-2261** [P1] `test_run_stream_forwards_chunks_then_result` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:231`
+- **TC-2262** [P1] `test_run_empty_command_rejected` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:260`
+- **TC-2263** [P1] `test_run_blocklist_removed_sudo_executes` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:267`
+- **TC-2264** [P1] `test_run_stream_busy_returns_ndjson_result_frame` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:282`
+- **TC-2265** [P1] `test_run_policy_missing_rejected` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:315`
+- **TC-2266** [P1] `test_run_invalid_mode_rejected` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:326`
+- **TC-2267** [P1] `test_run_workspace_outside_root_rejected` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:334`
+- **TC-2268** [P1] `test_run_symlink_escape_rejected` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:349`
+- **TC-2269** [P1] `test_run_sandbox_error_maps_to_json` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:365`
+- **TC-2270** [P1] `test_run_unexpected_exception_normalized_internal` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:375`
+- **TC-2271** [P1] `test_probe` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:387`
+- **TC-2274** [P1] `test_unknown_endpoint_404` — Runner/沙箱；源码 `backend/runner/tests/test_runner.py:411`
+- **TC-2321** [P1] `test_presence_registers_and_preserves_governed_state` — Worker/后台作业；源码 `backend/worker/tests/test_dispatch_presence.py:12`
+- **TC-2700** [P1] `Worker 归一化：负载取整与缺省值` — 前端单元/组件；源码 `frontend/tests/dispatchFeed.test.mjs:7`
+- **TC-2701** [P1] `有界历史只保留最近 N 条` — 前端单元/组件；源码 `frontend/tests/dispatchFeed.test.mjs:15`
+- **TC-2702** [P1] `事件分类：分配/完成/异常/节点` — 前端单元/组件；源码 `frontend/tests/dispatchFeed.test.mjs:23`
+- **TC-2703** [P1] `日志条目时间戳固定 8 位且分类正确` — 前端单元/组件；源码 `frontend/tests/dispatchFeed.test.mjs:31`
+- **TC-2704** [P1] `多页任务合并去重并按创建时间倒序` — 前端单元/组件；源码 `frontend/tests/dispatchFeed.test.mjs:38`
+- **TC-2705** [P1] `空列表返回空` — 前端单元/组件；源码 `frontend/tests/dispatchGantt.test.mjs:7`
+- **TC-2706** [P1] `百分比条按跨度归一，最短可见宽度生效` — 前端单元/组件；源码 `frontend/tests/dispatchGantt.test.mjs:12`
+- **TC-2707** [P1] `子任务紧跟在父任务之后，父按开始时间排序` — 前端单元/组件；源码 `frontend/tests/dispatchGantt.test.mjs:27`
+- **TC-2708** [P1] `父任务不在列表时，子任务按普通行参与排序` — 前端单元/组件；源码 `frontend/tests/dispatchGantt.test.mjs:39`
+- **TC-2709** [P1] `刻度为 0/⅓/⅔/1 四档` — 前端单元/组件；源码 `frontend/tests/dispatchGantt.test.mjs:51`
+- **TC-2710** [P2] `极坐标按方位角换算` — 前端单元/组件；源码 `frontend/tests/dispatchLayout.test.mjs:5`
+- **TC-2711** [P2] `负角度与 180° 落在对称位置` — 前端单元/组件；源码 `frontend/tests/dispatchLayout.test.mjs:12`
+- **TC-2712** [P2] `扇区路径以内核为起点、以 A 弧收口` — 前端单元/组件；源码 `frontend/tests/dispatchLayout.test.mjs:19`
+- **TC-2713** [P2] `Worker 扇区归属取首个命中，未命中为 general` — 前端单元/组件；源码 `frontend/tests/dispatchLayout.test.mjs:26`
+- **TC-2714** [P2] `文本截断保留长度并补省略号` — 前端单元/组件；源码 `frontend/tests/dispatchLayout.test.mjs:32`
+- **TC-2715** [P1] `分配负载封顶 96` — 前端单元/组件；源码 `frontend/tests/dispatchSimulation.test.mjs:7`
+- **TC-2716** [P1] `释放负载保底 4，并给出空闲判定` — 前端单元/组件；源码 `frontend/tests/dispatchSimulation.test.mjs:13`
+- **TC-2717** [P1] `进度按耗时换算并封顶 99` — 前端单元/组件；源码 `frontend/tests/dispatchSimulation.test.mjs:20`
+- **TC-2718** [P1] `模板选取不越界` — 前端单元/组件；源码 `frontend/tests/dispatchSimulation.test.mjs:27`
+- **TC-2719** [P1] `工单构造带 qid 与缺省 parentId` — 前端单元/组件；源码 `frontend/tests/dispatchSimulation.test.mjs:34`
+- **TC-2720** [P1] `技能节点落在半径上并统计活跃数` — 前端单元/组件；源码 `frontend/tests/dispatchTopo.test.mjs:12`
+- **TC-2721** [P1] `存在未匹配能力时新增 general 扇区并压缩跨度` — 前端单元/组件；源码 `frontend/tests/dispatchTopo.test.mjs:34`
+- **TC-2722** [P1] `没有未匹配 Worker 时不生成 general，跨度放宽` — 前端单元/组件；源码 `frontend/tests/dispatchTopo.test.mjs:53`
+- **TC-2723** [P1] `运行中芯片落在技能→Worker 链路 55% 处` — 前端单元/组件；源码 `frontend/tests/dispatchTopo.test.mjs:69`
+- **TC-2724** [P1] `排队芯片受上限约束并给出溢出数` — 前端单元/组件；源码 `frontend/tests/dispatchTopo.test.mjs:92`
+- **TC-2942** [P1] `桌面端队列和领取设置卡片等宽等高，队列更新时间贴底` — 前端浏览器 E2E；源码 `frontend/tests/e2e/dispatchIntegration.spec.ts:49`
+- **TC-2943** [P1] `隔离的节点读取失败不会抹掉真实队列和事件，手机控件保持可用` — 前端浏览器 E2E；源码 `frontend/tests/e2e/dispatchIntegration.spec.ts:72`
+- **TC-2944** [P1] `并发阈值支持超过 8，失败保留已生效的值并允许修正草稿` — 前端浏览器 E2E；源码 `frontend/tests/e2e/dispatchIntegration.spec.ts:90`
+- **TC-2945** [P1] `星图、事件和时间线分别标明自己的读取时间` — 前端浏览器 E2E；源码 `frontend/tests/e2e/dispatchIntegration.spec.ts:106`
+- **TC-2946** [P1] `节点失联时修改备注字段不误写维护状态` — 前端浏览器 E2E；源码 `frontend/tests/e2e/dispatchIntegration.spec.ts:113`
+- **TC-2947** [P1] `星图不猜测未知执行节点，锁定卡随任务状态刷新` — 前端浏览器 E2E；源码 `frontend/tests/e2e/dispatchIntegration.spec.ts:125`
+- **TC-2948** [P1] `暂停须确认，迟到的总览不能覆盖已保存的领取状态` — 前端浏览器 E2E；源码 `frontend/tests/e2e/dispatchIntegration.spec.ts:151`
+- **TC-2949** [P1] `节点接口返回 403 时清理已有快照，并禁用写入按钮` — 前端浏览器 E2E；源码 `frontend/tests/e2e/dispatchIntegration.spec.ts:177`
+- **TC-2950** [P1] `调度大盘在两万条队列下保持有界请求和真实状态计数` — 前端浏览器 E2E；源码 `frontend/tests/e2e/dispatchIntegration.spec.ts:191`
+- **TC-3158** [P2] `1280×720 下 SSH 新建表单可以滚动到「立即创建」` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceModalOverflow.spec.ts:28`
+- **TC-3159** [P2] `360 宽度下弹窗不横向溢出` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceModalOverflow.spec.ts:47`
+- **TC-3160** [P1] `新建工作区：输入框限制 60 字并有字数提示` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceName.spec.ts:29`
+- **TC-3161** [P1] `新建工作区：绕过 maxlength 的超长名在提交前被拦` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceName.spec.ts:47`
+- **TC-3162** [P1] `远程工作区：写操作入口禁用并给出原因` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceReadonly.spec.ts:33`
+- **TC-3163** [P1] `本地工作区：写操作入口可用` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceReadonly.spec.ts:68`
+- **TC-3164** [P1] `远程命令先登记审批、确认后才执行` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceRemoteExec.spec.ts:87`
+- **TC-3165** [P1] `远程命令可以取消，取消后不再执行` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceRemoteExec.spec.ts:115`
+- **TC-3166** [P1] `远程工作区可浏览服务器目录并回填根目录` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceSshBrowse.spec.ts:48`
+- **TC-3167** [P1] `未填连接信息时浏览给出提示而不是发起请求` — 前端浏览器 E2E；源码 `frontend/tests/e2e/workspaceSshBrowse.spec.ts:73`
+- **TC-3387** [P1] `assistantKeysByTurn：每轮首条助手记录，用户与工具记录不参与` — 前端单元/组件；源码 `frontend/tests/workspaceDerived.test.mjs:29`
+- **TC-3388** [P1] `firstAssistantInTurn：首条 true，续写 false，无分组记录视为 true` — 前端单元/组件；源码 `frontend/tests/workspaceDerived.test.mjs:46`
+- **TC-3389** [P1] `轮次标识：turn_id 优先于 turn 编号，同轮多助手共用首条 key` — 前端单元/组件；源码 `frontend/tests/workspaceDerived.test.mjs:54`
+- **TC-3391** [P1] `conversationMetricsFrom：吞吐仅在输入、输出、耗时齐备时计算` — 前端单元/组件；源码 `frontend/tests/workspaceDerived.test.mjs:68`
+- **TC-3392** [P1] `conversationMetricsFrom：缓存命中率仅在有缓存字段时给出，否则 null` — 前端单元/组件；源码 `frontend/tests/workspaceDerived.test.mjs:87`
+- **TC-3393** [P1] `conversationMetricsFrom：多轮累计，非法数值按 0 处理不污染合计` — 前端单元/组件；源码 `frontend/tests/workspaceDerived.test.mjs:110`
+- **TC-3394** [P1] `conversationMetricsFrom：摘要计入会话总量，缺耗时的历史不抬高吞吐` — 前端单元/组件；源码 `frontend/tests/workspaceDerived.test.mjs:119`
+- **TC-3397** [P1] `latestRequestSummary：取 first_cursor 最大的 attempt，无 attempt 为 undefined` — 前端单元/组件；源码 `frontend/tests/workspaceDerived.test.mjs:150`
+- **TC-3399** [P1] `contextMeterFrom：Anthropic 的缓存命中与写入计入实际输入，OpenAI 不重复相加` — 前端单元/组件；源码 `frontend/tests/workspaceDerived.test.mjs:198`
+- **TC-3400** [P1] `taskForToolRow：task_id 解析优先级 事实 > 结果 > 参数，未关联为 null` — 前端单元/组件；源码 `frontend/tests/workspaceDerived.test.mjs:220`
+- **TC-3401** [P1] `phaseStatusText：取消中 > 连接待同步 > phase 映射 > 原始值 > 就绪` — 前端单元/组件；源码 `frontend/tests/workspaceDerived.test.mjs:248`
+- **TC-3402** [P1] `偏好 key：按用户与协议档版本隔离，升级版本后不沿用旧档位` — 前端单元/组件；源码 `frontend/tests/workspaceDerived.test.mjs:264`
+- **TC-3403** [P1] `工作区名称上限与后端 60 字一致，空白不计入后再判断` — 前端单元/组件；源码 `frontend/tests/workspaceName.test.mjs:5`
+
+### 数据集与目录导入（131）
+
+- **TC-0138** [P1] `test_invalid_model_output_never_publishes_reference` — API 集成/事务；源码 `backend/api/tests/test_benchmark_preparation.py:244`
+- **TC-0140** [P0] `test_cancel_and_late_finish_cannot_publish` — API 集成/事务；源码 `backend/api/tests/test_benchmark_preparation.py:302`
+- **TC-0142** [P1] `test_recheck_inputs_before_publishing` — API 集成/事务；源码 `backend/api/tests/test_benchmark_preparation.py:332`
+- **TC-0433** [P1] `test_entry_draft_records_identity_and_normalizes_domains` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:372`
+- **TC-0434** [P1] `test_draft_entry_update_is_limited_to_submitter` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:392`
+- **TC-0436** [P0] `test_draft_release_update_recomputes_manifest_hash` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:468`
+- **TC-0437** [P0] `test_public_catalog_groups_approved_releases_and_filters` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:497`
+- **TC-0438** [P1] `test_block_and_resolve_block_need_three_distinct_members` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:559`
+- **TC-0439** [P1] `test_import_job_conflicts_and_reuse_fingerprint_on_one_dataset` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:633`
+- **TC-0440** [P1] `test_import_can_target_a_folder_and_new_dataset` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:703`
+- **TC-0442** [P1] `test_import_retry_only_accepts_recoverable_failure_below_limit` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:762`
+- **TC-0445** [P1] `test_publish_import_rejects_stale_revision_and_invalid_rows` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:914`
+- **TC-0446** [P1] `test_every_route_rejects_anonymous_requests` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:945`
+- **TC-0447** [P1] `test_invalid_or_stale_cookie_is_rejected_like_anonymous` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:957`
+- **TC-0449** [P1] `test_request_body_cannot_choose_actor_or_download_target` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1019`
+- **TC-0451** [P1] `test_request_validation_errors_are_normalized` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1086`
+- **TC-0452** [P1] `test_malformed_json_and_wrong_content_type_are_validation_errors` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1096`
+- **TC-0453** [P1] `test_unsupported_method_is_normalized` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1109`
+- **TC-0454** [P1] `test_entry_rejects_unsafe_urls` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1130`
+- **TC-0455** [P0] `test_release_rejects_untrusted_manifest` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1184`
+- **TC-0456** [P1] `test_approve_requires_allowed_license_and_supported_task` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1197`
+- **TC-0457** [P0] `test_release_state_machine_rejects_invalid_transitions` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1213`
+- **TC-0458** [P1] `test_unknown_resources_return_not_found` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1263`
+- **TC-0459** [P1] `test_import_rejects_mismatched_targets` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1287`
+- **TC-0460** [P0] `test_import_requires_approved_release_of_the_same_entry` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1301`
+- **TC-0461** [P1] `test_malformed_url_is_rejected_as_validation` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1354`
+- **TC-0462** [P0] `test_release_rejects_non_object_metadata_without_writing` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1419`
+- **TC-0463** [P1] `test_public_catalog_tolerates_existing_malformed_metadata` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1452`
+- **TC-0464** [P0] `test_release_transitions_tolerate_existing_malformed_metadata` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1479`
+- **TC-0465** [P1] `test_duplicate_manifest_in_one_entry_is_rejected_as_validation` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1499`
+- **TC-0466** [P0] `test_updating_release_to_duplicate_manifest_is_rejected_as_validation` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1526`
+- **TC-0467** [P1] `test_replaying_import_on_same_dataset_returns_original_job` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1560`
+- **TC-0468** [P1] `test_replaying_import_by_name_returns_original_job_without_second_dataset` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1608`
+- **TC-0469** [P1] `test_publish_import_rejects_duplicated_row_ids` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1629`
+- **TC-0470** [P0] `test_release_rejects_non_list_scenarios_or_language_without_writing` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1660`
+- **TC-0471** [P1] `test_public_catalog_tolerates_existing_non_list_scenarios_or_language` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1701`
+- **TC-0472** [P0] `test_release_rejects_non_finite_numbers_in_manifest_without_writing` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1738`
+- **TC-0473** [P0] `test_release_rejects_non_finite_numbers_outside_manifest_without_writing` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1784`
+- **TC-0474** [P1] `test_replaying_import_by_name_as_another_member_keeps_original_creator` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1875`
+- **TC-0475** [P1] `test_replaying_import_by_name_with_another_folder_reuses_original_job` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1914`
+- **TC-0476** [P1] `test_replaying_import_by_name_after_job_finished_reuses_original_job` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1937`
+- **TC-0477** [P1] `test_submitter_cannot_edit_own_staging` — API 集成/事务；源码 `backend/api/tests/test_dataset_import_governance.py:45`
+- **TC-0478** [P1] `test_publish_rejects_invalid_or_leaking_staging_rows` — API 集成/事务；源码 `backend/api/tests/test_dataset_import_governance.py:69`
+- **TC-0479** [P0] `test_supported_release_requires_worker_registered_parser` — API 集成/事务；源码 `backend/api/tests/test_dataset_import_governance.py:77`
+- **TC-0480** [P1] `test_refresh_dataset_counters_uses_sql_counts_only` — API 集成/事务；源码 `backend/api/tests/test_dataset_row_counters.py:66`
+- **TC-0488** [P1] `test_dataset_create_metric_default` — API 集成/事务；源码 `backend/api/tests/test_datasets_schema.py:52`
+- **TC-0490** [P1] `test_dataset_update_partial_and_column_schema` — API 集成/事务；源码 `backend/api/tests/test_datasets_schema.py:64`
+- **TC-0491** [P1] `test_dataset_update_rejects_duplicate_column_key` — API 集成/事务；源码 `backend/api/tests/test_datasets_schema.py:73`
+- **TC-0492** [P1] `test_folder_in_name_optional_for_put` — API 集成/事务；源码 `backend/api/tests/test_datasets_schema.py:82`
+- **TC-0493** [P1] `test_row_in_accepts_extension_keys` — API 集成/事务；源码 `backend/api/tests/test_datasets_schema.py:88`
+- **TC-0494** [P1] `test_row_in_write_contract_uses_short_names_only` — API 集成/事务；源码 `backend/api/tests/test_datasets_schema.py:95`
+- **TC-0496** [P1] `test_ai_generate_fill_missing_requires_rows` — API 集成/事务；源码 `backend/api/tests/test_datasets_schema.py:118`
+- **TC-0497** [P1] `test_ai_generate_scene_requires_source` — API 集成/事务；源码 `backend/api/tests/test_datasets_schema.py:125`
+- **TC-0498** [P1] `test_ai_generate_max_count_bounds` — API 集成/事务；源码 `backend/api/tests/test_datasets_schema.py:133`
+- **TC-0524** [P1] `test_archive_expansion_limit_is_rejection_not_truncation` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:157`
+- **TC-0525** [P1] `test_archive_entry_limit_and_duplicate_entries_are_rejected` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:164`
+- **TC-0531** [P1] `test_binary_documents_publish_real_text_paths` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:244`
+- **TC-0532** [P1] `test_invalid_text_is_not_published_as_readable_path` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:253`
+- **TC-0535** [P0] `test_failed_atomic_publish_leaves_no_fake_path_or_partial_file` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:287`
+- **TC-0975** [P1] `test_discover_diagnose_and_dataset_and_fallback` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:106`
+- **TC-0996** [P1] `test_taor_dataset_worker_selected_and_tools_switched` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:501`
+- **TC-1500** [P1] `test_archive_writes_workspace_files_and_keeps_urls` — API 集成/事务；源码 `backend/api/tests/test_media_archive.py:56`
+- **TC-1501** [P1] `test_archive_writes_video_into_workspace` — API 集成/事务；源码 `backend/api/tests/test_media_archive.py:78`
+- **TC-1502** [P1] `test_archive_is_idempotent_for_same_url` — API 集成/事务；源码 `backend/api/tests/test_media_archive.py:92`
+- **TC-1503** [P1] `test_archive_tolerates_download_failure` — API 集成/事务；源码 `backend/api/tests/test_media_archive.py:110`
+- **TC-1504** [P1] `test_archive_skips_results_without_media_or_workspace` — API 集成/事务；源码 `backend/api/tests/test_media_archive.py:126`
+- **TC-1505** [P1] `test_validate_media_url_rejects_insecure_or_internal_targets` — API 集成/事务；源码 `backend/api/tests/test_media_archive.py:138`
+- **TC-1506** [P1] `test_download_media_enforces_content_type_and_size` — API 集成/事务；源码 `backend/api/tests/test_media_archive.py:193`
+- **TC-1507** [P1] `test_manager_archives_media_results_into_sandbox` — API 集成/事务；源码 `backend/api/tests/test_media_archive.py:233`
+- **TC-1614** [P0] `test_profile_diagnostics_acquire_and_release_model_slot` — API 集成/事务；源码 `backend/api/tests/test_platform_model.py:351`
+- **TC-1674** [P0] `test_probe_model_config_uses_sync_model_slot_and_releases` — API 集成/事务；源码 `backend/api/tests/test_profile_tool_probe.py:196`
+- **TC-1829** [P0] `test_gate_released_on_success` — API 集成/事务；源码 `backend/api/tests/test_sandbox_scope_gate.py:102`
+- **TC-1944** [P0] `test_slots_reject_when_exhausted_and_release_on_exit` — API 集成/事务；源码 `backend/api/tests/test_sync_model_slot.py:42`
+- **TC-1945** [P0] `test_slot_is_released_when_model_call_fails` — API 集成/事务；源码 `backend/api/tests/test_sync_model_slot.py:59`
+- **TC-1968** [P1] `test_benchmark_rejects_missing_profile_or_dataset` — API 集成/事务；源码 `backend/api/tests/test_task_schema.py:79`
+- **TC-2014** [P0] `test_upload_gate_exhausted_and_released_after_exception` — API 集成/事务；源码 `backend/api/tests/test_upload_limits.py:111`
+- **TC-2017** [P0] `test_dataset_upload_rejects_oversized_before_parse` — API 集成/事务；源码 `backend/api/tests/test_upload_limits.py:171`
+- **TC-2018** [P0] `test_dataset_upload_gate_full_returns_429_without_read` — API 集成/事务；源码 `backend/api/tests/test_upload_limits.py:190`
+- **TC-2019** [P0] `test_case_import_rejects_oversized_before_parse` — API 集成/事务；源码 `backend/api/tests/test_upload_limits.py:206`
+- **TC-2020** [P0] `test_case_import_gate_full_returns_429_without_read` — API 集成/事务；源码 `backend/api/tests/test_upload_limits.py:222`
+- **TC-2021** [P0] `test_dataset_upload_rejects_malformed_csv_and_keeps_existing_rows` — API 集成/事务；源码 `backend/api/tests/test_upload_limits.py:237`
+- **TC-2300** [P1] `test_jsonl_parser_and_frozen_filters_keep_matching_row` — Worker/后台作业；源码 `backend/worker/tests/test_dataset_import.py:22`
+- **TC-2301** [P1] `test_invalid_jsonl_is_validation_failure` — Worker/后台作业；源码 `backend/worker/tests/test_dataset_import.py:37`
+- **TC-2302** [P1] `test_private_source_address_is_rejected_before_download` — Worker/后台作业；源码 `backend/worker/tests/test_dataset_import.py:45`
+- **TC-2303** [P1] `test_row_without_split_is_rejected_before_staging` — Worker/后台作业；源码 `backend/worker/tests/test_dataset_import.py:53`
+- **TC-2306** [P0] `test_run_dataset_import_heartbeat_keeps_lease_alive_during_download` — Worker/后台作业；源码 `backend/worker/tests/test_dataset_import.py:144`
+- **TC-2307** [P0] `test_dns_resolution_timeout_is_import_timeout` — Worker/后台作业；源码 `backend/worker/tests/test_dataset_import.py:211`
+- **TC-2308** [P1] `test_redirect_handler_rejects_link_local_and_expired` — Worker/后台作业；源码 `backend/worker/tests/test_dataset_import.py:225`
+- **TC-2309** [P1] `test_redirect_handler_pins_validated_addresses` — Worker/后台作业；源码 `backend/worker/tests/test_dataset_import.py:245`
+- **TC-2310** [P1] `test_pinned_https_connection_uses_resolved_ip_and_original_sni` — Worker/后台作业；源码 `backend/worker/tests/test_dataset_import.py:265`
+- **TC-2311** [P1] `test_malformed_csv_artifact_is_validation_failure` — Worker/后台作业；源码 `backend/worker/tests/test_dataset_import.py:305`
+- **TC-2312** [P2] `test_overflow_csv_columns_are_rejected` — Worker/后台作业；源码 `backend/worker/tests/test_dataset_import.py:312`
+- **TC-2314** [P1] `test_run_dataset_import_rejects_malformed_csv_without_staging` — Worker/后台作业；源码 `backend/worker/tests/test_dataset_import.py:333`
+- **TC-2352** [P0] `test_restart_recovery_fails_orphans_and_releases_running_slots` — Worker/后台作业；源码 `backend/worker/tests/test_task_leases.py:21`
+- **TC-2606** [P1] `转换：target_dataset_id 非字符串时不写入` — 前端单元/组件；源码 `frontend/tests/caseModel.test.mjs:96`
+- **TC-2662** [P1] `缺省或空 schema 返回空数组` — 前端单元/组件；源码 `frontend/tests/datasetModel.test.mjs:12`
+- **TC-2663** [P1] `保留 key、name 与 type` — 前端单元/组件；源码 `frontend/tests/datasetModel.test.mjs:17`
+- **TC-2664** [P1] `name 缺失时回落到 key，避免表头空白` — 前端单元/组件；源码 `frontend/tests/datasetModel.test.mjs:29`
+- **TC-2665** [P1] `type 缺失时回落到 text` — 前端单元/组件；源码 `frontend/tests/datasetModel.test.mjs:34`
+- **TC-2666** [P1] `丢弃没有 key 的脏条目，不让空列进入表头` — 前端单元/组件；源码 `frontend/tests/datasetModel.test.mjs:40`
+- **TC-2667** [P1] `未知 type 原样保留，不静默降级成 text` — 前端单元/组件；源码 `frontend/tests/datasetModel.test.mjs:48`
+- **TC-2668** [P1] `服务端其它字段不进入页面列模型` — 前端单元/组件；源码 `frontend/tests/datasetModel.test.mjs:54`
+- **TC-2669** [P1] `服务端行转编辑态：别名与扩展列` — 前端单元/组件；源码 `frontend/tests/datasetRows.test.mjs:7`
+- **TC-2670** [P1] `兼容旧字段 q/r/c` — 前端单元/组件；源码 `frontend/tests/datasetRows.test.mjs:17`
+- **TC-2671** [P1] `编辑态转提交结构：双别名 + 扩展列展开` — 前端单元/组件；源码 `frontend/tests/datasetRows.test.mjs:24`
+- **TC-2672** [P1] `待补全判定与计数` — 前端单元/组件；源码 `frontend/tests/datasetRows.test.mjs:36`
+- **TC-2673** [P1] `下一行号与重排` — 前端单元/组件；源码 `frontend/tests/datasetRows.test.mjs:47`
+- **TC-2674** [P1] `list 返回本地数据集列表` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:79`
+- **TC-2675** [P1] `get 返回指定数据集` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:86`
+- **TC-2676** [P1] `get 对不存在的数据集抛 NOT_FOUND 404` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:93`
+- **TC-2678** [P1] `listFolders 在 mock 下返回空数组` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:103`
+- **TC-2679** [P1] `create 新建数据集并置顶到列表` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:110`
+- **TC-2680** [P1] `create 缺省指标回落到 contain` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:121`
+- **TC-2681** [P1] `create 保留显式指定的指标` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:127`
+- **TC-2682** [P1] `create 读取本地登录用户作为 owner` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:133`
+- **TC-2684** [P1] `update 合并字段到现有数据集` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:146`
+- **TC-2685** [P1] `update 对不存在的数据集返回 undefined 而不抛错` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:155`
+- **TC-2686** [P0] `delete 删除后不再能读取到` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:163`
+- **TC-2687** [P1] `upload 递增版本号并写入固定行数` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:170`
+- **TC-2688** [P1] `upload 对不存在的数据集仍返回版本 2` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:180`
+- **TC-2689** [P1] `getRows 返回固定示例行与待补全行` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:190`
+- **TC-2690** [P1] `getRows pending_complete 只返回待补全行` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:200`
+- **TC-2691** [P1] `getRows 对不存在的数据集版本回落为 1` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:209`
+- **TC-2692** [P1] `saveRows 以期望版本加一落库` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:215`
+- **TC-2693** [P1] `saveRows 对不存在的数据集仍返回期望版本加一` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:226`
+- **TC-2694** [P1] `generateRows 返回未落库的 AI 候选行` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:233`
+- **TC-2695** [P1] `generateRows 缺少 row_no 时用时间戳兜底` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:241`
+- **TC-2696** [P1] `createFolder 返回新建目录` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:249`
+- **TC-2697** [P1] `createFolder 保留显式指定的父目录` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:257`
+- **TC-2698** [P1] `updateFolder 名称缺失时回落为默认名` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:263`
+- **TC-2699** [P0] `deleteFolder 在 mock 下静默返回` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:270`
+
+### 通用前端体验与可访问性（118）
+
+- **TC-0919** [P2] `test_l0_deterministic_five_runs_matches_scenario_labels` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:107`
+- **TC-0920** [P1] `test_l0_confidence_threshold_sides` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:116`
+- **TC-0921** [P1] `test_l0_empty_and_slash_are_deterministic` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:125`
+- **TC-0928** [P1] `test_l1_failures_fall_back_to_l0` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:231`
+- **TC-0931** [P1] `test_main_switch_off_keeps_chat_only_snapshot` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:281`
+- **TC-0934** [P1] `test_engine_immutable_only_router_writes` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h1_router.py:328`
+- **TC-0991** [P2] `test_orchestrator_step_index_overflow` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:345`
+- **TC-2590** [P1] `一成功一 404：成功项立即可见，每个 file_id 只请求一次且 404 不重试` — 前端单元/组件；源码 `frontend/tests/attachmentHydration.test.mjs:24`
+- **TC-2591** [P1] `瞬时失败按指数退避冷却，并发 hydrate 复用同一在途请求` — 前端单元/组件；源码 `frontend/tests/attachmentHydration.test.mjs:50`
+- **TC-2592** [P1] `reset 中止旧请求、丢弃迟到响应，新作用域可重新请求同一文件` — 前端单元/组件；源码 `frontend/tests/attachmentHydration.test.mjs:107`
+- **TC-2977** [P1] `实时知识库接口 404 显示错误，不展示示例资产` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbLiveErrors.spec.ts:27`
+- **TC-2978** [P1] `显式 Mock 模式仍展示示例知识库` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbLiveErrors.spec.ts:57`
+- **TC-3014** [P2] `深色模式下对话标签栏不保留浅色底，选中标签可读` — 前端浏览器 E2E；源码 `frontend/tests/e2e/layoutResponsiveFixes.spec.ts:64`
+- **TC-3015** [P2] `1440px 数据集顶栏标题单行、徽标横排` — 前端浏览器 E2E；源码 `frontend/tests/e2e/layoutResponsiveFixes.spec.ts:81`
+- **TC-3016** [P2] `780px 聊天区不产生内部横向溢出` — 前端浏览器 E2E；源码 `frontend/tests/e2e/layoutResponsiveFixes.spec.ts:99`
+- **TC-3017** [P2] `390px 输入区思考强度文案保持横向可读` — 前端浏览器 E2E；源码 `frontend/tests/e2e/layoutResponsiveFixes.spec.ts:113`
+- **TC-3018** [P2] `390px 数据集页面在 flush 布局内可纵向滚动到底部` — 前端浏览器 E2E；源码 `frontend/tests/e2e/layoutResponsiveFixes.spec.ts:128`
+- **TC-3034** [P1] `存在未保存修改时退出登录直接离开，不被守卫留在原页` — 前端浏览器 E2E；源码 `frontend/tests/e2e/logoutGuard.spec.ts:81`
+- **TC-3060** [P1] `新建工作区弹窗可以用 Esc 关闭` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modalEsc.spec.ts:47`
+- **TC-3061** [P1] `新建文件预填名聚焦即全选，直接键入为替换` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modalEsc.spec.ts:57`
+- **TC-3062** [P1] `编辑协议档弹窗可以用 Esc 关闭` — 前端浏览器 E2E；源码 `frontend/tests/e2e/modalEsc.spec.ts:72`
+- **TC-3095** [P1] `慢响应下检索按钮进入加载态，连点不会重复发请求` — 前端浏览器 E2E；源码 `frontend/tests/e2e/networkResilience.spec.ts:85`
+- **TC-3096** [P1] `慢响应下图谱抽屉先显示加载态，完成后才渲染节点` — 前端浏览器 E2E；源码 `frontend/tests/e2e/networkResilience.spec.ts:102`
+- **TC-3114** [P1] `运行时治理页仅展示全局默认权限等级，旧心跳/超时/严格占槽控件与压测文案消失` — 前端浏览器 E2E；源码 `frontend/tests/e2e/runtimeGovernance.spec.ts:44`
+- **TC-3115** [P1] `旧设置缺省权限档时回退档1，仅含兼容 runtime 字段也不影响加载与保存` — 前端浏览器 E2E；源码 `frontend/tests/e2e/runtimeGovernance.spec.ts:79`
+- **TC-3116** [P1] `移除脚本、事件属性与危险协议` — 前端浏览器 E2E；源码 `frontend/tests/e2e/sanitizeHtml.spec.ts:21`
+- **TC-3117** [P1] `保留 Markdown 渲染器输出的受控结构` — 前端浏览器 E2E；源码 `frontend/tests/e2e/sanitizeHtml.spec.ts:38`
+- **TC-3118** [P1] `旧任务页跳转用例生成记录，按服务端分页且不展示虚构巡检数据` — 前端浏览器 E2E；源码 `frontend/tests/e2e/tasksIntegration.spec.ts:45`
+- **TC-3119** [P1] `不在当前分页的任务深链仍可直读详情` — 前端浏览器 E2E；源码 `frontend/tests/e2e/tasksIntegration.spec.ts:58`
+- **TC-3120** [P1] `旧 task_id 参数不会误触发集合定位或清空已有工作台` — 前端浏览器 E2E；源码 `frontend/tests/e2e/tasksIntegration.spec.ts:71`
+- **TC-3121** [P2] `${theme} 主题下三页文字对比度满足 AA` — 前端浏览器 E2E；源码 `frontend/tests/e2e/themeContrast.spec.ts:111`
+- **TC-3122** [P2] `深色下卡片与语义色令牌不再回退到浅色值` — 前端浏览器 E2E；源码 `frontend/tests/e2e/themeContrast.spec.ts:125`
+- **TC-3142** [P1] `后端字段校验失败时提示翻译成人话` — 前端浏览器 E2E；源码 `frontend/tests/e2e/validationMessage.spec.ts:41`
+- **TC-3172** [P2] `入口页不引用外网字体，避免首屏被 Google Fonts 阻塞` — 前端单元/组件；源码 `frontend/tests/entryShell.test.mjs:9`
+- **TC-3173** [P1] `getErrorMessage：Error、字符串与带 message 的对象都能取到文案` — 前端单元/组件；源码 `frontend/tests/errorMessage.test.mjs:5`
+- **TC-3174** [P1] `getErrorMessage：空值、空文案和非字符串 message 回落到调用方兜底` — 前端单元/组件；源码 `frontend/tests/errorMessage.test.mjs:11`
+- **TC-3176** [P0] `isRequestTimeoutError：只把真正的请求超时判为超时，主动取消与普通异常不算` — 前端单元/组件；源码 `frontend/tests/errorMessage.test.mjs:31`
+- **TC-3189** [P1] `formatTimestamp：空值显示占位，无法解析原样展示，正常值本地化` — 前端单元/组件；源码 `frontend/tests/formatTimestamp.test.mjs:5`
+- **TC-3192** [P1] `默认使用实时模式` — 前端单元/组件；源码 `frontend/tests/httpDataMode.test.mjs:45`
+- **TC-3194** [P1] `URL 参数优先于本地存储` — 前端单元/组件；源码 `frontend/tests/httpDataMode.test.mjs:57`
+- **TC-3195** [P1] `URL 参数可显式关闭 mock` — 前端单元/组件；源码 `frontend/tests/httpDataMode.test.mjs:62`
+- **TC-3196** [P1] `非法 URL 参数回落到本地存储` — 前端单元/组件；源码 `frontend/tests/httpDataMode.test.mjs:67`
+- **TC-3197** [P1] `存储不可用时收敛为实时模式，不在发请求前抛错` — 前端单元/组件；源码 `frontend/tests/httpDataMode.test.mjs:72`
+- **TC-3198** [P1] `window 不存在时收敛为实时模式` — 前端单元/组件；源码 `frontend/tests/httpDataMode.test.mjs:79`
+- **TC-3199** [P1] `mock 模式读取本地数据且不发真实请求` — 前端单元/组件；源码 `frontend/tests/httpDataMode.test.mjs:86`
+- **TC-3200** [P1] `mock 模式下列表读取不依赖后端可达` — 前端单元/组件；源码 `frontend/tests/httpDataMode.test.mjs:94`
+- **TC-3201** [P1] `实时模式下 mock 开关不提供伪造数据` — 前端单元/组件；源码 `frontend/tests/httpDataMode.test.mjs:102`
+- **TC-3202** [P1] `mock 模式登出后刷新也不回落到默认管理员` — 前端单元/组件；源码 `frontend/tests/httpDataMode.test.mjs:108`
+- **TC-3203** [P1] `mock 模式下未实现 mock 分支的接口被拦截，不直连真实 API` — 前端单元/组件；源码 `frontend/tests/httpDataMode.test.mjs:119`
+- **TC-3204** [P1] `适应窗口使用真实图片与容器尺寸，小图不放大` — 前端单元/组件；源码 `frontend/tests/imageViewport.test.mjs:5`
+- **TC-3205** [P1] `旋转 90/270 度后按交换宽高适配` — 前端单元/组件；源码 `frontend/tests/imageViewport.test.mjs:11`
+- **TC-3206** [P1] `缩放限制在 1% 到 500%，非法比例不传播` — 前端单元/组件；源码 `frontend/tests/imageViewport.test.mjs:16`
+- **TC-3207** [P1] `拖动不能越出图片边界，缩小后自动归中` — 前端单元/组件；源码 `frontend/tests/imageViewport.test.mjs:22`
+- **TC-3208** [P1] `审批抽屉展示权限档位、风险等级、目标与命令预览` — 前端单元/组件；源码 `frontend/tests/interactionDrawer.test.mjs:87`
+- **TC-3209** [P1] `结构化审批预览显示目标且不显示截断提示` — 前端单元/组件；源码 `frontend/tests/interactionDrawer.test.mjs:108`
+- **TC-3210** [P1] `结构化预览展示不可用说明，旧形状 display 回退 JSON 且无 display 不崩溃` — 前端单元/组件；源码 `frontend/tests/interactionDrawer.test.mjs:126`
+- **TC-3211** [P1] `受限占位与旧字段缺失仍渲染安全提示` — 前端单元/组件；源码 `frontend/tests/interactionDrawer.test.mjs:165`
+- **TC-3212** [P1] `reducer 与快照恢复保留审批三字段和 display 预览` — 前端单元/组件；源码 `frontend/tests/interactionDrawer.test.mjs:175`
+- **TC-3213** [P1] `list 返回本地知识库列表` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:78`
+- **TC-3214** [P1] `get 返回指定知识库` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:85`
+- **TC-3215** [P1] `get 对不存在的知识库抛 NOT_FOUND 404` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:92`
+- **TC-3216** [P1] `listDocs 返回本地文档列表` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:97`
+- **TC-3217** [P1] `create 新建知识库并置顶到列表` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:105`
+- **TC-3218** [P1] `create 外部对话型知识库 doc_count 为 null` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:115`
+- **TC-3219** [P1] `create 读取本地登录用户作为 owner` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:121`
+- **TC-3221** [P1] `update 合并字段到现有知识库` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:134`
+- **TC-3222** [P1] `update 对不存在的知识库返回 undefined 而不抛错` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:142`
+- **TC-3223** [P0] `delete 删除后不再能读取到` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:150`
+- **TC-3224** [P1] `uploadDoc 追加文档并返回 indexed 状态` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:159`
+- **TC-3225** [P0] `deleteDoc 按文档 ID 删除` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:169`
+- **TC-3226** [P1] `getDocChunks 切块数量随 chunk_size 变化` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:177`
+- **TC-3227** [P1] `getDocChunks 切块 ID 按序号补零且归属指定文档` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:186`
+- **TC-3231** [P1] `getGoldQA 只返回指定知识库的条目` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:228`
+- **TC-3232** [P1] `uploadGoldQA 追加条目并读取本地用户作为 owner` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:237`
+- **TC-3233** [P1] `uploadGoldQA 名称缺失时回落为 qa-upload` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:249`
+- **TC-3234** [P1] `同目标读取单飞：在飞期间重复调用不发起第二次请求` — 前端单元/组件；源码 `frontend/tests/kbResource.test.mjs:29`
+- **TC-3235** [P1] `切换目标时先清空旧快照，迟到响应不覆盖新目标` — 前端单元/组件；源码 `frontend/tests/kbResource.test.mjs:40`
+- **TC-3236** [P1] `失败保留旧成功快照，并回调 onFailure` — 前端单元/组件；源码 `frontend/tests/kbResource.test.mjs:60`
+- **TC-3237** [P1] `目标不变时失败保留上一次成功快照` — 前端单元/组件；源码 `frontend/tests/kbResource.test.mjs:73`
+- **TC-3238** [P1] `available 变为 false 时丢弃在飞响应` — 前端单元/组件；源码 `frontend/tests/kbResource.test.mjs:81`
+- **TC-3239** [P0] `cancel 撤销在飞请求：写入前读取失效，不写回迟到结果` — 前端单元/组件；源码 `frontend/tests/kbResource.test.mjs:94`
+- **TC-3240** [P0] `cancel 不影响已完成快照，同目标重新读取仍可成功` — 前端单元/组件；源码 `frontend/tests/kbResource.test.mjs:107`
+- **TC-3241** [P1] `reset 清空快照、错误与读取时间` — 前端单元/组件；源码 `frontend/tests/kbResource.test.mjs:118`
+- **TC-3242** [P0] `cancel 会中止在飞请求的信号` — 前端单元/组件；源码 `frontend/tests/kbResource.test.mjs:128`
+- **TC-3243** [P1] `不可用时不发起读取` — 前端单元/组件；源码 `frontend/tests/kbResource.test.mjs:145`
+- **TC-3260** [P1] `登出标记默认关闭，标记与复位互转` — 前端单元/组件；源码 `frontend/tests/logoutState.test.mjs:8`
+- **TC-3295** [P1] `图片卡只预览受控 HTTPS 地址并保留模型状态` — 前端单元/组件；源码 `frontend/tests/mediaPresentation.test.mjs:14`
+- **TC-3296** [P1] `视频在完成前显示任务状态，完成后才提供播放器地址` — 前端单元/组件；源码 `frontend/tests/mediaPresentation.test.mjs:24`
+- **TC-3297** [P1] `媒体总结区只汇总登记工具的成功结果` — 前端单元/组件；源码 `frontend/tests/mediaPresentation.test.mjs:35`
+- **TC-3298** [P1] `模型侧 platform_ wire 名同样识别为媒体工具并生成预览` — 前端单元/组件；源码 `frontend/tests/mediaPresentation.test.mjs:44`
+- **TC-3299** [P1] `同一产物的多次查询只汇总一条，拿到成品地址的优先` — 前端单元/组件；源码 `frontend/tests/mediaPresentation.test.mjs:65`
+- **TC-3300** [P1] `wire 名在通用工具卡上显示中文标题` — 前端单元/组件；源码 `frontend/tests/mediaPresentation.test.mjs:79`
+- **TC-3312** [P1] `导航与路由标题、管理员限制和入口清单一致` — 前端单元/组件；源码 `frontend/tests/navigationContract.test.mjs:6`
+- **TC-3334** [P1] `resolveRealBaseUrl 拒绝缺失/空白/非 http(s) 地址并归一末尾斜杠` — 前端单元/组件；源码 `frontend/tests/realEnvGuards.test.mjs:50`
+- **TC-3336** [P1] `realChatEnabled 仅显式 1 才开启真实模型对话` — 前端单元/组件；源码 `frontend/tests/realEnvGuards.test.mjs:68`
+- **TC-3340** [P1] `三个脚本不再内置生产地址或读取生产凭据来源` — 前端单元/组件；源码 `frontend/tests/realEnvGuards.test.mjs:108`
+- **TC-3341** [P1] `escapeHtml 转义五个 HTML 特殊字符（含单引号，可用于属性值）` — 前端单元/组件；源码 `frontend/tests/renderHighlight.test.mjs:5`
+- **TC-3342** [P1] `highlightText 无关键词时只做转义` — 前端单元/组件；源码 `frontend/tests/renderHighlight.test.mjs:9`
+- **TC-3343** [P1] `highlightText 大小写不敏感地包裹全部命中，并保留原文大小写` — 前端单元/组件；源码 `frontend/tests/renderHighlight.test.mjs:14`
+- **TC-3344** [P1] `查询 amp/quot 不会把标签插进 HTML 实体中间` — 前端单元/组件；源码 `frontend/tests/renderHighlight.test.mjs:21`
+- **TC-3345** [P1] `含特殊字符的关键词按原文命中，命中片段同样被转义` — 前端单元/组件；源码 `frontend/tests/renderHighlight.test.mjs:26`
+- **TC-3346** [P1] `正则元字符被当作普通文本，原文中的标签不会被执行` — 前端单元/组件；源码 `frontend/tests/renderHighlight.test.mjs:31`
+- **TC-3347** [P1] `HTTP 随机源生成不重复的 UUID v4，原生实现不可调用也能发送` — 前端单元/组件；源码 `frontend/tests/requestId.test.mjs:6`
+- **TC-3353** [P1] `阶段快照在实时与重连后相同，复制总结只包含最终答案` — 前端单元/组件；源码 `frontend/tests/responsePresentation.test.mjs:37`
+- **TC-3354** [P1] `下载映射包含绑定子目录，只匹配本轮实际成功文件，不做同名猜测` — 前端单元/组件；源码 `frontend/tests/responsePresentation.test.mjs:57`
+- **TC-3355** [P1] `正文定位增量保持分段，最终快照可补报阶段而不重复文字` — 前端单元/组件；源码 `frontend/tests/responsePresentation.test.mjs:68`
+- **TC-3356** [P1] `下载拒绝非法路径 ${JSON.stringify(path)}` — 前端单元/组件；源码 `frontend/tests/responsePresentation.test.mjs:83`
+- **TC-3357** [P1] `不从失败/其他轮次/非写入回执生成链接 ${JSON.stringify(extra)}` — 前端单元/组件；源码 `frontend/tests/responsePresentation.test.mjs:86`
+- **TC-3367** [P1] `少于两个点不画线` — 前端单元/组件；源码 `frontend/tests/sparkline.test.mjs:5`
+- **TC-3368** [P1] `首尾点贴边、纵向按极值归一` — 前端单元/组件；源码 `frontend/tests/sparkline.test.mjs:10`
+- **TC-3369** [P1] `全等序列退化为水平线` — 前端单元/组件；源码 `frontend/tests/sparkline.test.mjs:17`
+- **TC-3370** [P1] `坐标数量与输入长度一致且递增` — 前端单元/组件；源码 `frontend/tests/sparkline.test.mjs:24`
+- **TC-3380** [P1] `formatDuration: 准确格式化毫秒与秒数` — 前端单元/组件；源码 `frontend/tests/turnSummary.test.mjs:21`
+- **TC-3382** [P1] `calculateTurnSummaries: 过程最后仍发起工具调用时不伪造本轮总结` — 前端单元/组件；源码 `frontend/tests/turnSummary.test.mjs:109`
+- **TC-3383** [P1] `calculateTurnSummaries: 工具处于运行状态时不输出结尾总结` — 前端单元/组件；源码 `frontend/tests/turnSummary.test.mjs:124`
+- **TC-3384** [P1] `calculateTurnSummaries: 仅有用户消息时不输出总结` — 前端单元/组件；源码 `frontend/tests/turnSummary.test.mjs:148`
+- **TC-3385** [P1] `calculateTurnSummaries: 多轮对话分别在各轮结尾输出` — 前端单元/组件；源码 `frontend/tests/turnSummary.test.mjs:156`
+- **TC-3386** [P1] `calculateTurnSummaries: 摘要计量按真实轮次累加，不改变最终回答或过程行` — 前端单元/组件；源码 `frontend/tests/turnSummary.test.mjs:173`
+
+### 知识库与检索（110）
+
+- **TC-0635** [P0] `test_owned_file_ids_returns_empty_on_query_failure` — API 集成/事务；源码 `backend/api/tests/test_h5_sandbox_injection.py:64`
+- **TC-0994** [P1] `test_taor_graph_blocks_out_of_view_bash` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:467`
+- **TC-1044** [P1] `test_graph_bash_passthrough_no_interrupt` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_hitl.py:142`
+- **TC-1054** [P1] `test_graph_interrupt_frame_persists_and_broadcasts` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h5_hitl.py:425`
+- **TC-1057** [P1] `test_parse_gold_qa_jsonl` — API 集成/事务；源码 `backend/api/tests/test_kb.py:57`
+- **TC-1058** [P1] `test_parse_gold_qa_skips_lines_without_question` — API 集成/事务；源码 `backend/api/tests/test_kb.py:70`
+- **TC-1059** [P1] `test_parse_gold_qa_json_array` — API 集成/事务；源码 `backend/api/tests/test_kb.py:77`
+- **TC-1060** [P1] `test_parse_gold_qa_csv` — API 集成/事务；源码 `backend/api/tests/test_kb.py:84`
+- **TC-1071** [P1] `test_empty_library_returns_empty_graph_without_engine_call` — API 集成/事务；源码 `backend/api/tests/test_kb_graph_empty.py:76`
+- **TC-1072** [P1] `test_library_with_documents_still_reports_upstream` — API 集成/事务；源码 `backend/api/tests/test_kb_graph_empty.py:88`
+- **TC-1073** [P1] `test_try_lightrag_maps_contexts` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:38`
+- **TC-1074** [P1] `test_try_lightrag_rejects_invalid_similarity` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:54`
+- **TC-1075** [P1] `test_try_lightrag_falls_back_to_chunk_prefix` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:72`
+- **TC-1076** [P1] `test_empty_contexts_stay_lightrag` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:86`
+- **TC-1077** [P1] `test_unavailable_engine_falls_back_to_local` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:99`
+- **TC-1078** [P1] `test_index_document_reports_failed_when_engine_missing` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:116`
+- **TC-1079** [P1] `test_index_document_retries_once_after_transient_failure` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:125`
+- **TC-1080** [P1] `test_index_document_accepts_async_indexing` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:143`
+- **TC-1081** [P1] `test_index_document_rejects_empty_text` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:154`
+- **TC-1082** [P0] `test_delete_documents_without_engine_is_noop` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:165`
+- **TC-1083** [P0] `test_delete_documents_failure_is_reported` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:172`
+- **TC-1084** [P0] `test_legacy_timeout_only_affects_query` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:180`
+- **TC-1089** [P1] `test_document_statuses_filters_unknown_values` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:258`
+- **TC-1090** [P1] `test_fetch_graph_maps_nodes_and_edges` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:280`
+- **TC-1091** [P1] `test_fetch_graph_returns_none_when_unavailable` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:311`
+- **TC-1092** [P1] `test_fetch_graph_clamps_limit` — API 集成/事务；源码 `backend/api/tests/test_kb_lightrag.py:318`
+- **TC-1128** [P1] `test_invoke_runs_through_graph` — API 集成/事务；源码 `backend/api/tests/test_llm_graph.py:27`
+- **TC-1129** [P1] `test_ainvoke_runs_through_graph` — API 集成/事务；源码 `backend/api/tests/test_llm_graph.py:42`
+- **TC-1130** [P1] `test_stream_projects_content_reasoning_and_completion` — API 集成/事务；源码 `backend/api/tests/test_llm_graph.py:53`
+- **TC-1131** [P1] `test_stream_keeps_text_before_complete_native_tool_call` — API 集成/事务；源码 `backend/api/tests/test_llm_graph.py:72`
+- **TC-1132** [P1] `test_stream_projects_complete_native_tool_call` — API 集成/事务；源码 `backend/api/tests/test_llm_graph.py:101`
+- **TC-1133** [P1] `test_default_stream_transport_sends_native_tool_schema` — API 集成/事务；源码 `backend/api/tests/test_llm_graph.py:127`
+- **TC-1134** [P1] `test_stream_filters_reasoning_when_disabled` — API 集成/事务；源码 `backend/api/tests/test_llm_graph.py:159`
+- **TC-1135** [P1] `test_astream_projects_same_events` — API 集成/事务；源码 `backend/api/tests/test_llm_graph.py:181`
+- **TC-1136** [P1] `test_stream_abort_is_not_mapped_to_internal_error` — API 集成/事务；源码 `backend/api/tests/test_llm_graph.py:197`
+- **TC-1137** [P1] `test_should_abort_injected_via_runnable_config` — API 集成/事务；源码 `backend/api/tests/test_llm_graph.py:208`
+- **TC-1138** [P1] `test_unexpected_transport_error_is_redacted` — API 集成/事务；源码 `backend/api/tests/test_llm_graph.py:230`
+- **TC-1139** [P1] `test_model_config_repr_does_not_expose_api_key` — API 集成/事务；源码 `backend/api/tests/test_llm_graph.py:243`
+- **TC-1650** [P1] `test_global_rag_env_write_and_fallback` — API 集成/事务；源码 `backend/api/tests/test_profile_env.py:107`
+- **TC-1834** [P1] `test_search_type_filter_limit_and_blank_query` — API 集成/事务；源码 `backend/api/tests/test_search.py:280`
+- **TC-1837** [P1] `test_rag_check_never_sends_platform_key_to_arbitrary_target` — API 集成/事务；源码 `backend/api/tests/test_security_hardening.py:93`
+- **TC-1838** [P1] `test_rag_check_reuses_platform_key_only_for_saved_target` — API 集成/事务；源码 `backend/api/tests/test_security_hardening.py:108`
+- **TC-1839** [P1] `test_rag_check_explicit_key_is_used` — API 集成/事务；源码 `backend/api/tests/test_security_hardening.py:121`
+- **TC-1840** [P1] `test_rag_check_rejects_internal_target` — API 集成/事务；源码 `backend/api/tests/test_security_hardening.py:135`
+- **TC-1841** [P1] `test_rag_check_trusts_saved_internal_target` — API 集成/事务；源码 `backend/api/tests/test_security_hardening.py:150`
+- **TC-1842** [P1] `test_rag_check_does_not_echo_upstream_body` — API 集成/事务；源码 `backend/api/tests/test_security_hardening.py:162`
+- **TC-1843** [P1] `test_rag_check_rejects_non_http_scheme` — API 集成/事务；源码 `backend/api/tests/test_security_hardening.py:178`
+- **TC-2179** [P1] `test_api_key_rejected_when_unset_or_mismatched` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:23`
+- **TC-2180** [P1] `test_file_source_roundtrip` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:32`
+- **TC-2181** [P1] `test_file_source_strips_path_separators` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:40`
+- **TC-2182** [P1] `test_build_file_source_rejects_separator_in_ids` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:48`
+- **TC-2183** [P1] `test_parse_file_source_rejects_unknown_shape` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:58`
+- **TC-2184** [P1] `test_sanitize_filename_keeps_chinese` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:65`
+- **TC-2185** [P1] `test_belongs_to_kb_uses_id_prefix` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:71`
+- **TC-2186** [P1] `test_engine_status_mapping_is_not_optimistic` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:80`
+- **TC-2187** [P1] `test_chunk_top_k_expands_only_for_kb_filter` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:90`
+- **TC-2188** [P1] `test_map_chunks_filters_other_kb_and_dedupes` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:102`
+- **TC-2189** [P1] `test_map_chunks_truncates_to_top_k` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:121`
+- **TC-2190** [P1] `test_map_chunks_excludes_unattributable_chunks_when_filtering` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:137`
+- **TC-2191** [P1] `test_map_chunks_keeps_unattributable_chunks_without_filter` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:148`
+- **TC-2192** [P1] `test_map_chunks_handles_empty_payload` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:161`
+- **TC-2193** [P1] `test_map_chunks_caps_per_document_then_fills` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:175`
+- **TC-2194** [P1] `test_map_chunks_dedupes_overlapping_text` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:188`
+- **TC-2195** [P1] `test_map_chunks_keeps_distinct_chunks_with_shared_prefix` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:199`
+- **TC-2196** [P1] `test_parse_doc_ids_handles_multiple_sources` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:214`
+- **TC-2197** [P1] `test_map_graph_filters_other_kb_and_drops_dangling_edges` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:221`
+- **TC-2198** [P1] `test_map_graph_orders_by_degree_and_truncates` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:246`
+- **TC-2199** [P1] `test_map_graph_normalises_types_and_descriptions` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:271`
+- **TC-2200** [P1] `test_map_graph_caps_limit_and_handles_empty_payload` — LightRAG 适配；源码 `backend/lightrag/tests/test_contract.py:294`
+- **TC-2201** [P2] `test_queue_limit_rejects_overflow_by_total_characters` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:105`
+- **TC-2202** [P2] `test_queue_limit_rejects_overflow` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:126`
+- **TC-2203** [P0] `test_stop_waits_for_task_within_grace` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:145`
+- **TC-2204** [P0] `test_stop_cancels_after_grace` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:159`
+- **TC-2205** [P0] `test_processing_without_local_task_is_indexing_within_grace` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:174`
+- **TC-2206** [P0] `test_processing_without_local_task_is_failed_after_grace` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:185`
+- **TC-2207** [P1] `test_processing_with_local_task_stays_indexing` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:197`
+- **TC-2208** [P1] `test_concluded_statuses_pass_through` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:210`
+- **TC-2209** [P0] `test_delete_rejects_cross_kb_document` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:229`
+- **TC-2211** [P1] `test_missing_record_without_task_is_reported_failed` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:257`
+- **TC-2212** [P1] `test_missing_record_while_queued_stays_indexing` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:268`
+- **TC-2213** [P1] `test_duplicate_index_request_is_idempotent` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:281`
+- **TC-2214** [P0] `test_delete_waits_for_inflight_index_before_touching_engine` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:297`
+- **TC-2215** [P0] `test_delete_skips_queued_insert_for_same_doc` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:320`
+- **TC-2216** [P1] `test_cross_kb_duplicate_gets_invisible_fingerprint` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:365`
+- **TC-2217** [P1] `test_same_kb_duplicate_still_uses_engine_dedup` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:385`
+- **TC-2218** [P1] `test_query_does_not_widen_when_hits_are_enough` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:400`
+- **TC-2219** [P1] `test_query_skips_widening_when_engine_returned_no_chunks` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:417`
+- **TC-2220** [P1] `test_query_skips_similarity_when_not_requested` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:432`
+- **TC-2221** [P1] `test_query_attaches_similarity` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:450`
+- **TC-2222** [P1] `test_query_widens_window_when_filtered_short` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:474`
+- **TC-2223** [P1] `test_graph_reads_wildcard_with_widened_window` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:493`
+- **TC-2224** [P1] `test_graph_requires_ready_engine` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:521`
+- **TC-2225** [P1] `test_failure_table_is_bounded` — LightRAG 适配；源码 `backend/lightrag/tests/test_engine.py:532`
+- **TC-2235** [P1] `test_restart_fence_and_unknown_query` — Runner/沙箱；源码 `backend/runner/tests/test_executions.py:131`
+- **TC-2322** [P1] `test_restarting_stops_claims_until_acknowledged` — Worker/后台作业；源码 `backend/worker/tests/test_dispatch_presence.py:59`
+- **TC-2358** [P0] `test_dispatch_settings_reads_pause_and_limit_in_one_query` — Worker/后台作业；源码 `backend/worker/tests/test_task_leases.py:122`
+- **TC-2972** [P1] `知识图谱抽屉展示实体、关系与中文类型详情` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbGraphDrawer.spec.ts:65`
+- **TC-2973** [P1] `图谱为空时提示先上传文档，不画示例图` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbGraphDrawer.spec.ts:82`
+- **TC-2974** [P1] `引擎不可用时显示错误与重试，不渲染空图` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbGraphDrawer.spec.ts:94`
+- **TC-2975** [P1] `节点过多时按关联度截断提示可见` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbGraphDrawer.spec.ts:111`
+- **TC-2976** [P1] `图谱工作台支持搜索定位、标签开关与全屏浏览` — 前端浏览器 E2E；源码 `frontend/tests/e2e/kbGraphDrawer.spec.ts:121`
+- **TC-3053** [P1] `组件直链防御 ${query} 不发 MCP 读取且无管理内容` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:363`
+- **TC-3109** [P1] `RAG 报告缺少 K 与部分指标时不补造默认值，手机详情不横向溢出` — 前端浏览器 E2E；源码 `frontend/tests/e2e/reportIntegration.spec.ts:154`
+- **TC-3193** [P1] `localStorage 显式开启 mock` — 前端单元/组件；源码 `frontend/tests/httpDataMode.test.mjs:51`
+- **TC-3228** [P1] `query 无评测依据时指标为空且片段不标记命中` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:197`
+- **TC-3229** [P1] `query 保留显式指定的检索模式` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:211`
+- **TC-3230** [P1] `getGraph 返回实体节点与关系边` — 前端单元/组件；源码 `frontend/tests/kbMock.test.mjs:217`
+- **TC-3376** [P1] `存储正常时读写删均生效` — 前端单元/组件；源码 `frontend/tests/storage.test.mjs:12`
+- **TC-3377** [P1] `访问 localStorage getter 或读写抛 SecurityError 时安全降级` — 前端单元/组件；源码 `frontend/tests/storage.test.mjs:31`
+- **TC-3378** [P1] `无 window 环境不抛错` — 前端单元/组件；源码 `frontend/tests/storage.test.mjs:59`
+
+### MCP 与工具（107）
+
+- **TC-0909** [P1] `test_registry_integrity_rejects_unknown_tool_fail_fast` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h0_foundation.py:148`
+- **TC-0984** [P1] `test_discover_node_fail_fast_on_unregistered_tool` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:217`
+- **TC-0986** [P1] `test_orchestrator_act_emits_redacted_tool_call` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:282`
+- **TC-0987** [P1] `test_orchestrator_rejects_out_of_view_tool` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:293`
+- **TC-0992** [P1] `test_tools_wrapper_consumes_tool_turns` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:359`
+- **TC-0995** [P1] `test_taor_done_without_tools` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:488`
+- **TC-0997** [P1] `test_taor_tool_result_payload_is_controlled` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h3_taor.py:526`
+- **TC-1005** [P1] `test_tools_wrapper_counts_rejected_without_observation` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:184`
+- **TC-1020** [P1] `test_tools_wrapper_tracks_step_fail_count` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:405`
+- **TC-1021** [P1] `test_tools_wrapper_resets_step_fail_count_on_success` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:424`
+- **TC-1497** [P1] `test_list_all_tools_returns_native_and_mcp` — API 集成/事务；源码 `backend/api/tests/test_mcp_router.py:30`
+- **TC-1498** [P1] `test_health_check_returns_channel_statuses` — API 集成/事务；源码 `backend/api/tests/test_mcp_router.py:45`
+- **TC-1499** [P1] `test_health_check_discovers_enabled_media_tools` — API 集成/事务；源码 `backend/api/tests/test_mcp_router.py:60`
+- **TC-1532** [P1] `test_policy_main_switch_off_denies` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p1.py:132`
+- **TC-1533** [P1] `test_policy_allowlist_semantics` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p1.py:138`
+- **TC-1534** [P1] `test_breaker_opens_after_threshold_and_recovers` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p1.py:158`
+- **TC-1535** [P1] `test_breaker_success_resets_failures` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p1.py:193`
+- **TC-1537** [P1] `test_select_tool_defs_only_intersects_allowed` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p1.py:219`
+- **TC-1538** [P1] `test_select_tool_defs_legacy_full_native_preserved` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p1.py:239`
+- **TC-1539** [P1] `test_orchestrator_gate_off_is_byte_level_legacy` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p1.py:250`
+- **TC-1540** [P1] `test_orchestrator_native_assembly_and_defer` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p1.py:259`
+- **TC-1541** [P1] `test_orchestrator_native_defer_then_react_act` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p1.py:296`
+- **TC-1542** [P1] `test_breaker_disarms_tools_across_turns` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p1.py:315`
+- **TC-1545** [P1] `test_backfill_assembles_assistant_and_tool_pairs` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p2.py:125`
+- **TC-1546** [P2] `test_backfill_missing_store_uses_explicit_placeholder` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p2.py:147`
+- **TC-1547** [P0] `test_backfill_clips_oversized_content` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p2.py:161`
+- **TC-1548** [P2] `test_observation_lines_skip_native_placeholders` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p2.py:178`
+- **TC-1549** [P1] `test_native_full_cycle_real_read_backfill` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p2.py:195`
+- **TC-1551** [P1] `test_native_out_of_view_tool_use_fails_closed` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p2.py:284`
+- **TC-1552** [P1] `test_native_failed_tool_body_backfilled` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p2.py:306`
+- **TC-1553** [P1] `test_claim_detects_card_without_evidence` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p3.py:110`
+- **TC-1554** [P1] `test_claim_detects_task_without_evidence` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p3.py:114`
+- **TC-1555** [P1] `test_claim_evidence_from_round_tools_clears` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p3.py:118`
+- **TC-1556** [P1] `test_claim_unrelated_statements_not_flagged` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p3.py:133`
+- **TC-1557** [P1] `test_claim_empty_text_skipped` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p3.py:139`
+- **TC-1559** [P1] `test_fabrication_corrected_after_repair_passes` — API 集成/事务；源码 `backend/api/tests/test_native_tools_p3.py:166`
+- **TC-1752** [P1] `test_gateway_tool_probe_roundtrip_with_empty_terminal` — API 集成/事务；源码 `backend/api/tests/test_responses_gateway_tools.py:29`
+- **TC-1753** [P1] `test_gateway_interleaved_completed_tools_keep_exact_arguments` — API 集成/事务；源码 `backend/api/tests/test_responses_gateway_tools.py:60`
+- **TC-1754** [P1] `test_gateway_incomplete_or_conflicting_tools_never_complete` — API 集成/事务；源码 `backend/api/tests/test_responses_gateway_tools.py:85`
+- **TC-1830** [P1] `test_tool_result_persists_content_once_and_keeps_live_emit_output` — API 集成/事务；源码 `backend/api/tests/test_scheduler_result_shape.py:44`
+- **TC-1900** [P1] `test_toolnode_bash_exclusive_wave_when_parallel_enabled` — API 集成/事务；源码 `backend/api/tests/test_stream_p3_integration.py:65`
+- **TC-1904** [P1] `test_toolcard_out_of_order_results_keep_call_id` — API 集成/事务；源码 `backend/api/tests/test_stream_p3_integration.py:420`
+- **TC-1975** [P1] `test_create_requires_context` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:197`
+- **TC-1976** [P1] `test_create_rejects_unknown_kind` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:203`
+- **TC-1977** [P1] `test_create_requires_case_source` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:210`
+- **TC-1979** [P0] `test_create_pending_confirm_rejected` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:227`
+- **TC-1980** [P1] `test_create_active_task_rejected` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:235`
+- **TC-1981** [P1] `test_create_ok_enqueues_with_spec_and_owner` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:244`
+- **TC-1982** [P0] `test_create_integrity_conflict_returns_concurrency` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:267`
+- **TC-1983** [P1] `test_status_not_found` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:279`
+- **TC-1985** [P1] `test_status_ok` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:294`
+- **TC-1987** [P0] `test_cancel_terminal_short_circuit` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:325`
+- **TC-1988** [P0] `test_cancel_ok_marks_cancelled_with_events` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:334`
+- **TC-1990** [P1] `test_contextual_handler_receives_execution_context` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:357`
+- **TC-1991** [P1] `test_non_contextual_handler_two_args_via_manager` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:385`
+- **TC-1992** [P1] `test_toolnode_task_create_rejected_when_active_task` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:415`
+- **TC-1993** [P1] `test_toolnode_task_status_passes_gate_without_active_task` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:435`
+- **TC-1994** [P0] `test_toolnode_task_cancel_passes_gate_with_active_task` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:458`
+- **TC-1995** [P1] `test_normalize_maps_legacy_file_and_edit_keys` — API 集成/事务；源码 `backend/api/tests/test_tool_aliases.py:24`
+- **TC-1996** [P1] `test_normalize_does_not_override_canonical_file_path` — API 集成/事务；源码 `backend/api/tests/test_tool_aliases.py:38`
+- **TC-1998** [P1] `test_schema_accepts_canonical_names_after_normalize` — API 集成/事务；源码 `backend/api/tests/test_tool_aliases.py:52`
+- **TC-2002** [P1] `test_fetch_domain_lists_are_enforced` — API 集成/事务；源码 `backend/api/tests/test_tool_aliases.py:91`
+- **TC-2003** [P1] `test_edit_replace_all_and_multiple_matches` — API 集成/事务；源码 `backend/api/tests/test_tool_aliases.py:100`
+- **TC-2004** [P1] `test_task_plan_uses_full_step_list_and_rejects_duplicate_steps` — API 集成/事务；源码 `backend/api/tests/test_tool_aliases.py:117`
+- **TC-2005** [P1] `test_write_overwrite_error_carries_message_hint` — API 集成/事务；源码 `backend/api/tests/test_tool_error_hint.py:36`
+- **TC-2006** [P1] `test_read_missing_error_carries_message_hint` — API 集成/事务；源码 `backend/api/tests/test_tool_error_hint.py:52`
+- **TC-2226** [P1] `test_streamable_http_initializes_and_lists_media_tools` — 媒体 MCP；源码 `backend/media_mcp/tests/test_server.py:11`
+- **TC-2227** [P1] `test_generate_image_uses_native_sync_endpoint_and_does_not_expose_key` — 媒体 MCP；源码 `backend/media_mcp/tests/test_upstream.py:25`
+- **TC-2228** [P1] `test_generate_image_without_upstream_url_is_safely_normalized` — 媒体 MCP；源码 `backend/media_mcp/tests/test_upstream.py:60`
+- **TC-2229** [P1] `test_video_create_and_status_use_async_dashscope_paths` — 媒体 MCP；源码 `backend/media_mcp/tests/test_upstream.py:73`
+- **TC-2230** [P1] `test_upstream_error_is_safely_normalized` — 媒体 MCP；源码 `backend/media_mcp/tests/test_upstream.py:102`
+- **TC-2231** [P0] `test_video_status_rejects_path_injection_before_request` — 媒体 MCP；源码 `backend/media_mcp/tests/test_upstream.py:116`
+- **TC-3035** [P1] `默认只读全量目录与观察，登记/检查/实际调用三个口径不混用` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:66`
+- **TC-3036** [P1] `三种读取各自单飞且独立，交错完成不会覆盖其它区域数量` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:86`
+- **TC-3037** [P1] `注册检查不冒充数据库/沙箱探测，媒体 standby 中性且保留真实零发现` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:102`
+- **TC-3038** [P1] `媒体发现成功/失败依据状态字段，不显示上游原文或误声称生成可用` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:116`
+- **TC-3039** [P1] `缺通道、综合结果不一致与越界时间不伪造通过或导致渲染异常` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:130`
+- **TC-3040** [P1] `搜索与组合筛选保持汇总和统计，未知登记可定位，无匹配可清除` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:143`
+- **TC-3041** [P1] `通道入口只筛选并移交键盘焦点，不触发检查、调用或配置变更` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:164`
+- **TC-3042** [P1] `契约详情保留完整参数/输出/嵌套 JSON、零与 false，不执行工具且关闭恢复焦点` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:173`
+- **TC-3043** [P1] `未返回 Schema 的详情保持未知，不补造无参、源码或执行流程` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:198`
+- **TC-3044** [P1] `同一毫秒刷新也标旧详情，保留打开时内容，重新打开才核对新契约` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:209`
+- **TC-3045** [P1] `Host 观察精确关联、保留真实零/旧 ID/熔断快照，不自动推断恢复` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:225`
+- **TC-3046** [P1] `首次调用观察失败保持未知，重试真实空快照才展示零次` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:245`
+- **TC-3047** [P1] `目录/指标/健康畸形子项均失败，不把错误结构当成正常空或通过` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:257`
+- **TC-3048** [P1] `目录刷新失败保留标记的旧快照和筛选，重试空目录不伪造健康结论` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:271`
+- **TC-3049** [P1] `健康/观察刷新失败各保留旧快照，不覆盖当前目录或相互清除错误` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:288`
+- **TC-3050** [P1] `账号变化隔离旧${outcome}及收尾，新请求完成前不清除加载态` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:307`
+- **TC-3051** [P1] `同身份对象刷新不丢失筛选或已打开详情，不重复读取目录` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:332`
+- **TC-3054** [P1] `卸载后旧${outcome}不影响新实例，目录和统计不残留` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:373`
+- **TC-3055** [P1] `媒体配置深链复用已有表单，白名单 tab 和切换保留其它查询参数` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:392`
+- **TC-3056** [P1] `HTTP 客户端 ${status} 只在普通兼容模式降级，strict 全量目录不回退` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:413`
+- **TC-3058** [P1] `真实应用路由成员直访 MCP 回到智能体，不发 MCP 请求或展示管理导航` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:445`
+- **TC-3059** [P2] `MCP 中心 ${theme} ${width}px 正文/控件 16px、明暗对比度和内部滚动` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:463`
+- **TC-3282** [P1] `MCP 中心：只认元数据通道，不按展示名或前缀猜测` — 前端单元/组件；源码 `frontend/tests/mcpCenter.test.mjs:15`
+- **TC-3283** [P1] `MCP 中心：缺权限/风险/登记/确认策略不能默认只读、低风险或可执行` — 前端单元/组件；源码 `frontend/tests/mcpCenter.test.mjs:25`
+- **TC-3284** [P1] `MCP 中心：媒体未启用为中性，失败不因消息声称正常而变通过` — 前端单元/组件；源码 `frontend/tests/mcpCenter.test.mjs:37`
+- **TC-3285** [P1] `MCP 中心：原生/内部只有注册结论，缺通道或布尔状态保持未知` — 前端单元/组件；源码 `frontend/tests/mcpCenter.test.mjs:46`
+- **TC-3286** [P1] `MCP 中心：搜索筛选只改变已读目录，不修改顺序、来源或输入` — 前端单元/组件；源码 `frontend/tests/mcpCenter.test.mjs:54`
+- **TC-3287** [P1] `MCP 中心：数量保留零、单位和有限小数，缺失/布尔/字符串/负数不补零` — 前端单元/组件；源码 `frontend/tests/mcpCenter.test.mjs:68`
+- **TC-3288** [P1] `MCP 中心：Unix 秒转换真实时间，极端日期不抛异常或使用当前时间兜底` — 前端单元/组件；源码 `frontend/tests/mcpCenter.test.mjs:78`
+- **TC-3289** [P1] `MCP 中心：统计以准确 tool_id 关联，短名/后缀不混配，原生不进入 MCP 口径` — 前端单元/组件；源码 `frontend/tests/mcpCenter.test.mjs:86`
+- **TC-3290** [P1] `MCP 中心：顶层字段保留联合类型、required、零与 false 约束，原始 Schema 不改写` — 前端单元/组件；源码 `frontend/tests/mcpCenter.test.mjs:96`
+- **TC-3291** [P1] `MCP 中心：缺 Schema 不推断无参数，数组/联合约束与布尔 Schema 不被补造` — 前端单元/组件；源码 `frontend/tests/mcpCenter.test.mjs:117`
+- **TC-3292** [P1] `MCP 中心：畸形/重复目录失败，不静默裁剪；缺可选元数据可以保持未知` — 前端单元/组件；源码 `frontend/tests/mcpCenter.test.mjs:131`
+- **TC-3293** [P1] `MCP 中心：缺通道是未知，通道畸形是读取失败，不能接受伪布尔通过` — 前端单元/组件；源码 `frontend/tests/mcpCenter.test.mjs:143`
+- **TC-3294** [P1] `MCP 中心：指标空快照与缺数字合法，坏条目/重复标识不是无记录` — 前端单元/组件；源码 `frontend/tests/mcpCenter.test.mjs:152`
+
+### 用例评审与版本（92）
+
+- **TC-0120** [P1] `test_baseline_matches_requires_same_dataset_version_metric` — API 集成/事务；源码 `backend/api/tests/test_baseline_delta.py:9`
+- **TC-0186** [P1] `test_serialize_case_keeps_business_fields` — API 集成/事务；源码 `backend/api/tests/test_case_review.py:29`
+- **TC-0187** [P1] `test_diff_detects_added_removed_and_changed` — API 集成/事务；源码 `backend/api/tests/test_case_review.py:38`
+- **TC-0188** [P1] `test_diff_ignores_sort_order_and_empty_extras` — API 集成/事务；源码 `backend/api/tests/test_case_review.py:58`
+- **TC-0189** [P1] `test_diff_truncates_detail_but_keeps_counts` — API 集成/事务；源码 `backend/api/tests/test_case_review.py:66`
+- **TC-0190** [P1] `test_edit_invalidation_closes_request_and_original_notice` — API 集成/事务；源码 `backend/api/tests/test_case_review_notifications.py:90`
+- **TC-0191** [P1] `test_edit_invalidation_tolerates_missing_assignee_and_notice` — API 集成/事务；源码 `backend/api/tests/test_case_review_notifications.py:119`
+- **TC-0192** [P1] `test_edit_invalidation_tolerates_missing_notice_row` — API 集成/事务；源码 `backend/api/tests/test_case_review_notifications.py:131`
+- **TC-0193** [P1] `test_repeated_edit_invalidation_is_idempotent` — API 集成/事务；源码 `backend/api/tests/test_case_review_notifications.py:144`
+- **TC-0194** [P1] `test_update_case_set_column_schema_closes_notice` — API 集成/事务；源码 `backend/api/tests/test_case_review_notifications.py:160`
+- **TC-0196** [P1] `test_decision_waiting_for_save_lock_rejects_the_old_revision` — API 集成/事务；源码 `backend/api/tests/test_case_review_revision_pg.py:32`
+- **TC-0197** [P1] `test_review_request_comment_and_approve` — API 集成/事务；源码 `backend/api/tests/test_case_review_route.py:124`
+- **TC-0198** [P1] `test_changes_requested_requires_note` — API 集成/事务；源码 `backend/api/tests/test_case_review_route.py:166`
+- **TC-0199** [P0] `test_version_create_diff_and_restore` — API 集成/事务；源码 `backend/api/tests/test_case_review_route.py:186`
+- **TC-0200** [P0] `test_confirmed_set_is_read_only_for_review` — API 集成/事务；源码 `backend/api/tests/test_case_review_route.py:223`
+- **TC-0201** [P1] `test_decision_rejects_revision_changed_after_reviewer_read` — API 集成/事务；源码 `backend/api/tests/test_case_review_route.py:239`
+- **TC-0204** [P1] `test_repeated_request_cannot_clear_objection_without_content_change` — API 集成/事务；源码 `backend/api/tests/test_case_review_route.py:295`
+- **TC-0206** [P1] `test_withdrawing_objection_requires_reason_and_preserves_decision` — API 集成/事务；源码 `backend/api/tests/test_case_review_route.py:343`
+- **TC-0207** [P1] `test_incrementing_revision_without_changed_content_does_not_resolve_objection` — API 集成/事务；源码 `backend/api/tests/test_case_review_route.py:364`
+- **TC-0208** [P1] `test_reordering_cases_does_not_resolve_objection` — API 集成/事务；源码 `backend/api/tests/test_case_review_route.py:384`
+- **TC-0210** [P1] `test_legacy_objection_requires_explicit_withdrawal` — API 集成/事务；源码 `backend/api/tests/test_case_review_route.py:421`
+- **TC-0211** [P1] `test_terminal_commit_wins_against_waiting_decision` — API 集成/事务；源码 `backend/api/tests/test_case_review_terminal_pg.py:91`
+- **TC-0212** [P1] `test_expiry_skips_locked_then_closes_once_in_worker_process` — API 集成/事务；源码 `backend/api/tests/test_case_review_terminal_pg.py:144`
+- **TC-0213** [P1] `test_inventory_reports_facts_without_changing_rows` — API 集成/事务；源码 `backend/api/tests/test_case_review_terminal_pg.py:176`
+- **TC-0441** [P1] `test_import_job_polling_hides_staging_revision_until_review` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:725`
+- **TC-0443** [P1] `test_import_review_reject_is_limited_to_other_members` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:808`
+- **TC-0444** [P1] `test_publish_import_creates_immutable_version` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:856`
+- **TC-0450** [P1] `test_import_job_is_team_visible_but_review_needs_another_member` — API 集成/事务；源码 `backend/api/tests/test_dataset_catalog.py:1052`
+- **TC-0483** [P1] `test_diff_marks_added_removed_and_changed_rows` — API 集成/事务；源码 `backend/api/tests/test_dataset_version_diff.py:15`
+- **TC-0484** [P1] `test_empty_hash_matches_by_question_instead_of_digest` — API 集成/事务；源码 `backend/api/tests/test_dataset_version_diff.py:35`
+- **TC-0485** [P1] `test_same_reference_with_different_context_counts_as_changed` — API 集成/事务；源码 `backend/api/tests/test_dataset_version_diff.py:44`
+- **TC-0486** [P1] `test_diff_truncates_lists_but_keeps_full_counts` — API 集成/事务；源码 `backend/api/tests/test_dataset_version_diff.py:53`
+- **TC-0512** [P1] `test_overview_separates_live_workloads_from_history_and_manual_review` — API 集成/事务；源码 `backend/api/tests/test_dispatch.py:102`
+- **TC-0549** [P1] `test_make_event_injects_current_version` — API 集成/事务；源码 `backend/api/tests/test_event_vocab.py:46`
+- **TC-0550** [P1] `test_frame_carries_vocab_version_header` — API 集成/事务；源码 `backend/api/tests/test_event_vocab.py:53`
+- **TC-0551** [P1] `test_split_event_version_strips_reserved_key_and_tolerates_legacy` — API 集成/事务；源码 `backend/api/tests/test_event_vocab.py:66`
+- **TC-0554** [P1] `test_translate_event_tolerates_version_drift_and_translates` — API 集成/事务；源码 `backend/api/tests/test_event_vocab.py:107`
+- **TC-0949** [P0] `test_confirm_replay_without_task_restores_card_without_success_ack` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_confirm_card.py:443`
+- **TC-1001** [P0] `test_review_l1_rejects_confirm_delivery_without_tools` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:147`
+- **TC-1002** [P1] `test_review_ladder_repair_then_retry_then_reject` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:152`
+- **TC-1003** [P1] `test_review_without_failure_never_enters_ladder` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:166`
+- **TC-1004** [P1] `test_review_ignores_stale_failed_observation` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:173`
+- **TC-1006** [P1] `test_review_l3_only_downgrades` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h4_reflection.py:206`
+- **TC-1618** [P1] `test_preview_seed_does_not_forge_evaluation_and_keeps_history` — API 集成/事务；源码 `backend/api/tests/test_preview_seed_retirement.py:58`
+- **TC-1619** [P1] `test_preview_seed_allowed_accepts_development_environments` — API 集成/事务；源码 `backend/api/tests/test_preview_seed_retirement.py:104`
+- **TC-1620** [P1] `test_preview_seed_allowed_rejects_production_and_unknown` — API 集成/事务；源码 `backend/api/tests/test_preview_seed_retirement.py:113`
+- **TC-1621** [P1] `test_preview_seed_disabled_writes_no_demo_data` — API 集成/事务；源码 `backend/api/tests/test_preview_seed_retirement.py:118`
+- **TC-1622** [P1] `test_preview_seed_disabled_still_retires_demo_workers_and_keeps_history` — API 集成/事务；源码 `backend/api/tests/test_preview_seed_retirement.py:136`
+- **TC-1623** [P1] `test_preview_seed_enabled_populates_demo_domains` — API 集成/事务；源码 `backend/api/tests/test_preview_seed_retirement.py:174`
+- **TC-1624** [P1] `test_bootstrap_preview_passes_environment_decision` — API 集成/事务；源码 `backend/api/tests/test_preview_seed_retirement.py:201`
+- **TC-1649** [P0] `test_profile_env_delete_and_restore` — API 集成/事务；源码 `backend/api/tests/test_profile_env.py:76`
+- **TC-1653** [P1] `test_base_url_preserves_supplier_version` — API 集成/事务；源码 `backend/api/tests/test_profile_full_url.py:71`
+- **TC-1738** [P1] `test_diff_requirements_detects_added_removed_changed` — API 集成/事务；源码 `backend/api/tests/test_requirements.py:193`
+- **TC-1739** [P1] `test_diff_requirements_ignores_empty_and_truncates` — API 集成/事务；源码 `backend/api/tests/test_requirements.py:218`
+- **TC-1745** [P1] `test_requirement_version_diff_and_impact` — API 集成/事务；源码 `backend/api/tests/test_requirements_route.py:273`
+- **TC-1747** [P1] `test_impact_exposes_case_context_and_review_eligibility` — API 集成/事务；源码 `backend/api/tests/test_requirements_route.py:420`
+- **TC-1750** [P1] `test_impact_uses_changes_beyond_diff_display_limit` — API 集成/事务；源码 `backend/api/tests/test_requirements_route.py:543`
+- **TC-1791** [P1] `test_ollama_responses_template_and_openai_probe_version` — API 集成/事务；源码 `backend/api/tests/test_responses_protocol.py:696`
+- **TC-1792** [P1] `test_流式传输异常按可重试处理` — API 集成/事务；源码 `backend/api/tests/test_review_fixes.py:20`
+- **TC-1793** [P1] `test_overloaded_错误按可重试处理` — API 集成/事务；源码 `backend/api/tests/test_review_fixes.py:26`
+- **TC-1794** [P1] `test_无关异常仍不可重试` — API 集成/事务；源码 `backend/api/tests/test_review_fixes.py:34`
+- **TC-1795** [P1] `test_edit_保留_crlf_换行` — API 集成/事务；源码 `backend/api/tests/test_review_fixes.py:39`
+- **TC-1796** [P1] `test_edit_跨行匹配_crlf_文件` — API 集成/事务；源码 `backend/api/tests/test_review_fixes.py:46`
+- **TC-1797** [P1] `test_edit_lf_文件保持_lf` — API 集成/事务；源码 `backend/api/tests/test_review_fixes.py:53`
+- **TC-1798** [P1] `test_黄金_qa_非法_json_返回校验错误而非_500` — API 集成/事务；源码 `backend/api/tests/test_review_fixes.py:60`
+- **TC-1799** [P1] `test_url_origin_区分域名且忽略大小写与路径` — API 集成/事务；源码 `backend/api/tests/test_review_fixes.py:66`
+- **TC-1808** [P0] `test_resolve_db_rejects_soft_deleted_workspace` — API 集成/事务；源码 `backend/api/tests/test_sandbox_review_fixes.py:55`
+- **TC-1809** [P1] `test_resolve_db_rejects_missing_workspace_row` — API 集成/事务；源码 `backend/api/tests/test_sandbox_review_fixes.py:65`
+- **TC-1810** [P1] `test_resolve_db_active_workspace_returns_scope` — API 集成/事务；源码 `backend/api/tests/test_sandbox_review_fixes.py:73`
+- **TC-1811** [P1] `test_resolve_db_unbound_keeps_legacy` — API 集成/事务；源码 `backend/api/tests/test_sandbox_review_fixes.py:82`
+- **TC-1812** [P1] `test_stage_attachments_lands_under_given_workspace_dir` — API 集成/事务；源码 `backend/api/tests/test_sandbox_review_fixes.py:97`
+- **TC-1813** [P1] `test_stage_attachments_skips_non_text_and_missing` — API 集成/事务；源码 `backend/api/tests/test_sandbox_review_fixes.py:118`
+- **TC-1814** [P1] `test_execute_raw_validation_keeps_readable_message` — API 集成/事务；源码 `backend/api/tests/test_sandbox_review_fixes.py:148`
+- **TC-1815** [P1] `test_execute_raw_internal_keeps_generic_message` — API 集成/事务；源码 `backend/api/tests/test_sandbox_review_fixes.py:162`
+- **TC-1826** [P1] `test_different_scopes_have_distinct_gates` — API 集成/事务；源码 `backend/api/tests/test_sandbox_scope_gate.py:42`
+- **TC-2292** [P1] `test_expiry_closes_review_once_and_retains_history` — Worker/后台作业；源码 `backend/worker/tests/test_case_review_terminal.py:13`
+- **TC-2645** [P1] `reviewSet 返回示例评审结论且明确标注非真实输出` — 前端单元/组件；源码 `frontend/tests/casesMock.test.mjs:312`
+- **TC-2677** [P1] `versions 在 mock 下返回空版本列表` — 前端单元/组件；源码 `frontend/tests/datasetsMock.test.mjs:98`
+- **TC-2793** [P1] `打开不调用模型，可先选择本人可读的已确认需求基线` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseReview.spec.ts:34`
+- **TC-2794** [P1] `展示当前评审的修订、条数和证据边界` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseReview.spec.ts:64`
+- **TC-2795** [P1] `切换用例集后，A 的迟到${outcome}不能覆盖 B` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseReview.spec.ts:76`
+- **TC-2796** [P1] `同一用例集关闭重开，旧响应和 finally 不干扰当前等待` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseReview.spec.ts:94`
+- **TC-2797** [P1] `快速连点重新评审只发起一次调用` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseReview.spec.ts:106`
+- **TC-2798** [P1] `${reason} 时不评审服务器旧稿，解除后等待人工开始` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseReview.spec.ts:118`
+- **TC-2799** [P1] `评审完成后修订变化，只显示历史结论且不自动重评` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseReview.spec.ts:132`
+- **TC-2800** [P1] `条数不一致或未知修订不冒充当前通过` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseReview.spec.ts:142`
+- **TC-2801** [P1] `在途编辑的结果保留为已保存版本，不批准未保存修改` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseReview.spec.ts:153`
+- **TC-2802** [P1] `组件卸载使在途响应失效，新实例不显示旧结果` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseReview.spec.ts:163`
+- **TC-2803** [P1] `失败文案按统一结构显示，缺维度不显示虚构零分` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseReview.spec.ts:177`
+- **TC-2804** [P2] `评审抽屉 ${dark ? '深色' : '浅色'} ${width}px 可读且无横向溢出` — 前端浏览器 E2E；源码 `frontend/tests/e2e/caseReview.spec.ts:189`
+- **TC-2970** [P1] `生成图片可缩放、拖动、原尺寸还原，重新打开恢复适配` — 前端浏览器 E2E；源码 `frontend/tests/e2e/imagePreview.spec.ts:3`
+- **TC-2971** [P1] `窄屏图片附件复用缩放查看器，工具栏不横向溢出` — 前端浏览器 E2E；源码 `frontend/tests/e2e/imagePreview.spec.ts:34`
+
+### 需求基线与影响分析（34）
+
+- **TC-0121** [P1] `test_degraded_requires_5pp_drop_on_shared_profile` — API 集成/事务；源码 `backend/api/tests/test_baseline_delta.py:22`
+- **TC-0122** [P1] `test_degraded_ignores_profiles_not_in_baseline` — API 集成/事务；源码 `backend/api/tests/test_baseline_delta.py:35`
+- **TC-0123** [P1] `test_degraded_without_baseline_is_false` — API 集成/事务；源码 `backend/api/tests/test_baseline_delta.py:42`
+- **TC-0514** [P1] `test_utf8_text_formats_keep_full_requirement` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:85`
+- **TC-0515** [P1] `test_docx_preserves_paragraphs_and_requirement_table` — API 集成/事务；源码 `backend/api/tests/test_document_text.py:90`
+- **TC-1727** [P1] `test_extract_table_requirements_with_module_and_priority` — API 集成/事务；源码 `backend/api/tests/test_requirements.py:20`
+- **TC-1728** [P1] `test_extract_dedupes_repeated_numbers_and_keeps_first` — API 集成/事务；源码 `backend/api/tests/test_requirements.py:42`
+- **TC-1729** [P1] `test_extract_ignores_plain_text_without_numbered_requirements` — API 集成/事务；源码 `backend/api/tests/test_requirements.py:53`
+- **TC-1730** [P1] `test_extract_handles_numbers_and_priority_adjacent_to_chinese` — API 集成/事务；源码 `backend/api/tests/test_requirements.py:58`
+- **TC-1731** [P1] `test_extract_rejects_ascii_suffix_on_requirement_and_priority` — API 集成/事务；源码 `backend/api/tests/test_requirements.py:72`
+- **TC-1732** [P1] `test_extract_supports_numbered_headings_and_generic_section_reset` — API 集成/事务；源码 `backend/api/tests/test_requirements.py:85`
+- **TC-1733** [P0] `test_similarity_and_tokenize_handle_chinese_and_ascii` — API 集成/事务；源码 `backend/api/tests/test_requirements.py:102`
+- **TC-1734** [P1] `test_auto_link_prefers_explicit_requirement_number` — API 集成/事务；源码 `backend/api/tests/test_requirements.py:109`
+- **TC-1735** [P0] `test_auto_link_requirement_number_uses_token_boundaries` — API 集成/事务；源码 `backend/api/tests/test_requirements.py:128`
+- **TC-1736** [P1] `test_auto_link_returns_title_match_candidate` — API 集成/事务；源码 `backend/api/tests/test_requirements.py:146`
+- **TC-1737** [P1] `test_build_coverage_counts_p0_and_uncovered_modules` — API 集成/事务；源码 `backend/api/tests/test_requirements.py:162`
+- **TC-1740** [P0] `test_impact_snapshot_remains_consistent_when_set_is_deleted` — API 集成/事务；源码 `backend/api/tests/test_requirements_impact_pg.py:88`
+- **TC-1741** [P0] `test_requirement_baseline_create_confirm_and_coverage` — API 集成/事务；源码 `backend/api/tests/test_requirements_route.py:131`
+- **TC-1742** [P1] `test_requirement_link_rejects_duplicate_case_entries` — API 集成/事务；源码 `backend/api/tests/test_requirements_route.py:202`
+- **TC-1743** [P1] `test_requirement_baseline_rejects_text_without_numbers` — API 集成/事务；源码 `backend/api/tests/test_requirements_route.py:256`
+- **TC-1744** [P1] `test_requirement_coverage_requires_binding` — API 集成/事务；源码 `backend/api/tests/test_requirements_route.py:266`
+- **TC-1748** [P1] `test_impact_set_limit_is_reported_only_when_exceeded` — API 集成/事务；源码 `backend/api/tests/test_requirements_route.py:490`
+- **TC-1749** [P1] `test_impact_case_detail_limit_is_reported_only_when_exceeded` — API 集成/事务；源码 `backend/api/tests/test_requirements_route.py:516`
+- **TC-1751** [P1] `test_impact_ignores_cross_set_inconsistent_link` — API 集成/事务；源码 `backend/api/tests/test_requirements_route.py:573`
+- **TC-2074** [P1] `test_report_has_not_null_is_baseline_mapping` — API 集成/事务；源码 `backend/api/tests/test_worker_models.py:19`
+- **TC-3143** [P2] `智能体工作台 ${theme} ${viewport.name}` — 前端浏览器 E2E；源码 `frontend/tests/e2e/visualBaseline.spec.ts:61`
+- **TC-3144** [P2] `用例工作台 ${theme} ${viewport.name}` — 前端浏览器 E2E；源码 `frontend/tests/e2e/visualBaseline.spec.ts:70`
+- **TC-3145** [P2] `登录页 ${theme} ${viewport.name}` — 前端浏览器 E2E；源码 `frontend/tests/e2e/visualBaseline.spec.ts:79`
+- **TC-3146** [P2] `调度中心 ${theme} desktop` — 前端浏览器 E2E；源码 `frontend/tests/e2e/visualBaseline.spec.ts:103`
+- **TC-3147** [P2] `报告中心 ${theme} desktop` — 前端浏览器 E2E；源码 `frontend/tests/e2e/visualBaseline.spec.ts:143`
+- **TC-3348** [P1] `需求影响：按集合聚合并保留同一用例的多条变更原因` — 前端单元/组件；源码 `frontend/tests/requirementImpact.test.mjs:57`
+- **TC-3349** [P1] `复核说明：只汇总真实影响数量，不把新增需求写成已有关联` — 前端单元/组件；源码 `frontend/tests/requirementImpact.test.mjs:71`
+- **TC-3350** [P1] `导出清单：保留截断、不完整原因和未勾选核对项` — 前端单元/组件；源码 `frontend/tests/requirementImpact.test.mjs:83`
+- **TC-3351** [P1] `需求变更契约：Pydantic 响应字段与前端手写类型保持同名字段集合` — 前端单元/组件；源码 `frontend/tests/requirementImpactContract.test.mjs:34`
+
+### 通知、搜索与历史报告（31）
+
+- **TC-0125** [P1] `test_bash_passthrough_reports_tool_result_via_updates` — API 集成/事务；源码 `backend/api/tests/test_bash_hitl.py:114`
+- **TC-0144** [P1] `test_directory_hides_retired_submission_schema` — API 集成/事务；源码 `backend/api/tests/test_benchmark_preparation.py:367`
+- **TC-0890** [P1] `test_ready_reports_database_failure` — API 集成/事务；源码 `backend/api/tests/test_health.py:34`
+- **TC-0946** [P0] `test_ack_retired_benchmark_keeps_existing_card` — API 集成/事务；源码 `backend/api/tests/test_hybrid_h2_confirm_card.py:388`
+- **TC-1487** [P1] `test_report_detail_rejects_anonymous_without_share` — API 集成/事务；源码 `backend/api/tests/test_m2_gap_endpoints.py:42`
+- **TC-1488** [P1] `test_retired_report_and_stress_write_endpoints_reject_without_mutation` — API 集成/事务；源码 `backend/api/tests/test_m2_gap_endpoints.py:50`
+- **TC-1567** [P1] `test_notification_list_and_read` — API 集成/事务；源码 `backend/api/tests/test_notifications.py:111`
+- **TC-1568** [P1] `test_notification_isolation_and_missing` — API 集成/事务；源码 `backend/api/tests/test_notifications.py:139`
+- **TC-1726** [P1] `test_report_samples_loads_raw_only_for_current_page` — API 集成/事务；源码 `backend/api/tests/test_reports_list.py:137`
+- **TC-1833** [P1] `test_search_matches_case_body_and_task_report_ids` — API 集成/事务；源码 `backend/api/tests/test_search.py:247`
+- **TC-1910** [P1] `test_stream_metrics_snapshot_has_no_payloads` — API 集成/事务；源码 `backend/api/tests/test_stream_rollout.py:68`
+- **TC-1911** [P1] `test_stream_metrics_trips_parallel_on_upstream_then_cools` — API 集成/事务；源码 `backend/api/tests/test_stream_rollout.py:86`
+- **TC-1912** [P0] `test_stream_metrics_associate_error_trips_and_cancel_does_not` — API 集成/事务；源码 `backend/api/tests/test_stream_rollout.py:104`
+- **TC-1913** [P1] `test_stream_metrics_consecutive_associate_error_only_trips` — API 集成/事务；源码 `backend/api/tests/test_stream_rollout.py:115`
+- **TC-1978** [P1] `test_create_rejects_retired_task_kind` — API 集成/事务；源码 `backend/api/tests/test_task_tools.py:218`
+- **TC-2324** [P1] `test_realign_event_seq_moves_counter_to_history_max` — Worker/后台作业；源码 `backend/worker/tests/test_event_seq.py:41`
+- **TC-2784** [P2] `真实主布局 ${theme} ${width}px：资产与报告保持可读且页面不横向溢出` — 前端浏览器 E2E；源码 `frontend/tests/e2e/assetsReportsShell.spec.ts:34`
+- **TC-2785** [P1] `真实主布局返回报告列表时保留已提交筛选与页码` — 前端浏览器 E2E；源码 `frontend/tests/e2e/assetsReportsShell.spec.ts:59`
+- **TC-2786** [P1] `真实路由可免登录打开分享报告并携带令牌导出` — 前端浏览器 E2E；源码 `frontend/tests/e2e/assetsReportsShell.spec.ts:110`
+- **TC-3057** [P1] `HTTP 鉴权、服务故障和超时不降级，metrics 只 GET 既有接口` — 前端浏览器 E2E；源码 `frontend/tests/e2e/mcpCenter.spec.ts:427`
+- **TC-3102** [P1] `历史报告列表读取真实分页接口并可进入详情` — 前端浏览器 E2E；源码 `frontend/tests/e2e/reportIntegration.spec.ts:51`
+- **TC-3103** [P1] `报告 ID 编码后拼入路径，不能穿越到其他 API` — 前端浏览器 E2E；源码 `frontend/tests/e2e/reportIntegration.spec.ts:61`
+- **TC-3104** [P1] `报告筛选按服务端实际类型与任务 ID 查询，历史只读与详情返回入口清晰` — 前端浏览器 E2E；源码 `frontend/tests/e2e/reportIntegration.spec.ts:76`
+- **TC-3105** [P1] `窄屏报告列表与详情正文保持可读` — 前端浏览器 E2E；源码 `frontend/tests/e2e/reportIntegration.spec.ts:97`
+- **TC-3106** [P1] `旧详情迟到时不能覆盖新路由的报告` — 前端浏览器 E2E；源码 `frontend/tests/e2e/reportIntegration.spec.ts:105`
+- **TC-3107** [P1] `分享深链携带令牌读取详情和导出，访客不显示返回列表` — 前端浏览器 E2E；源码 `frontend/tests/e2e/reportIntegration.spec.ts:120`
+- **TC-3108** [P1] `缺失指标不显示成零值或绘制雷达图，实际样本得分原值展示` — 前端浏览器 E2E；源码 `frontend/tests/e2e/reportIntegration.spec.ts:137`
+- **TC-3110** [P1] `手机深色报告详情的样本筛选保持可读且不溢出` — 前端浏览器 E2E；源码 `frontend/tests/e2e/reportIntegration.spec.ts:176`
+- **TC-3111** [P1] `完整雷达图使用主指标名称、16px 标签并随主题更新` — 前端浏览器 E2E；源码 `frontend/tests/e2e/reportIntegration.spec.ts:198`
+- **TC-3112** [P1] `压测曲线不把缺失错误率当作零，超过 2% 的数据不被固定轴截断` — 前端浏览器 E2E；源码 `frontend/tests/e2e/reportIntegration.spec.ts:221`
+- **TC-3113** [P1] `切换报告后取消旧 Markdown 导出，当前报告下载名与内容一致` — 前端浏览器 E2E；源码 `frontend/tests/e2e/reportIntegration.spec.ts:238`
+
+### 外部试点（15）
+
+- **TC-1598** [P1] `test_feedback_validation_and_unknown_case_are_rejected_without_writes` — API 集成/事务；源码 `backend/api/tests/test_pilot_feedback.py:126`
+- **TC-3097** [P1] `无 Agent 模型时只给出真实配置入口，不禁用整页也不伪造可用模型` — 前端浏览器 E2E；源码 `frontend/tests/e2e/pilot.spec.ts:219`
+- **TC-3098** [P1] `合成需求生成后只保存草稿，再导出并提交真实反馈` — 前端浏览器 E2E；源码 `frontend/tests/e2e/pilot.spec.ts:233`
+- **TC-3099** [P1] `草稿保存失败后使用原保存标识重试，不重复调用模型` — 前端浏览器 E2E；源码 `frontend/tests/e2e/pilot.spec.ts:281`
+- **TC-3100** [P1] `手机宽度下试点工作台无页面级横向溢出` — 前端浏览器 E2E；源码 `frontend/tests/e2e/pilot.spec.ts:296`
+- **TC-3101** [P1] `管理员只读查看反馈聚合与最近文字反馈，普通成员不请求汇总` — 前端浏览器 E2E；源码 `frontend/tests/e2e/pilot.spec.ts:306`
+- **TC-3313** [P1] `试点样例：三份唯一合成需求且策略配比合计 100` — 前端单元/组件；源码 `frontend/tests/pilot.test.mjs:18`
+- **TC-3314** [P1] `模型可用性只看真实 agent 用途，缺失用途不由前端猜测` — 前端单元/组件；源码 `frontend/tests/pilot.test.mjs:25`
+- **TC-3315** [P1] `试点集合只选带前缀且未废弃的记录，记忆失效时回退最近一份` — 前端单元/组件；源码 `frontend/tests/pilot.test.mjs:33`
+- **TC-3316** [P1] `进度只把真实事实标为完成，并定位第一个待办步骤` — 前端单元/组件；源码 `frontend/tests/pilot.test.mjs:49`
+- **TC-3317** [P0] `比例与 Token：零分母、缺失值和真实零分开，超过 100% 不裁剪` — 前端单元/组件；源码 `frontend/tests/pilot.test.mjs:90`
+- **TC-3318** [P1] `耗时只格式已有事实，零耗时保留，缺失或反向时间不推测` — 前端单元/组件；源码 `frontend/tests/pilot.test.mjs:100`
+- **TC-3319** [P1] `试点草稿名称稳定带前缀和 UTC 日期，便于跨刷新恢复及区分普通草稿` — 前端单元/组件；源码 `frontend/tests/pilot.test.mjs:123`
+- **TC-3419** [P1] `test_demo_distinguishes_checked_pair_from_partial_and_preserves_raw_report` — 离线评测工具；源码 `tools/agent-eval/tests/test_synthetic_pilot.py:13`
+- **TC-3420** [P1] `test_demo_refuses_to_overwrite_existing_directory` — 离线评测工具；源码 `tools/agent-eval/tests/test_synthetic_pilot.py:36`

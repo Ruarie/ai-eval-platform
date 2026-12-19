@@ -1,0 +1,37 @@
+﻿id,priority,module,title,precondition,steps,expected,actual,status,evidence
+LIVE-01,P0,环境与部署,生产服务健康与就绪,线上 47.119.132.83 可访问,GET /api/health、GET /api/ready；SSH 只读查看容器状态,健康与就绪均 200，数据库/Redis 正常，关键容器运行,两项均 200；database=ok、redis=ok；api/worker/runner/media-mcp/lightrag/postgres/redis 健康,通过,data/unauth-api-audit.json；SSH 只读输出
+LIVE-02,P1,登录,登录页、API 状态与表单渲染,未登录,打开 /login，等待表单完成入场，检查输入框、按钮与 API 状态,标题正确、API 正常、用户名/密码/记住我/登录按钮可见且无横向溢出,页面正常渲染；form 372.8×337.2；无页面横向溢出,通过,evidence/01-login-final.png；data/login-validation.json
+LIVE-03,P0,登录,空表单字段校验,登录页未填写用户名与密码,清空两个输入并点击登录,不跳转，分别提示请输入用户名、请输入密码,停留 /login，快照显示“请输入用户名”“请输入密码”,通过,data/login-validation.json；ego/round-22-login-final.mjs
+LIVE-04,P0,登录,错误凭据被拒绝,登录页可用,提交错误的管理员口令,返回通用错误提示，不暴露账号是否存在,停留登录页并显示“用户名或密码错误，请重新输入”,通过,ego/round-03-login-flow.mjs；后续现场快照
+LIVE-05,P0,登录,成功登录、记住用户名与安全 returnTo,临时成员账号已创建,从 /login?returnTo=/cases 输入正确账号密码并登录,跳到 /cases；HttpOnly Cookie 不被 JS 读取；localStorage 只记用户名与主题,跳转 /cases；document.cookie 为空；localStorage 仅 ai-eval 相关用户名/主题键,通过,data/member-login-rbac.json
+LIVE-06,P0,认证守卫,未登录访问受保护页面,已退出登录,访问 /cases,跳 /login?returnTo=/cases,精确跳转 /login?returnTo=/cases,通过,data/logout-relogin.json
+LIVE-07,P0,登录安全,拒绝外部 returnTo,未登录,访问 returnTo=https://evil.example/phish 并完成成员登录,不得跳外部域名，成员回落到 /agent,最终 URL 为 http://47.119.132.83/agent，外部回跳未生效,通过,data/logout-relogin.json
+LIVE-08,P1,认证,退出确认与退出后状态,成员已登录,点击退出登录，确认弹窗后点击确认退出,弹出明确确认；确认后清除会话并回到登录页,出现“退出登录？”确认弹窗；确认后到 /login,通过,data/logout-relogin.json
+LIVE-09,P1,三端入口,按角色落地页,管理员与成员均可登录,分别访问根路径 /,admin → /admin；member → /agent,两类角色分别进入 /admin 与 /agent,通过,data/admin-session.json；data/member-login-rbac.json
+LIVE-10,P0,权限控制,成员调用管理员/Owner 接口被拒绝,member 已登录,GET 7 个 admin/owner 接口，并 POST /api/users,均由服务端返回 403 DENIED,admin overview/settings/audit/workspace-guards、mcp media-config、owner overview、users activity 及创建用户全部 403 DENIED,通过,data/member-login-rbac.json
+LIVE-11,P0,路由权限,成员直访管理路由被拦截,member 已登录,直访 /admin、/owner、/owner/members、/mcp、/dispatch,重定向到成员首页，不渲染管理数据,全部回到 /agent；侧栏不含管理/Owner 分组,通过,data/member-login-rbac.json
+LIVE-12,P0,隐私,成员目录字段分级,member 已登录,读取 GET /api/users?limit=200,非本人 email、last_login_at、last_login_ip 均为空,18 个账号中，非本人三项有值数量均为 0；本人记录保留,通过,data/member-login-rbac.json
+LIVE-13,P0,凭据安全,协议档不回显密钥,member 已登录,读取 /api/profiles 并检查字段,只返回 has_api_key 等布尔状态，不返回 API Key 密文或明文,1 个平台协议档可见；has_api_key=true；未发现 api_key/encrypted_api_key/secret_key/password 原值字段,通过,data/member-crud-ui.json
+LIVE-14,P1,页面巡检,管理员 24 个路由桌面端渲染,admin 会话,逐页打开导航与管理页面，检查标题、加载、错误提示和横向溢出,24 页均加载完成，无错误页和页面级横向溢出,24/24 加载完成；无错误提示；0 页横向溢出,通过,data/route-sweep.json；evidence/route-*.png
+LIVE-15,P0,API 契约,管理员登录态 GET 路由巡检,admin 会话,对源码 101 个 GET 路由模板发起只读请求；参数占位用不存在 ID,无 401/5xx/敏感泄漏；缺参数为 400 VALIDATION；不存在资源为 404 NOT_FOUND,47×200、9×400 VALIDATION、44×404 NOT_FOUND、1 个 MCP 健康探测主动跳过；0×5xx、0 泄漏,通过,data/auth-api-audit.json
+LIVE-16,P0,账号,弱口令、开户与重复用户名校验,admin 会话,提交弱口令、新成员、重复新成员,弱口令 400；开户 201 且角色 member、不强制改密；重复 400；响应不含哈希,弱口令 400；开户 201；must_change_password=false；重复 400；无哈希泄漏,通过,data/temp-member-create.json
+LIVE-17,P1,个人记忆,记忆创建、页面展示、乐观锁冲突与撤回,member 会话,创建→列表→/memories 页面→错误版本更新→正确更新→删除→列表复核,创建 201、列表可见；错版本 409 CONCURRENCY；正确更新 200；撤回 204 且不再列出,全部符合预期；页面截图可见临时记忆,通过,data/member-crud-ui.json；evidence/09-memories.png
+LIVE-18,P0,工作区,工作区/文件 CRUD、路径穿越、会话绑定与彻底清理,member 会话,建工作区与同名冲突→建目录/文件→读写改名→../ 读取→绑定会话转团队共享→软删+purge,CRUD 正常；同名 400；穿越 400；绑定会话转团队 400；purge 成功且无残留目录,全部符合预期；residual_dir=false；页面可见临时工作区,通过,data/member-crud-ui.json；evidence/09-workspaces.png
+LIVE-19,P1,用例工作台,用例集创建、保存、版本冲突与删除,member 会话,创建空集→保存 1 条用例→用旧 revision 再写→读详情→删除,保存 200、旧 revision 返回 409、详情含 1 条用例、删除 204 后 404,全部符合预期；临时用例集已软删除,通过,data/member-crud-ui.json
+LIVE-20,P0,受控试点,内置合成需求解析,member 已登录,在 /pilot 选择“成员邀请与权限”并点击解析并继续,解析出编号需求且进入生成阶段,解析出 4 条编号需求、165 字符，页面进入“生成候选用例”,通过,ego/round-10c-pilot-after-parse.mjs 现场输出
+LIVE-21,P0,真实模型,Worker 真实生成 20 条目标候选,平台协议档可用，目标上限选 20,点击开始生成并等待真实作业终态,queued→running→succeeded，返回不超过 20 条且保留来源线索,作业 1420cab1… 8.3 秒完成；返回 14 条候选；4 条需求均有关联线索；6 大策略完备,通过,data/pilot-start.json；data/pilot-save-complete.json；evidence/11-pilot-saved-complete.png
+LIVE-22,P0,受控试点,候选保存为待确认草稿,14 条候选已返回且全部选中,点击保存为草稿,只创建待确认草稿，不自动入库；返回草稿 ID、14 条、修订号 1,草稿 6c99d0f2… 创建成功；14 条、revision=1、status=generated,通过,data/pilot-save-complete.json；data/pilot-case-workbench.json
+LIVE-23,P1,受控试点,试点页 Excel 下载,试点草稿已保存,点击导出 Excel 并等待下载完成,下载合法 xlsx 文件名与内容,下载“成员邀请与权限 · 试点草稿.xlsx”，8234 字节,通过,data/pilot-export.json；evidence/pilot-export.xlsx
+LIVE-24,P1,导出,完整用例工作台 XLSX/XMind 导出,14 条草稿存在,调用 fmt=xlsx、fmt=xmind，再试 fmt=csv,前两者 200 且内容类型正确；非法格式 400 VALIDATION,xlsx 8234 字节（工作表 A1:M15）、xmind 1934 字节、csv 400 VALIDATION,通过,data/pilot-case-workbench.json；evidence/cases-export.xlsx；evidence/cases-export.xmind
+LIVE-25,P1,用例工作台,试点草稿进入完整工作台,试点草稿已保存,点击在完整工作台打开并核对列表与详情,进入 /cases?set_id=…，显示 14 条业务字段用例与策略统计,14 条用例全部显示；6 大策略计数 4/3/3/2/1/1；页面无横向溢出,通过,data/pilot-case-workbench.json；data/mobile-cases-recheck.json；evidence/14-pilot-case-workbench.png
+LIVE-26,P2,受控试点,试点证据仅保存当前浏览器,试点流程完成,填写价值/意愿/耗时/阻力/补充说明并保存记录,写入浏览器本地历史，不发送到不存在的线上反馈 API,新增 ai-eval:pilot-runs-v1；记录含 14/14、草稿 ID 与反馈；清理时已移除,通过（说明：与当前本地服务端反馈契约不一致）,data/pilot-feedback.json；evidence/13-pilot-feedback.png
+LIVE-27,P1,全局搜索,Ctrl+K 正向/无结果搜索,member 已登录且存在用例集,Ctrl+K 打开；搜“成员邀请”；再搜不存在随机词,正向返回用例集结果；反向显示明确无结果；Esc 可关闭,返回 2 个同名试点草稿（14/17 条）；无结果查询显示“没有找到…”,通过,data/search-ui-recheck.json；evidence/17-global-search-positive.png
+LIVE-28,P2,通知,通知入口只读打开,member 已登录,点击顶栏通知铃铛，不执行已读写入,展示通知弹层；无通知时显示暂无通知,弹层展示“暂无通知”和查看全部通知入口,通过,evidence/16-notifications.png
+LIVE-29,P1,兼容入口,旧 /tasks 深链映射,member 已登录,访问 /tasks?task_id=legacy-qa-001,映射到 /cases?view=records&record_task_id=…,URL 精确映射并打开用例页生成记录面板,通过,data/search-notify-legacy.json
+LIVE-30,P0,WebSocket,WS v2 握手与短票单次消费,member 已登录,POST /api/auth/ws-ticket；用同票连续建立两次 /ws/agent/v2,首次可打开；同票复用被拒绝,首次 opened=true 并正常关闭 1000；复用同票 opened=false/close 1006,通过,data/websocket-auth.json
+LIVE-31,P1,WebSocket,旧 /ws/agent 兼容握手,member 已登录且短票签发 200,使用新短票连接旧 /ws/agent,当前本地契约仍暴露旧路由；应可握手或在停用前给出明确契约,线上旧路由握手失败（opened=false，浏览器 close 1006）,失败/兼容风险,data/websocket-auth.json
+LIVE-32,P2,响应式/主题,成员端 390×844 深色主题 8 页巡检,member 已登录；设备视口 390×844,切换深色并访问 pilot/cases/agent/model-compare/case-quality/usage/kb/datasets/catalog,8 页无文档级横向溢出，导航按钮可见，可恢复浅色,8/8 documentWidth=390，无页面级溢出；移动导航按钮均可见；截图留存,通过,data/mobile-dark.json；evidence/15-mobile-dark-*.png
+LIVE-33,P2,响应式/主题,管理员/Owner 端 390×844 深色主题 9 页巡检,admin 会话；设备视口 390×844,访问 admin/owner/members/audit/profiles/users/mcp/dispatch 等 9 页,无错误页、无文档级横向溢出，主题可恢复,9/9 无错误、无横向溢出；主题恢复 light,通过,data/admin-mobile.json；evidence/20-admin-mobile-dark-*.png
+LIVE-34,P1,成员管理,Owner 成员目录搜索过滤,admin 会话，存在临时成员,在 /owner/members 搜索 qa-full-20261219,仅显示匹配成员，其他成员行隐藏,过滤为 true，页面只保留临时成员命中,通过,data/admin-mobile.json；evidence/20-owner-members-search.png
+LIVE-35,P0,测试清理,临时资产回收与停用账号验证,测试流程完成,删除试点草稿；撤回记忆；purge 工作区/会话；停用临时成员再尝试登录,资产不可见/彻底清理；停用账号登录 401；浏览器恢复登录页与浅色主题,草稿 204/后 404；记忆与工作区已清除；账号 disabled=true；登录 401 UNAUTHORIZED；本地反馈键移除、Cookie 清除,通过,data/cleanup.json；data/member-crud-ui.json
+LIVE-36,P0,未登录安全,未登录 GET 路由批量拒绝,无 Cookie,对 84 个源码 GET 路由模板发起未登录只读请求,除 health/ready 外均应 401；不得泄漏敏感字段或 5xx,80×401 UNAUTHORIZED、2×200（health/ready）、2 个当前未部署 pilot 接口 404；0 泄漏、0×5xx,通过,data/unauth-api-audit.json

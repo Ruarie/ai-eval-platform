@@ -1,0 +1,935 @@
+{
+  "started_at": "2026-12-19T06:32:07.747Z",
+  "normal_reply": {
+    "prompt": "请只回复这六个字，不要添加标点或解释：正常回复通过",
+    "command_rejected": null,
+    "terminal": {
+      "type": "turn.end",
+      "durability": "persistent",
+      "cursor": 8,
+      "correlation": {
+        "turn": 1,
+        "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+        "source_seq": 8
+      },
+      "reason": "completed"
+    },
+    "frame_types": [
+      "hello",
+      "capabilities",
+      "subscribed",
+      "replay.completed",
+      "command.accepted",
+      "turn.start",
+      "user.message",
+      "step.start",
+      "assistant.start",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.reasoning.delta",
+      "assistant.text.delta",
+      "assistant.text.delta",
+      "assistant.text.delta",
+      "assistant.message",
+      "assistant.end",
+      "step.end",
+      "turn.end"
+    ],
+    "cursor_max": 8,
+    "text_delta_count": 3,
+    "reasoning_delta_count": 44,
+    "assistant_message_count": 1,
+    "final_text": "正常回复通过",
+    "expected_text_matches": true,
+    "assistant_end": [
+      {
+        "type": "assistant.end",
+        "durability": "persistent",
+        "cursor": 6,
+        "correlation": {
+          "step": 1,
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+          "attempt_id": "a-2c7b85869c7e",
+          "source_seq": 6
+        },
+        "outcome": "committed",
+        "error_code": null,
+        "error_message": null,
+        "latency_ms": 1074
+      }
+    ],
+    "frames": [
+      {
+        "type": "hello",
+        "durability": "control",
+        "cursor": null,
+        "correlation": {}
+      },
+      {
+        "type": "capabilities",
+        "durability": "control",
+        "cursor": null,
+        "correlation": {}
+      },
+      {
+        "type": "subscribed",
+        "durability": "control",
+        "cursor": null,
+        "correlation": {}
+      },
+      {
+        "type": "replay.completed",
+        "durability": "control",
+        "cursor": null,
+        "correlation": {}
+      },
+      {
+        "type": "command.accepted",
+        "durability": "control",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "turn.start",
+        "durability": "persistent",
+        "cursor": 1,
+        "correlation": {
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+          "source_seq": 0
+        }
+      },
+      {
+        "type": "user.message",
+        "durability": "persistent",
+        "cursor": 2,
+        "correlation": {
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+          "source_seq": 1
+        },
+        "content": "请只回复这六个字，不要添加标点或解释：正常回复通过"
+      },
+      {
+        "type": "step.start",
+        "durability": "persistent",
+        "cursor": 3,
+        "correlation": {
+          "step": 1,
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+          "source_seq": 3
+        }
+      },
+      {
+        "type": "assistant.start",
+        "durability": "persistent",
+        "cursor": 4,
+        "correlation": {
+          "step": 1,
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+          "attempt_id": "a-2c7b85869c7e",
+          "source_seq": 5
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.reasoning.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.text.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.text.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.text.delta",
+        "durability": "transient",
+        "cursor": null,
+        "correlation": {
+          "turn": 1,
+          "step": 1,
+          "attempt_id": "a-2c7b85869c7e",
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1"
+        }
+      },
+      {
+        "type": "assistant.message",
+        "durability": "persistent",
+        "cursor": 5,
+        "correlation": {
+          "step": 1,
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+          "attempt_id": "a-2c7b85869c7e",
+          "source_seq": 6
+        },
+        "content": "正常回复通过",
+        "text": null,
+        "text_parts": null,
+        "usage": {
+          "input_tokens": 4205,
+          "total_tokens": 7709,
+          "cached_tokens": 3456,
+          "output_tokens": 48,
+          "prompt_tokens": 7661,
+          "thinking_tokens": 44,
+          "completion_tokens": 48,
+          "cache_read_input_tokens": 3456,
+          "cache_creation_input_tokens": 0
+        },
+        "latency_ms": 1074,
+        "finish_reason": "stop",
+        "interrupted": null
+      },
+      {
+        "type": "assistant.end",
+        "durability": "persistent",
+        "cursor": 6,
+        "correlation": {
+          "step": 1,
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+          "attempt_id": "a-2c7b85869c7e",
+          "source_seq": 6
+        },
+        "outcome": "committed",
+        "error_code": null,
+        "error_message": null,
+        "latency_ms": 1074
+      },
+      {
+        "type": "step.end",
+        "durability": "persistent",
+        "cursor": 7,
+        "correlation": {
+          "step": 1,
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+          "source_seq": 7
+        }
+      },
+      {
+        "type": "turn.end",
+        "durability": "persistent",
+        "cursor": 8,
+        "correlation": {
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+          "source_seq": 8
+        },
+        "reason": "completed"
+      }
+    ]
+  },
+  "recovery": {
+    "replay_after_cursor": 0,
+    "frame_types": [
+      "hello",
+      "capabilities",
+      "subscribed",
+      "turn.start",
+      "user.message",
+      "step.start",
+      "assistant.start",
+      "assistant.message",
+      "assistant.end",
+      "step.end",
+      "turn.end",
+      "replay.completed"
+    ],
+    "cursor_max": 8,
+    "includes_transient_delta": false,
+    "assistant_message_count": 1,
+    "final_text": "正常回复通过",
+    "matches_live_final_text": true,
+    "expected_text_matches": true,
+    "cursor_matches_live": true,
+    "history_http_status": 200,
+    "history_contains_reply": true,
+    "frames": [
+      {
+        "type": "hello",
+        "durability": "control",
+        "cursor": null,
+        "correlation": {}
+      },
+      {
+        "type": "capabilities",
+        "durability": "control",
+        "cursor": null,
+        "correlation": {}
+      },
+      {
+        "type": "subscribed",
+        "durability": "control",
+        "cursor": null,
+        "correlation": {}
+      },
+      {
+        "type": "turn.start",
+        "durability": "persistent",
+        "cursor": 1,
+        "correlation": {
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+          "source_seq": 0
+        }
+      },
+      {
+        "type": "user.message",
+        "durability": "persistent",
+        "cursor": 2,
+        "correlation": {
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+          "source_seq": 1
+        },
+        "content": "请只回复这六个字，不要添加标点或解释：正常回复通过"
+      },
+      {
+        "type": "step.start",
+        "durability": "persistent",
+        "cursor": 3,
+        "correlation": {
+          "step": 1,
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+          "source_seq": 3
+        }
+      },
+      {
+        "type": "assistant.start",
+        "durability": "persistent",
+        "cursor": 4,
+        "correlation": {
+          "step": 1,
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+          "attempt_id": "a-2c7b85869c7e",
+          "source_seq": 5
+        }
+      },
+      {
+        "type": "assistant.message",
+        "durability": "persistent",
+        "cursor": 5,
+        "correlation": {
+          "step": 1,
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+          "attempt_id": "a-2c7b85869c7e",
+          "source_seq": 6
+        },
+        "content": "正常回复通过",
+        "text": null,
+        "text_parts": null,
+        "usage": {
+          "input_tokens": 4205,
+          "total_tokens": 7709,
+          "cached_tokens": 3456,
+          "output_tokens": 48,
+          "prompt_tokens": 7661,
+          "thinking_tokens": 44,
+          "completion_tokens": 48,
+          "cache_read_input_tokens": 3456,
+          "cache_creation_input_tokens": 0
+        },
+        "latency_ms": 1074,
+        "finish_reason": "stop",
+        "interrupted": null
+      },
+      {
+        "type": "assistant.end",
+        "durability": "persistent",
+        "cursor": 6,
+        "correlation": {
+          "step": 1,
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+          "attempt_id": "a-2c7b85869c7e",
+          "source_seq": 6
+        },
+        "outcome": "committed",
+        "error_code": null,
+        "error_message": null,
+        "latency_ms": 1074
+      },
+      {
+        "type": "step.end",
+        "durability": "persistent",
+        "cursor": 7,
+        "correlation": {
+          "step": 1,
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+          "source_seq": 7
+        }
+      },
+      {
+        "type": "turn.end",
+        "durability": "persistent",
+        "cursor": 8,
+        "correlation": {
+          "turn": 1,
+          "turn_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a:1",
+          "source_seq": 8
+        },
+        "reason": "completed"
+      },
+      {
+        "type": "replay.completed",
+        "durability": "control",
+        "cursor": null,
+        "correlation": {}
+      }
+    ]
+  },
+  "cleanup": {
+    "session_id": "e409bf3d-438e-4507-8d3b-aead9f70d68a",
+    "delete_status": 204
+  },
+  "finished_at": "2026-12-19T06:32:11.428Z"
+}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -92,8 +93,44 @@ async def _run_acceptance(client: ProbeClient, allow_enqueue: bool) -> int:
     return 0
 
 
+async def _run_v2(args: argparse.Namespace) -> int:
+    """运行 AgentLoop WS v2 的真实回复、恢复与取消场景。"""
+    from .v2 import V2ProbeClient, run_live_v2_scenarios
+
+    client = V2ProbeClient(
+        args.base,
+        username=args.user,
+        password=args.password,
+        insecure=args.insecure,
+    )
+    try:
+        await client.login()
+        quote = args.prompt[0] if args.prompt else None
+        results = await run_live_v2_scenarios(
+            client,
+            args.v2_scenario,
+            **({"prompt": quote} if quote is not None else {}),
+        )
+        if args.trace_dir:
+            stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+            path = Path(args.trace_dir) / f"v2-{stamp}.jsonl"
+            client.trace.write_jsonl(path)
+            results["trace"] = str(path)
+        print(json.dumps(results, ensure_ascii=False, indent=2))
+        print("v2 通过")
+        return 0
+    finally:
+        await client.close()
+
+
 async def _async_main(args: argparse.Namespace) -> int:
     if args.scripted:
+        if args.suite == "v2":
+            from .v2 import run_scripted_v2
+
+            print(json.dumps(run_scripted_v2(), ensure_ascii=False))
+            print("v2 scripted 通过")
+            return 0
         await _run_l0_scripted()
         if args.suite in {"l1", "all"}:
             from .scripted import ScriptedProbe
@@ -109,6 +146,9 @@ async def _async_main(args: argparse.Namespace) -> int:
             await run_chat_turn(peer, "用一句话介绍你自己")
         print("scripted 通过")
         return 0
+
+    if args.suite == "v2":
+        return await _run_v2(args)
 
     client = ProbeClient(
         args.base,
@@ -186,7 +226,17 @@ def main() -> None:
     parser.add_argument("--user", default="admin")
     parser.add_argument("--password", default="admin123")
     parser.add_argument("--insecure", action="store_true")
-    parser.add_argument("--suite", choices=("l0", "l1", "l2", "all", "chat", "acceptance"), default="l0")
+    parser.add_argument(
+        "--suite",
+        choices=("l0", "l1", "l2", "all", "chat", "acceptance", "v2"),
+        default="l0",
+    )
+    parser.add_argument(
+        "--v2-scenario",
+        choices=("smoke", "multi-turn", "interrupt", "cancel", "all"),
+        default="all",
+        help="v2 套件场景；all 会依次执行全部四类",
+    )
     parser.add_argument(
         "--prompt",
         action="append",

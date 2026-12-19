@@ -1,0 +1,34 @@
+{
+  "unauth": {
+    "mine_status": 401,
+    "summary_status": 401
+  },
+  "admin": {
+    "mine_status": 200,
+    "mine_body": null,
+    "summary_status": 200,
+    "summary_keys": [
+      "average_minutes",
+      "average_rating",
+      "by_valuable",
+      "independent_completion_rate",
+      "recent",
+      "recommend_rate",
+      "total"
+    ],
+    "summary_total": 0
+  },
+  "ws_legacy": {
+    "opened": true,
+    "close_code": 4400,
+    "reason": "新会话请使用 AgentLoop WS v2 协议",
+    "error": false
+  },
+  "ws_v2": {
+    "opened": true,
+    "close_code": 1000,
+    "reason": "verify-complete",
+    "error": false
+  },
+  "screenshot": "D:/code/ai-eval-platform-live-qa-fixes/qa-artifacts/fix-verify-20261219/pilot.png"
+}
