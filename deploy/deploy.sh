@@ -11,7 +11,7 @@ set -euo pipefail
 
 # 部署目录可被环境变量覆盖（本机部署于 /root/ai-eval-platform，GitHub Actions 使用 /opt 默认值）
 APP_DIR=${APP_DIR:-/opt/ai-eval-platform}
-GIT_REPO=${GIT_REPO:-git@github.com:Rue1218/ai-eval-platform.git}
+GIT_REPO=${GIT_REPO:-git@github.com:Ruarie/ai-eval-platform.git}
 BRANCH=${BRANCH:-main}
 # CI 会传入精确提交；手动部署未传入时仍保持部署 main 分支的原有行为。
 DEPLOY_COMMIT=${DEPLOY_COMMIT:-}
@@ -372,6 +372,12 @@ elif [ "${#BUILD_SERVICES[@]}" -eq 0 ]; then
     echo "==> 仅部署脚本/工作流发生变化，无需构建业务镜像"
 else
     echo "==> 本次构建服务：${BUILD_SERVICES[*]}"
+    # 本地构建/回滚不得复用 .deploy-images.env 中上一次 CI 的不可变 GHCR 标签：
+    # 否则旧源码会被打成坏提交的 tag，并继续写回映射造成审计与后续部署混乱。
+    for service in "${BUILD_SERVICES[@]}"; do
+        image_variable="$(service_image_variable "$service")"
+        unset "$image_variable"
+    done
     # 本地构建的 apt 层走 USTC Debian 镜像源（deb.debian.org 实测 17.6kB/s，
     # runner 冷缓存安装 bubblewrap 耗时 9min+）；CI 在 GitHub runner 构建不受影响。
     export APT_MIRROR=${APT_MIRROR:-mirrors.ustc.edu.cn}
@@ -430,6 +436,18 @@ fi
 source "$APP_DIR/deploy/drain-agents.sh"
 trap restore_legacy_api EXIT
 drain_agent_turns
+if [[ " ${UPDATE_SERVICES[*]} " == *" worker "* || " ${RECONCILED_SERVICES[*]:-} " == *" worker "* ]]; then
+    drain_worker_tasks
+fi
+# 仅在已取得部署准入锁且本轮不重建 Runner 时回收空闲执行收据；
+# 若 Runner 本轮重建（含镜像不一致被补入 reconciliation），新容器代次自然清空收据。
+runner_updated=0
+if [[ " ${UPDATE_SERVICES[*]} " == *" runner "* || " ${RECONCILED_SERVICES[*]:-} " == *" runner "* ]]; then
+    runner_updated=1
+fi
+if [[ "${DEPLOY_ADMISSION_LOCKED:-0}" = "1" && "$runner_updated" = "0" ]]; then
+    recycle_idle_runner
+fi
 if [ -n "${LEGACY_API_STOPPED:-}" ]; then
     # 首次升级由脚本停止的 API 必须恢复；与用户手动停止的服务区别处理。
     case " ${UPDATE_SERVICES[*]} " in
@@ -682,6 +700,7 @@ fi
 verify_bootstrap_api
 verify_deployed_api_health
 verify_deployed_worker_health
+verify_entry_health
 
 # 先原子持久化镜像引用，再更新成功基准，避免中断留下新基准与旧镜像映射。
 # 使用 %q 防止再次 source 时发生 shell 注入；临时文件位于同目录以保证原子替换。
@@ -705,7 +724,8 @@ docker image prune -f --filter "dangling=true" >/dev/null 2>&1 || true
 # 高频部署下旧 ghcr tag 快速堆积（曾达 68 个镜像把 dockerd RSS 推到 483MB）；
 # 低配机 docker system df 会卡死，改用定向列表：保留所有容器（含手动停止）引用的
 # 镜像与 .deploy-images.env 记录的当前镜像引用，其余 ghcr 业务镜像删除。
-# 回滚代价为重新 pull（ghcr 保留全部历史 tag），与 2026-08-19 手动清理策略一致。
+# 回滚代价为重新 pull（ghcr 保留全部历史 tag）或本地构建回退（手动/备用链路）；
+# 与 2026-08-19 手动清理策略一致。
 KEEP_IMAGES=$(docker ps -a --format '{{.Image}}')
 for service in "${TRACKED_IMAGE_SERVICES[@]}"; do
     variable="$(service_image_variable "$service")"

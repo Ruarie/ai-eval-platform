@@ -1,0 +1,12 @@
+# 后端容器构建上下文排除项（构建上下文为 backend/，api/worker/runner/media-mcp 共用）。
+# 子目录 .dockerignore（如 api/.dockerignore）在 context=backend 时不会被 Docker 读取。
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.ruff_cache/
+**/.mypy_cache/
+**/.venv/
+**/tests/
+**/test-results/
+test-deps-agentloop/
+*.log

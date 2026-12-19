@@ -92,7 +92,7 @@ verify_deployed_api_health() {
         api_deployed=1
         expected_image=$(target_image_id api) || return 1
     fi
-    for attempt in $(seq 1 150); do
+    for attempt in $(seq 1 210); do
         if ! containers=$(docker compose ps -q api 2>/dev/null); then
             echo "错误：无法查询 API 容器状态，不推进成功基准" >&2
             return 1
@@ -103,7 +103,7 @@ verify_deployed_api_health() {
                 echo "==> API 未纳入本次部署且未运行，跳过健康检查"
                 return 0
             fi
-            # 本轮创建但已退出/崩溃的容器快速失败，不等满 300 秒。
+            # 本轮创建但已退出/崩溃的容器快速失败，不等满 420 秒。
             if ! all_containers=$(docker compose ps --all -q api 2>/dev/null); then
                 echo "错误：无法查询 API 历史容器状态，不推进成功基准" >&2
                 return 1
@@ -163,7 +163,7 @@ verify_deployed_api_health() {
         fi
         sleep 2
     done
-    echo "错误：API 未在 300 秒内通过健康检查，不推进成功基准" >&2
+    echo "错误：API 未在 420 秒内通过健康检查，不推进成功基准" >&2
     docker compose logs --tail=80 api >&2 || true
     return 1
 }
@@ -240,6 +240,107 @@ verify_deployed_worker_health() {
     return 1
 }
 
+verify_entry_health() {
+    # 端到端冒烟：经 web Nginx 反向代理访问 /api/health 与首页，校验返回 commit。
+    # 容器内 /api/ready 通过不代表浏览器入口链路可用；此处覆盖 web→api 代理与静态入口。
+    local attempt web_containers web_container state_info paused status health commit
+    local api_containers api_container api_state api_deployed=0 api_available=0
+    local web_deployed=0 commit_target=""
+    if [[ " ${DEPLOY_SERVICES[*]:-} " == *" web "* ]]; then
+        web_deployed=1
+    fi
+    # 只有本轮重建了 API 时才要求 commit 等于目标提交；仅更新 Web/Worker 时
+    # API 容器仍运行上一成功镜像，其 commit 保持旧值属于预期行为。
+    if [[ " ${DEPLOY_SERVICES[*]:-} " == *" api "* ]]; then
+        api_deployed=1
+        commit_target="$DEPLOY_COMMIT"
+    fi
+    if ! web_containers=$(docker compose ps -q web 2>/dev/null); then
+        echo "错误：无法查询 Web 容器状态，不推进成功基准" >&2
+        return 1
+    fi
+    if [ -z "$web_containers" ]; then
+        if [ "$web_deployed" = "1" ]; then
+            echo "错误：本轮部署了 Web 但未找到运行中的容器，不推进成功基准" >&2
+            return 1
+        fi
+        echo "==> Web 未运行且未纳入本次部署，跳过入口冒烟"
+        return 0
+    fi
+    web_container=${web_containers%%$'\n'*}
+    state_info=$(container_paused_or_status "$web_container")
+    paused="${state_info%%|*}"
+    status="${state_info#*|}"
+    if [ "$paused" = "true" ] || [ "$status" = "exited" ] || [ "$status" = "dead" ] || [ "$status" = "unhealthy" ]; then
+        if [ "$web_deployed" = "1" ]; then
+            echo "错误：本轮部署的 Web 容器状态异常（${status}），不推进成功基准" >&2
+            return 1
+        fi
+        echo "==> Web 未纳入本次部署且处于保留状态，跳过入口冒烟"
+        return 0
+    fi
+    # API 被人工停止/暂停且未纳入本轮部署时，Nginx 反代 502 属保留状态；
+    # 此时只校验首页，避免让仅更新 Web/Worker 的部署被误判失败。
+    if [ "$api_deployed" = "1" ]; then
+        api_available=1
+    else
+        if ! api_containers=$(docker compose ps -q api 2>/dev/null); then
+            echo "错误：无法查询 API 容器状态，不推进成功基准" >&2
+            return 1
+        fi
+        if [ -n "$api_containers" ]; then
+            api_container=${api_containers%%$'\n'*}
+            api_state=$(container_paused_or_status "$api_container")
+            if [ "${api_state%%|*}" != "true" ] \
+                && [ "${api_state#*|}" != "exited" ] \
+                && [ "${api_state#*|}" != "dead" ] \
+                && [ "${api_state#*|}" != "unhealthy" ]; then
+                api_available=1
+            fi
+        fi
+    fi
+    for attempt in $(seq 1 15); do
+        if [ "$api_available" = "1" ]; then
+            if health=$(timeout 10 docker compose exec -T web wget -qO- http://127.0.0.1/api/health 2>/dev/null) \
+                && timeout 10 docker compose exec -T web wget -q -O /dev/null http://127.0.0.1/ 2>/dev/null; then
+                commit=""
+                if commit=$(printf '%s' "$health" | python3 -c '
+import json
+import sys
+
+try:
+    data = json.load(sys.stdin)
+except ValueError:
+    raise SystemExit(1)
+if not isinstance(data, dict) or data.get("status") != "ok":
+    raise SystemExit(1)
+commit = str(data.get("commit") or "")
+target = sys.argv[1]
+if target:
+    if not commit or commit == "unknown":
+        raise SystemExit(1)
+    if min(len(commit), len(target)) < 7:
+        raise SystemExit(1)
+    if not (target == commit or target.startswith(commit) or commit.startswith(target)):
+        raise SystemExit(1)
+print(commit or "unknown")
+' "$commit_target"); then
+                    echo "==> 入口冒烟通过：web→api 代理与首页正常（commit=${commit}）"
+                    return 0
+                fi
+            fi
+        elif timeout 10 docker compose exec -T web wget -q -O /dev/null http://127.0.0.1/ 2>/dev/null; then
+            echo "==> 入口冒烟通过：首页正常（API 未运行且未纳入本轮部署，跳过 /api/health）"
+            return 0
+        fi
+        sleep 2
+    done
+    echo "错误：经 Web 入口的首页或 /api/health 未通过冒烟（目标 ${DEPLOY_COMMIT}），不推进成功基准" >&2
+    docker compose logs --tail=40 web >&2 || true
+    return 1
+}
+
+
 drain_agent_turns() {
     local api_container data_root timeout_seconds started active running guard_status=0
     timeout_seconds=${DEPLOY_AGENT_DRAIN_TIMEOUT:-600}
@@ -303,6 +404,8 @@ drain_agent_turns() {
         echo "错误：等待新回合提交事务退出超时，未更新容器" >&2
         return 1
     fi
+    # 标记部署准入锁已持有：后续可安全回收空闲 Worker/Runner，而不影响在途回合。
+    export DEPLOY_ADMISSION_LOCKED=1
     if [ "$guard_status" = 3 ]; then
         stop_idle_legacy_api "$api_container" "$timeout_seconds"
         return $?
@@ -342,4 +445,113 @@ drain_agent_turns() {
         echo "==> 等待 $active 个活动回合结束"
         sleep 2
     done
+}
+
+
+drain_worker_tasks() {
+    # 更新 Worker 前等待 testcase / 页面 AI / 数据集导入在途任务结束。
+    # Worker 在领取前尝试 .agent-deploy.lock 共享锁，部署排空期间不会领新任务；
+    # 因此此处计数清空后再重建 Worker 容器，不会丢失正在执行的任务。
+    local timeout_seconds=${DEPLOY_WORKER_DRAIN_TIMEOUT:-600}
+    local started active read_ok attempt worker_container worker_state worker_data_root
+    if ! [[ "$timeout_seconds" =~ ^[1-9][0-9]*$ ]]; then
+        echo "错误：DEPLOY_WORKER_DRAIN_TIMEOUT 必须为正整数" >&2
+        return 1
+    fi
+    if ! worker_container=$(docker compose ps -q worker); then
+        echo "错误：无法查询 Worker 容器状态，不更新容器" >&2
+        return 1
+    fi
+    if [ -z "$worker_container" ]; then
+        return 0
+    fi
+    worker_container=${worker_container%%$'\n'*}
+    worker_state=$(container_paused_or_status "$worker_container")
+    if [ -z "$worker_state" ]; then
+        echo "错误：无法确认 Worker 容器状态，未更新容器" >&2
+        return 1
+    fi
+    if [ "${worker_state%%|*}" = "true" ]; then
+        # 暂停容器由 deploy.sh 保留原状态、不会重建，无需也不应等待其任务。
+        echo "==> Worker 处于保留的暂停状态，跳过在途任务排空"
+        return 0
+    fi
+    if [ "${worker_state#*|}" = "exited" ] || [ "${worker_state#*|}" = "dead" ] \
+        || [ "${worker_state#*|}" = "unhealthy" ]; then
+        echo "错误：Worker 容器状态异常（${worker_state#*|}），未更新容器" >&2
+        return 1
+    fi
+    # 正常路径下 drain_agent_turns 已持有部署准入锁；API 容器缺失或被人工停止时
+    # 它可能提前返回，此时从 Worker 的 /data 挂载补取排他锁，阻塞新领取。
+    if [ "${DEPLOY_ADMISSION_LOCKED:-0}" != "1" ]; then
+        if ! worker_data_root=$(docker inspect --format \
+            '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}' \
+            "$worker_container"); then
+            echo "错误：无法确认 Worker 数据目录，未更新容器" >&2
+            return 1
+        fi
+        if [ -z "$worker_data_root" ] || [ ! -d "$worker_data_root" ]; then
+            echo "错误：Worker 数据目录不可用，拒绝更新容器" >&2
+            return 1
+        fi
+        exec 8>"$worker_data_root/.agent-deploy.lock" || return 1
+        if ! flock -w "$timeout_seconds" 8; then
+            echo "错误：等待 Worker 部署准入锁超时，未更新容器" >&2
+            return 1
+        fi
+        export DEPLOY_ADMISSION_LOCKED=1
+    fi
+    started=$SECONDS
+    echo "==> 等待 Worker 在途任务结束（最多 ${timeout_seconds}s）"
+    while true; do
+        active=""
+        read_ok=0
+        for attempt in 1 2 3 4 5; do
+            if active=$(timeout 20 docker compose exec -T postgres sh -c \
+                'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atq -v ON_ERROR_STOP=1' <<'SQL' 2>/dev/null
+SELECT (SELECT count(*) FROM tasks WHERE status = 'running')
+     + (SELECT count(*) FROM case_ai_jobs WHERE status = 'running')
+     + (SELECT count(*) FROM dataset_imports WHERE status IN ('downloading', 'validating', 'parsing'));
+SQL
+            ); then
+                active=${active//$'\r'/}
+                active=$(printf '%s' "$active" | tr -d '[:space:]')
+                if [[ "$active" =~ ^[0-9]+$ ]]; then
+                    read_ok=1
+                    break
+                fi
+            fi
+            [ "$attempt" -lt 5 ] && sleep 3
+        done
+        if [ "$read_ok" != 1 ]; then
+            echo "错误：连续 5 次无法读取 Worker 在途任务（数据库繁忙或连接中断），未更新容器" >&2
+            return 1
+        fi
+        if [ "$active" -eq 0 ]; then
+            echo "==> Worker 无在途任务，开始服务更新"
+            return 0
+        fi
+        if (( SECONDS - started >= timeout_seconds )); then
+            echo "错误：仍有 $active 个 Worker 在途任务，已取消本次部署；不会中断任务" >&2
+            return 1
+        fi
+        echo "==> 等待 $active 个 Worker 在途任务结束"
+        sleep 2
+    done
+}
+
+
+recycle_idle_runner() {
+    # 仅持有部署准入锁且本轮不重建 Runner 时调用：清空已结束收据并轮换代次，
+    # 防止寿命较长的 Runner 累计到 MAX_EXECUTION_RECORDS 后新执行永久 BUSY。
+    # 回收失败（例如仍有运行中执行）只告警，不阻断部署。
+    local runner_container output
+    runner_container=$(docker compose ps -q runner 2>/dev/null || true)
+    [ -n "$runner_container" ] || return 0
+    if output=$(timeout 15 docker compose exec -T runner python -m runner.recycle 2>&1); then
+        echo "==> Runner 执行收据已回收：${output}"
+    else
+        echo "警告：Runner 执行收据未回收（可能仍有运行中执行），不阻塞部署：${output}" >&2
+    fi
+    return 0
 }

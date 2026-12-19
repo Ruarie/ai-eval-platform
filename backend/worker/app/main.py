@@ -12,13 +12,17 @@
 """
 
 import logging
+import os
+import signal
 import time
 from datetime import UTC, datetime, timedelta
+from threading import Event
 from uuid import uuid4
 
 from shared.case_review_terminal import close_pending_reviews, confirmation_expired
 from shared.dispatch_config import DEFAULT_MAX_RUNNING_TASKS as DEFAULT_MAX_RUNNING_TASKS
 from shared.dispatch_config import max_running_tasks
+from shared.error_log import log_exception_safely
 from sqlalchemy import text
 
 from .case_ai import claim_next_case_ai_job, recover_expired_case_ai_jobs, run_case_ai_job
@@ -28,6 +32,7 @@ from .dataset_import import (
     run_dataset_import,
 )
 from .db import SessionLocal
+from .deploy_guard import claim_admission
 from .dispatch_presence import Presence
 from .events import push_ws
 from .health import POLL_PROOF
@@ -65,6 +70,25 @@ CLAIM_CAPACITY_LOCK_KEY = 812031
 IDLE_POLL_MIN_S = 1.0
 IDLE_POLL_MAX_S = 5.0
 IDLE_POLL_GROWTH = 1.5
+
+# 优雅停机信号：SIGTERM/SIGINT 只置位事件，主循环在任务边界退出，不中断当前执行。
+STOP_EVENT = Event()
+
+
+def request_stop(_signum: int | None = None, _frame: object | None = None) -> None:
+    """记录停止意图；当前任务完成后由主循环退出并交由 Docker 重建。"""
+    STOP_EVENT.set()
+
+
+def install_signal_handlers() -> None:
+    """安装 SIGTERM/SIGINT 处理器；仅在进程主线程入口调用。"""
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+
+
+def wait_for_next_round(seconds: float) -> bool:
+    """等待下一轮轮询；返回 True 表示期间收到停止信号，可立即退出。"""
+    return STOP_EVENT.wait(seconds)
 
 
 def next_idle_interval(current: float, worked: bool) -> float:
@@ -237,7 +261,8 @@ def _run_task(task_id: str) -> None:
             failed_session_id = None
         db.rollback()
         # 详细堆栈只进服务端日志;给浏览器/事件流的失败原因仅透出异常类名辅助定位
-        logger.exception("task %s execution error", task_id)
+        # 数据库异常只记类型与 SQLSTATE，避免 SQL 绑定参数中的业务正文进入日志。
+        log_exception_safely(logger, logging.ERROR, "task %s execution error", task_id, exc=exc)
         print(f"[worker] failed task={task_id}", flush=True)
         # 失败状态落库单独保护：即使落库再失败也不阻断 error 事件推送
         try:
@@ -256,9 +281,15 @@ def _run_task(task_id: str) -> None:
                 )
             )
             db.commit()
-        except Exception:
+        except Exception as persist_exc:
             db.rollback()
-            logger.exception("task %s failed-status persist error", task_id)
+            log_exception_safely(
+                logger,
+                logging.ERROR,
+                "task %s failed-status persist error",
+                task_id,
+                exc=persist_exc,
+            )
         push_ws(
             failed_session_id,
             "error",
@@ -351,7 +382,8 @@ def loop() -> None:
     presence.start()
     rotation = ClaimRotation()
     idle_interval = IDLE_POLL_MIN_S
-    while True:
+    data_dir = os.environ.get("DATA_DIR", "/data")
+    while not STOP_EVENT.is_set():
         db = SessionLocal()
         task_id: str | None = None
         case_ai_job_id: str | None = None
@@ -373,19 +405,30 @@ def loop() -> None:
             if presence.take_idle_restart():
                 logger.info("管理员请求重启节点，空闲退出以便容器重新拉起")
                 print("[worker] restart requested, exiting", flush=True)
+                presence.stop()
                 raise SystemExit(0)
             # 排空、离线或调度暂停时不领新任务；已经在执行的任务由租约心跳继续。
+            # 部署脚本持有 .agent-deploy.lock 排他锁时，共享锁失败同样跳过领取。
             paused = _dispatch_settings(db)[0]
-            claimable = presence.allows_claim() and not paused
+            claimable = presence.allows_claim() and not paused and not STOP_EVENT.is_set()
             if claimable:
-                task_id, case_ai_job_id, import_claim = rotation.claim(db, worker_id)
+                with claim_admission(data_dir) as allowed:
+                    if allowed and not STOP_EVENT.is_set():
+                        task_id, case_ai_job_id, import_claim = rotation.claim(db, worker_id)
             # 已完成一次实际数据库轮询；暂停或排空是有效轮次，无需制造生产任务。
             POLL_PROOF.touch()
             error_streak = 0
-        except Exception:
+        except Exception as exc:
             error_streak += 1
             backoff_s = min(MAX_BACKOFF_S, float(2 ** min(error_streak - 1, 5)))
-            logger.exception("worker loop error (连续 %d 次，退避 %.0fs)", error_streak, backoff_s)
+            log_exception_safely(
+                logger,
+                logging.ERROR,
+                "worker loop error (连续 %d 次，退避 %.0fs)",
+                error_streak,
+                backoff_s,
+                exc=exc,
+            )
         finally:
             db.close()
         # 执行器自建 Session；主循环绝不将 ORM 实体跨 Session 传递。
@@ -396,9 +439,11 @@ def loop() -> None:
             presence.set_activity(busy=True, task_id=None)
             try:
                 run_dataset_import(import_id, lease_token)
-            except Exception:
+            except Exception as exc:
                 # 数据库故障等异常不得带崩主循环；租约到期后由回收逻辑兜底。
-                logger.exception("dataset import %s crashed", import_id)
+                log_exception_safely(
+                    logger, logging.ERROR, "dataset import %s crashed", import_id, exc=exc
+                )
             finally:
                 presence.set_activity(busy=False, task_id=None)
         elif case_ai_job_id:
@@ -408,8 +453,11 @@ def loop() -> None:
             presence.set_activity(busy=True, task_id=None)
             try:
                 run_case_ai_job(case_ai_job_id)
-            except Exception:
-                logger.exception("case ai job %s crashed outside executor", case_ai_job_id)
+            except Exception as exc:
+                log_exception_safely(
+                    logger, logging.ERROR, "case ai job %s crashed outside executor",
+                    case_ai_job_id, exc=exc,
+                )
             finally:
                 presence.set_activity(busy=False, task_id=None)
         elif task_id:
@@ -418,29 +466,41 @@ def loop() -> None:
                 with task_lease_heartbeat(task_id, worker_id) as active:
                     if active:
                         _run_task(task_id)
-            except Exception:
-                logger.exception("task %s crashed outside executor", task_id)
+            except Exception as exc:
+                log_exception_safely(
+                    logger, logging.ERROR, "task %s crashed outside executor", task_id, exc=exc
+                )
             finally:
                 presence.set_activity(busy=False, task_id=None)
+        if STOP_EVENT.is_set():
+            logger.info("收到停止信号，当前任务结束后退出")
+            print("[worker] stop requested, exiting after current work", flush=True)
+            break
         # 72h 超时扫描：节流执行，避免每秒全表扫（表量级小，代价可忽略）
         if not backoff_s and time.monotonic() - last_expire_scan >= EXPIRE_SCAN_INTERVAL_S:
             last_expire_scan = time.monotonic()
             scan_db = SessionLocal()
             try:
                 _expire_stale_case_confirmations(scan_db)
-            except Exception:
+            except Exception as exc:
                 scan_db.rollback()
-                logger.exception("case confirmation expire scan error")
+                log_exception_safely(
+                    logger, logging.ERROR, "case confirmation expire scan error", exc=exc
+                )
             finally:
                 scan_db.close()
         # 数据库连续失败时退避，避免故障期间每秒重连与刷日志；空闲时逐步拉长轮询间隔。
         idle_interval = next_idle_interval(
             idle_interval, worked=bool(import_claim or case_ai_job_id or task_id),
         )
-        time.sleep(backoff_s or idle_interval)
+        # 使用 Event.wait 替代 sleep：SIGTERM 置位后可立即唤醒并退出，而不是等满轮询间隔。
+        wait_for_next_round(backoff_s or idle_interval)
+    presence.stop()
+    logger.info("worker stopped")
 
 
 if __name__ == "__main__":
+    install_signal_handlers()
     logger.info("worker started")
     print("[worker] started", flush=True)
     loop()

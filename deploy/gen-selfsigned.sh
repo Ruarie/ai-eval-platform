@@ -22,8 +22,16 @@ if [ -f "$CERT_DIR/server.crt" ] && [ -f "$CERT_DIR/server.key" ]; then
   exit 0
 fi
 
+# SAN 必须与 HTTPS_HOST 类型一致：IP 用 IP:，域名用 DNS:，否则浏览器/客户端
+# 即使信任该证书也会因名称不匹配拒绝。localhost 始终保留，便于宿主机自检。
+if [[ "$HOST" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ "$HOST" == *:* ]]; then
+  SAN="IP:$HOST,DNS:localhost"
+else
+  SAN="DNS:$HOST,DNS:localhost"
+fi
+
 openssl req -x509 -nodes -newkey rsa:2048 -days 3650 \
   -keyout "$CERT_DIR/server.key" -out "$CERT_DIR/server.crt" \
-  -subj "/CN=$HOST" -addext "subjectAltName=IP:$HOST,DNS:localhost"
+  -subj "/CN=$HOST" -addext "subjectAltName=$SAN"
 chmod 600 "$CERT_DIR/server.key"
-echo "已生成自签证书 CN=$HOST（SAN: IP $HOST, DNS localhost）"
+echo "已生成自签证书 CN=$HOST（SAN: $SAN）"

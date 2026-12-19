@@ -123,6 +123,21 @@ class DeployWorkflowGateTest(unittest.TestCase):
         ):
             self.assertIn(expected, pr_paths)
 
+    def test_worker_and_runner_pr_conditions_use_classifier_outputs(self) -> None:
+        """PR 修改 worker/runner 时必须按分类输出运行对应作业，而不是只在 push 执行。"""
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        jobs = _job_blocks(workflow)
+        for name in ("worker", "runner"):
+            block = jobs[name]
+            self.assertIn("needs: changes", block, name)
+            self.assertIn(
+                f"if: always() && (github.event_name == 'push' || needs.changes.outputs.{name} == 'true')",
+                block,
+                name,
+            )
+        self.assertIn("worker: ${{ steps.classify.outputs.worker }}", jobs["changes"])
+        self.assertIn("runner: ${{ steps.classify.outputs.runner }}", jobs["changes"])
+
     def test_manual_gate_checks_recent_successful_main_pushes_against_git(self) -> None:
         workflow = (ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
         query = workflow.split("listWorkflowRuns({", 1)[1].split("})", 1)[0]
@@ -260,6 +275,7 @@ class DeployWorkflowGateTest(unittest.TestCase):
         expectations = {
             ".github/workflows/ci.yml": {
                 "changes",
+                "contract-fields",
                 "migration-heads",
                 "deploy-scripts",
                 "backend",

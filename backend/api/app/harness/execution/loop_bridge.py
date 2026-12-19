@@ -329,7 +329,10 @@ class PlatformLoopTool:
             except TimeoutError:
                 if self.definition.name == "bash":
                     return ToolExecutionResult("无法证实远端执行结果", "outcome_unknown", "runner_outcome_unknown")
-                # 工具终态只允许六态；超时统一记为失败并保留专用错误码。
+                if self.definition.permission_policy.workspace == "write":
+                    # 回调取消不保证副作用停止；写工具超时按结果未知处理，避免 tool/result 释放 guard。
+                    return ToolExecutionResult("工具执行超时，结果未知（TIMEOUT）", "outcome_unknown", "tool_timeout")
+                # 工具终态只允许六态；只读工具超时统一记为失败并保留专用错误码。
                 return ToolExecutionResult("工具执行超时（TIMEOUT）", "failed", "tool_timeout")
             except (ConnectionError, OSError):
                 if self.definition.name != "bash":
@@ -389,6 +392,12 @@ class PlatformLoopTool:
                     pass
 
             work.add_done_callback(_consume)
+            # 线程无法被 asyncio 取消，超时后仍在运行；写工具必须隔离 guard（outcome_unknown），
+            # 否则 tool/result 会把 guard 置 released，其他写调用可并发进入同一工作区。
+            if self.definition.permission_policy.workspace == "write":
+                return ToolExecutionResult(
+                    "工具执行超时，写入结果未知（TIMEOUT）", "outcome_unknown", "tool_timeout"
+                )
             return ToolExecutionResult("工具执行超时（TIMEOUT）", "failed", "tool_timeout")
         except asyncio.CancelledError:
             output = await _join(work)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 
+from shared.error_log import log_exception_safely
 from shared.event_seq import next_event_id, realign_event_seq
 from shared.event_vocab import EVENT_VERSION
 from sqlalchemy.exc import IntegrityError
@@ -60,9 +61,11 @@ def push_ws(session_id: str | None, event: str, payload: dict, task_id: str | No
                     db.commit()
                     continue
                 raise
-    except Exception:
+    except Exception as exc:
         # 事件推送失败不影响任务本体执行；重连后可经 REST 历史回放补齐
         db.rollback()
-        logger.exception("push_ws failed (session=%s event=%s)", session_id, event)
+        log_exception_safely(
+            logger, logging.ERROR, "push_ws failed (session=%s event=%s)", session_id, event, exc=exc
+        )
     finally:
         db.close()

@@ -97,4 +97,6 @@ run_alembic "执行数据库迁移" upgrade head
 echo "==> 启动应用"
 # 显式开启代理头解析：信任来源由 FORWARDED_ALLOW_IPS 环境变量控制（uvicorn 原生读取，
 # 未设置时只信任 127.0.0.1），使 request.client.host 为真实客户端而非反代容器地址。
-exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers
+# 关闭 uvicorn 默认访问日志：默认格式会原样记录 URL 查询串（WS 短票、历史分享令牌），
+# 入口访问日志统一由 web/https Nginx 的 main_safe 格式记录（只记 $uri，不记查询串）。
+exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --no-access-log

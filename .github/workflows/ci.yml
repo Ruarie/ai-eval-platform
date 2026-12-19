@@ -49,6 +49,8 @@ jobs:
       frontend: ${{ steps.classify.outputs.frontend }}
       deploy: ${{ steps.classify.outputs.deploy }}
       migrations: ${{ steps.classify.outputs.migrations }}
+      worker: ${{ steps.classify.outputs.worker }}
+      runner: ${{ steps.classify.outputs.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -61,7 +63,28 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          git diff --name-only "$BASE_SHA" "$HEAD_SHA" | python3 deploy/classify_changes.py >> "$GITHUB_OUTPUT"
+          set -eo pipefail
+          # -z 保留中文迁移文件名原文，跨目录移动时旧路径与新路径都要触发检查。
+          git diff --name-only -z --no-renames "$BASE_SHA" "$HEAD_SHA" | python3 deploy/classify_changes.py >> "$GITHUB_OUTPUT"
+
+  # 轻量跨语言契约守卫：后端只改 Pydantic 字段时也会触发，避免只跑后端而漏掉前端类型漂移。
+  # 当前只覆盖需求变更域；后续可把同一机制扩展到更多核心响应模型，不替代完整 OpenAPI 生成。
+  contract-fields:
+    needs: changes
+    if: always() && (github.event_name == 'push' || needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Requirement impact contract fields
+        run: node --test frontend/tests/requirementImpactContract.test.mjs
 
   # 注意：凡是 needs: changes 的作业，if 里必须带 always()。
   # changes 在 push 时是 skipped，没有 always() 会连带把这些作业一起跳过，
@@ -79,7 +102,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Alembic single head
-        run: python3 tools/check_migration_heads.py
+        run: |
+          python3 tools/check_migration_heads.py
+          python3 -m unittest discover -s deploy/tests -p 'test_migration_heads.py'
 
   deploy-scripts:
     needs: changes
@@ -168,8 +193,9 @@ jobs:
         run: pytest
 
   runner:
-    # PR 只跑迁移守卫；其余作业留在 main 推送后执行，避免 PR 消耗 Runner。
-    if: github.event_name == 'push'
+    needs: changes
+    # PR 按改动路径放行；push 恒跑。needs: changes 必须带 always()（见上方说明）。
+    if: always() && (github.event_name == 'push' || needs.changes.outputs.runner == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -207,8 +233,9 @@ jobs:
         run: pytest
 
   worker:
-    # PR 只跑迁移守卫；其余作业留在 main 推送后执行，避免 PR 消耗 Runner。
-    if: github.event_name == 'push'
+    needs: changes
+    # PR 按改动路径放行；push 恒跑。needs: changes 必须带 always()（见上方说明）。
+    if: always() && (github.event_name == 'push' || needs.changes.outputs.worker == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:

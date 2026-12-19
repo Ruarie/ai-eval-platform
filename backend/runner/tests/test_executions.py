@@ -198,3 +198,54 @@ def test_engine_unavailable_fails_before_launch(endpoint, monkeypatch):
     assert body["status"] == "not_started"
     assert body["termination_evidence"] == "not_started"
     assert body["error"]["code"] == "VALIDATION"
+
+
+def test_recycle_endpoint_rotates_generation_only_when_idle(endpoint, monkeypatch):
+    """部署排空后可轮换代次回收收据；运行中拒绝，旧代次请求保持 fail-closed。"""
+    send, payload = endpoint
+    monkeypatch.setattr(main, "run_sandboxed", _success)
+    send("POST", "/executions", payload)
+    assert _finished(send, payload["execution_id"])["status"] == "succeeded"
+    old_instance = main.EXECUTIONS.instance_id
+    code, before = send("GET", "/executions")
+    assert code == 200 and before["runner_instance_id"] == old_instance
+    assert before["execution_records"] == 1
+    assert before["execution_capacity"] == main.MAX_EXECUTION_RECORDS
+
+    code, body = send("POST", "/executions/recycle")
+    assert code == 200 and body["recycled"] is True
+    assert body["runner_instance_id"] != old_instance
+    assert main.EXECUTIONS.records == {}
+    assert send("GET", "/executions")[1]["execution_records"] == 0
+    # 旧代次的查询/提交一律 unknown/409，绝不把收据清空当成可重放。
+    code, stale = send("GET", f"/executions/{payload['execution_id']}", instance=old_instance)
+    assert code == 409 and stale["status"] == "outcome_unknown"
+    assert send("POST", "/executions", payload, instance=old_instance)[0] == 409
+
+
+def test_recycle_endpoint_refuses_while_execution_is_running(endpoint, monkeypatch):
+    """仍有运行中执行时回收返回 409 BUSY，不丢失停止证据。"""
+    send, payload = endpoint
+    started = threading.Event()
+    release = threading.Event()
+
+    def blocked(_command, *, control, **_kwargs):
+        """阻塞到测试释放，期间 executor 保持 running 状态。"""
+        control.started = True
+        started.set()
+        assert release.wait(2)
+        control.exit_code = 0
+        control.process_tree_terminated = True
+        control.termination_evidence = "process_exited"
+        return "hi"
+
+    monkeypatch.setattr(main, "run_sandboxed", blocked)
+    send("POST", "/executions", payload)
+    assert started.wait(1)
+    code, body = send("POST", "/executions/recycle")
+    assert code == 409 and body["error"]["code"] == "BUSY"
+    release.set()
+    assert _finished(send, payload["execution_id"])["status"] == "succeeded"
+    # 运行结束后可正常回收，避免永久 BUSY。
+    code, body = send("POST", "/executions/recycle")
+    assert code == 200 and body["recycled"] is True

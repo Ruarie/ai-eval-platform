@@ -553,7 +553,7 @@ async def test_runner_receipt_evidence_controls_result(tmp_path, receipt):
 
 @pytest.mark.asyncio
 async def test_non_bash_tool_timeout_records_failed_instead_of_invalid_status(tmp_path):
-    """同步或 MCP 回调超时须落合法六态 failed，不能构造非法 timeout 状态中断回合。"""
+    """只读/无工作区的同步或 MCP 回调超时须落合法六态 failed，不能构造非法 timeout 状态中断回合。"""
     from app.harness.execution.registry import ToolDef, ToolRegistry
 
     def slow_handler(_args, _root):
@@ -587,6 +587,61 @@ async def test_non_bash_tool_timeout_records_failed_instead_of_invalid_status(tm
     _, mcp_log = await run(ToolScheduler(settings(), mcp_bridge.tools), [call("slow_mcp", "c-mcp")])
     assert results(mcp_log)[0]["status"] == "failed"
     assert results(mcp_log)[0]["error_code"] == "tool_timeout"
+
+
+@pytest.mark.asyncio
+async def test_write_tool_timeout_quarantines_guard_instead_of_releasing(tmp_path):
+    """写工具超时后后台线程仍可能修改工作区，必须落 outcome_unknown 以隔离 guard。
+
+    只读工具保持原有 failed 行为，避免误隔离正常调用；回调式写工具的取消同样不能证明
+    副作用已停止，因此与线程式写工具采用同一终态。
+    """
+    from app.harness.execution.policy import ToolPermissionPolicy
+    from app.harness.execution.registry import ToolDef, ToolRegistry
+
+    def slow_handler(_args, _root):
+        """阻塞超过工具超时，模拟卡死的同步写工具。"""
+        import time as time_module
+
+        time_module.sleep(0.08)
+        return "late"
+
+    async def slow_callback(_definition, _args, _context, _identity):
+        """回调阻塞超过工具超时，模拟取消后仍可能继续的外部写操作。"""
+        await asyncio.sleep(0.08)
+        return ToolExecutionResult("late", "succeeded")
+
+    registry = ToolRegistry()
+    write_definition = ToolDef(
+        name="slow_write", description="慢写工具", parameters_schema={"type": "object", "properties": {}},
+        permission="test.write", timeout_s=0.01, handler=slow_handler, output_schema={},
+        permission_policy=ToolPermissionPolicy(workspace="write"),
+        transport="native", server_id="platform.test", execution_mode="short",
+    )
+    read_definition = replace(
+        write_definition, name="slow_read", permission="test.read",
+        permission_policy=ToolPermissionPolicy(workspace="read"),
+    )
+    callback_definition = replace(write_definition, name="slow_write_mcp", transport="mcp")
+    for definition in (write_definition, read_definition, callback_definition):
+        registry.register(definition)
+
+    write_bridge = bridge_for(tmp_path, registry=registry, names=("slow_write",))
+    _, write_log = await run(ToolScheduler(settings(), write_bridge.tools), [call("slow_write", "c-write")])
+    assert results(write_log)[0]["status"] == "outcome_unknown"
+    assert results(write_log)[0]["error_code"] == "tool_timeout"
+
+    read_bridge = bridge_for(tmp_path, registry=registry, names=("slow_read",))
+    _, read_log = await run(ToolScheduler(settings(), read_bridge.tools), [call("slow_read", "c-read")])
+    assert results(read_log)[0]["status"] == "failed"
+    assert results(read_log)[0]["error_code"] == "tool_timeout"
+
+    callback_bridge = bridge_for(tmp_path, registry=registry, names=("slow_write_mcp",), mcp=slow_callback)
+    _, callback_log = await run(
+        ToolScheduler(settings(), callback_bridge.tools), [call("slow_write_mcp", "c-mcp")],
+    )
+    assert results(callback_log)[0]["status"] == "outcome_unknown"
+    assert results(callback_log)[0]["error_code"] == "tool_timeout"
 
 
 @pytest.mark.asyncio

@@ -92,6 +92,10 @@ class Presence:
             except Exception:
                 logger.warning("调度节点心跳写入失败 node=%s", self._identity)
 
+    def stop(self) -> None:
+        """停止后台心跳线程；主循环退出前调用，避免测试/停机残留线程继续写心跳。"""
+        self._stopped.set()
+
     def _loop(self) -> None:
         while not self._stopped.wait(PRESENCE_INTERVAL_SECONDS):
             self.beat()
