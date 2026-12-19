@@ -106,6 +106,30 @@ class ComposeConsistencyTest(unittest.TestCase):
                     dangling.append(f"{name} -> {target}")
         self.assertEqual(dangling, [], f"存在悬空依赖：{dangling}")
 
+    def test_no_duplicate_mapping_keys(self) -> None:
+        """同一映射内不得出现重复键：`docker compose config` 会直接拒绝，部署到服务器才暴露。"""
+        duplicates: list[str] = []
+
+        class _StrictLoader(yaml.SafeLoader):
+            pass
+
+        def _construct_mapping(loader, node, deep=False):
+            seen: dict[object, int] = {}
+            for key_node, _ in node.value:
+                key = loader.construct_object(key_node, deep=deep)
+                line = key_node.start_mark.line + 1
+                if key in seen:
+                    duplicates.append(f"{key}（第 {seen[key]} 行与第 {line} 行）")
+                else:
+                    seen[key] = line
+            return loader.construct_mapping(node, deep=deep)
+
+        _StrictLoader.add_constructor(
+            yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping
+        )
+        yaml.load(COMPOSE.read_text(encoding="utf-8"), Loader=_StrictLoader)
+        self.assertEqual(duplicates, [], f"docker-compose.yml 存在重复键：{duplicates}")
+
     def test_retired_stress_service_not_referenced(self) -> None:
         """压测引擎已下线：服务、依赖与镜像跟踪都不应再指向它。"""
         self.assertNotIn("stress", self.services, "stress 服务应保持下线")
