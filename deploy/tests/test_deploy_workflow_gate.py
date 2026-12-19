@@ -232,6 +232,29 @@ class DeployWorkflowGateTest(unittest.TestCase):
             self.assertIn(name, found, f"Test (pytest) 缺少 {name}，对应套件会被静默跳过")
             self.assertEqual(_url_database(found[name]), database, name)
 
+    def test_frontend_e2e_is_sharded_and_pr_runs_cancel_superseded(self) -> None:
+        """全量 E2E 分片并行，浏览器缓存复用；同 PR 新提交取消旧 CI，main 推送保持完整执行。"""
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        jobs = _job_blocks(workflow)
+        self.assertNotIn("npm run test:e2e", jobs["frontend"])
+        self.assertNotIn("playwright install", jobs["frontend"])
+        e2e = jobs["frontend-e2e"]
+        for expected in (
+            "runs-on: ubuntu-24.04",
+            "fail-fast: false",
+            "shard: [1, 2, 3, 4]",
+            "uses: actions/cache@v4",
+            "path: ~/.cache/ms-playwright",
+            "npx playwright install --with-deps chromium",
+            "npx playwright test --shard=${{ matrix.shard }}/4",
+        ):
+            self.assertIn(expected, e2e)
+        playwright_config = (ROOT / "frontend/playwright.config.ts").read_text(encoding="utf-8")
+        self.assertIn("workers: 1", playwright_config)
+        self.assertIn("fullyParallel: true", playwright_config)
+        self.assertIn("concurrency:", workflow)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", workflow)
+
     def test_every_ci_and_deploy_job_declares_bounded_timeout_minutes(self) -> None:
         """全部 CI/Deploy 作业都必须声明 1–360 分钟的 timeout-minutes，避免挂起到 6 小时。"""
         expectations = {
@@ -243,6 +266,7 @@ class DeployWorkflowGateTest(unittest.TestCase):
                 "runner",
                 "worker",
                 "frontend",
+                "frontend-e2e",
                 "lightrag",
                 "media-mcp",
             },

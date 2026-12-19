@@ -2,7 +2,7 @@
 
 > **文档地位**：本文件是平台部署链路的配套技术方案，规定 GitHub Actions CD 因用量上限停摆时，
 > 生产环境 `47.119.132.83` 的备用自动化部署机制。与 [`AI测试与评估平台-API.md`](AI测试与评估平台-API.md) 无契约交集。
-> 版本：V1.6 ｜ 审查日期：2026-12-07
+> 版本：V1.7 ｜ 审查日期：2026-12-19
 
 ---
 
@@ -337,3 +337,21 @@ CI 和 Deploy 的 push 入口均忽略 `docs/**`、根目录 `*.md`、各级 `RE
 - `.github/workflows/{ci,agent-eval,deploy}.yml`、`deploy/{manual_ci_gate.py,last_deployment.cjs}` 及相关测试：工具门禁单独触发；手动部署核验成功主干 CI、逐提交的安全路径与显式重建选项；部署基准只使用真实完成作业的目标。
 - `deploy/plan_services.py`、`deploy/compose-update.sh`：CI 与服务器共用强制恢复计划，明确重建容器且不通过依赖重建数据库。
 - `deploy/auto-deploy-watch.sh`、`deploy/tests/test_plan_services.py`：工具独立变更不误报上线，混合差异及累计应用输入照旧处理。
+
+## 12. V1.7 CI 分片与部署基准解析性能优化（2026-12-19）
+
+**基线测量**　2026-12-19 发布实测：PR CI 15 分 30 秒、主干 CI 15 分 42 秒、Deploy 3 分 01 秒；从 PR CI 开始到上线约 34 分 37 秒。关键路径是串行执行的 582 项 Playwright，单步 787 秒（13 分 07 秒）；部署规划中 `Resolve last successful deploy` 占 46 秒，原因是最近 100 条 Deploy run 中 64 条为 workflow 级 skipped，旧实现仍逐条串行查询 jobs。
+
+**CI 分片**　`frontend` 作业只保留依赖审计、ESLint、类型检查、单测和构建；新增 `frontend-e2e` 的 4 分片 matrix，每个分片独立执行 `npx playwright test --shard=N/4`。`playwright.config.ts` 开启 `fullyParallel: true` 但每个分片继续保持 `workers: 1`，只改变测试级切分粒度，不引入文件内并发。实测测试清单分布为 146/146/145/145，总计 582 项；Playwright Chromium 缓存到 `~/.cache/ms-playwright`，PR 重复 push 通过 workflow concurrency 取消旧运行，`main` 推送不取消。
+
+**部署基准解析**　只读取最近 20 条已完成 Deploy run，跳过 workflow 级 `skipped`，对其余候选以 5 路并发查询 jobs，再继续按真实 `completed_at` 选出最新结果。最近 20 条当前为 12 条 skipped、8 条真实部署，因此 jobs API 从最多 100 次串行请求降到约 8 次、最多 3 个并发批次。成功必须包含 `Deploy verified target` 成功步骤；较新失败、取消、未完成、旧格式、完成时间冲突或窗口内无法证明时仍返回空基准并保守全量构建。
+
+**验证与预期**　完整部署测试 121/121（含部署基准 14/14、工作流门禁 19/19）、全部 workflow YAML 解析通过，4 个 shard 清单合计仍为 582 项且无遗漏。按历史耗时估算，合并到上线可从约 19 分钟降到 8–10 分钟，PR-to-live 可从约 35 分钟降到 15 分钟左右；实际耗时以本轮改动合入后的下一次 PR CI 与主干 Deploy 记录为准。
+
+### 修改代码文件与作用清单（V1.7）
+
+- `.github/workflows/ci.yml`：拆分轻量 `frontend` 与 4 分片 `frontend-e2e`，增加 npm/Playwright 缓存与 PR CI 并发取消。
+- `frontend/playwright.config.ts`：开启测试级分片均衡，同时保持每分片 `workers: 1`。
+- `deploy/last_deployment.cjs`：最近 20 条窗口、跳过 workflow 级 skipped、jobs 5 路并发查询，保留全部保守回退条件。
+- `deploy/tests/{test_deployed_baseline,test_deploy_workflow_gate}.py`：锁定窗口、跳过查询、分片均衡、缓存与并发取消契约。
+- 本文档：记录基线、优化策略、安全边界和待实测项。

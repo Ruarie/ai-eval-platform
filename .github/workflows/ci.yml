@@ -30,6 +30,11 @@ on:
       # 即使开发工具目录新增 Dockerfile，也只走独立离线检查。
       - '!tools/agent-eval/**'
 
+# 同一 PR 连续 push 时取消旧运行，避免重复占用多个 Runner；main 推送必须完整跑完。
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # 每个作业显式声明 timeout-minutes（分钟），防止单个测试或构建挂起耗尽 GitHub 默认的
   # 6 小时上限、长期占用 Runner 并阻塞同并发组部署。数值已为慢网络/全站 e2e 预留余量。
@@ -253,11 +258,8 @@ jobs:
     needs: changes
     # PR 时按改动区域放行；push 恒跑。
     if: always() && (github.event_name == 'push' || needs.changes.outputs.frontend == 'true')
-    # runner 已升级到 ubuntu-26.04，Playwright 1.58 不支持：
-    # `playwright install --with-deps chromium` 会直接报 "does not support chromium on ubuntu26.04-x64"。
-    # 固定到 24.04（Playwright 官方支持矩阵内的最新 LTS）。
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: frontend
@@ -289,17 +291,57 @@ jobs:
       - name: AgentLoop reducer and transport tests
         run: npm test
 
-      - name: Install browser for AgentLoop tests
-        run: npx playwright install --with-deps chromium
-
-      - name: AgentLoop browser contract tests
-        run: npm run test:e2e
-
       - name: Build (vite)
         run: npm run build
 
       - name: Check production bundle for demo credentials and mock data
         run: npm run check:bundle
+
+  # 全量浏览器契约按 4 个分片并行。分片只改变执行位置，不跳过或弱化任何用例；
+  # 每个分片仍使用 playwright.config.ts 的 workers: 1，保持单进程稳定性。
+  frontend-e2e:
+    name: Frontend E2E ${{ matrix.shard }}/4
+    needs: changes
+    if: always() && (github.event_name == 'push' || needs.changes.outputs.frontend == 'true')
+    # runner 已升级到 ubuntu-26.04，Playwright 1.58 不支持：
+    # `playwright install --with-deps chromium` 会直接报 "does not support chromium on ubuntu26.04-x64"。
+    # 固定到 24.04（Playwright 官方支持矩阵内的最新 LTS）。
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache Playwright Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright shard
+        run: npx playwright test --shard=${{ matrix.shard }}/4
 
   # lightrag 适配层与 media_mcp 之前完全没有 CI 作业：前者 46 项契约单测、
   # 后者 5 项上游客户端用例（含 4 项 async），代码改了也不会被验证。
