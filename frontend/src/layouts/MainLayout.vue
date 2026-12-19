@@ -7,7 +7,7 @@
       tabindex="-1"
       @click="closeMobileNavigation"
     ></button>
-    <aside id="app-sidebar" ref="sidebar" class="sidebar" :class="{ 'mobile-open': mobileNavOpen }" :inert="isPhone && !mobileNavOpen">
+    <aside id="app-sidebar" ref="sidebar" class="sidebar glass-specular" :class="{ 'mobile-open': mobileNavOpen }" :inert="isPhone && !mobileNavOpen">
       <div class="brand">
         <BrandMark />
         <div class="brand-text">
@@ -614,13 +614,18 @@ async function submitChangePassword() {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  margin: 8px;
   padding: 0 10px 10px;
   overflow: hidden;
   white-space: nowrap;
-  background: var(--glass-sidebar);
+  background:
+    linear-gradient(132deg, color-mix(in srgb, var(--glass-rim-a) 26%, transparent) 0%, transparent 38%),
+    var(--glass-sidebar);
   -webkit-backdrop-filter: blur(28px) saturate(175%);
   backdrop-filter: blur(28px) saturate(175%);
-  border-right: 1px solid var(--hairline);
+  border: 1px solid var(--glass-stroke);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--glass-shadow);
 }
 .sidebar::before {
   content: '';
@@ -641,7 +646,7 @@ async function submitChangePassword() {
   flex-shrink: 0;
   align-items: center;
   gap: 10px;
-  padding: 16px 6px;
+  padding: 8px 6px 16px;
 }
 .brand-name {
   color: var(--text-primary);
@@ -661,7 +666,7 @@ async function submitChangePassword() {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  overflow-x: hidden;
+  overflow-x: clip;
   overscroll-behavior: contain;
   padding: 0 3px 10px;
   display: flex;
@@ -833,7 +838,7 @@ async function submitChangePassword() {
 .app.folded .avatar { display: none; }
 .app.folded .logout-btn { width: 40px; height: 40px; }
 
-/* 工作区与侧栏、视口齐平铺满，内部玻璃卡片继续承担层级。 */
+/* 侧栏与主工作区各为独立悬浮玻璃面板，内部卡片继续承担层级。 */
 .main {
   position: relative;
   isolation: isolate;
@@ -842,23 +847,16 @@ async function submitChangePassword() {
   overflow: hidden;
   min-width: 0;
   min-height: 0;
-  margin: 0;
-  background: var(--bg-main);
+  margin: 8px 8px 8px 0;
+  background:
+    linear-gradient(132deg, color-mix(in srgb, var(--glass-rim-a) 16%, transparent) 0%, transparent 38%),
+    radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--mesh-4) 10%, transparent), transparent 62%),
+    var(--bg-main);
   -webkit-backdrop-filter: blur(28px) saturate(175%);
   backdrop-filter: blur(28px) saturate(175%);
-  border: 0;
-  border-left: 1px solid var(--glass-stroke);
-  border-radius: 0;
-  box-shadow:
-    inset 1px 0 0 rgba(255, 255, 255, 0.28),
-    inset 0 1px 0 var(--glass-rim-a),
-    inset 0 -1px 0 var(--glass-rim-bottom);
-}
-[data-theme='dark'] .main {
-  box-shadow:
-    inset 1px 0 0 rgba(255, 255, 255, 0.10),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.48);
+  border: 1px solid var(--glass-stroke);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--glass-shadow);
 }
 .topbar {
   position: relative;
@@ -935,7 +933,7 @@ async function submitChangePassword() {
   gap: 6px;
   height: 34px;
   padding: 0 8px 0 10px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle);
   background: var(--glass-bg);
   color: var(--text-secondary);
@@ -953,7 +951,7 @@ async function submitChangePassword() {
   padding: 1px 5px;
   margin-left: 12px;
   border: 1px solid var(--border-subtle);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--glass-bg-strong);
   color: var(--text-tertiary);
   font: 600 var(--font-size-xs) / 1.4 var(--font-mono);
@@ -1010,7 +1008,7 @@ async function submitChangePassword() {
 /* 中屏展开为覆盖层，保留工作台宽度。手机收起后整栏离开焦点顺序。 */
 @media (max-width: 1200px) {
   .app { grid-template-columns: var(--sidebar-w-fold) minmax(0, 1fr); }
-  .main { grid-column: 2; margin: 0; border-radius: 0; border: 0; box-shadow: none; }
+  .main { grid-column: 2; }
   .mobile-nav-backdrop {
     display: block;
     position: fixed;
@@ -1021,11 +1019,12 @@ async function submitChangePassword() {
   }
   .sidebar.mobile-open {
     position: fixed;
-    inset: 0 auto 0 0;
+    inset: 8px auto 8px 8px;
     z-index: 41;
-    width: min(276px, calc(100vw - 52px));
+    width: min(300px, calc(100vw - 16px));
+    margin: 0;
     background: var(--sidebar-bg);
-    box-shadow: var(--shadow-lg);
+    box-shadow: var(--glass-shadow-float);
   }
   .sidebar.mobile-open .sidebar-fold,
   .sidebar.mobile-open .logout-btn { width: 44px; height: 44px; }
@@ -1033,7 +1032,7 @@ async function submitChangePassword() {
 
 @media (max-width: 768px) {
   .app { display: block; }
-  .main { height: 100%; }
+  .main { height: calc(100% - 16px); margin: 8px; }
   .sidebar:not(.mobile-open) { display: none; }
   .topbar { padding: 0 8px; gap: 4px; }
   .topbar-left { gap: 4px; }

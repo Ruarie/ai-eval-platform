@@ -27,12 +27,14 @@
     </div>
     <div class="row" style="gap: 6px; margin-top: 8px">
       <button class="btn btn-secondary btn-sm grow" @click="emit('open-task', pinnedTask.id)">在生成记录查看 ↗</button>
-      <button v-if="pinnedTask.status === 'succeeded'" class="btn btn-ai btn-sm" @click="emit('open-report', pinnedTask.id)">查看报告 📊</button>
+      <button v-if="pinnedTask.status === 'succeeded'" class="btn btn-ai btn-sm" @click="emit('open-report', pinnedTask.id)"><GlyphIcon name="chart-column" :size="14" />查看报告</button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import GlyphIcon from '../common/GlyphIcon.vue'
+
 /** 星图浮层：悬停详情与工单锁定卡，只负责渲染与事件上报。 */
 interface TopoTooltip {
   x: number

@@ -17,28 +17,28 @@ const typography: GlobalThemeOverrides['common'] = {
   fontSizeMedium: 'var(--font-size-base)',
   fontSizeLarge: 'var(--font-size-lg)',
   fontSizeHuge: 'var(--font-size-xl)',
-  borderRadius: '8px',
+  borderRadius: '10px',
   borderRadiusSmall: '8px',
 }
 
 const controlShape: Partial<GlobalThemeOverrides> = {
   Button: {
     borderRadiusTiny: '8px',
-    borderRadiusSmall: '8px',
-    borderRadiusMedium: '8px',
-    borderRadiusLarge: '8px',
+    borderRadiusSmall: '10px',
+    borderRadiusMedium: '10px',
+    borderRadiusLarge: '12px',
   },
   Tag: {
     borderRadius: '999px',
   },
   Card: {
-    borderRadius: '12px',
+    borderRadius: '16px',
   },
 }
 
 export const themeOverrides: GlobalThemeOverrides = {
   ...controlShape,
-  Input: { borderRadius: '8px', border: '1px solid #c3cfd9' },
+  Input: { borderRadius: '12px', border: '1px solid #c3cfd9' },
   Select: { peers: { InternalSelection: { border: '1px solid #c3cfd9' } } },
   common: {
     ...typography,
@@ -90,7 +90,7 @@ export const themeOverrides: GlobalThemeOverrides = {
 export const darkThemeOverrides: GlobalThemeOverrides = {
   ...controlShape,
   // 深色组件默认使用透明边框。显式划出表单控件，聚焦和校验提示仍走各自状态色。
-  Input: { borderRadius: '8px', border: '1px solid #526981' },
+  Input: { borderRadius: '12px', border: '1px solid #526981' },
   Select: { peers: { InternalSelection: { border: '1px solid #526981' } } },
   common: {
     ...typography,

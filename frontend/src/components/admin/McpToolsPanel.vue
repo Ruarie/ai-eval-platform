@@ -850,72 +850,60 @@ onMounted(handleRefreshMcpTools)
   transform: scale(1.05);
 }
 
-/* 领域/分类色彩徽标容器 */
-.tool-icon-file {
-  color: #10b981;
-  background: rgba(16, 185, 129, 0.08);
-  border-color: rgba(16, 185, 129, 0.22);
+/* 领域/分类色彩徽标容器：与 McpToolModal 共用同一套语义令牌，明暗成对。 */
+.tool-icon-file,
+.tool-icon-cases {
+  color: var(--c-cases);
+  background: var(--t-cases);
+  border-color: color-mix(in srgb, var(--c-cases) 24%, transparent);
 }
-.tool-icon-web {
-  color: #3b82f6;
-  background: rgba(59, 130, 246, 0.08);
-  border-color: rgba(59, 130, 246, 0.22);
+.tool-icon-web,
+.tool-icon-dispatch {
+  color: var(--c-dispatch);
+  background: var(--t-dispatch);
+  border-color: color-mix(in srgb, var(--c-dispatch) 24%, transparent);
 }
-.tool-icon-bash {
-  color: #f59e0b;
-  background: rgba(245, 158, 11, 0.08);
-  border-color: rgba(245, 158, 11, 0.22);
+.tool-icon-bash,
+.tool-icon-audio {
+  color: var(--c-profiles);
+  background: var(--t-profiles);
+  border-color: color-mix(in srgb, var(--c-profiles) 24%, transparent);
 }
 .tool-icon-plan,
 .tool-icon-task {
-  color: #8b5cf6;
-  background: rgba(139, 92, 246, 0.08);
-  border-color: rgba(139, 92, 246, 0.22);
+  color: var(--c-tasks);
+  background: var(--t-tasks);
+  border-color: color-mix(in srgb, var(--c-tasks) 24%, transparent);
 }
 .tool-icon-model {
-  color: #6366f1;
-  background: rgba(99, 102, 241, 0.08);
-  border-color: rgba(99, 102, 241, 0.22);
+  color: var(--c-users);
+  background: var(--t-users);
+  border-color: color-mix(in srgb, var(--c-users) 24%, transparent);
 }
 .tool-icon-dataset {
-  color: #06b6d4;
-  background: rgba(6, 182, 212, 0.08);
-  border-color: rgba(6, 182, 212, 0.22);
+  color: var(--c-datasets);
+  background: var(--t-datasets);
+  border-color: color-mix(in srgb, var(--c-datasets) 24%, transparent);
 }
 .tool-icon-kb {
-  color: #14b8a6;
-  background: rgba(20, 184, 166, 0.08);
-  border-color: rgba(20, 184, 166, 0.22);
+  color: var(--c-kb);
+  background: var(--t-kb);
+  border-color: color-mix(in srgb, var(--c-kb) 24%, transparent);
 }
 .tool-icon-report {
-  color: #ec4899;
-  background: rgba(236, 72, 153, 0.08);
-  border-color: rgba(236, 72, 153, 0.22);
-}
-.tool-icon-dispatch {
-  color: #0ea5e9;
-  background: rgba(14, 165, 233, 0.08);
-  border-color: rgba(14, 165, 233, 0.22);
-}
-.tool-icon-cases {
-  color: #84cc16;
-  background: rgba(132, 204, 22, 0.08);
-  border-color: rgba(132, 204, 22, 0.22);
+  color: var(--c-reports);
+  background: var(--t-reports);
+  border-color: color-mix(in srgb, var(--c-reports) 24%, transparent);
 }
 .tool-icon-image {
-  color: #a855f7;
-  background: rgba(168, 85, 247, 0.08);
-  border-color: rgba(168, 85, 247, 0.22);
-}
-.tool-icon-audio {
-  color: #eab308;
-  background: rgba(234, 179, 8, 0.08);
-  border-color: rgba(234, 179, 8, 0.22);
+  color: var(--c-stress);
+  background: var(--t-stress);
+  border-color: color-mix(in srgb, var(--c-stress) 24%, transparent);
 }
 .tool-icon-other {
-  color: var(--c-profiles, #16977a);
-  background: var(--t-profiles, rgba(22, 151, 122, 0.08));
-  border-color: rgba(22, 151, 122, 0.22);
+  color: var(--c-workspaces);
+  background: var(--t-workspaces);
+  border-color: color-mix(in srgb, var(--c-workspaces) 24%, transparent);
 }
 
 /* 表格列工具图标 */
@@ -1003,16 +991,16 @@ onMounted(handleRefreshMcpTools)
 
 /* 权限与风险等级微标 */
 .perm-badge-read {
-  color: var(--accent-success, #10b981);
+  color: var(--c-success);
 }
 .perm-badge-write {
-  color: var(--accent-warning, #f59e0b);
+  color: var(--c-warning);
 }
 .perm-badge-network {
-  color: #3b82f6;
+  color: var(--c-info);
 }
 .perm-badge-code {
-  color: #f59e0b;
+  color: var(--c-warning);
 }
 
 /* 外部网关规格卡片 */

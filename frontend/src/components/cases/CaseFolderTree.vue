@@ -32,7 +32,7 @@
           <line x1="21" y1="21" x2="16.65" y2="16.65" />
         </svg>
         <input v-model="search" class="search-input" placeholder="搜索用例集..." aria-label="搜索用例集" />
-        <button v-if="search" class="clear-search-btn" aria-label="清空搜索" @click="search = ''">✕</button>
+        <button v-if="search" class="clear-search-btn" aria-label="清空搜索" @click="search = ''"><GlyphIcon name="x" :size="14" /></button>
       </div>
     </div>
 
@@ -120,6 +120,7 @@
 
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
+import GlyphIcon from '../common/GlyphIcon.vue'
 import { useMessage } from 'naive-ui'
 import type { CaseSet } from '../../api/types'
 import { writeStorage } from '../../utils/storage'

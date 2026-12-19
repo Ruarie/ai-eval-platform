@@ -46,6 +46,9 @@
 .clear-search-btn {
   position: absolute;
   right: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: none;
   border: none;
   color: var(--text-tertiary);
@@ -341,6 +344,9 @@
   gap: 4px;
 }
 .th-del-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: none;
   border: none;
   color: var(--text-tertiary);

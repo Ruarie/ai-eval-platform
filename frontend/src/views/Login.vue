@@ -634,7 +634,7 @@ onMounted(loadAgentStatus)
     inset 0 1.5px 1px rgba(255, 255, 255, 0.94),
     inset 0 -1.5px 2px var(--glass-rim-bottom);
   overflow: hidden;
-  animation: card-enter 420ms var(--ease-out) 60ms both;
+  animation: card-enter 560ms var(--ease-cinema) 60ms both;
   transition: transform 180ms var(--ease-out), opacity 300ms ease;
   box-sizing: border-box;
 }
@@ -648,10 +648,12 @@ onMounted(loadAgentStatus)
 @keyframes card-enter {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.988);
+    filter: blur(12px);
+    transform: translateY(12px) scale(0.992);
   }
   to {
     opacity: 1;
+    filter: blur(0);
     transform: translateY(0) scale(1);
   }
 }

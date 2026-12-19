@@ -147,7 +147,7 @@ watch(
   width: 48px;
   padding: 12px 6px 12px 0;
   text-align: right;
-  font-family: var(--font-mono, 'Fira Code', Consolas, Monaco, monospace);
+  font-family: var(--font-mono);
   font-size: var(--font-size-md);
   line-height: 1.6;
   color: var(--text-tertiary, #9ca3af);
@@ -172,7 +172,7 @@ watch(
   resize: none;
   background: var(--bg-main, #ffffff);
   color: var(--text-primary, #111827);
-  font-family: var(--font-mono, 'Fira Code', Consolas, Monaco, monospace);
+  font-family: var(--font-mono);
   font-size: var(--font-size-base);
   line-height: 1.6;
   tab-size: 4;

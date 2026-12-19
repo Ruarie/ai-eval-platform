@@ -157,10 +157,36 @@ test('中屏导航可临时展开并用 Esc 收起，退出入口与桌面偏好
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect(sidebar.getByRole('button', { name: '退出登录' })).toBeInViewport()
   const width = await content.evaluate(el => el.clientWidth)
+  const mainShell = await content.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    return {
+      top: box.top,
+      rightGap: innerWidth - box.right,
+      bottomGap: innerHeight - box.bottom,
+      radius: getComputedStyle(el).borderRadius,
+    }
+  })
+  expect(Math.abs(mainShell.top - 8)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(mainShell.rightGap - 8)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(mainShell.bottomGap - 8)).toBeLessThanOrEqual(0.5)
+  expect(mainShell.radius).toBe('22px')
   await toggle.press('Enter')
   await expect(sidebar.locator('.nav-item.active .nav-label')).toBeVisible()
   await expect(content).toHaveAttribute('inert', '')
   expect(await content.evaluate(el => el.clientWidth)).toBe(width)
+  const drawer = await sidebar.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    return {
+      left: box.left,
+      top: box.top,
+      bottomGap: innerHeight - box.bottom,
+      radius: getComputedStyle(el).borderRadius,
+    }
+  })
+  expect(Math.abs(drawer.left - 8)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(drawer.top - 8)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(drawer.bottomGap - 8)).toBeLessThanOrEqual(0.5)
+  expect(drawer.radius).toBe('22px')
   await page.keyboard.press('Escape')
   await expect(toggle).toBeFocused()
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')

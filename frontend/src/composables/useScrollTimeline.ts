@@ -66,7 +66,18 @@ export function useScrollReveal(rootRef: Ref<HTMLElement | null>, selector: stri
       for (const entry of entries) {
         if (!entry.isIntersecting) continue
         observer?.unobserve(entry.target)
-        if (!reduced.matches) entry.target.animate?.([{ opacity: 0.88 }, { opacity: 1 }], 160)
+        if (!reduced.matches) {
+          entry.target.animate?.(
+            [
+              { opacity: 0.84, filter: 'blur(7px) saturate(0.92)' },
+              { opacity: 1, filter: 'blur(0px) saturate(1)' },
+            ],
+            {
+              duration: 420,
+              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            },
+          )
+        }
       }
     }, { root: scroller })
     for (const panel of root.querySelectorAll(selector)) {

@@ -801,7 +801,7 @@ function respond(data: Data) {
   justify-content: center;
   font-size: var(--font-size-md);
   font-weight: 700;
-  font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+  font-family: var(--font-mono);
   transition: all 0.2s ease;
 }
 .choice-badge.is-radio {
@@ -1053,7 +1053,7 @@ function respond(data: Data) {
   background: #f7fbf8;
   padding: 9px;
   color: #325847;
-  font: var(--font-size-xs)/1.55 var(--font-mono, ui-monospace, Consolas, monospace);
+  font: var(--font-size-xs)/1.55 var(--font-mono);
   white-space: pre-wrap;
 }
 .approval-hint {

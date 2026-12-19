@@ -30,7 +30,7 @@
           <line x1="21" y1="21" x2="16.65" y2="16.65" />
         </svg>
         <input :value="search" class="search-input" @input="onSearchInput" placeholder="搜索数据集 / 黄金 QA..." aria-label="搜索数据集或黄金QA" />
-        <button v-if="search" class="clear-search-btn" aria-label="清空搜索" @click="emit('update:search', '')">✕</button>
+        <button v-if="search" class="clear-search-btn" aria-label="清空搜索" @click="emit('update:search', '')"><GlyphIcon name="x" :size="14" /></button>
       </div>
     </div>
 
@@ -110,6 +110,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
+import GlyphIcon from '../common/GlyphIcon.vue'
 
 interface TreeItem {
   id: string
@@ -263,6 +264,9 @@ onBeforeUnmount(() => stopResize?.())
 .clear-search-btn {
   position: absolute;
   right: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: none;
   border: none;
   color: var(--text-tertiary);

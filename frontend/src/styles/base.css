@@ -169,7 +169,7 @@ p { margin: 0; text-wrap: pretty; }
   padding: 0;
   display: grid;
   place-items: center;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);

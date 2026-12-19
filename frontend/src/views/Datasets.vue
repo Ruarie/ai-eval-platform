@@ -51,7 +51,7 @@
                 aria-label="保存当前修改"
                 @click="persistRows"
               >
-                <span v-if="justSaved" class="saved-icon">✓</span>
+                <GlyphIcon v-if="justSaved" name="check" :size="14" />
                 {{ savingRows ? '保存中…' : justSaved ? '已保存' : '保存修改' }}
                 <kbd class="shortcut-key">{{ modifierKey }} S</kbd>
               </button>
@@ -92,7 +92,7 @@
               </svg>
               <input v-model="gridSearch" class="table-search-input" placeholder="筛选当前样本" aria-label="在当前表中极速筛选" />
               <span v-if="gridSearch" class="grid-search-count mono">{{ displayedRows.length }}/{{ sampleRows.length }}</span>
-              <button v-if="gridSearch" class="clear-search-btn" aria-label="清空表内搜索" @click="gridSearch = ''">✕</button>
+              <button v-if="gridSearch" class="clear-search-btn" aria-label="清空表内搜索" @click="gridSearch = ''"><GlyphIcon name="x" :size="14" /></button>
             </div>
           </div>
         </div>
@@ -130,7 +130,7 @@
                 <th v-for="col in customCols" :key="col.key" class="custom-th" style="min-width: 120px">
                   <div class="th-flex">
                     <span>{{ col.name }}</span>
-                    <button class="th-del-btn" title="删除该列" :aria-label="`删除扩展列 ${col.name}`" @click.stop="removeCustomCol(col.key)">✕</button>
+                    <button class="th-del-btn" title="删除该列" :aria-label="`删除扩展列 ${col.name}`" @click.stop="removeCustomCol(col.key)"><GlyphIcon name="x" :size="12" /></button>
                   </div>
                 </th>
                 <th style="width: 92px">状态</th>
@@ -385,6 +385,7 @@
 <script setup lang="ts">
 import { modifierKey } from '../utils/keyboard'
 import GridCheckbox from '../components/common/GridCheckbox.vue'
+import GlyphIcon from '../components/common/GlyphIcon.vue'
 import { copyText } from '../utils/clipboard'
 import { ref, computed, reactive, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
@@ -2153,7 +2154,7 @@ onUnmounted(() => {
     height: 100%;
     min-height: 0;
     overflow-y: auto;
-    overflow-x: hidden;
+    overflow-x: clip;
     -webkit-overflow-scrolling: touch;
   }
   .nordic-layout {

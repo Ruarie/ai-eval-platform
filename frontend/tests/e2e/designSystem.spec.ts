@@ -200,6 +200,14 @@ test('平台概览：非对称 Bento、单页唯一宝石色场与零横向溢�
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   expect(overflow).toBeLessThanOrEqual(1)
 
+  const sidebar = page.locator('.sidebar')
+  await expect(sidebar).toHaveClass(/glass-specular/)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const sidebarBox = (await sidebar.boundingBox())!
+  await page.mouse.move(sidebarBox.x + sidebarBox.width / 2, sidebarBox.y + sidebarBox.height / 3)
+  await expect.poll(() => sidebar.evaluate(el => el.style.getPropertyValue('--gx'))).not.toBe('')
+  await expect.poll(async () => parseFloat(await sidebar.evaluate(el => getComputedStyle(el, '::after').opacity))).toBeGreaterThan(0.9)
+
   await page.screenshot({ path: 'test-results/visual/design-admin-light-desktop.png', animations: 'disabled', caret: 'hide' })
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
   await page.screenshot({ path: 'test-results/visual/design-admin-dark-desktop.png', animations: 'disabled', caret: 'hide' })

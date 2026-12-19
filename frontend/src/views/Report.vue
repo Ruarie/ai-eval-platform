@@ -920,7 +920,8 @@ onBeforeUnmount(() => { reportAlive = false; reportRequestId++ })
 }
 .judge-dim-row {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  /* 维度数量随报告变化：按最小宽度自适应，不锁死等宽三列。 */
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
   gap: 8px;
 }
 .judge-dim-card {

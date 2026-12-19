@@ -181,7 +181,7 @@
             class="filter-input"
             placeholder="过滤文件..."
           />
-          <span v-if="searchKeyword" class="clear-search" @click="searchKeyword = ''">✕</span>
+          <span v-if="searchKeyword" class="clear-search" @click="searchKeyword = ''"><GlyphIcon name="x" :size="14" /></span>
         </div>
 
         <!-- 树形节点列表（支持直接拖拽文件上传） -->
@@ -383,7 +383,7 @@
 
               <!-- 关闭按钮 -->
               <button class="close-file-btn" title="关闭" @click="() => closeActiveFile(false)">
-                ✕
+                <GlyphIcon name="x" :size="16" />
               </button>
             </div>
           </div>
@@ -448,7 +448,7 @@
             <!-- 4. 二进制或超大文件 -->
             <template v-else>
               <div class="binary-file-card">
-                <div class="binary-icon">📦</div>
+                <div class="binary-icon"><GlyphIcon name="package" :size="34" /></div>
                 <h3>{{ activeFile.name }}</h3>
                 <p class="binary-tip">
                   {{ activeFile.is_large ? '该文件大小超出 5MB 在线编辑上限' : '该文件为二进制格式，不支持在线文本编辑' }}
@@ -775,6 +775,7 @@ import type {
   UserWorkspaceFileContent,
 } from '../api/types'
 import MarkdownView from '../components/agent/MarkdownView.vue'
+import GlyphIcon from '../components/common/GlyphIcon.vue'
 import WorkspaceCodeEditor from '../components/workspace/WorkspaceCodeEditor.vue'
 import WorkspaceImageViewer from '../components/workspace/WorkspaceImageViewer.vue'
 import WorkspaceVideoViewer from '../components/workspace/WorkspaceVideoViewer.vue'
@@ -2105,6 +2106,7 @@ onBeforeUnmount(() => {
   position: absolute;
   right: 22px;
   top: 14px;
+  display: inline-flex;
   cursor: pointer;
   font-size: var(--font-size-sm);
   color: var(--text-tertiary);
@@ -2480,7 +2482,13 @@ onBeforeUnmount(() => {
   margin: 0;
 }
 .binary-icon {
-  font-size: 44px;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: var(--t-workspaces);
+  color: var(--c-workspaces);
 }
 .binary-tip {
   color: var(--text-secondary);

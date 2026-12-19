@@ -25,10 +25,12 @@
                   class="channel-pill"
                   :class="tool.transport === 'native' ? 'channel-native' : 'channel-mcp'"
                 >
-                  {{ tool.transport === 'native' ? '⚡ 原生 ToolCall' : '🔗 内部 MCP Server' }}
+                  <GlyphIcon :name="tool.transport === 'native' ? 'zap' : 'link'" :size="13" />
+                  {{ tool.transport === 'native' ? '原生 ToolCall' : '内部 MCP Server' }}
                 </span>
                 <!-- 风险级别 -->
-                <span class="perm-badge" :class="riskBadgeClass">
+                <span class="perm-badge with-icon" :class="riskBadgeClass">
+                  <GlyphIcon :name="riskBadgeIcon" :size="13" />
                   {{ riskBadgeLabel }}
                 </span>
               </div>
@@ -46,28 +48,32 @@
           :class="{ active: activeModalTab === 'contract' }"
           @click="activeModalTab = 'contract'"
         >
-          📜 输入输出参数契约 (Schema)
+          <GlyphIcon name="file-text" :size="15" />
+          输入输出参数契约 (Schema)
         </button>
         <button
           class="sub-tab-btn"
           :class="{ active: activeModalTab === 'pipeline' }"
           @click="activeModalTab = 'pipeline'"
         >
-          🔄 执行链路流程 (Pipeline)
+          <GlyphIcon name="git-branch" :size="15" />
+          执行链路流程 (Pipeline)
         </button>
         <button
           class="sub-tab-btn"
           :class="{ active: activeModalTab === 'code' }"
           @click="activeModalTab = 'code'"
         >
-          💻 源码实现与 Handler (Code)
+          <GlyphIcon name="code" :size="15" />
+          源码实现与 Handler (Code)
         </button>
         <button
           class="sub-tab-btn"
           :class="{ active: activeModalTab === 'live_test' }"
           @click="handleSwitchToLiveTest"
         >
-          ⚡ 工具登记检查 (Catalog Check)
+          <GlyphIcon name="clipboard-check" :size="15" />
+          工具登记检查 (Catalog Check)
         </button>
       </div>
 
@@ -87,12 +93,16 @@
           </div>
           <div class="spec-item">
             <span class="spec-label">流式支持 (Streaming)</span>
-            <span class="spec-value mono">{{ tool.supports_streaming ? '✅ 启用流式反馈' : '📦 整体返回' }}</span>
+            <span class="spec-value mono with-icon">
+              <GlyphIcon :name="tool.supports_streaming ? 'check' : 'package'" :size="14" />
+              {{ tool.supports_streaming ? '启用流式反馈' : '整体返回' }}
+            </span>
           </div>
           <div class="spec-item">
             <span class="spec-label">确认卡门禁 (Confirmation)</span>
-            <span class="spec-value" :class="tool.requires_confirmation ? 'text-warning font-bold' : 'text-secondary'">
-              {{ tool.requires_confirmation ? '⚠️ 必须显式授权' : '自动安全执行' }}
+            <span class="spec-value with-icon" :class="tool.requires_confirmation ? 'text-warning font-bold' : 'text-secondary'">
+              <GlyphIcon v-if="tool.requires_confirmation" name="triangle-alert" :size="14" />
+              {{ tool.requires_confirmation ? '必须显式授权' : '自动安全执行' }}
             </span>
           </div>
         </div>
@@ -101,7 +111,7 @@
         <div class="section-block mt12">
           <div class="section-title">
             <div class="row" style="gap: 6px; align-items: center">
-              <span>📥 输入参数规范 (Input Parameters Schema)</span>
+              <span class="with-icon"><GlyphIcon name="download" :size="16" />输入参数规范 (Input Parameters Schema)</span>
               <span class="small tertiary mono">application/json</span>
             </div>
             <span class="param-count-badge">{{ parsedInputParams.length }} 个参数</span>
@@ -142,7 +152,7 @@
         <div class="section-block mt12">
           <div class="section-title">
             <div class="row" style="gap: 6px; align-items: center">
-              <span>📤 输出参数结构 (Output Response Schema)</span>
+              <span class="with-icon"><GlyphIcon name="upload" :size="16" />输出参数结构 (Output Response Schema)</span>
               <span class="small tertiary mono">结构化返回值规范</span>
             </div>
             <span class="param-count-badge">{{ parsedOutputFields.length }} 个响应字段</span>
@@ -174,7 +184,7 @@
         <!-- 3. 调用示例与返回报文 -->
         <div class="section-block mt12">
           <div class="section-title">
-            <span>📦 请求与返回载荷示例 (JSON Payloads)</span>
+            <span class="with-icon"><GlyphIcon name="package" :size="16" />请求与返回载荷示例 (JSON Payloads)</span>
           </div>
           <div class="code-box-tabs">
             <div class="code-preview-wrap">
@@ -190,7 +200,7 @@
 
         <!-- 4. 权限与风控策略 -->
         <div class="section-block guardrail-box mt12">
-          <div class="guardrail-title">🛡️ 权限策略与恢复建议 (Policy & Recovery)</div>
+          <div class="guardrail-title with-icon"><GlyphIcon name="shield" :size="16" />权限策略与恢复建议 (Policy & Recovery)</div>
           <div class="guardrail-desc">
             <div><strong>权限标识：</strong><code>{{ tool.permission || 'sandbox.default' }}</code></div>
             <div v-if="tool.recovery_policy?.default_hint" class="mt4">
@@ -206,7 +216,7 @@
         <div class="pipeline-card-grid">
           <div class="pipeline-item">
             <div class="pipe-header">
-              <span class="pipe-icon">📁</span>
+              <span class="pipe-icon"><GlyphIcon name="folder" :size="15" /></span>
               <span class="pipe-title">源码实现位置</span>
             </div>
             <div class="pipe-body mono small">{{ tool.code_details?.source_file || 'backend/api/app/harness/execution/registry.py' }}</div>
@@ -215,7 +225,7 @@
 
           <div class="pipeline-item">
             <div class="pipe-header">
-              <span class="pipe-icon">⚙️</span>
+              <span class="pipe-icon"><GlyphIcon name="settings" :size="15" /></span>
               <span class="pipe-title">底层执行函数</span>
             </div>
             <div class="pipe-body mono small text-ai">{{ tool.code_details?.handler_function || `_${tool.short_name || tool.name}_handler()` }}</div>
@@ -224,7 +234,7 @@
 
           <div class="pipeline-item">
             <div class="pipe-header">
-              <span class="pipe-icon">🛡️</span>
+              <span class="pipe-icon"><GlyphIcon name="shield" :size="15" /></span>
               <span class="pipe-title">沙箱与隔离策略</span>
             </div>
             <div class="pipe-body mono small text-success">
@@ -235,7 +245,7 @@
 
           <div class="pipeline-item">
             <div class="pipe-header">
-              <span class="pipe-icon">🔒</span>
+              <span class="pipe-icon"><GlyphIcon name="lock" :size="15" /></span>
               <span class="pipe-title">凭据脱敏与防爆仓</span>
             </div>
             <div class="pipe-body mono small text-success">redact_secrets() + 截断保护</div>
@@ -246,7 +256,7 @@
         <!-- 执行流阶段 Pipeline 步骤卡片 -->
         <div class="section-block mt12">
           <div class="section-title">
-            <span>🔄 执行流程阶段 (Execution Pipeline Stages)</span>
+            <span class="with-icon"><GlyphIcon name="git-branch" :size="16" />执行流程阶段 (Execution Pipeline Stages)</span>
             <span class="small tertiary">从 Agent 意图识别到结果回填的完整生命周期</span>
           </div>
 
@@ -264,7 +274,7 @@
         <!-- 架构防御机制 -->
         <div class="section-block mt12">
           <div class="section-title">
-            <span>🔒 HAR-NFR-07 安全执行保障</span>
+            <span class="with-icon"><GlyphIcon name="lock" :size="16" />HAR-NFR-07 安全执行保障</span>
           </div>
           <div class="guardrail-box">
             <div class="guardrail-desc" style="font-size: var(--font-size-xs); line-height: 1.6">
@@ -281,7 +291,7 @@
         <div class="section-block">
           <div class="row-between">
             <div class="section-title">
-              <span>💻 Python Handler 实现源码片段 (Source Code)</span>
+              <span class="with-icon"><GlyphIcon name="code" :size="16" />Python Handler 实现源码片段 (Source Code)</span>
             </div>
           </div>
 
@@ -308,7 +318,7 @@
 
         <div class="section-block mt12">
           <div class="section-title">
-            <span>💡 核心执行逻辑摘要 (Implementation Summary)</span>
+            <span class="with-icon"><GlyphIcon name="lightbulb" :size="16" />核心执行逻辑摘要 (Implementation Summary)</span>
           </div>
           <div class="guardrail-box">
             <div class="guardrail-desc">
@@ -322,7 +332,9 @@
       <div v-else class="tab-pane">
         <div class="live-test-header row-between">
           <div>
-            <span style="font-weight: 700; font-size: var(--font-size-md)">⚡ 工具登记检查</span>
+            <span class="with-icon" style="font-weight: 700; font-size: var(--font-size-md)">
+              <GlyphIcon name="clipboard-check" :size="16" />工具登记检查
+            </span>
             <div class="small tertiary">
               {{ tool.transport === 'native' ? '检查 NativeToolExecutor 注册状态与参数 Schema 连通' : '检查内部 MCP Server 目录索引与接口健康' }}
             </div>
@@ -332,14 +344,15 @@
             :disabled="testing"
             @click="handleRunLiveToolCall"
           >
-            {{ testing ? '检查中…' : '▶ 检查工具登记' }}
+            <GlyphIcon v-if="!testing" name="play" :size="13" />
+            {{ testing ? '检查中…' : '检查工具登记' }}
           </button>
         </div>
 
         <!-- 测试运行状态条 -->
         <div v-if="testResult" class="test-status-bar" :class="{ ok: testResult.ok, err: !testResult.ok }">
           <div class="row" style="gap: 8px; align-items: center">
-            <span class="status-indicator">{{ testResult.ok ? '●' : '✕' }}</span>
+            <span class="status-indicator"><GlyphIcon :name="testResult.ok ? 'check' : 'x'" :size="15" /></span>
             <span class="font-bold">{{ testResult.ok ? '工具已在目录中登记' : '工具未在目录中登记' }}</span>
           </div>
           <div class="row" style="gap: 12px; align-items: center">
@@ -351,7 +364,7 @@
         <!-- 真实返回数据展示 -->
         <div class="section-block mt12">
           <div class="row-between">
-            <span class="section-title">📦 目录条目 JSON (Catalog Entry):</span>
+            <span class="section-title with-icon"><GlyphIcon name="braces" :size="16" />目录条目 JSON (Catalog Entry):</span>
             <button
               v-if="testResult"
               class="link-btn small"
@@ -381,6 +394,7 @@ import { NModal, useMessage } from 'naive-ui'
 import { api } from '../../api/http'
 import type { McpTool } from '../../api/types'
 import ToolIcon from '../agent/loop/ToolIcon.vue'
+import GlyphIcon from '../common/GlyphIcon.vue'
 import { getErrorMessage } from '../../utils/error'
 
 const message = useMessage()
@@ -443,16 +457,27 @@ function getToolDomainKey(name?: string): string {
   return 'other'
 }
 
-/** 风险等级标签与样式 */
+/** 风险等级标签与样式；图标名交给 GlyphIcon 渲染，不用 Emoji。 */
+const riskBadgeIcon = computed(() => {
+  switch (props.tool?.risk_level) {
+    case 'read': return 'book-open'
+    case 'network': return 'globe'
+    case 'modify': return 'pencil'
+    case 'code': return 'terminal'
+    case 'long': return 'clock'
+    default: return 'wrench'
+  }
+})
+
 const riskBadgeLabel = computed(() => {
   const risk = props.tool?.risk_level
   switch (risk) {
-    case 'read': return '📖 READ · 只读'
-    case 'network': return '🌐 NET · 网络'
-    case 'modify': return '✍️ MODIFY · 写入'
-    case 'code': return '💻 CODE · 命令执行'
-    case 'long': return '⏱️ LONG · 长任务'
-    default: return '🛠️受控调用'
+    case 'read': return 'READ · 只读'
+    case 'network': return 'NET · 网络'
+    case 'modify': return 'MODIFY · 写入'
+    case 'code': return 'CODE · 命令执行'
+    case 'long': return 'LONG · 长任务'
+    default: return '受控调用'
   }
 })
 
@@ -654,71 +679,61 @@ async function handleRunLiveToolCall() {
   flex-shrink: 0;
   border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.08));
 }
-.tool-icon-file {
-  color: #10b981;
-  background: rgba(16, 185, 129, 0.08);
-  border-color: rgba(16, 185, 129, 0.22);
+/* 领域色块统一走语义令牌（--t-* 浅底 / --c-* 文字），明暗成对，
+   不再硬编码彩虹色：深色下 8% 透明度的固定色底会直接消失。 */
+.tool-icon-file,
+.tool-icon-cases {
+  color: var(--c-cases);
+  background: var(--t-cases);
+  border-color: color-mix(in srgb, var(--c-cases) 24%, transparent);
 }
-.tool-icon-web {
-  color: #3b82f6;
-  background: rgba(59, 130, 246, 0.08);
-  border-color: rgba(59, 130, 246, 0.22);
+.tool-icon-web,
+.tool-icon-dispatch {
+  color: var(--c-dispatch);
+  background: var(--t-dispatch);
+  border-color: color-mix(in srgb, var(--c-dispatch) 24%, transparent);
 }
-.tool-icon-bash {
-  color: #f59e0b;
-  background: rgba(245, 158, 11, 0.08);
-  border-color: rgba(245, 158, 11, 0.22);
+.tool-icon-bash,
+.tool-icon-audio {
+  color: var(--c-profiles);
+  background: var(--t-profiles);
+  border-color: color-mix(in srgb, var(--c-profiles) 24%, transparent);
 }
 .tool-icon-plan,
 .tool-icon-task {
-  color: #8b5cf6;
-  background: rgba(139, 92, 246, 0.08);
-  border-color: rgba(139, 92, 246, 0.22);
+  color: var(--c-tasks);
+  background: var(--t-tasks);
+  border-color: color-mix(in srgb, var(--c-tasks) 24%, transparent);
 }
 .tool-icon-model {
-  color: #6366f1;
-  background: rgba(99, 102, 241, 0.08);
-  border-color: rgba(99, 102, 241, 0.22);
+  color: var(--c-users);
+  background: var(--t-users);
+  border-color: color-mix(in srgb, var(--c-users) 24%, transparent);
 }
 .tool-icon-dataset {
-  color: #06b6d4;
-  background: rgba(6, 182, 212, 0.08);
-  border-color: rgba(6, 182, 212, 0.22);
+  color: var(--c-datasets);
+  background: var(--t-datasets);
+  border-color: color-mix(in srgb, var(--c-datasets) 24%, transparent);
 }
 .tool-icon-kb {
-  color: #14b8a6;
-  background: rgba(20, 184, 166, 0.08);
-  border-color: rgba(20, 184, 166, 0.22);
+  color: var(--c-kb);
+  background: var(--t-kb);
+  border-color: color-mix(in srgb, var(--c-kb) 24%, transparent);
 }
 .tool-icon-report {
-  color: #ec4899;
-  background: rgba(236, 72, 153, 0.08);
-  border-color: rgba(236, 72, 153, 0.22);
-}
-.tool-icon-dispatch {
-  color: #0ea5e9;
-  background: rgba(14, 165, 233, 0.08);
-  border-color: rgba(14, 165, 233, 0.22);
-}
-.tool-icon-cases {
-  color: #84cc16;
-  background: rgba(132, 204, 22, 0.08);
-  border-color: rgba(132, 204, 22, 0.22);
+  color: var(--c-reports);
+  background: var(--t-reports);
+  border-color: color-mix(in srgb, var(--c-reports) 24%, transparent);
 }
 .tool-icon-image {
-  color: #a855f7;
-  background: rgba(168, 85, 247, 0.08);
-  border-color: rgba(168, 85, 247, 0.22);
-}
-.tool-icon-audio {
-  color: #eab308;
-  background: rgba(234, 179, 8, 0.08);
-  border-color: rgba(234, 179, 8, 0.22);
+  color: var(--c-stress);
+  background: var(--t-stress);
+  border-color: color-mix(in srgb, var(--c-stress) 24%, transparent);
 }
 .tool-icon-other {
-  color: var(--c-profiles, #16977a);
-  background: var(--t-profiles, rgba(22, 151, 122, 0.08));
-  border-color: rgba(22, 151, 122, 0.22);
+  color: var(--c-workspaces);
+  background: var(--t-workspaces);
+  border-color: color-mix(in srgb, var(--c-workspaces) 24%, transparent);
 }
 .tool-name {
   font-size: var(--font-size-base);
@@ -728,11 +743,14 @@ async function handleRunLiveToolCall() {
 .tool-id-tag {
   font-size: var(--font-size-xs);
   color: var(--text-tertiary, #9ca3af);
-  background: rgba(15, 23, 42, 0.05);
+  background: var(--fill-hover);
   padding: 1px 6px;
   border-radius: 4px;
 }
 .channel-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: var(--font-size-xs);
   font-weight: 600;
   padding: 2px 8px;
@@ -740,46 +758,49 @@ async function handleRunLiveToolCall() {
   border: 1px solid;
 }
 .channel-native {
-  background: rgba(16, 185, 129, 0.1);
-  color: var(--accent-success, #10b981);
-  border-color: rgba(16, 185, 129, 0.25);
+  background: var(--t-success);
+  color: var(--c-success);
+  border-color: color-mix(in srgb, var(--c-success) 28%, transparent);
 }
 .channel-mcp {
-  background: color-mix(in srgb, var(--accent-ai, #1f5947) 10%, transparent);
-  color: var(--accent-ai, #1f5947);
-  border-color: color-mix(in srgb, var(--accent-ai, #1f5947) 25%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent-ai);
+  border-color: var(--accent-border);
 }
 .perm-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: var(--font-size-xs);
   padding: 2px 8px;
   border-radius: 6px;
   font-weight: 600;
 }
 .perm-read {
-  background: rgba(16, 185, 129, 0.12);
-  color: var(--accent-success, #10b981);
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  background: var(--t-success);
+  color: var(--c-success);
+  border: 1px solid color-mix(in srgb, var(--c-success) 30%, transparent);
 }
 .perm-write {
-  background: rgba(245, 158, 11, 0.12);
-  color: var(--accent-warning, #f59e0b);
-  border: 1px solid rgba(245, 158, 11, 0.3);
+  background: var(--t-warning);
+  color: var(--c-warning);
+  border: 1px solid color-mix(in srgb, var(--c-warning) 30%, transparent);
 }
 .perm-network {
-  background: rgba(59, 130, 246, 0.12);
-  color: #3b82f6;
-  border: 1px solid rgba(59, 130, 246, 0.3);
+  background: var(--t-info);
+  color: var(--c-info);
+  border: 1px solid color-mix(in srgb, var(--c-info) 30%, transparent);
 }
 .perm-code {
-  background: rgba(245, 158, 11, 0.12);
-  color: #f59e0b;
-  border: 1px solid rgba(245, 158, 11, 0.4);
+  background: var(--t-warning);
+  color: var(--c-warning);
+  border: 1px solid color-mix(in srgb, var(--c-warning) 40%, transparent);
 }
 .host-pill {
   font-size: var(--font-size-xs);
   padding: 2px 8px;
   border-radius: 5px;
-  background: rgba(15, 23, 42, 0.06);
+  background: var(--fill-hover);
   color: var(--text-secondary, #6b7280);
 }
 .tool-desc {
@@ -797,6 +818,9 @@ async function handleRunLiveToolCall() {
   padding-bottom: 8px;
 }
 .sub-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 6px 12px;
   border: 1px solid transparent;
   background: transparent;
@@ -812,9 +836,9 @@ async function handleRunLiveToolCall() {
   color: var(--text-primary, #111827);
 }
 .sub-tab-btn.active {
-  background: rgba(99, 102, 241, 0.1);
-  color: var(--accent-ai, #6366f1);
-  border-color: rgba(99, 102, 241, 0.25);
+  background: var(--accent-soft);
+  color: var(--accent-ai);
+  border-color: var(--accent-border);
 }
 
 .tab-pane {
@@ -845,6 +869,12 @@ async function handleRunLiveToolCall() {
   font-size: var(--font-size-sm);
   color: var(--text-primary, #111827);
 }
+/* 图标与文字共用一条基线，图标本身不带语义，读屏仍只念文字。 */
+.with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .text-success { color: var(--accent-success, #10b981); }
 .text-warning { color: var(--accent-warning, #f59e0b); }
 .text-error { color: var(--accent-error, #ef4444); }
@@ -866,7 +896,7 @@ async function handleRunLiveToolCall() {
 .param-count-badge {
   font-size: var(--font-size-xs);
   color: var(--text-tertiary, #9ca3af);
-  background: rgba(15, 23, 42, 0.05);
+  background: var(--fill-hover);
   padding: 1px 6px;
   border-radius: 4px;
 }
@@ -898,7 +928,7 @@ async function handleRunLiveToolCall() {
   border-bottom: none;
 }
 .type-tag {
-  background: rgba(15, 23, 42, 0.06);
+  background: var(--fill-hover);
   padding: 1px 5px;
   border-radius: 4px;
   font-size: var(--font-size-xs);
@@ -935,8 +965,8 @@ async function handleRunLiveToolCall() {
 .json-code {
   margin: 0;
   padding: 10px;
-  background: #0f172a;
-  color: #38bdf8;
+  background: var(--code-bg);
+  color: var(--code-text);
   border-radius: 8px;
   font-family: var(--font-mono, monospace);
   font-size: var(--font-size-xs);
@@ -1009,7 +1039,9 @@ async function handleRunLiveToolCall() {
   gap: 6px;
 }
 .pipe-icon {
-  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent-ai);
 }
 .pipe-title {
   font-size: var(--font-size-sm);
@@ -1046,7 +1078,7 @@ async function handleRunLiveToolCall() {
   height: 20px;
   border-radius: 50%;
   background: var(--accent-ai, #1f5947);
-  color: #ffffff;
+  color: var(--btn-primary-fg);
   font-size: var(--font-size-xs);
   font-weight: 700;
   display: flex;
@@ -1084,17 +1116,18 @@ async function handleRunLiveToolCall() {
   margin-top: 6px;
 }
 .test-status-bar.ok {
-  background: rgba(16, 185, 129, 0.1);
-  color: var(--accent-success, #10b981);
-  border: 1px solid rgba(16, 185, 129, 0.25);
+  background: var(--t-success);
+  color: var(--c-success);
+  border: 1px solid color-mix(in srgb, var(--c-success) 28%, transparent);
 }
 .test-status-bar.err {
-  background: rgba(239, 68, 68, 0.1);
-  color: var(--accent-error, #ef4444);
-  border: 1px solid rgba(239, 68, 68, 0.25);
+  background: var(--t-error);
+  color: var(--c-error);
+  border: 1px solid color-mix(in srgb, var(--c-error) 28%, transparent);
 }
 .status-indicator {
-  font-size: var(--font-size-base);
+  display: inline-flex;
+  align-items: center;
 }
 .live-code-block {
   max-height: 220px;

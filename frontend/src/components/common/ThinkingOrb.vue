@@ -158,7 +158,18 @@ function draw(ts: number) {
   const cx = size / 2
   const cy = size / 2
   const radius = size * 0.39
+  // 粒子尺寸随画布缩放：空态把球缩到 146px 时，固定像素的轨道点会细到看不见。
+  const unit = size / 132
   const dots: Array<{ x: number; y: number; z: number; r: number; a: number; color: Rgb }> = []
+
+  // 球体内部的柔光只给体积感，不参与旋转，避免与品牌芯抢注意力。
+  const glow = ctx.createRadialGradient(cx, cy, radius * 0.12, cx, cy, radius * 1.04)
+  glow.addColorStop(0, `rgba(${palette[0].r},${palette[0].g},${palette[0].b},0.13)`)
+  glow.addColorStop(1, `rgba(${palette[0].r},${palette[0].g},${palette[0].b},0)`)
+  ctx.fillStyle = glow
+  ctx.beginPath()
+  ctx.arc(cx, cy, radius * 1.04, 0, TAU)
+  ctx.fill()
 
   // 外层两道极细光学环只提示球体边界，不抢占空态文字。
   for (let ring = 0; ring < 2; ring++) {
@@ -183,7 +194,7 @@ function draw(ts: number) {
         cy,
         radius,
       )
-      dots.push({ x: px, y: py, z, r: 0.9, a: 0.16 + 0.2 * ((z + 1) / 2), color })
+      dots.push({ x: px, y: py, z, r: 0.9 * unit + 0.35, a: 0.26 + 0.26 * ((z + 1) / 2), color })
     }
     for (let marker = 0; marker < 2; marker++) {
       const angle = time * orbit.speed + marker * Math.PI + orbit.phase
@@ -198,7 +209,7 @@ function draw(ts: number) {
         radius,
       )
       const depth = (z + 1) / 2
-      dots.push({ x: px, y: py, z, r: 1.6 + 1.7 * depth, a: 0.38 + 0.48 * depth, color })
+      dots.push({ x: px, y: py, z, r: (1.6 + 1.7 * depth) * unit + 0.4, a: 0.5 + 0.45 * depth, color })
     }
   }
 

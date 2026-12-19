@@ -1,7 +1,16 @@
 <template>
   <div class="media-preview" :class="{ 'no-anim': noAnim }">
     <button type="button" class="media-frame" @click="open = true">
-      <img :src="src" :alt="filename || '生成图片'" class="media-img" loading="lazy" decoding="async" />
+      <img
+        :src="src"
+        :alt="filename || '生成图片'"
+        class="media-img"
+        :class="{ 'is-loaded': loaded }"
+        loading="lazy"
+        decoding="async"
+        @load="loaded = true"
+        @error="loaded = true"
+      />
       <span class="media-hint">点击预览</span>
     </button>
     <div class="media-actions">
@@ -16,16 +25,20 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import ImagePreviewModal from './ImagePreviewModal.vue'
 
-defineProps<{
+const props = defineProps<{
   src: string
   filename?: string
   noAnim?: boolean
 }>()
 
 const open = ref(false)
+const loaded = ref(false)
+
+// 换图后重新走一遍柔焦合焦，避免上一张的完成态直接套在新图上。
+watch(() => props.src, () => { loaded.value = false })
 </script>
 
 <style scoped>
@@ -47,13 +60,25 @@ const open = ref(false)
   overflow: hidden;
   background: var(--bg-elevated);
   cursor: zoom-in;
+  /* 锁死宽高比：图片解码完成前就占住最终位置，消息列表不再被顶开。 */
+  aspect-ratio: 16 / 10;
 }
 .media-img {
-  display: block;
+  position: absolute;
+  inset: 0;
   width: 100%;
-  max-height: 360px;
+  height: 100%;
   object-fit: contain;
-  background: #0f172a;
+  background: var(--code-bg);
+  opacity: 0;
+  filter: blur(14px);
+  transform: scale(1.03);
+  transition: opacity 420ms ease, filter 520ms var(--ease-out), transform 520ms var(--ease-out);
+}
+.media-img.is-loaded {
+  opacity: 1;
+  filter: blur(0);
+  transform: scale(1);
 }
 .media-hint {
   position: absolute;
@@ -92,6 +117,13 @@ const open = ref(false)
   }
   to {
     opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .media-img {
+    transition: none;
+    filter: none;
     transform: none;
   }
 }

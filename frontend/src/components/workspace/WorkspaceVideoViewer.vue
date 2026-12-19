@@ -123,7 +123,7 @@
       <!-- 解码错误 / 无法播放容错卡片 -->
       <div v-if="hasError" class="video-error-overlay" @click.stop>
         <div class="error-card">
-          <div class="error-icon">⚠️</div>
+          <div class="error-icon"><GlyphIcon name="triangle-alert" :size="30" /></div>
           <h3 class="error-title">该视频暂无法在当前浏览器直接解码</h3>
           <p class="error-desc">
             浏览器未原生支持此文件的编码或容器封装（常见于某些 MKV、AVI 或专有编码）。推荐使用标准 MP4 (H.264/AAC) 或 WebM 格式，或直接下载到本地专业播放器中查看。
@@ -289,6 +289,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import GlyphIcon from '../common/GlyphIcon.vue'
 import { readStorage, writeStorage } from '../../utils/storage'
 
 const props = defineProps<{
@@ -907,8 +908,14 @@ function formatBytes(bytes: number): string {
 }
 
 .error-icon {
-  font-size: 36px;
-  margin-bottom: 12px;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 12px;
+  border-radius: 16px;
+  background: rgba(255, 191, 115, 0.16);
+  color: #ffbf73;
 }
 
 .error-title {
@@ -1191,6 +1198,6 @@ function formatBytes(bytes: number): string {
 }
 
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 </style>
