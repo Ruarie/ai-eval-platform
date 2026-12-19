@@ -318,22 +318,35 @@ function drop(event: DragEvent) { void upload(Array.from(event.dataTransfer?.fil
 <style scoped>
 /* 输入区保持不透明，在长对话上方也能清楚识别。 */
 .loop-composer {
-  --composer-radius: 16px;
+  --composer-radius: 22px;
   position: relative;
-  border: 1px solid var(--border-strong);
+  isolation: isolate;
+  border: 1px solid var(--glass-stroke);
   border-radius: var(--composer-radius);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-md);
-  padding: 12px 14px 10px;
-  transition: border-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out), background-color var(--t-fast) var(--ease-out);
+  background: var(--glass-fill-strong);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
+  backdrop-filter: blur(24px) saturate(175%);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-rim-a);
+  padding: 13px 15px 11px;
+  transition: border-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out), transform var(--t-fast) var(--ease-out);
+}
+.loop-composer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--glass-sheen);
+  opacity: 0.72;
 }
 .loop-composer:hover {
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-md);
+  border-color: color-mix(in srgb, var(--accent-ai) 24%, var(--glass-stroke));
+  box-shadow: var(--glass-shadow-float), inset 0 1px 0 var(--glass-rim-a);
 }
 .loop-composer:focus-within {
   border-color: var(--accent-ai);
-  box-shadow: var(--shadow-md), var(--focus-ring);
+  box-shadow: var(--glass-shadow-float), var(--focus-ring), inset 0 1px 0 var(--glass-rim-a);
 }
 .loop-composer textarea {
   display: block;
@@ -642,7 +655,7 @@ function drop(event: DragEvent) { void upload(Array.from(event.dataTransfer?.fil
 /* 运行中的输入框使用主题强调色。 */
 .loop-composer.is-busy {
   border-color: var(--primary-border);
-  box-shadow: var(--shadow-md), 0 0 0 2px var(--primary-weak);
+  box-shadow: var(--glass-shadow-float), 0 0 0 2px var(--primary-weak), inset 0 1px 0 var(--glass-rim-a);
 }
 
 .draft-files,
@@ -680,10 +693,10 @@ function drop(event: DragEvent) { void upload(Array.from(event.dataTransfer?.fil
   background: conic-gradient(
     from 0deg at 50% 50%,
     transparent 0deg,
-    transparent 260deg,
-    var(--primary-weak-hover) 295deg,
-    var(--accent-ai) 338deg,
-    var(--brand-light) 354deg,
+    transparent 232deg,
+    var(--beam-c1) 286deg,
+    var(--beam-c2) 326deg,
+    var(--beam-c3) 350deg,
     transparent 360deg
   );
   animation: composer-beam-spin 4.2s linear infinite;
@@ -701,7 +714,7 @@ function drop(event: DragEvent) { void upload(Array.from(event.dataTransfer?.fil
 
 @media (max-width: 560px) {
   .loop-composer {
-    --composer-radius: 16px;
+    --composer-radius: 20px;
     padding: 8px 10px;
   }
   .loop-composer textarea {

@@ -1936,10 +1936,12 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   gap: 16px;
-  background: var(--bg-main);
-  border: 1px solid var(--border-subtle);
+  background: var(--glass-panel-fill);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  backdrop-filter: blur(20px) saturate(165%);
+  border: 1px solid var(--glass-stroke);
   border-radius: 14px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--glass-shadow);
 }
 .mode-icon-wrapper {
   width: 56px;
@@ -1969,7 +1971,7 @@ onUnmounted(() => {
   grid-template-rows: minmax(0, 1fr);
   height: 100%;
   min-width: 0;
-  background: var(--bg-canvas);
+  background: transparent;
   border-radius: 0;
   overflow: hidden;
   border: 0;
@@ -1983,7 +1985,7 @@ onUnmounted(() => {
   height: 100%;
   min-width: 0;
   min-height: 0;
-  background: var(--bg-canvas);
+  background: var(--bg-main);
   position: relative;
 }
 

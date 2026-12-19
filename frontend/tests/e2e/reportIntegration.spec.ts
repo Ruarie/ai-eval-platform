@@ -214,7 +214,7 @@ test('完整雷达图使用主指标名称、16px 标签并随主题更新', asy
   await page.setViewportSize({ width: 390, height: 844 })
   await expect.poll(async () => (await chartOptions(page, '.radar-metrics-chart')).radar.radius).toBe('50%')
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
-  await expect.poll(async () => (await chartOptions(page, '.radar-metrics-chart')).radar.axisName.color).toBe('#c0cee2')
+  await expect.poll(async () => (await chartOptions(page, '.radar-metrics-chart')).radar.axisName.color).toBe('#a1a6b2')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
@@ -232,7 +232,7 @@ test('压测曲线不把缺失错误率当作零，超过 2% 的数据不被固�
   expect(light.legend.fontSize).toBe(16)
   expect(light.xAxis.axisLabel.fontSize).toBe(16)
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
-  await expect.poll(async () => (await chartOptions(page, '.stress-series-chart')).legend.color).toBe('#c0cee2')
+  await expect.poll(async () => (await chartOptions(page, '.stress-series-chart')).legend.color).toBe('#a1a6b2')
 })
 
 test('切换报告后取消旧 Markdown 导出，当前报告下载名与内容一致', async ({ page }) => {

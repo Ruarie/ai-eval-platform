@@ -597,7 +597,7 @@ async function submitChangePassword() {
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   height: 100dvh;
-  background: var(--sidebar-bg);
+  background: transparent;
   transition: grid-template-columns var(--ease-shell);
 }
 .app.folded {
@@ -609,12 +609,32 @@ async function submitChangePassword() {
 }
 
 .sidebar {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   min-height: 0;
   padding: 0 10px 10px;
   overflow: hidden;
   white-space: nowrap;
+  background: var(--glass-sidebar);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  backdrop-filter: blur(28px) saturate(175%);
+  border-right: 1px solid var(--hairline);
+}
+.sidebar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(72% 32% at 12% 0%, var(--mesh-1) 0%, transparent 72%),
+    radial-gradient(64% 34% at 88% 100%, var(--mesh-2) 0%, transparent 76%);
+  opacity: 0.40;
+}
+[data-theme='dark'] .sidebar::before {
+  opacity: 0.78;
 }
 .brand {
   display: flex;
@@ -626,9 +646,9 @@ async function submitChangePassword() {
 .brand-name {
   color: var(--text-primary);
   font-size: var(--font-size-xl);
-  font-weight: 700;
+  font-weight: 680;
   line-height: 1.2;
-  letter-spacing: -.025em;
+  letter-spacing: -.03em;
 }
 .brand-sub {
   color: var(--text-secondary);
@@ -705,16 +725,16 @@ async function submitChangePassword() {
   content: '';
   position: absolute;
   left: 0;
-  height: 21px;
+  height: 24px;
   width: 3px;
   border-radius: 0 3px 3px 0;
-  background: var(--btn-primary-bg);
+  background: linear-gradient(180deg, var(--beam-c1), var(--beam-c2), var(--beam-c3));
 }
 .nav-item.active {
   background: var(--nav-active);
   color: var(--accent-ai);
   font-weight: 600;
-  box-shadow: inset 0 1px 0 var(--glass-rim-a);
+  box-shadow: inset 0 1px 0 var(--glass-rim-a), 0 8px 20px -16px rgba(15, 32, 48, 0.32);
 }
 .nav-item.active .nav-ico :deep(.ico-duotone) {
   fill-opacity: 0.2;
@@ -755,8 +775,8 @@ async function submitChangePassword() {
   padding: 8px 10px;
   border-radius: var(--radius-lg);
   background: var(--glass-bg);
-  border: 1px solid var(--border-subtle);
-  box-shadow: inset 0 1px 0 var(--glass-rim-a);
+  border: 1px solid var(--glass-stroke);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-rim-a);
 }
 .app.folded .user-card {
   justify-content: center;
@@ -774,6 +794,7 @@ async function submitChangePassword() {
   place-items: center;
   background: var(--nav-active);
   color: var(--accent-ai);
+  border: 1px solid var(--primary-border);
   font-size: var(--font-size-sm);
   font-weight: 600;
 }
@@ -814,16 +835,23 @@ async function submitChangePassword() {
 
 /* 工作台内部保留完整高度，外框只在大屏留出窄边。 */
 .main {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   min-width: 0;
   min-height: 0;
   margin: 10px 10px 10px 0;
-  background: var(--bg-canvas);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-md);
+  background: var(--bg-main);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  backdrop-filter: blur(28px) saturate(175%);
+  border: 1px solid var(--glass-stroke);
+  border-radius: 24px;
+  box-shadow:
+    var(--glass-shadow-float),
+    inset 0 1px 0 var(--glass-rim-a),
+    inset 0 -1px 0 var(--glass-rim-bottom);
 }
 .topbar {
   position: relative;
@@ -833,7 +861,9 @@ async function submitChangePassword() {
   align-items: center;
   gap: 14px;
   padding: 0 20px;
-  background: var(--bg-main);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
   border-bottom: 1px solid var(--border-subtle);
   z-index: 12;
   transition: background-color 0.2s ease, box-shadow 0.2s ease;
@@ -848,8 +878,8 @@ async function submitChangePassword() {
 .topbar-title {
   margin: 0;
   font-size: var(--font-size-xl);
-  font-weight: 600;
-  letter-spacing: -0.015em;
+  font-weight: 640;
+  letter-spacing: -0.025em;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -880,11 +910,11 @@ async function submitChangePassword() {
   left: 0;
   right: 0;
   bottom: -1px;
-  height: 1.5px;
-  background: var(--accent-ai);
+  height: 2px;
+  background: linear-gradient(90deg, var(--beam-c1), var(--beam-c2), var(--beam-c3));
   transform: scaleX(0);
   transform-origin: left center;
-  opacity: 0.65;
+  opacity: 0.88;
   pointer-events: none;
 }
 
@@ -900,11 +930,11 @@ async function submitChangePassword() {
   padding: 0 8px 0 10px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
-  background: var(--bg-canvas);
+  background: var(--glass-bg);
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
   cursor: pointer;
-  box-shadow: inset 0 1px 0 var(--glass-rim-a);
+  box-shadow: inset 0 1px 0 var(--glass-rim-a), 0 6px 18px -16px rgba(15, 32, 48, 0.30);
   transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 .topbar-search-btn:hover {
@@ -917,7 +947,7 @@ async function submitChangePassword() {
   margin-left: 12px;
   border: 1px solid var(--border-subtle);
   border-radius: 4px;
-  background: var(--bg-surface);
+  background: var(--glass-bg-strong);
   color: var(--text-tertiary);
   font: 600 var(--font-size-xs) / 1.4 var(--font-mono);
 }
@@ -929,9 +959,10 @@ async function submitChangePassword() {
   padding: 0 9px;
   margin: 0 8px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--glass-stroke);
   font: 500 var(--font-size-xs) / 1 var(--font-mono);
   white-space: nowrap;
+  box-shadow: inset 0 1px 0 var(--glass-rim-a);
 }
 .data-source-badge.live {
   color: var(--c-agent);
@@ -961,6 +992,12 @@ async function submitChangePassword() {
   margin: 0 auto;
   height: auto;
   min-height: 100%;
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sidebar { background: var(--sidebar-bg); }
+  .main { background: var(--bg-canvas); }
+  .topbar { background: var(--bg-surface); }
 }
 
 /* 中屏展开为覆盖层，保留工作台宽度。手机收起后整栏离开焦点顺序。 */

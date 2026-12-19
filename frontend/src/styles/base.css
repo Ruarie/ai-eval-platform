@@ -7,11 +7,17 @@
 @import './liquid-glass.css';
 
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html {
+  -webkit-text-size-adjust: 100%;
+  background: var(--bg-canvas);
+  overflow-x: clip;
+}
 html, body { height: 100%; }
 
 body {
   margin: 0;
+  position: relative;
+  z-index: 0;
   color: var(--text-primary);
   font-family: var(--font-body);
   font-size: var(--font-size-base);
@@ -19,13 +25,9 @@ body {
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   font-synthesis: none;
-  background-color: var(--bg-canvas);
-  background-image:
-    radial-gradient(760px 440px at 10% -6%, var(--ambient-blob-1), transparent 64%),
-    radial-gradient(820px 520px at 92% 104%, var(--ambient-blob-2), transparent 64%),
-    radial-gradient(640px 420px at 56% 52%, var(--ambient-blob-3), transparent 72%);
-  background-attachment: fixed;
-  overflow: hidden;
+  background: transparent;
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
 /* 内部滚动区保留可拖拽的滚动条，尤其是宽表和长导航。 */
@@ -227,11 +229,26 @@ p { margin: 0; text-wrap: pretty; }
 /* ─── 内容面板与 KPI 卡片 ────────────────────── */
 .panel {
   position: relative;
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
+  isolation: isolate;
+  background: var(--glass-panel-fill);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid var(--glass-stroke);
   border-radius: var(--radius-lg);
   padding: 20px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--glass-shadow);
+}
+.panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(132deg, rgba(255, 255, 255, 0.28) 0%, transparent 34%);
+}
+[data-theme='dark'] .panel::before {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, transparent 1.5px);
 }
 .panel + .panel { margin-top: 16px; }
 .panel-title {
@@ -247,12 +264,23 @@ p { margin: 0; text-wrap: pretty; }
 .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 14px; }
 .kpi {
   position: relative;
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
+  isolation: isolate;
+  background: var(--glass-panel-fill);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid var(--glass-stroke);
   border-radius: var(--radius-lg);
   padding: 16px 18px;
   overflow: hidden;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--glass-shadow);
+}
+.kpi::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(132deg, rgba(255, 255, 255, 0.28) 0%, transparent 36%);
 }
 .kpi-num {
   font-family: var(--font-mono);
@@ -403,7 +431,7 @@ p { margin: 0; text-wrap: pretty; }
 .session-list {
   border-right: 1px solid var(--border-subtle);
   display: flex; flex-direction: column; min-height: 0;
-  background: var(--bg-canvas);
+  background: transparent;
   overflow: hidden;
   transition: opacity .2s ease;
 }
@@ -481,7 +509,9 @@ p { margin: 0; text-wrap: pretty; }
   display: flex; align-items: center; gap: 10px;
   padding: 0 18px;
   border-bottom: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
 }
 .chat-head-title { font-size: var(--font-size-base); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-btn {

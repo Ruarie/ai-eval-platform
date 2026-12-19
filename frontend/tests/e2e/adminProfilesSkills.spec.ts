@@ -181,6 +181,7 @@ test('技能页延迟的旧默认档响应不会覆盖协议档页新选定的�
   await expect(promptButton).toHaveAttribute('title', '查看或编辑 乙档模型 的补充提示词')
   await promptButton.click()
   await expect(page.locator('.n-modal')).toContainText('Agent 提示词 · 乙档模型')
+  await expect(page.locator('.n-modal')).toContainText('核心系统提示词（测试替身）')
   const promptCalls = state.requests.filter(entry => entry.pathname.startsWith('/api/admin/agent-prompts/'))
   expect(promptCalls).toEqual([{ method: 'GET', pathname: '/api/admin/agent-prompts/profile-b' }])
   expect(promptCalls.some(entry => entry.pathname.includes('profile-a'))).toBe(false)

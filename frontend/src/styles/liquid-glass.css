@@ -3,6 +3,22 @@
    依据：DESIGN.md §3 / §5
    ============================================================ */
 
+/* ── 四色光学弥散底板（置于 body 之下，所有玻璃表面共享折射源） ─ */
+.ambient-mesh {
+  position: fixed;
+  inset: -12%;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--mesh-opacity);
+  filter: blur(var(--mesh-blur));
+  background:
+    radial-gradient(48% 44% at 12% 14%, var(--mesh-1) 0%, transparent 72%),
+    radial-gradient(44% 42% at 88% 10%, var(--mesh-3) 0%, transparent 70%),
+    radial-gradient(50% 46% at 14% 88%, var(--mesh-2) 0%, transparent 74%),
+    radial-gradient(48% 46% at 88% 86%, var(--mesh-4) 0%, transparent 72%);
+  transition: background 380ms var(--ease-out), opacity 380ms var(--ease-out);
+}
+
 /* ── G1 液态镜面玻璃基类（顶/底光学渐变细边，mask-composite 跨浏览器） */
 .liquid-glass {
   position: relative;
@@ -41,12 +57,133 @@
   background: var(--glass-strong);
 }
 
+/* 深色下补充顶部 1px 强微光，避免玻璃与深钛黑底融为一体。 */
+[data-theme='dark'] .liquid-glass {
+  box-shadow:
+    var(--glass-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.55);
+}
+
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .liquid-glass,
-  .liquid-glass--strong {
+  .liquid-glass--strong,
+  .glass-panel {
     background: var(--bg-surface);
     border-color: var(--border-subtle);
   }
+}
+
+/* ── 工作台通用液态玻璃面板：内容密集区域保持高对比与稳定底 ───── */
+.glass-panel {
+  position: relative;
+  isolation: isolate;
+  background: var(--glass-panel-fill);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid var(--glass-stroke);
+  box-shadow: var(--glass-shadow);
+}
+
+.glass-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(132deg, rgba(255, 255, 255, 0.34) 0%, transparent 36%),
+    linear-gradient(165deg, var(--glass-rim-a) 0%, transparent 16%, transparent 84%, var(--glass-rim-bottom) 100%);
+  opacity: 0.9;
+}
+
+[data-theme='dark'] .glass-panel::before {
+  background:
+    linear-gradient(132deg, rgba(255, 255, 255, 0.06) 0%, transparent 38%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, transparent 1.5px, transparent 100%);
+}
+
+/* ── 指针镜面光斑：只更新折射坐标，不移动文字、不触发重排 ─────── */
+.glass-specular {
+  position: relative;
+  isolation: isolate;
+}
+
+.glass-specular::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    280px circle at var(--gx, 50%) var(--gy, 50%),
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.08) 34%,
+    transparent 68%
+  );
+  mix-blend-mode: soft-light;
+  transition: opacity 280ms var(--ease-out);
+}
+
+[data-theme='dark'] .glass-specular::after {
+  background: radial-gradient(
+    280px circle at var(--gx, 50%) var(--gy, 50%),
+    rgba(226, 212, 183, 0.20) 0%,
+    rgba(226, 212, 183, 0.05) 36%,
+    transparent 68%
+  );
+}
+
+.glass-specular:hover::after {
+  opacity: 1;
+}
+
+/* ── 20% 宝石色场：只给每页一个核心信号卡，其余保持通透玻璃 ───── */
+.gem-field {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  box-shadow:
+    0 24px 56px -24px rgba(15, 32, 48, 0.42),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.62),
+    inset 0 -1.5px 2px rgba(0, 0, 0, 0.18);
+}
+
+.gem-field::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(132deg, rgba(255, 255, 255, 0.30) 0%, rgba(255, 255, 255, 0.05) 38%, transparent 62%);
+}
+
+.gem-field--emerald {
+  background: var(--field-emerald);
+}
+
+.gem-field--amber {
+  background: var(--field-amber);
+}
+
+.gem-field--rose {
+  background: var(--field-rose);
+}
+
+[data-theme='dark'] .gem-field {
+  color: var(--text-primary);
+  border-color: rgba(255, 255, 255, 0.11);
+  border-top-color: rgba(255, 255, 255, 0.30);
+  box-shadow: var(--glass-shadow-float);
+}
+
+[data-theme='dark'] .gem-field::before {
+  opacity: 0.22;
 }
 
 /* ── 页面统一版心容器（S1 Contained 内容页） ───────────────── */

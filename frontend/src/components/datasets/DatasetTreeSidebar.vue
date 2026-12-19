@@ -179,8 +179,10 @@ onBeforeUnmount(() => stopResize?.())
 
 <style scoped>
 .nordic-sidebar {
-  border-right: 1px solid var(--border-subtle);
-  background: var(--bg-canvas);
+  border-right: 1px solid var(--glass-stroke);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  backdrop-filter: blur(18px) saturate(165%);
   display: flex;
   flex-direction: column;
   height: 100%;
