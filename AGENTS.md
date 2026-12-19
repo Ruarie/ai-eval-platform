@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — AI Agent 行为规范与工程指南 (AGENTS.md)
 
+> 版本：V3.07 ｜ 审查日期：2026-12-19（用例工作台候选证据与定向补漏：`/cases` 推导向导按当前已选候选实时显示真实规则编号/词面线索、结构/来源/重复提示和反向/边界/状态分支缺口，并复用既有补生成队列逐缺口补漏；规则编号兼容 `FR-01`/`FR 01`/`FR01`，普通量词不再冒充边界证据，带状态码或明确界面信号的短预期不再误报笼统。保留 `/pilot` 与 V3.06 反馈持久化，无 REST/WS、权限或迁移变化；契约见 PRD V1.111、API V2.109 不变。）
+
 > 版本：V3.06 ｜ 审查日期：2026-12-19（线上 QA 修复：受控试点反馈改为服务端单成员幂等存储并补管理员聚合；`/api/health` 区分部署目标与复用镜像提交；旧 `/ws/agent` 校验后先握手再返回 4400。新增迁移 `c8f4a7e2b901`，契约见 API V2.109、PRD V1.110。）
 
 > 版本：V3.05 ｜ 审查日期：2026-12-18（受控试点异步恢复修复：解析请求局部控制器与上传令牌、超时查询后恢复轮询、保存/回执/监测运行代数隔离、基线半成功后复用已确认版本。职责：前端 `/pilot` 并发状态与恢复；无接口、权限或迁移变化；契约见 PRD V1.109、API V2.108 不变；验证见文末。）
@@ -301,7 +303,7 @@
 | 用例评审与版本 | MVP 已交付：人工评审请求/结论/评论、AI 历史、版本快照/diff/回滚新草稿；评审状态独立于 status | `backend/api/app/routers/case_reviews.py`、`backend/shared/case_review.py` |
 | 用例质量看板 | MVP 已交付：运行/生成/确认/采纳率/成功率/AI 均分与按天/模型/状态/模块分布；只读聚合 | `backend/api/app/routers/metrics.py`、`frontend/src/views/CasegenQuality.vue` |
 | 开发用例质量评测 | `quality` 使用既有异步生成/对比作业；规则分与执行、人工复核分离，不创建评测任务入口或质量门禁 | `tools/agent-eval/agent_eval/{quality,jobs,branch_gold,review}.py` |
-| 用例定向补生成 | 候选范围、智能体草稿中人工提供的原文或已确认绑定基线选取片段；结果仅返回候选，保留选择和人工修改，编号/词面不是覆盖事实 | `backend/shared/case_preview.py`、`frontend/src/components/cases/CaseGenerationGaps.vue`、`views/Cases.vue` |
+| 用例定向补生成 | 候选范围、智能体草稿中人工提供的原文或已确认绑定基线选取片段；候选审核实时展示真实编号/词面线索、结构提示与反向/边界/状态词面缺口，可逐缺口复用既有补生成队列；结果仅返回候选，保留选择和人工修改，编号/词面不是覆盖事实 | `backend/shared/case_preview.py`、`frontend/src/utils/caseEvidence.ts`、`components/cases/{CaseEvidenceReview,CaseGenerationGaps}.vue`、`views/Cases.vue` |
 | 用例生成记录 | 用例页侧面板统一查询全员 testcase 任务和本人的页面生成/对比/评审，服务端筛选分页；真实结果恢复、二次确认重试、停用历史只读与旧链接兼容；不合并执行队列、不自动采纳或入库 | `backend/api/app/services/generation_records.py`、`frontend/src/components/drawers/GenerationRecordsDrawer.vue` |
 | 双模型用例对比 | 同需求/确认规则/策略/上限/提示下双侧生成，完整八字段与真实扩展对照、原文关联线索、页面人工覆盖及逐条合并新草稿；不自动判胜、合并分支或入库，旧 benchmark 只读保留 | `backend/shared/case_compare_workbench.py`、`case_preview.py`、`backend/worker/app/case_ai.py`、`frontend/src/components/compare/` |
 | 需求变更分析 | MVP 已交付：基线版本链、版本 diff、受影响用例集/用例；只读分析，不自动改用例 | `backend/api/app/requirement_change_service.py`、`frontend/src/components/drawers/RequirementCoverageDrawer.vue` |
@@ -1170,3 +1172,10 @@ Python 3.12 Linux 临时容器 API 全量 2984 passed/99 skipped、Worker 全量
 - **部署版本可观测**：Compose 向 API 注入 `DEPLOY_COMMIT`；`/api/health` 的 `commit` 表示部署目标，`image_commit` 表示复用镜像的构建提交，避免把未变化服务复用旧镜像误判为版本漂移。
 - **旧 WS 关闭码**：旧 `/ws/agent` 在短票和成员校验通过后，缺历史会话或误用 v2 会话时先握手再关闭 4400；不创建会话、不回放事件、不调用模型。
 - **验证**：前端 typecheck、ESLint、459 项单测、build 与试点 Playwright 回归通过；后端新增 API 测试随 PR CI 运行，仍需在 Linux/PostgreSQL 环境核对迁移链与并发。
+
+## V3.07 用例工作台候选证据与定向补漏（2026-12-19）
+
+- `frontend/src/utils/caseEvidence.ts`：以当前已选候选实时计算真实规则编号（`FR/NFR/BR/SR`，兼容 `FR-01`、`FR 01`、`FR01`，排除 `FR-010` 误命中）与词面线索、结构/来源/重复提示，以及反向/边界/状态三类词面分支缺口；普通量词不再冒充边界证据，带状态码、字段或明确界面信号的短预期不再误报笼统。全部结果仅为确定性线索，不代表语义覆盖或入库门禁。
+- `frontend/src/components/cases/CaseEvidenceReview.vue`、`CaseGenerationWizard.vue`、`styles/views/case-generation-wizard.css`：在 `/cases` 候选审核步骤展示证据摘要、逐需求缺口和候选提示；点击“补漏”只把该条需求证据与缺口关注点交给既有补生成队列，结果仅追加候选，不覆盖人工编辑、不自动保存或入库。
+- 保留 `/pilot` 与 V3.06 服务端反馈持久化，不采用旧分支的独立试点下线方案；PRD 升 V1.111，API V2.109 不变；README 与 docs/README 同步说明。无后端、REST/WS、权限或迁移改动，未访问生产或真实模型。
+- 验证：`npm run typecheck`、`npm run build`（含产物扫描）、前端单测 466/466 通过；ESLint 0 error / 60 条既有 warning；`casesAudit.spec.ts` 96/96 通过（含新增证据与定向补漏用例）；全站浏览器回归由 PR CI 复跑。
