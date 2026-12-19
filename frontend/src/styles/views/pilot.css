@@ -1166,6 +1166,7 @@
 
 .pilot-shell {
   gap: 16px;
+  padding-bottom: 48px;
 }
 
 .pilot-page-head,
@@ -1205,8 +1206,8 @@
 }
 
 .pilot-page-head {
-  padding: 26px 28px;
-  border-radius: 22px;
+  padding: 28px;
+  border-radius: 24px;
   animation: pilot-section-enter 420ms var(--ease-out) both;
 }
 
@@ -1230,16 +1231,16 @@
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
   padding: 8px;
-  border-radius: 18px;
+  border-radius: 20px;
   animation: pilot-section-enter 420ms var(--ease-out) 60ms both;
 }
 
 .pilot-progress li {
   position: relative;
   min-height: 48px;
-  padding: 10px 13px;
+  padding: 10px 16px;
   border: 1px solid transparent;
-  border-radius: 12px;
+  border-radius: 16px;
   border-bottom: 1px solid transparent;
   transition:
     color 180ms ease,
@@ -1254,15 +1255,14 @@
   background: linear-gradient(135deg, var(--primary-weak), var(--glass-bg-strong));
   border-color: var(--primary-border);
   box-shadow: inset 0 1px 0 var(--glass-rim-a), 0 10px 26px -18px var(--accent);
-  transform: translateY(-1px);
 }
 
 .pilot-progress li.active::after {
   content: '';
   position: absolute;
-  right: 12px;
-  bottom: 4px;
-  left: 12px;
+  right: 18px;
+  bottom: 5px;
+  left: 18px;
   height: 2px;
   border-radius: 2px;
   background: linear-gradient(90deg, var(--beam-c1), var(--beam-c2), var(--beam-c3), var(--beam-c1));
@@ -1274,6 +1274,9 @@
 }
 
 .pilot-progress-index {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
   background: var(--glass-bg);
   box-shadow: inset 0 1px 0 var(--glass-rim-a);
   transition: background-color 220ms ease, color 220ms ease, box-shadow 240ms ease, transform 240ms var(--ease-out);
@@ -1284,12 +1287,11 @@
   background: var(--btn-primary-bg);
   color: var(--btn-primary-fg);
   box-shadow: 0 0 18px -4px var(--accent);
-  transform: scale(1.06);
 }
 
 .pilot-section {
-  padding: 24px 26px 26px;
-  border-radius: 20px;
+  padding: 24px 28px 28px;
+  border-radius: 22px;
   border-bottom: 1px solid var(--glass-stroke);
   animation: pilot-section-enter 380ms var(--ease-out) both;
   transition: border-color 220ms ease, box-shadow 260ms ease;
@@ -1303,10 +1305,16 @@
   border-bottom: 1px solid var(--glass-stroke);
 }
 
+.pilot-section-head {
+  margin-bottom: 20px;
+}
+
 .pilot-segmented,
 .pilot-change-tabs {
   border-color: var(--glass-stroke);
+  border-radius: var(--radius-pill);
   background: var(--glass-bg);
+  padding: 4px;
   box-shadow: inset 0 1px 0 var(--glass-rim-a), var(--shadow-sm);
   -webkit-backdrop-filter: blur(16px) saturate(160%);
   backdrop-filter: blur(16px) saturate(160%);
@@ -1314,6 +1322,8 @@
 
 .pilot-segmented button,
 .pilot-change-tabs button {
+  border-radius: var(--radius-pill);
+  padding-inline: 16px;
   transition:
     color 160ms ease,
     background-color 180ms ease,
@@ -1325,7 +1335,6 @@
 .pilot-change-tabs button:hover:not(.active) {
   background: var(--row-hover);
   color: var(--text-primary);
-  transform: translateY(-1px);
 }
 
 .pilot-segmented button.active,
@@ -1335,7 +1344,6 @@
   box-shadow:
     inset 0 1px 0 var(--glass-rim-a),
     0 8px 18px -12px var(--accent);
-  transform: translateY(-1px);
 }
 
 .pilot-sample-option,
@@ -1355,33 +1363,74 @@
 }
 
 .pilot-sample-option {
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  min-height: 96px;
   background: var(--glass-bg);
   box-shadow: inset 0 1px 0 var(--glass-rim-a);
+}
+
+.pilot-sample-list {
+  gap: 12px;
 }
 
 .pilot-sample-option:hover {
   border-color: var(--primary-border);
   background: var(--glass-bg-strong);
   box-shadow: var(--glass-shadow), 0 0 26px -14px var(--beam-c1);
-  transform: translateY(-3px);
 }
 
 .pilot-sample-option.active {
   border-color: var(--accent-ai);
   background: linear-gradient(135deg, var(--primary-weak), var(--glass-bg-strong));
   box-shadow:
-    inset 3px 0 0 var(--accent-ai),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent-ai) 34%, transparent),
     inset 0 1px 0 var(--glass-rim-a),
     0 12px 28px -18px var(--accent);
-  transform: translateY(-2px);
+}
+
+.pilot-source-preview {
+  border-radius: var(--radius-lg);
+  padding: 18px;
 }
 
 .pilot-input,
 .pilot-textarea,
 .pilot-select {
+  border-radius: var(--radius-md);
   background: var(--glass-bg-strong);
   box-shadow: inset 0 1px 0 var(--glass-rim-a);
   transition: border-color 160ms ease, box-shadow 200ms ease, background-color 160ms ease;
+}
+
+.pilot-input,
+.pilot-select {
+  min-height: 44px;
+  padding: 10px 14px;
+}
+
+.pilot-textarea {
+  padding: 12px 14px;
+}
+
+.pilot-select.compact {
+  min-height: 42px;
+}
+
+.pilot-shell .btn {
+  min-height: 40px;
+  padding-inline: 18px;
+  border-radius: var(--radius-pill);
+}
+
+.pilot-shell .btn-sm {
+  min-height: 34px;
+  padding-inline: 14px;
+}
+
+.pilot-actions {
+  gap: 12px;
+  margin-top: 16px;
 }
 
 .pilot-input:focus,
@@ -1394,6 +1443,8 @@
 }
 
 .pilot-generation-state {
+  border-radius: var(--radius-lg);
+  padding: 16px;
   background: var(--glass-bg);
   box-shadow: inset 0 1px 0 var(--glass-rim-a);
 }
@@ -1405,11 +1456,35 @@
 
 .pilot-review-summary,
 .pilot-impact-summary {
+  border-radius: var(--radius-lg);
   background: var(--glass-bg);
   box-shadow: inset 0 1px 0 var(--glass-rim-a);
 }
 
+.pilot-ready-strip,
+.pilot-baseline-strip,
+.pilot-alert {
+  border-radius: var(--radius-lg);
+}
+
+.pilot-empty-note {
+  border-radius: var(--radius-lg);
+}
+
+.pilot-requirement-panel {
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.pilot-feedback-grid label,
+.pilot-feedback-options label {
+  border-radius: var(--radius-pill);
+}
+
 .pilot-case-row {
+  border-left: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 14px 16px;
   background: var(--glass-bg);
   box-shadow: inset 0 1px 0 var(--glass-rim-a);
 }
@@ -1418,11 +1493,11 @@
   border-color: var(--primary-border);
   background: var(--glass-bg-strong);
   box-shadow: var(--glass-shadow), 0 0 24px -16px var(--beam-c2);
-  transform: translateX(3px);
+  transform: none;
 }
 
 .pilot-case-row.selected {
-  border-left-color: var(--accent-ai);
+  border-left: 1px solid var(--accent-ai);
   box-shadow: inset 3px 0 0 var(--accent-ai), var(--glass-shadow);
 }
 
@@ -1441,8 +1516,8 @@
 
 @media (max-width: 820px) {
   .pilot-page-head {
-    padding: 22px;
-    border-radius: 18px;
+    padding: 22px 20px;
+    border-radius: 20px;
   }
 
   .pilot-progress {
@@ -1462,18 +1537,18 @@
 
   .pilot-section {
     padding: 20px;
-    border-radius: 18px;
+    border-radius: 20px;
   }
 }
 
 @media (max-width: 560px) {
   .pilot-page-head {
     padding: 18px 16px;
-    border-radius: 16px;
+    border-radius: 18px;
   }
 
   .pilot-progress {
-    border-radius: 14px;
+    border-radius: 16px;
   }
 
   .pilot-progress li {
@@ -1482,7 +1557,7 @@
 
   .pilot-section {
     padding: 18px 16px 20px;
-    border-radius: 16px;
+    border-radius: 18px;
   }
 
   .pilot-case-row:hover {

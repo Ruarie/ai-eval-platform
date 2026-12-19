@@ -37,7 +37,7 @@
             aria-label="关闭会话列表"
             @click="closeMobileDrawers"
           >
-            ✕
+            <GlyphIcon name="x" :size="16" />
           </button>
         </div>
         <div v-if="deletableSessionCount" class="session-batch-toolbar">
@@ -188,6 +188,7 @@ import { api } from '../api/http'
 import type { AgentSession } from '../api/types'
 import { useAuthStore } from '../stores/auth'
 import AgentWorkspace from '../components/agent/loop/AgentWorkspace.vue'
+import GlyphIcon from '../components/common/GlyphIcon.vue'
 import TraceHistoryDrawer from '../components/drawers/TraceHistoryDrawer.vue'
 import { createLoopStore, type LoopDraft } from '../agent/loop/store.ts'
 import { filterSessionsByStatus, loopSessionDot, loopSessionTooltip, sessionStatusFilterLabel } from '../agent/sessionList'

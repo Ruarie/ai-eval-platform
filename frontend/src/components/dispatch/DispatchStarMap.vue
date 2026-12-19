@@ -111,7 +111,7 @@
               >
                 <circle r="30" class="sn-halo" />
                 <circle r="24" class="sn-core" />
-                <text y="6" class="sn-ico" text-anchor="middle">{{ s.icon }}</text>
+                <g class="sn-ico" transform="translate(-9 -9)"><GlyphIcon :name="s.icon" :size="18" /></g>
                 <text y="45" class="sn-name" text-anchor="middle">{{ s.name }}</text>
                 <text y="59" class="sn-count" text-anchor="middle">
                   {{ s.activeCount > 0 ? `${s.runningCount} 运行 / ${s.activeCount} ${props.liveMode ? '可见' : '活跃'}` : '待命' }}
@@ -152,7 +152,7 @@
                   <path d="M 0 0 L 62 0 A 62 62 0 0 1 44 44 Z" fill="url(#sweep-grad)" />
                 </g>
                 <circle r="34" class="core-center" :class="{ halt: !props.isRunning }" />
-                <text y="-1" class="core-ico" text-anchor="middle">🛰</text>
+                <g class="core-ico" transform="translate(-9 -15)"><GlyphIcon name="radar" :size="18" /></g>
                 <text y="14" class="core-status" text-anchor="middle">{{ !props.ready ? '未知' : props.isRunning ? '可领取' : '已暂停' }}</text>
                 <text y="58" class="core-name" text-anchor="middle">调度内核</text>
               </g>
@@ -162,6 +162,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import GlyphIcon from '../common/GlyphIcon.vue'
 
 /**
  * 调度星图 SVG 层：坐标与链路全部来自 buildTopo 的结果，交互只上报事件，
@@ -437,7 +438,7 @@ const emit = defineEmits<{
   transition: stroke-width 0.2s ease;
 }
 .sn-ico {
-  font-size: 17px;
+  color: var(--sk, var(--accent-ai));
 }
 .sn-name {
   font-size: var(--font-size-xs);
@@ -533,7 +534,7 @@ const emit = defineEmits<{
   filter: none;
 }
 .core-ico {
-  font-size: 15px;
+  color: var(--accent-ai);
 }
 .core-status {
   font-size: var(--font-size-xs);

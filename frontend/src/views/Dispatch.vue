@@ -499,7 +499,7 @@ const MAX_QUEUE_CHIPS = 8 // 队列轨道最多平铺的工单数，溢出以 +N
 
 // 仅展示当前可执行的用例技能（PRD §5.5.2）；停用任务仍可在历史列表中追溯。
 const SKILL_DEFS = [
-  { kind: 'testcase' as TaskKind, name: 'Testcase', fullName: '用例生成', icon: '🧩', color: 'var(--c-cases)', angle: -90, desc: '需求与分支覆盖 · 6 大策略 · 草稿审核' },
+  { kind: 'testcase' as TaskKind, name: 'Testcase', fullName: '用例生成', icon: 'list-check', color: 'var(--c-cases)', angle: -90, desc: '需求与分支覆盖 · 6 大策略 · 草稿审核' },
 ]
 
 /** 历史任务类型的标识色仍保留，但不把它们显示为当前可执行的 Skill。 */

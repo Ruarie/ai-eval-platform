@@ -129,7 +129,7 @@ test('390 像素手机宽度下试点工作台不产生页面级横向溢出', a
   expect(reviewOverflow).toBeLessThanOrEqual(1)
 })
 
-test('桌面端工作区贴边铺满且来源页签切换有进退场动画', async ({ page }) => {
+test('桌面端双玻璃面板圆角悬浮且来源页签切换有进退场动画', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/pilot?data=mock')
   await expect(page.getByRole('heading', { name: '把一份需求变成可核对、可导出的测试用例' })).toBeVisible()
@@ -140,22 +140,72 @@ test('桌面端工作区贴边铺满且来源页签切换有进退场动画', as
     const mainBox = main.getBoundingClientRect()
     const sidebarBox = sidebar.getBoundingClientRect()
     const style = getComputedStyle(main)
+    const sidebarStyle = getComputedStyle(sidebar)
     return {
       leftGap: mainBox.left - sidebarBox.right,
       topGap: mainBox.top,
       rightGap: innerWidth - mainBox.right,
       bottomGap: innerHeight - mainBox.bottom,
       radius: style.borderRadius,
+      sidebarLeft: sidebarBox.left,
+      sidebarTop: sidebarBox.top,
+      sidebarBottomGap: innerHeight - sidebarBox.bottom,
+      sidebarWidth: sidebarBox.width,
+      sidebarRadius: sidebarStyle.borderRadius,
     }
   })
-  expect(Math.abs(shell.leftGap)).toBeLessThanOrEqual(1)
-  expect(Math.abs(shell.topGap)).toBeLessThanOrEqual(1)
-  expect(Math.abs(shell.rightGap)).toBeLessThanOrEqual(1)
-  expect(Math.abs(shell.bottomGap)).toBeLessThanOrEqual(1)
-  expect(shell.radius).toBe('0px')
+  expect(Math.abs(shell.leftGap - 8)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(shell.topGap - 8)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(shell.rightGap - 8)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(shell.bottomGap - 8)).toBeLessThanOrEqual(0.5)
+  expect(shell.radius).toBe('22px')
+  expect(Math.abs(shell.sidebarLeft - 8)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(shell.sidebarTop - 8)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(shell.sidebarBottomGap - 8)).toBeLessThanOrEqual(0.5)
+  expect(Math.abs(shell.sidebarWidth - 224)).toBeLessThanOrEqual(0.5)
+  expect(shell.sidebarRadius).toBe('22px')
+
+  const geometry = await page.evaluate(() => {
+    const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect()
+    const radius = (selector: string) => getComputedStyle(document.querySelector(selector)!).borderRadius
+    return {
+      titleLeft: box('.pilot-page-head h1').left,
+      sectionLeft: box('.pilot-section h2').left,
+      tabLeft: box('.pilot-segmented').left,
+      sourceLeft: box('.pilot-source-body').left,
+      previewLeft: box('.pilot-source-preview').left,
+      actionLeft: box('.pilot-actions .btn').left,
+      cardWidths: [...document.querySelectorAll<HTMLElement>('.pilot-sample-option')].map(item => item.getBoundingClientRect().width),
+      radii: {
+        head: radius('.pilot-page-head'),
+        progress: radius('.pilot-progress'),
+        section: radius('.pilot-section'),
+        segmented: radius('.pilot-segmented'),
+        sample: radius('.pilot-sample-option'),
+        preview: radius('.pilot-source-preview'),
+        button: radius('.pilot-actions .btn'),
+      },
+    }
+  })
+  const contentEdge = geometry.titleLeft
+  for (const value of [geometry.sectionLeft, geometry.tabLeft, geometry.sourceLeft, geometry.previewLeft, geometry.actionLeft]) {
+    expect(Math.abs(value - contentEdge)).toBeLessThanOrEqual(0.5)
+  }
+  expect(Math.max(...geometry.cardWidths) - Math.min(...geometry.cardWidths)).toBeLessThanOrEqual(0.5)
+  expect(geometry.radii).toEqual({
+    head: '24px',
+    progress: '20px',
+    section: '22px',
+    segmented: '999px',
+    sample: '16px',
+    preview: '16px',
+    button: '999px',
+  })
 
   await page.getByRole('tab', { name: '粘贴或文件' }).click()
-  expect(await page.locator('.tab-swap-leave-active, .tab-swap-enter-active').count()).toBeGreaterThan(0)
+  const activeTabSwap = page.locator('.tab-swap-leave-active, .tab-swap-enter-active').first()
+  expect(await activeTabSwap.count()).toBeGreaterThan(0)
+  expect(await activeTabSwap.evaluate(node => getComputedStyle(node).transitionProperty)).toContain('filter')
   await expect(page.getByLabel('需求名称')).toBeVisible()
 
   await page.getByRole('tab', { name: 'GitHub Issue' }).click()

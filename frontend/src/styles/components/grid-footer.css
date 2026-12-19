@@ -1,4 +1,6 @@
-/* 共用分页和批量操作。工具栏参与布局，避免遮住最后一行或被窄屏裁掉。 */
+/* 共用分页和批量操作。工具栏参与布局，避免遮住最后一行或被窄屏裁掉。
+   窄屏同样不悬浮：表格短于视口时，悬浮的批量条会正好压住最后一行；
+   窄屏工作台内部滚动已保证滚到表格时页脚就在视口内。 */
 .table-pagination-bar {
   display: flex;
   align-items: center;
@@ -88,5 +90,4 @@
 
 @media (max-width: 900px) {
   .table-pagination-bar, .floating-batch-dock { padding: 8px 12px; }
-  .floating-batch-dock { position: sticky; bottom: 0; z-index: 8; }
 }

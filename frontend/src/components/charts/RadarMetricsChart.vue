@@ -20,8 +20,9 @@ let chart: echarts.ECharts | null = null
 let themeObserver: MutationObserver | null = null
 let resizeObserver: ResizeObserver | null = null
 
-/** 协议档配色循环（原型前两档为蓝/紫，超过两档时顺延扩展色） */
-const PALETTE = ['#1D4ED8', '#7C3AED', '#0E7490', '#B45309', '#047857']
+/** 协议档配色循环：读取语义令牌，随明暗主题切换，不写死色值。 */
+const PALETTE_TOKENS = ['--c-dispatch', '--c-profiles', '--c-kb', '--c-cases', '--c-users']
+const PALETTE_FALLBACK = ['#275d9a', '#93500d', '#096976', '#0b6a4c', '#42566c']
 
 /** 延迟归一化：'820ms'/'1.1s'/数字 统一转毫秒后按 2s 封顶折算 */
 function latencyScore(latency?: string | number): number {
@@ -35,12 +36,15 @@ function buildOption() {
   const style = chartRef.value ? getComputedStyle(chartRef.value) : null
   const textColor = style?.getPropertyValue('--text-secondary').trim() || '#4b5563'
   const borderColor = style?.getPropertyValue('--border-subtle').trim() || '#e5e7eb'
+  const monoFont = style?.getPropertyValue('--font-mono').trim() || 'monospace'
+  const palette = PALETTE_TOKENS.map((token, index) =>
+    style?.getPropertyValue(token).trim() || PALETTE_FALLBACK[index])
   return {
     tooltip: { trigger: 'item', textStyle: { fontSize: 16 } },
     legend: {
       show: props.scores.length > 1,
       bottom: 0,
-      textStyle: { fontFamily: 'JetBrains Mono, monospace', fontSize: 16, color: textColor },
+      textStyle: { fontFamily: monoFont, fontSize: 16, color: textColor },
     },
     radar: {
       indicator: [
@@ -53,7 +57,7 @@ function buildOption() {
       splitLine: { lineStyle: { color: borderColor } },
       axisLine: { lineStyle: { color: borderColor } },
       splitArea: { show: false },
-      axisName: { color: textColor, fontFamily: 'JetBrains Mono, monospace', fontSize: 16 },
+      axisName: { color: textColor, fontFamily: monoFont, fontSize: 16 },
     },
     series: [
       {
@@ -67,9 +71,9 @@ function buildOption() {
             latencyScore(s.latency),
             (s.judge ?? 0) / 5,
           ],
-          lineStyle: { color: PALETTE[i % PALETTE.length], width: 1.8 },
-          itemStyle: { color: PALETTE[i % PALETTE.length] },
-          areaStyle: { color: PALETTE[i % PALETTE.length], opacity: 0.12 },
+          lineStyle: { color: palette[i % palette.length], width: 1.8 },
+          itemStyle: { color: palette[i % palette.length] },
+          areaStyle: { color: palette[i % palette.length], opacity: 0.12 },
         })),
       },
     ],

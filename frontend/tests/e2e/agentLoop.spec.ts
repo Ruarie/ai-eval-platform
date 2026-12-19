@@ -134,6 +134,15 @@ for (const reason of ['completed', 'max_steps']) test(`任务规划更新后不�
   await expect(taskSteps.first()).toHaveText('task 1 ：完成第 1 项')
   await expect(page.getByText('正在响应…', {exact:true})).toHaveCount(0)
   await expect(page.locator('.loop-message.assistant')).toHaveCount(1)
+  if (reason === 'completed') {
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+    const drawerColors = await taskDrawer.evaluate(element => ({
+      shell: getComputedStyle(element).backgroundColor,
+      body: getComputedStyle(element.querySelector('.task-drawer-body')!).backgroundColor,
+      step: getComputedStyle(element.querySelector('.task-step')!).backgroundColor,
+    }))
+    expect(Object.values(drawerColors)).not.toContain('rgb(255, 255, 255)')
+  }
   send('turn.end', {reason})
   if (reason === 'max_steps') await expect(page.locator('.loop-conversation > .loop-notice')).toContainText('达到步骤上限')
   await page.getByRole('textbox', {name:'消息'}).fill('继续')
@@ -370,6 +379,12 @@ test('草稿工作区浮层不扩张空状态布局，Task 卡片接收 MCP 名�
   await expect(taskCard).toContainText('执行中')
   // Task 卡由 MCP 规范名称与 Worker 事件共同驱动，快照用于联调回归。
   await page.screenshot({path:'test-results/task-run-card-task-card-ux.png'})
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+  const taskColors = await taskCard.evaluate(element => ({
+    shell: getComputedStyle(element).backgroundColor,
+    summary: getComputedStyle(element.querySelector('.task-run-summary')!).backgroundColor,
+  }))
+  expect(Object.values(taskColors)).not.toContain('rgb(255, 255, 255)')
 })
 
 test('用例任务待确认时从智能体任务卡进入真实草稿深链', async ({page}) => {
