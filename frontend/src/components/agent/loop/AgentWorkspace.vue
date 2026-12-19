@@ -18,7 +18,10 @@
         <section v-if="tab==='chat'" ref="chatShell" class="loop-chat-shell" :class="{ 'is-resizing': isResizing, 'is-empty': !rows.length, 'has-interaction': !!activeInteractionDrawer }" :style="chatShellStyle" aria-label="对话内容区域">
           <!-- 先解释可以输入什么，示例按钮只填入草稿。 -->
           <div v-if="!rows.length" class="loop-empty-hero">
-            <BrandMark />
+            <div class="empty-identity" aria-hidden="true">
+              <ThinkingOrb class="empty-thinking-orb" />
+              <span class="empty-identity-mark"><BrandMark /></span>
+            </div>
             <h2 class="hero-tagline">从一个目标开始</h2>
             <p class="hero-subline"><span>描述功能或上传需求文档，</span><span>生成可审核的测试用例草稿。</span></p>
           </div>
@@ -406,6 +409,7 @@ import { artifactLinks, responseParts, writtenFiles } from '../../../agent/loop/
 import AttachmentPreview from '../AttachmentPreview.vue'
 import CollaborationPanel from './CollaborationPanel.vue'
 import BrandMark from '../../common/BrandMark.vue'
+import ThinkingOrb from '../../common/ThinkingOrb.vue'
 import AgentComposer from './AgentComposer.vue'
 import InteractionDrawer from './InteractionDrawer.vue'
 import TaskStateDrawer from './TaskStateDrawer.vue'
@@ -1077,7 +1081,7 @@ function hydrateAttachments() {
   flex-direction: column;
   min-height: 0;
   min-width: 0;
-  background: var(--bg-main);
+  background: transparent;
 }
 
 /* 对话与轨迹共享清晰的下划线选中态。 */
@@ -1092,7 +1096,9 @@ function hydrateAttachments() {
   gap: 20px;
   border-bottom: 1px solid var(--line);
   padding: 0 24px;
-  background: var(--bg-surface);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  backdrop-filter: blur(20px) saturate(165%);
 }
 [data-theme='dark'] .loop-tabs {
   --line: var(--border-subtle);
@@ -1132,7 +1138,7 @@ function hydrateAttachments() {
   font-weight: 650;
 }
 .loop-tabs .workspace-tab.active::after {
-  background: var(--accent);
+  background: linear-gradient(90deg, var(--beam-c1), var(--beam-c2), var(--beam-c3));
 }
 .loop-tabs .workspace-tab:disabled {
   opacity: 0.45;
@@ -1181,7 +1187,7 @@ function hydrateAttachments() {
   padding: 5px 10px;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: var(--bg-canvas);
+  background: var(--glass-bg);
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
   cursor: pointer;
@@ -1331,11 +1337,14 @@ function hydrateAttachments() {
   margin-top: 16px;
 }
 .loop-message.user {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
+  background: linear-gradient(135deg, var(--glass-bg-strong), var(--primary-weak));
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid var(--glass-stroke);
   color: var(--text-primary);
   padding: 16px 20px;
-  border-radius: 16px;
+  border-radius: 20px;
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-rim-a);
 }
 .loop-message.user p {
   white-space: pre-wrap;
@@ -1529,7 +1538,9 @@ function hydrateAttachments() {
   container-type: inline-size;
 }
 .loop-center:has(.loop-chat-shell.is-empty) {
-  background: radial-gradient(ellipse 72% 46% at 50% 37%, color-mix(in srgb, var(--primary-weak) 55%, transparent), transparent);
+  background:
+    radial-gradient(48% 46% at 27% 42%, color-mix(in srgb, var(--mesh-2) 46%, transparent), transparent 72%),
+    radial-gradient(42% 42% at 78% 38%, color-mix(in srgb, var(--mesh-1) 30%, transparent), transparent 74%);
 }
 .loop-chat-shell.is-empty .loop-conversation.is-empty { display: none; }
 .loop-chat-shell.is-empty .loop-composer-wrap { padding: 10px 0 16px; }
@@ -1540,38 +1551,82 @@ function hydrateAttachments() {
   align-items: center;
   flex: none;
   text-align: center;
-  margin-bottom: 16px;
+  margin-bottom: 18px;
+}
+.empty-identity {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 146px;
+  height: 146px;
+  margin-bottom: 2px;
+}
+.empty-thinking-orb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.empty-identity-mark {
+  --mark-size: 44px;
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 66px;
+  height: 66px;
+  border: 1px solid var(--glass-stroke);
+  border-radius: 24px;
+  background: var(--glass-fill-strong);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-rim-a);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%);
 }
 .hero-tagline {
-  margin: 14px 0 6px;
-  font-size: clamp(1.5rem, 4cqi, 1.875rem);
-  font-weight: 650;
-  line-height: 1.4;
+  margin: 2px 0 8px;
+  font-size: clamp(2rem, 4.8cqi, 3rem);
+  font-weight: 300;
+  letter-spacing: -0.03em;
+  line-height: 1.18;
 }
 .hero-subline {
   font-size: var(--font-size-base);
   color: var(--text-secondary);
+  line-height: 1.6;
 }
 .hero-subline span { display: inline-block; }
 .loop-empty-prompts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.94fr) minmax(0, 0.94fr);
   flex: none;
   gap: 12px;
 }
 .empty-prompt-card {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: 8px 10px;
   padding: 15px 16px;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--glass-stroke);
   border-radius: var(--radius-lg);
-  background: var(--bg-surface);
+  background: var(--glass-panel-fill);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  backdrop-filter: blur(18px) saturate(165%);
   color: var(--text-primary);
   text-align: left;
-  box-shadow: var(--shadow-sm);
-  transition: border-color var(--t-fast), box-shadow var(--t-fast);
+  box-shadow: var(--glass-shadow);
+  transition: border-color var(--t-fast), box-shadow var(--t-fast), transform var(--t-fast) var(--ease-out);
+}
+.empty-prompt-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(132deg, rgba(255, 255, 255, 0.26) 0%, transparent 42%);
 }
 .prompt-icon {
   display: grid;
@@ -1587,7 +1642,11 @@ function hydrateAttachments() {
 .prompt-title { font-weight: 600; font-size: var(--font-size-base); }
 .prompt-text { grid-column: 1 / -1; font-size: var(--font-size-sm); color: var(--text-secondary); }
 .prompt-arrow { color: var(--text-tertiary); }
-.empty-prompt-card:hover { border-color: var(--primary-border); box-shadow: var(--shadow-md); }
+.empty-prompt-card:hover {
+  border-color: var(--primary-border);
+  box-shadow: var(--glass-shadow-float);
+  transform: translateY(-2px);
+}
 .empty-prompt-card:hover .prompt-arrow { color: var(--accent-ai); }
 
 @container (max-width: 624px) {
@@ -1595,6 +1654,8 @@ function hydrateAttachments() {
   .empty-prompt-card { padding: 10px 12px; grid-template-columns: auto auto 1fr auto; }
   .prompt-text { grid-column: 3; grid-row: 1; text-align: right; }
   .loop-empty-hero { --mark-size: 44px; margin-bottom: 8px; }
+  .empty-identity { width: 112px; height: 112px; }
+  .empty-identity-mark { --mark-size: 36px; width: 54px; height: 54px; border-radius: 20px; }
 }
 @container (max-width: 420px) {
   .empty-prompt-card { grid-template-columns: auto 1fr auto; }

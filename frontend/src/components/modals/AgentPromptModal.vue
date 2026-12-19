@@ -118,6 +118,8 @@ watch(
   ([visible, profileId]) => {
     if (visible && profileId) void loadConfig()
   },
+  // 弹窗标题与协议档同时切换时，先在同步阶段发出对应档读取，避免首帧出现错档标题却无请求。
+  { flush: 'sync' },
 )
 </script>
 

@@ -24,7 +24,7 @@
   flex: 1;
   min-height: 0;
   min-width: 0;
-  background: var(--bg-canvas);
+  background: transparent;
   border-radius: 0;
   overflow: hidden;
   border: 0;
@@ -107,7 +107,9 @@
 /* ─── 策略分布胶囊条 ─── */
 .metrics-strip {
   padding: 8px 16px;
-  background: var(--bg-canvas);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
@@ -667,7 +669,7 @@
   .cases-workbench {
     height: 100%;
     overflow-y: auto;
-    overflow-x: hidden;
+    overflow-x: clip;
     -webkit-overflow-scrolling: touch;
   }
   .nordic-layout {

@@ -15,7 +15,13 @@
 
     <n-spin :show="loading">
       <section class="ao-cards motion-stagger">
-        <article v-for="card in cards" :key="card.key" class="ao-card" :style="{ '--c': card.color }">
+        <article
+          v-for="(card, index) in cards"
+          :key="card.key"
+          class="ao-card glass-panel glass-specular"
+          :class="{ 'ao-card-hero gem-field gem-field--emerald': index === 0 }"
+          :style="{ '--c': card.color }"
+        >
           <div class="ao-card-top">
             <span>{{ card.label }}</span>
           </div>
@@ -25,7 +31,7 @@
       </section>
 
       <div class="ao-grid motion-stagger">
-        <section class="ao-panel">
+        <section class="ao-panel glass-panel glass-specular">
           <div class="ao-panel-head">
             <h2>任务状态</h2>
             <span>近 7 天 {{ data?.tasks.total_7d ?? '—' }} 个</span>
@@ -42,7 +48,7 @@
           <n-empty v-else description="近 7 天没有任务" size="small" />
         </section>
 
-        <section class="ao-panel">
+        <section class="ao-panel glass-panel glass-specular">
           <div class="ao-panel-head">
             <h2>审计热点</h2>
             <span>近 24 小时 {{ data?.audit_24h ?? '—' }} 条</span>
@@ -58,7 +64,7 @@
           <n-empty v-else description="近 24 小时没有审计事件" size="small" />
         </section>
 
-        <section class="ao-panel ao-panel-wide">
+        <section class="ao-panel ao-panel-wide glass-panel glass-specular">
           <div class="ao-panel-head">
             <h2>角色分布</h2>
             <span>启用 / 停用分列</span>
@@ -73,7 +79,7 @@
           <n-empty v-else description="暂无角色分布数据" size="small" />
         </section>
 
-        <section class="ao-panel ao-panel-wide">
+        <section class="ao-panel ao-panel-wide glass-panel glass-specular">
           <div class="ao-panel-head">
             <h2>最近操作</h2>
             <router-link class="ao-more" to="/admin/audit">查看全部 →</router-link>
@@ -209,25 +215,64 @@ onMounted(load)
 
 <style scoped>
 .ao-page { display: flex; flex-direction: column; gap: 16px; }
-.ao-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.ao-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; padding: 2px 2px 4px; }
 .ao-head h1 { margin: 4px 0; font-size: 22px; }
-.ao-head p { color: var(--text-secondary); }
+.ao-head p { color: var(--text-secondary); max-width: 720px; }
 .ao-head-actions { display: flex; gap: 8px; }
 
-.ao-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.ao-cards { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
 .ao-card {
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-card);
-  box-shadow: var(--shadow-sm); overflow-wrap: anywhere;
-  padding: 16px; display: flex; flex-direction: column; gap: 8px;
+  grid-column: span 3;
+  min-height: 128px;
+  overflow-wrap: anywhere;
+  padding: 18px 20px;
+  border-radius: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  transition: transform var(--motion-base) var(--ease-out), box-shadow var(--motion-base) var(--ease-out);
+}
+.ao-card:nth-child(1) { grid-column: span 5; }
+.ao-card:nth-child(2) { grid-column: span 4; }
+.ao-card:nth-child(3) { grid-column: span 3; }
+.ao-card:nth-child(4) { grid-column: span 5; }
+.ao-card:nth-child(5) { grid-column: span 7; }
+.ao-card-hero {
+  color: #ffffff;
 }
 .ao-card-top { display: flex; align-items: center; gap: 7px; font-size: var(--font-size-md); color: var(--text-secondary); }
-.ao-card-top::before { content: ''; height: 14px; width: 3px; border-radius: 2px; background: var(--c); }
-.ao-card b { font-family: var(--font-mono); font-size: 26px; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.ao-card-top::before { content: ''; height: 14px; width: 3px; border-radius: 2px; background: var(--c); box-shadow: 0 0 10px color-mix(in srgb, var(--c) 45%, transparent); }
+.ao-card b { font-family: var(--font-mono); font-size: 30px; font-weight: 650; letter-spacing: -0.035em; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.ao-card-hero b { font-size: 36px; }
 .ao-card small { font-size: var(--font-size-xs); color: var(--text-tertiary); }
+.ao-card.ao-card-hero .ao-card-top,
+.ao-card.ao-card-hero small {
+  color: rgba(255, 255, 255, 0.88);
+}
+.ao-card.ao-card-hero .ao-card-top::before {
+  background: rgba(255, 255, 255, 0.90);
+}
+.ao-card.ao-card-hero b {
+  color: #ffffff;
+}
+[data-theme='dark'] .ao-card.ao-card-hero {
+  color: var(--text-primary);
+}
+[data-theme='dark'] .ao-card.ao-card-hero .ao-card-top,
+[data-theme='dark'] .ao-card.ao-card-hero small {
+  color: var(--text-secondary);
+}
+[data-theme='dark'] .ao-card.ao-card-hero .ao-card-top::before {
+  background: var(--beam-c2);
+}
+[data-theme='dark'] .ao-card.ao-card-hero b {
+  color: var(--text-primary);
+}
 .ao-hint { font-size: var(--font-size-xs); }
 
-.ao-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.ao-panel { min-width: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-card); box-shadow: var(--shadow-sm); padding: 18px 20px; }
+.ao-grid { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.82fr); gap: 16px; align-items: start; }
+.ao-panel { min-width: 0; border-radius: 18px; padding: 20px 22px; }
 .ao-panel-wide { grid-column: 1 / -1; }
 .ao-panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; }
 .ao-panel-head h2 { font-size: var(--font-size-lg); }
@@ -256,7 +301,7 @@ onMounted(load)
 
 .ao-table-scroll { overflow-x: auto; }
 .ao-table { width: 100%; min-width: 580px; border-collapse: collapse; font-size: var(--font-size-base); }
-.ao-table th { text-align: left; color: var(--text-tertiary); font-weight: 600; font-size: var(--font-size-xs); padding: 9px 12px; background: var(--bg-canvas); border-bottom: 1px solid var(--border-subtle); }
+.ao-table th { text-align: left; color: var(--text-tertiary); font-weight: 600; font-size: var(--font-size-xs); padding: 9px 12px; background: var(--glass-bg); border-bottom: 1px solid var(--border-subtle); }
 .ao-table td { padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); }
 .ao-table tr:last-child td { border-bottom: 0; }
 .ao-table code { font-size: var(--font-size-xs); }
@@ -265,15 +310,29 @@ onMounted(load)
 .ao-foot { margin: 12px 0 0; font-size: var(--font-size-xs); color: var(--text-tertiary); }
 
 @media (max-width: 960px) {
-  .ao-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ao-cards { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .ao-card:nth-child(1),
+  .ao-card:nth-child(2) { grid-column: span 3; }
+  .ao-card:nth-child(3),
+  .ao-card:nth-child(4),
+  .ao-card:nth-child(5) { grid-column: span 2; }
   .ao-grid { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 580px) {
+@media (max-width: 720px) {
   .ao-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .ao-card { padding: 12px; gap: 5px; }
-  .ao-card:last-child { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; }
+  .ao-card:nth-child(n) { grid-column: auto; min-height: 112px; }
+  .ao-card:nth-child(5) { grid-column: 1 / -1; }
+}
+@media (max-width: 580px) {
+  .ao-card { padding: 13px 14px; gap: 5px; border-radius: 16px; }
+  .ao-card b { font-size: 26px; }
+  .ao-card-hero b { font-size: 30px; }
+  .ao-card:last-child { flex-direction: row; align-items: center; justify-content: space-between; }
   .ao-panel { padding: 14px; }
   .ao-role-list { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 14px; }
   .ao-role-item:nth-child(odd) { border-left: 0; padding-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ao-card { transition: none; }
 }
 </style>

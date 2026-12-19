@@ -1,15 +1,15 @@
 # AI 测试与评估平台 — 设计规范
 
-> ⚠️ **视觉基线提示（2026-12-17）**：V1.37 的配色、字阶与布局章节已被根目录 `DESIGN.md`（Taste-Design / Linen Liquid Glass，e8671b6e 重构）取代；当前视觉令牌以 `DESIGN.md` 与 `frontend/src/styles/tokens.css` 为准。三端角色的导航分区、Owner 概览/成员/审计页、评审改派与数据集目录工作台已按现有设计令牌实现，不另起视觉体系。
+> ⚠️ **视觉基线提示（2026-12-19）**：V1.42 起根目录 `DESIGN.md` 与 `frontend/src/styles/tokens.css` 升级为“光学测试台”：浅色采用冷银底板、四色光学弥散与液态玻璃，深色采用深钛黑与香槟钛金；登录、智能体空态、概览 Bento 与工作台目录树已按该体系落地。16px 正文、17px 对话、AA 对比度、键盘焦点、手机零溢出和减少动态效果等既有门禁不变。
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V1.41 |
+| 文档版本 | V1.42 |
 | 对应 PRD | V1.106（唯一产品权威） |
 | 对应开发计划 | V1.5 |
 | 撰写日期 | 2026-08-17 |
-| 审查日期 | 2026-12-18 |
-| 本轮修订 | 评审负责人留空时按实际模式提示，导入失败时说明重新提交条件。详见文末 V1.41。 |
+| 审查日期 | 2026-12-19 |
+| 本轮修订 | 落地光学测试台视觉体系：四色弥散环境层、液态玻璃壳层、42/58 登录舞台、非对称概览 Bento、唯一宝石色场与 `ThinkingOrb` 空态活体。详见文末 V1.42。 |
 
 ## V1.40 三端角色页面与门控（2026-12-17）
 
@@ -17,7 +17,7 @@
 - `/owner` 展示团队概览、待决策评审和待确认入库队列；`/owner/members` 仅对 `member` 展示写入口；`/owner/audit` 参数化复用审计视图，隐藏来源 IP 列，不调用 `/api/admin/*`。
 - `/datasets/catalog` 为三端目录治理页：User 可登记来源、创建/编辑本人草稿 release 并提交复核；Owner/Admin 可批准或解除封禁；紧急封禁入口对活跃成员开放。
 - 评审工作台新增“改派负责人”；`off/audit` 保持旧业务按钮可用，`enforce` 以来服务端 `access`/角色能力位为准；角色类 403 仅触发一次身份刷新。
-| 既往修订 | 2026-12-17 对齐薄荷绿与深空蓝、分档导航、登录和智能体、用例与数据集共用操作区。详见文末 V1.38 和 [前端设计](../DESIGN.md)。2026-12-16：确认或废弃后的任务卡仍提供「查看用例集」。确认期限已过显示「确认已超时」并关闭编辑。已废弃只读与已入库只读分开写。2026-12-14：人工评审显示请求修订、待解决意见和内容差异；目录显示服务端筛选与分页，旧链接和登录回跳指向真实目标。候选保存结果未知时保留当前内容并提供回执核对；刷新后只保留不含正文的标识供查询。 |
+| 既往修订 | 2026-12-19 光学测试台与 V3.3 液态玻璃材质落地，详见 V1.42 和 [前端设计](../DESIGN.md)。2026-12-18：评审负责人留空提示与导入失败恢复说明，见 V1.41。2026-12-17：分档导航、登录和智能体、用例与数据集共用操作区，见 V1.38。 |
 | 图片预览修订 | 2026-09-14：生成图片与图片附件复用工作区图片查看器；支持 1%–500% 缩放、滚轮、拖动、原始像素 1:1、按容器适配及旋转，关闭后重开自动适配。 |
 | 最近修订 | 2026-08-30：协议档新增 xAI Grok 快捷配置、供应商自动归类与本地内联图标；2026-08-26：ToolCard 在 ToolCall 后立即显示执行加载态，ToolResult 的安全投影按帧渐显，并加入卡片弹出与展开动画；动效遵从系统减少动态效果设置。2026-08-26：ToolCard 原生工具收起态统一显示 ToolCall，不回显文件路径、命令和写入内容；展开区继续展示详细参数与行号内容；2026-08-26：ToolCard 原生工具改用英文工具名，展开区统一使用 ToolCall/输出分区，文件、命令和代码/文档结果使用行号展示；2026-08-23：Agent 对话助手消息增加供应商 Logo、模型名、协议档名和时间；2026-08-23：Agent 输入框模型选择器增加供应商 Logo；2026-08-23：协议档供应商卡片改用本地品牌标识并补充 Gemini 归类；2026-08-23：对齐 LangGraph 单轮 Agent、WS 基础事件和 Harness 冻结边界；2026-08-21：协议档增加 Embedding / Reranker 独立 URL、模型 ID、Key 配置，仍按 profile 环境文件隔离持久化 |
 | 技术栈（PRD） | Vue3 + Naive UI、Python FastAPI、PostgreSQL、WebSocket、Docker Compose、go-stress-testing |
@@ -1114,3 +1114,34 @@ PRD V1.79、API V2.83；实际隔离验证见双模型对比验证报告。未�
 - `frontend/src/components/drawers/CaseReviewFlowDrawer.vue` 根据当前登录账号的灰度模式提示负责人留空时的去向。`off` 和 `audit` 显示“留空默认指派给自己”，`enforce` 显示“留空进入负责人待处理队列”。选择框留空时仍省略指派字段。
 - `frontend/src/views/DatasetCatalog.vue` 在账号或权限失效的失败作业旁说明重新提交路径和独立复核要求，不显示“重试导入”按钮。
 - `frontend/tests/e2e/casesAudit.spec.ts`、`frontend/tests/e2e/rolePortal.spec.ts` 通过真实路由与隔离接口校验上述提示、按钮和提交内容。
+
+## V1.42 光学测试台视觉体系（2026-12-19）
+
+本轮在不改变产品范围、权限、路由、数据口径与入库门禁的前提下，把前端统一到“反泛白液态玻璃 80/20 × Apple Pro 深钛黑”视觉语言。密集工作台仍以扫描和编辑效率优先，强材质集中在登录、智能体空态和两个概览入口。
+
+**全局与主题**　浅色使用 `#DCE3EC` 冷银底板、暖琥珀/翡翠薄荷/柔瑰粉/晴空蓝四色弥散和半透明玻璃表面；深色切换为 `#050608` 深钛黑、低透明光学层和 `#E2D4B7` 香槟钛金。`html` 持有底色，`body` 透明，`App.vue` 挂载唯一的固定 `.ambient-mesh`；全局使用 `overflow-x: clip`，不再用 `hidden` 杀死 sticky。正文、输入框、表格维持 16px，对话 17px；明暗文字与主按钮按实际合成背景维持 WCAG AA。
+
+**壳层与工作台**　侧栏、主工作区和顶栏使用成对边缘光、背景模糊和外阴影，导航选中态使用半透明强调底与三色光束。用例集和数据集目录树改用半透明玻璃，右侧表格仍保持稳定高对比。弹窗、抽屉和菜单统一使用语义表面，不在暗色下硬编码白底。
+
+**入口页面**　登录页桌面采用 42/58 双栏，左侧加入四色光学舞台、流程胶囊、克制的镜头合焦插图和真实流程图示；右侧维持原生表单、键盘操作和短窗口滚动。平台概览桌面按 12 列排成 `5/4/3 + 5/7`，团队概览排成 `5/4/3 + 12`；每页首张指标卡使用唯一翡翠宝石色场，其余保持液态玻璃。窄屏依次回退为 6 列、2 列和单列，不允许整页横向溢出。
+
+**智能体空态**　仅在无消息时展示一个 `ThinkingOrb`：纯 Canvas 2D 粒子球、零 WebGL、零新依赖，中心保留品牌标记。组件随主题令牌取色，离屏与页面隐藏时停帧，系统启用减少动态效果时只绘制静态帧，卸载时释放观察器、帧和媒体查询监听。输入框与快捷任务卡统一为玻璃表面，运行中保留三色边框光束。
+
+**动效与降级**　遵循“一屏一主角”，登录、智能体和概览不再各自叠加多个强动效。指针镜面光斑只更新局部 `--gx/--gy` 并在动画帧内合并；触摸、减少动态效果和离开玻璃表面时不运行。所有新增动效都不得改变弹窗定位或阻塞键盘操作。
+
+**本地隔离验证**　`npm run typecheck`、`npm run build` 与生产产物扫描通过；单测 458/458；ESLint 0 error；Chromium E2E 582/582，覆盖明暗主题、1440/390px、AA 对比度、旧浏览器夹具滚动与新增设计契约。视觉截图导出到 `frontend/test-results/visual/`，仅使用内存夹具和本地开发服务，不连接生产 API、真实模型或业务数据。
+
+### 修改代码文件与作用清单
+
+- `frontend/src/styles/{tokens,liquid-glass,base}.css`：更新明暗令牌、四色环境层、开源思源字体优先栈、玻璃面板、指针光斑与宝石色场，并保留旧语义变量兼容。
+- `frontend/src/naive-theme.ts`、`frontend/src/App.vue`、`frontend/src/composables/useGlassSpecular.ts`：同步 Naive UI 明暗主题、挂载环境层与全局指针光斑委托。
+- `frontend/src/layouts/MainLayout.vue`：液态玻璃侧栏与主工作区、三色光束导航和滚动进度。
+- `frontend/src/views/Login.vue`：42/58 光学舞台、流程胶囊、镜头合焦插图与墨色/香槟主按钮。
+- `frontend/src/components/common/ThinkingOrb.vue`、`frontend/src/components/agent/loop/{AgentWorkspace,AgentComposer}.vue`：空态活体、玻璃输入框与三色运行边框。
+- `frontend/src/views/{AdminOverview,OwnerOverview}.vue`：非对称指标 Bento、唯一宝石色场与玻璃面板。
+- `frontend/src/views/Datasets.vue`、`frontend/src/components/datasets/DatasetTreeSidebar.vue`、`frontend/src/styles/views/{cases,case-folder-tree}.css`：目录树与数据工作台材质统一。
+- `frontend/src/components/modals/AgentPromptModal.vue`：附带将打开读取监听改为同步触发，保证协议档弹窗首帧前发出对应档提示词请求。
+- `frontend/tests/e2e/{adminProfilesSkills,casesAudit,designSystem,reportIntegration}.spec.ts`：新增光学层、42/58 比例、深钛黑令牌、Bento 比例、手机零溢出与 `ThinkingOrb` 实际绘制像素断言；同步旧色值期望并等待真实加载完成。
+- `DESIGN.md` 与本规范：同步 V1.42 令牌、布局、降级和修改清单。
+
+本轮仅改前端视觉、样式、客户端动效与设计测试；无后端、数据库、迁移、REST/WS、模型、Skill/MCP、权限或入库门禁变化。视觉证据由本地隔离夹具与内存接口生成，不代表生产部署或真实模型验收。

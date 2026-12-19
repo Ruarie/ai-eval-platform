@@ -20,22 +20,26 @@
     </n-alert>
 
     <div class="owner-kpis">
-      <button class="owner-kpi" type="button" @click="router.push('/cases')">
+      <button
+        class="owner-kpi owner-kpi-hero glass-panel glass-specular gem-field gem-field--emerald"
+        type="button"
+        @click="router.push('/cases')"
+      >
         <span class="kpi-label">待确认草稿</span>
         <span class="kpi-value">{{ overview ? overview.pending_case_sets : '—' }}</span>
         <span class="kpi-sub">超时未确认 {{ overview ? overview.expired_case_sets : '—' }}</span>
       </button>
-      <div class="owner-kpi">
+      <div class="owner-kpi glass-panel glass-specular">
         <span class="kpi-label">待决策评审</span>
         <span class="kpi-value">{{ overview ? overview.pending_reviews : '—' }}</span>
         <span class="kpi-sub">其中未指派 {{ overview ? overview.unassigned_reviews : '—' }} · 要求修改 {{ overview ? overview.outstanding_reviews : '—' }}</span>
       </div>
-      <div class="owner-kpi">
+      <div class="owner-kpi glass-panel glass-specular">
         <span class="kpi-label">团队 Token 用量（近 7 天）</span>
         <span class="kpi-value">{{ overview ? overview.usage['7d'].total_tokens.toLocaleString() : '—' }}</span>
         <span class="kpi-sub">近 30 天 {{ overview ? overview.usage['30d'].total_tokens.toLocaleString() : '—' }}</span>
       </div>
-      <div class="owner-kpi">
+      <div class="owner-kpi glass-panel glass-specular">
         <span class="kpi-label">团队成员</span>
         <span class="kpi-value">{{ overview ? overview.members.active : '—' }}</span>
         <span class="kpi-sub">已停用 {{ overview ? overview.members.disabled : '—' }} · 共 {{ overview ? overview.members.total : '—' }}</span>
@@ -43,7 +47,7 @@
     </div>
 
     <div class="owner-panels">
-      <section class="panel owner-panel">
+      <section class="panel owner-panel glass-panel glass-specular">
         <div class="panel-title">近 7 / 30 天用例生成与入库</div>
         <div v-if="!overview && loading" class="small tertiary">正在读取统计…</div>
         <table v-else-if="overview" class="ds-table">
@@ -62,7 +66,7 @@
         </table>
       </section>
 
-      <section class="panel owner-panel">
+      <section class="panel owner-panel glass-panel glass-specular">
         <div class="panel-title">待决策评审请求</div>
         <div v-if="reviewLoading" class="small tertiary">正在读取评审请求…</div>
         <div v-else-if="!reviewRows.length" class="small tertiary">当前没有待决策的评审请求。</div>
@@ -81,7 +85,7 @@
       </section>
     </div>
 
-    <section class="panel owner-panel">
+    <section class="panel owner-panel glass-panel glass-specular">
       <div class="panel-title owner-queue-title">
         <span>待确认入库队列</span>
         <div class="row owner-filters">
@@ -289,20 +293,54 @@ onMounted(loadAll)
 
 <style scoped>
 .owner-page { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-.owner-head { align-items: flex-start; gap: 16px; flex-wrap: wrap; }
-.owner-title { margin: 0 0 6px; font-size: 22px; }
+.owner-head { align-items: flex-end; gap: 16px; flex-wrap: wrap; padding: 2px 2px 4px; }
+.owner-title { margin: 0 0 8px; font-size: 24px; font-weight: 650; letter-spacing: -0.03em; }
 .owner-desc { margin: 0; color: var(--text-secondary); font-size: 16px; line-height: 1.6; max-width: 760px; }
 .owner-actions { gap: 8px; flex-wrap: wrap; }
 .owner-alert { margin: 0; }
-.owner-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.owner-kpi { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 16px 18px; border-radius: var(--radius-lg, 14px); border: 1px solid var(--border-subtle); background: var(--bg-card); color: var(--text-primary); min-width: 0; }
+.owner-kpis { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+.owner-kpi {
+  grid-column: span 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  min-height: 128px;
+  text-align: left;
+  padding: 18px 20px;
+  border-radius: 20px;
+  color: var(--text-primary);
+  transition: transform var(--motion-base) var(--ease-out), box-shadow var(--motion-base) var(--ease-out);
+}
+.owner-kpi:nth-child(1) { grid-column: span 5; }
+.owner-kpi:nth-child(2) { grid-column: span 4; }
+.owner-kpi:nth-child(3) { grid-column: span 3; }
+.owner-kpi:nth-child(4) {
+  grid-column: span 12;
+  min-height: 92px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 22px;
+}
+.owner-kpi:nth-child(4) .kpi-sub { margin-left: auto; }
 button.owner-kpi { cursor: pointer; }
-button.owner-kpi:hover { border-color: var(--accent-primary); }
+button.owner-kpi:hover { transform: translateY(-2px); box-shadow: var(--glass-shadow-float); }
+.owner-kpi-hero { color: #ffffff; }
+.owner-kpi-hero .kpi-label,
+.owner-kpi-hero .kpi-sub { color: rgba(255, 255, 255, 0.84); }
+.owner-kpi-hero .kpi-value { color: #ffffff; }
+[data-theme='dark'] .owner-kpi-hero { color: var(--text-primary); }
+[data-theme='dark'] .owner-kpi-hero .kpi-label,
+[data-theme='dark'] .owner-kpi-hero .kpi-sub { color: var(--text-secondary); }
+[data-theme='dark'] .owner-kpi-hero .kpi-value { color: var(--text-primary); }
 .kpi-label { font-size: 16px; color: var(--text-secondary); }
-.kpi-value { font-size: 28px; font-weight: 700; font-family: var(--font-mono); }
+.kpi-value { font-size: 32px; font-weight: 650; letter-spacing: -0.035em; font-family: var(--font-mono); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.owner-kpi-hero .kpi-value { font-size: 38px; }
 .kpi-sub { font-size: 14px; color: var(--text-tertiary); }
-.owner-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.owner-panel { min-width: 0; padding: 16px 18px; }
+.owner-panels { display: grid; grid-template-columns: minmax(0, 1.16fr) minmax(0, 0.84fr); gap: 16px; align-items: start; }
+.owner-panel { min-width: 0; padding: 20px 22px; border-radius: 18px; }
 .owner-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
 .owner-list li { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--border-subtle); font-size: 16px; }
 .owner-list li:last-child { border-bottom: none; }
@@ -320,10 +358,20 @@ button.owner-kpi:hover { border-color: var(--accent-primary); }
 .owner-reasons { margin: 6px 0 0; padding-left: 18px; font-size: 14px; color: var(--text-secondary); }
 .owner-pager { margin-top: 12px; gap: 12px; flex-wrap: wrap; }
 @media (max-width: 1100px) {
-  .owner-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .owner-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .owner-kpi:nth-child(n) { grid-column: span 3; min-height: 116px; }
+  .owner-kpi:nth-child(4) { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .owner-kpi:nth-child(4) .kpi-sub { margin-left: 0; }
   .owner-panels { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
-  .owner-kpis { grid-template-columns: 1fr; }
+  .owner-kpis { grid-template-columns: 1fr; gap: 10px; }
+  .owner-kpi:nth-child(n) { grid-column: 1; min-height: 98px; padding: 14px 16px; border-radius: 16px; }
+  .owner-kpi-hero .kpi-value { font-size: 32px; }
+  .kpi-value { font-size: 27px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .owner-kpi { transition: none; }
+  button.owner-kpi:hover { transform: none; }
 }
 </style>
