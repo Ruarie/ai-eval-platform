@@ -2090,7 +2090,7 @@ export interface AdminSettings {
 export interface AgentSkillMetadata {
   id: string
   name: string
-  kind: 'benchmark' | 'rag' | 'testcase' | 'stress'
+  kind: 'benchmark' | 'rag' | 'testcase' | 'stress' | 'review' | 'test_plan' | 'case_convert' | 'case_compliance'
   version: string
   enabled: boolean
   summary: string

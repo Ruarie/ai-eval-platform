@@ -10,7 +10,7 @@
   >
     <div class="skill-file-modal">
       <n-alert type="info" :bordered="false">
-        唯一内置用例生成技能由具备生成能力的主智能体按回合加载。目录只读取头部；正文须符合统一规格，编辑保存后从下一回合生效，当前回合保持原版本。
+        已登记技能由对应专家或具备生成能力的主智能体按回合加载。目录只读取头部；正文须符合统一规格，编辑保存后从下一回合生效，当前回合保持原版本。
       </n-alert>
 
       <div v-if="loading" class="skill-file-state">正在读取技能文件…</div>

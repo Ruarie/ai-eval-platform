@@ -23,6 +23,9 @@ RUN if [ -n "$APT_MIRROR" ]; then \
     && apt-get install -y --no-install-recommends util-linux iproute2 iptables \
     && rm -rf /var/lib/apt/lists/*
 
+# 内置 XMind 转用例技能脚本依赖（与 API 锁定同一版本；Pillow 可选，不安装）
+RUN pip install --no-cache-dir openpyxl==3.1.5
+
 # 构建上下文为 backend/：共享沙箱内核 backend/shared/sandbox_kernel.py
 COPY shared ./shared
 COPY runner ./runner

@@ -24,7 +24,14 @@ from app.errors import AppError, ErrorCode
 
 # 默认专家：保持平台既有行为（无额外提示词、全工具视野）。
 DEFAULT_EXPERT_ID = "general"
-ACTIVE_EXPERT_IDS = frozenset({DEFAULT_EXPERT_ID, "testcase-agent"})
+ACTIVE_EXPERT_IDS = frozenset({
+    DEFAULT_EXPERT_ID,
+    "testcase-agent",
+    "code-impact-analyst",
+    "prd-gap-reviewer",
+    "xmind-to-testcase",
+    "testcase-compliance-checker",
+})
 _PROMPT_DIR = Path(__file__).resolve().parent / "expert_prompts"
 
 
@@ -40,6 +47,9 @@ class ExpertDef:
     allowed_tools: tuple[str, ...] = ()
     default: bool = False
     deliverable_kind: str | None = None
+    # 专家绑定技能：主运行每回合按需注入该 SKILL.md 正文与修订指纹；
+    # 未声明时沿用既有能力门控（含 task.create 的主运行加载 skill-testcase）。
+    skill_id: str | None = None
 
     @property
     def system_prompt(self) -> str:
@@ -68,6 +78,43 @@ EXPERTS: tuple[ExpertDef, ...] = (
         badge="用例设计",
         prompt_file="testcase_agent.md",
         allowed_tools=("read", "write", "edit", "bash", "ask_user_question", "task.create", "task.status", "history.read"),
+        skill_id="skill-testcase",
+    ),
+    ExpertDef(
+        expert_id="code-impact-analyst",
+        name="代码影响面评估",
+        description="根据提交、diff 或模块梳理改动影响链、风险等级与回归测试方案。",
+        badge="影响评估",
+        prompt_file="iwarden/code_impact_analyst.md",
+        allowed_tools=("read", "glob", "grep", "bash", "ask_user_question", "history.read"),
+        skill_id="skill-lv7tfcwu",
+    ),
+    ExpertDef(
+        expert_id="prd-gap-reviewer",
+        name="PRD 与交互稿差异审查",
+        description="对照 PRD 与交互稿识别缺失、不一致与 PRD 未覆盖项，输出结构化差异报告。",
+        badge="需求走查",
+        prompt_file="iwarden/prd_gap_reviewer.md",
+        allowed_tools=("read", "read_image", "glob", "grep", "write", "ask_user_question", "history.read"),
+        skill_id="skill-7vb8ftm4",
+    ),
+    ExpertDef(
+        expert_id="xmind-to-testcase",
+        name="XMind 用例转换",
+        description="将 XMind 脑图转换为标准 8 列测试用例 Excel，支持层级推断、备注、图片与表头配置。",
+        badge="脑图转换",
+        prompt_file="iwarden/xmind_to_testcase.md",
+        allowed_tools=("read", "glob", "grep", "write", "edit", "bash", "ask_user_question", "history.read"),
+        skill_id="skill-6w14lym8",
+    ),
+    ExpertDef(
+        expert_id="testcase-compliance-checker",
+        name="用例合规检查",
+        description="检查测试用例 Excel 的命名、八列表头与分类取值，输出合规报告或生成修复副本。",
+        badge="合规检查",
+        prompt_file="iwarden/testcase_compliance_checker.md",
+        allowed_tools=("read", "glob", "grep", "write", "edit", "bash", "ask_user_question", "history.read"),
+        skill_id="skill-9gcyehoj",
     ),
     ExpertDef(
         expert_id="benchmark-designer", name="基准设计专家", badge="基准设计",
@@ -95,10 +142,12 @@ _BY_ID = {expert.expert_id: expert for expert in EXPERTS}
 
 
 def validate_experts() -> None:
-    """启动期校验：ID 唯一、默认专家唯一、声明了提示词的专家必须有正文。
+    """启动期校验：ID 唯一、默认专家唯一、提示词非空、绑定技能已登记。
 
     fail-fast 而非静默降级——专家提示词缺失会让用户选中一个"没有能力的专家"。
     """
+    from app.harness.skills import SKILL_CATALOG
+
     if len(_BY_ID) != len(EXPERTS):
         raise RuntimeError("专家 ID 重复")
     defaults = [expert for expert in EXPERTS if expert.default]
@@ -109,6 +158,8 @@ def validate_experts() -> None:
             raise RuntimeError(f"专家定义不完整：{expert.expert_id!r}")
         if expert.prompt_file and not expert.system_prompt:
             raise RuntimeError(f"专家提示词缺失或为空：{expert.expert_id}")
+        if expert.skill_id and expert.skill_id not in SKILL_CATALOG:
+            raise RuntimeError(f"专家绑定技能不存在：{expert.expert_id}")
 
 
 def resolve_expert(agent_id: object) -> ExpertDef:

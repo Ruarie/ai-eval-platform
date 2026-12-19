@@ -76,6 +76,10 @@ def kind_from_plan(plan: PlanArtifact) -> str | None:
             mapped = None
         if mapped in _QUALITY_KINDS:
             return mapped
+        # 已登记的对话辅助技能（review / test_plan 等）不是后台任务类型，
+        # 不能因为步骤文字里出现「用例」就回落成 testcase 确认卡。
+        if mapped is not None:
+            return None
     blob = _blob(plan)
     if "知识库" in plan.intent or "rag" in blob:
         if "基准" in plan.intent or "benchmark" in blob:

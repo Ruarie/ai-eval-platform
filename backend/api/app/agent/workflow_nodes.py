@@ -268,6 +268,14 @@ def select_skill_node(state: GraphState) -> dict:
                 "workflow_failed": True,
                 "pending_events": _error_events(exc.code.value, str(exc)),
             }
+        if skill_to_kind(str(suggested_skill_id)) != "testcase":
+            return {
+                **_step("W0_select_skill"),
+                "workflow_failed": True,
+                "pending_events": _error_events(
+                    "VALIDATION", "该技能仅用于对话分析，不创建后台任务"
+                ),
+            }
         return {
             **_step("W0_select_skill"),
             "skill_id": str(suggested_skill_id),
@@ -372,7 +380,7 @@ def validate_gates_node(state: GraphState, *, config: RunnableConfig | None = No
     if failed_code:
         pass  # 已移除技能不能抛出图外异常，更不能继续会话占槽或创建任务。
     elif kind not in CONFIRM_KINDS:
-        failed_code, message = "VALIDATION", f"未知任务类型：{kind}"
+        failed_code, message = "VALIDATION", "该技能仅用于对话分析，不创建后台任务"
     elif kind != "testcase":
         failed_code, message = "VALIDATION", "平台已停止评测与压测，仅支持测试用例生成"
     else:

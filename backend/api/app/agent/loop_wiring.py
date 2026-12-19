@@ -113,7 +113,12 @@ LOOP_EXPERT_BOUNDARY = """【专家角色边界】
 LOOP_SKILL_BOUNDARY = """【技能工作流边界】
 - 技能只补充用例生成的方法；核心安全、权限、工具白名单、确认与任务状态机始终优先。
 - 咨询不创建任务；完整用例集仍须由用户确认后交给 Worker，技能不能替用户审批或宣称未验证的结果。"""
+LOOP_ADVISORY_SKILL_BOUNDARY = """【技能工作流边界】
+- 技能只补充当前角色的分析方法与交付结构；核心安全、权限、工具白名单与任务状态机始终优先。
+- 只依据实际读取的材料和工具结果作答；技能不能替用户审批，也不能把未执行的检查声称为已验证结论。"""
 SKILL_PREFIX = "【当前用例生成技能】"
+ADVISORY_SKILL_PREFIX = "【当前技能工作流】"
+SKILL_PREFIXES = (SKILL_PREFIX, ADVISORY_SKILL_PREFIX)
 ALLOWED_TOOLS = ("read", "read_image", "glob", "grep", "write", "edit", "web_search",
                  "web_fetch", "bash", "ask_user_question",
                  "kb.list", "task.list",
@@ -146,10 +151,32 @@ def _expert_tools(expert: ExpertDef) -> tuple[str, ...]:
     return allowed
 
 
+def _expert_skill_id(expert: ExpertDef, allowed_tools: tuple[str, ...]) -> str | None:
+    """解析主运行要注入的技能：专家显式绑定优先，否则保留既有生成能力门控。"""
+    if expert.skill_id:
+        return expert.skill_id
+    return "skill-testcase" if "task.create" in allowed_tools else None
+
+
+def _materialize_skill_scripts(
+    service, entry, actor_id: str, skill_id: str
+) -> tuple[str, ...]:
+    """把主运行绑定技能的内置脚本同步到会话工作区；无脚本技能不触碰数据库与磁盘。"""
+    from app.harness.skills.scripts import list_skill_scripts, materialize_skill_scripts
+
+    if not list_skill_scripts(skill_id):
+        return ()
+    with service.session_factory() as db:
+        session = require_visible_session(db, entry.log.session_id, actor_id)
+        directory = resolve_session_sandbox(session.id, session.workspace_id, session.scope_path)
+    return materialize_skill_scripts(skill_id, directory)
+
+
 def _loop_system_segments(
     overlay: str,
     expert_prompt: str = "",
     skill_document: SkillDocument | None = None,
+    skill_script_paths: tuple[str, ...] = (),
 ) -> tuple[SystemSegment, ...]:
     """按核心 → 专家 → 回合技能快照 → 动态补充装配，不扩张工具或权限。"""
     segments: list[SystemSegment] = [SystemSegment(LOOP_SYSTEM, cacheable=True)]
@@ -166,10 +193,22 @@ def _loop_system_segments(
         )
     if skill_document is not None:
         metadata = skill_document.metadata
+        is_testcase = metadata.kind == "testcase"
+        prefix = SKILL_PREFIX if is_testcase else ADVISORY_SKILL_PREFIX
+        boundary = LOOP_SKILL_BOUNDARY if is_testcase else LOOP_ADVISORY_SKILL_BOUNDARY
+        workflow_text = skill_document.workflow
+        if skill_script_paths:
+            workflow_text += (
+                "\n\n【技能脚本副本】\n"
+                "- 本回合已将内置脚本同步到会话工作区："
+                + "、".join(f"`{path}`" for path in skill_script_paths)
+                + "\n- 用 `bash` 运行 `python3 <脚本路径> --help` 查看用法；"
+                "脚本只应读写你指定的工作区文件，运行前核对参数，运行后读取真实输出。"
+            )
         skill_text = (
-            SKILL_PREFIX + "\n"
+            prefix + "\n"
             + f"id={metadata.skill_id} version={metadata.version} revision={skill_document.revision}\n"
-            + skill_document.workflow + "\n\n" + LOOP_SKILL_BOUNDARY
+            + workflow_text + "\n\n" + boundary
         )
         # 管理端可编辑正文：读取与注入均复验，不把历史脏数据或接管语句带入模型。
         assert_no_secret_leak(skill_text)
@@ -412,15 +451,25 @@ async def _build_dependencies(service, entry, actor_id: str, data: dict, resourc
             name for name in allowed_tools
             if name in SUBAGENT_TOOLS and tier_policy.decide(name, {}, subagent_tier) == "auto"
         )
-    # 能力门控而非猜测用户关键词；本轮只读一次，后续模型步和压缩沿用同一修订。
+    # 专家绑定技能或既有 task.create 能力门控；本轮只读一次，后续模型步和压缩沿用同一修订。
     # 缺失或非法时在创建模型客户端前拒绝，不用硬编码正文伪装加载成功。
-    skill_document = (
-        read_skill_document("skill-testcase")
-        if not is_subagent and "task.create" in allowed_tools else None
-    )
+    skill_id = None if is_subagent else _expert_skill_id(expert, allowed_tools)
+    skill_document = read_skill_document(skill_id) if skill_id else None
+    skill_script_paths: tuple[str, ...] = ()
+    if not is_subagent and skill_document is not None:
+        skill_script_paths = _materialize_skill_scripts(
+            service, entry, actor_id, skill_document.metadata.skill_id
+        )
     adapter, _ = build_adapter(profile)
     resources.append(adapter)
     registry = build_default_registry()
+    if not is_subagent and skill_document is not None:
+        from app.agent.skill_tools import register_skill_reference_tool
+
+        register_skill_reference_tool(registry, skill_document.metadata.skill_id)
+        if registry.find("skill.read") is not None:
+            # 仅为绑定技能确有 references 的主运行追加只读工具，不进静态专家白名单。
+            allowed_tools = (*allowed_tools, "skill.read")
     if not is_subagent:
         from app.agent.history import register_history_tool
 
@@ -652,7 +701,7 @@ async def _build_dependencies(service, entry, actor_id: str, data: dict, resourc
         for tool in bridge.available_tools()
     }
     scheduler = ToolScheduler(service._settings(), bridge.available_tools(), approval_broker=service._broker)
-    segments = _loop_system_segments(overlay, expert_prompt, skill_document)
+    segments = _loop_system_segments(overlay, expert_prompt, skill_document, skill_script_paths)
     if preparation_contract:
         from .preparation import output_instruction
 
@@ -874,7 +923,7 @@ def _prompt_breakdown(
         categories["memory_files"] = memory_tokens
 
     without_skill_segments = tuple(
-        segment for segment in plain.system_segments if not segment.text.startswith(SKILL_PREFIX)
+        segment for segment in plain.system_segments if not segment.text.startswith(SKILL_PREFIXES)
     )
     if len(without_skill_segments) != len(plain.system_segments):
         # 排除已归因的私人资料后，按整请求差额只计算实际注入的 Skill 段及其分隔成本。
@@ -932,7 +981,7 @@ def _prompt_token_breakdown(request) -> dict[str, int]:
     )
     tools_tokens = all_tools_tokens - mcp_tokens
     without_skill_segments = tuple(
-        segment for segment in baseline.system_segments if not segment.text.startswith(SKILL_PREFIX)
+        segment for segment in baseline.system_segments if not segment.text.startswith(SKILL_PREFIXES)
     )
     skills_tokens = 0
     if len(without_skill_segments) != len(baseline.system_segments):

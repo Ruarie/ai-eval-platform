@@ -51,13 +51,42 @@ def test_expert_catalog_contract():
 def test_expert_projection_has_no_prompt_or_tools():
     """选择器只暴露可新建专家的展示字段，不带提示词正文与工具视野。"""
     items = experts.list_experts()
-    assert {item["id"] for item in items} == {"general", "testcase-agent"}
+    assert {item["id"] for item in items} == {
+        "general", "testcase-agent", "code-impact-analyst", "prd-gap-reviewer",
+        "xmind-to-testcase", "testcase-compliance-checker",
+    }
     for item in items:
         expected = {"id", "name", "description", "badge", "default"}
         if experts.get_expert(item["id"]).deliverable_kind:
             expected.add("deliverable_kind")
         assert set(item) == expected
         assert item["description"].strip() and item["name"].strip()
+
+
+def test_new_iwarden_experts_bind_registered_skills():
+    """新增专家把方法与角色分离：绑定的技能已登记，且不授予任务生成能力。"""
+    from app.harness.skills import SKILL_CATALOG
+
+    analyst = experts.get_expert("code-impact-analyst")
+    reviewer = experts.get_expert("prd-gap-reviewer")
+    converter = experts.get_expert("xmind-to-testcase")
+    compliance = experts.get_expert("testcase-compliance-checker")
+    assert analyst.skill_id == "skill-lv7tfcwu"
+    assert reviewer.skill_id == "skill-7vb8ftm4"
+    assert converter.skill_id == "skill-6w14lym8"
+    assert compliance.skill_id == "skill-9gcyehoj"
+    assert analyst.system_prompt.strip() and reviewer.system_prompt.strip()
+    assert converter.system_prompt.strip()
+    assert compliance.system_prompt.strip()
+    for expert in (analyst, reviewer, converter, compliance):
+        assert expert.skill_id in SKILL_CATALOG
+        tools = loop_wiring._expert_tools(expert)
+        assert "task.create" not in tools
+        assert "history.read" in tools
+    assert "bash" in loop_wiring._expert_tools(analyst)
+    assert "bash" in loop_wiring._expert_tools(converter)
+    assert "bash" in loop_wiring._expert_tools(compliance)
+    assert "read_image" in loop_wiring._expert_tools(reviewer)
 
 
 def test_expert_tools_subset_of_platform_whitelist():
