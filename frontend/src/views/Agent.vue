@@ -162,7 +162,7 @@
         </button>
       </div>
 
-      <AgentWorkspace :session-id="currentSessionId" :session="currentSession" :store="loopStore" :create-session="createLoopSession" @session-title="applySessionTitle" @session-tier="applySessionTier" />
+      <AgentWorkspace ref="workspace" :session-id="currentSessionId" :session="currentSession" :store="loopStore" :create-session="createLoopSession" @session-title="applySessionTitle" @session-tier="applySessionTier" />
     </section>
 
     <TraceHistoryDrawer
@@ -189,7 +189,7 @@ import type { AgentSession } from '../api/types'
 import { useAuthStore } from '../stores/auth'
 import AgentWorkspace from '../components/agent/loop/AgentWorkspace.vue'
 import TraceHistoryDrawer from '../components/drawers/TraceHistoryDrawer.vue'
-import { createLoopStore } from '../agent/loop/store'
+import { createLoopStore, type LoopDraft } from '../agent/loop/store.ts'
 import { filterSessionsByStatus, loopSessionDot, loopSessionTooltip, sessionStatusFilterLabel } from '../agent/sessionList'
 import { getErrorMessage } from '../utils/error'
 
@@ -268,11 +268,22 @@ const filteredSessions = computed(() => filterSessionsByStatus(sessions.value, s
 const selectedSessionIds = ref<string[]>([])
 const deletingSessionIds = new Set<string>()
 const currentSessionId = ref<string>('')
+const workspace = ref<InstanceType<typeof AgentWorkspace>>()
+let draftDialog: ReturnType<typeof dialog.warning> | undefined
 const traceOpen = ref(false)
 // 未绑定服务端会话时保持草稿态，不得用列表首项冒充当前会话。
 const currentSession = computed(() => sessions.value.find(s => s.id === currentSessionId.value) || null)
 const loopStore = createLoopStore(id => removeInaccessibleSession(id))
-watch(() => authStore.user?.id, (id, previous) => { if (previous && id !== previous) loopStore.close() })
+let pageGeneration = 0
+watch(() => authStore.user?.id, (id, previous) => {
+  if (!previous || id === previous) return
+  pageGeneration++
+  draftDialog?.destroy()
+  loopStore.close()
+  sessions.value = []
+  selectedSessionIds.value = []
+  resetToDraftSession()
+}, { flush: 'sync' })
 watch(() => Object.values(loopStore.sessions).map(s => [s.sessionId, s.title]), () => {
   for (const value of Object.values(loopStore.sessions)) { const session = sessions.value.find(s => s.id === value.sessionId); if (session && value.title) session.title = value.title }
 })
@@ -302,18 +313,25 @@ function displaySessionTitle(session?: AgentSession | null): string {
 
 /** 创建时固化 v2、工作区与权限档位，后续只使用独立 transport。 */
 async function createLoopSession(
-  workspaceId?: string, preparedTicket?: Promise<string>, permissionTier?: string, initialTitle?: string
+  source: LoopDraft, workspaceId?: string, preparedTicket?: Promise<string>, permissionTier?: string, initialTitle?: string
 ): Promise<string> {
-  if (currentSessionId.value) return currentSessionId.value
+  const owner = authStore.user?.id
+  const generation = pageGeneration
+  if (!owner || currentSessionId.value || loopStore.drafts.draft !== source) throw new Error('原草稿已失效')
   const title = initialTitle || '新会话'
   const session = await api.sessions.create(title, {
     workspaceId,
-    permissionTier: (permissionTier as any) || undefined,
+    permissionTier: permissionTier as NonNullable<AgentSession['permission_tier']> | undefined,
   })
-  sessions.value.unshift(session)
+  // 先核对创建者与原稿，再迁移并订阅。退出、卸载或同名槽位已被替换后不得重新开连接。
+  if (pageGeneration !== generation || authStore.user?.id !== owner || session.owner_id !== owner
+    || session.engine_version !== 'agent_loop_v2' || !source.submitting || !loopStore.adoptDraft('draft', session.id, source)) {
+    throw new Error('会话或原草稿已失效')
+  }
+  if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
   // 在切换 prop 触发子组件 watch 前先建立连接，确保首次连接实际复用并行领取的短票。
   loopStore.open(session.id, preparedTicket)
-  currentSessionId.value = session.id
+  if (!currentSessionId.value) currentSessionId.value = session.id
   return session.id
 }
 const deletableSessionCount = computed(() => filteredSessions.value.filter((session) => session.can_delete).length)
@@ -339,19 +357,22 @@ function resetToDraftSession() {
   currentSessionId.value = ''
 }
 
-async function loadSessions() {
+async function loadSessions(generation: number) {
   try {
     const list = await api.sessions.list()
-    // 历史 legacy 会话保留在服务端审计数据中，但不再进入唯一的 AgentLoop 工作台。
-    sessions.value = (list || []).filter((session) => session.engine_version === 'agent_loop_v2')
+    if (generation !== pageGeneration) return
+    // 初始化期间可能已创建会话。保留本地最新项，不让旧目录覆盖它或重复列出。
+    const known = new Set(sessions.value.map(session => session.id))
+    sessions.value.push(...(list || []).filter(session => session.engine_version === 'agent_loop_v2' && !known.has(session.id)))
   } catch {
+    if (generation !== pageGeneration) return
     // 加载失败不能表现成「没有任何会话」：保留原有列表并提示，避免用户误以为数据丢失。
     message.error('会话列表加载失败，请稍后重试')
   }
 }
 
 /** 选中可见的 v2 会话并建立或复用连接。 */
-async function selectSession(sid: string) {
+function selectSession(sid: string) {
   if (deletingSessionIds.has(sid)) return
   const selected = sessions.value.find((session) => session.id === sid)
   // 列表已过滤历史会话；双重守卫确保任何残留点击也不会落到旧 WS transport。
@@ -362,13 +383,52 @@ async function selectSession(sid: string) {
   loopStore.open(sid)
 }
 
-/** 打开一个新的本地草稿；服务端会话在用户真正发送消息时才创建。 */
+/** 新建只处理未绑定的草稿。已建会话各自保留输入、附件与回执。 */
 function handleCreateSession() {
   closeMobileDrawers()
-  sessionStatusFilter.value = 'all'
-  resetToDraftSession()
-  // 清除未持久化 AgentLoop 草稿及其对象 URL；已建会话的连接和草稿保持不动。
-  loopStore.remove('draft')
+  if (draftDialog) return
+  const local = loopStore.drafts.draft
+  if (local?.submitting || local?.pending) {
+    message.info('正在创建会话，请稍后再新建')
+    return
+  }
+  const showDraft = () => {
+    sessionStatusFilter.value = 'all'
+    resetToDraftSession()
+  }
+  if (!local || (!local.content && !local.files.length)) {
+    loopStore.remove('draft')
+    showDraft()
+    void nextTick(() => workspace.value?.focus())
+    return
+  }
+  const sid = currentSessionId.value
+  const { content } = local
+  const files = local.files.slice()
+  const stillCurrent = () => loopStore.drafts.draft === local && currentSessionId.value === sid
+  draftDialog = dialog.warning({
+    title: '新建会话？',
+    content: '新建将清空未发送的文字和附件',
+    closable: false,
+    negativeText: '保留原稿',
+    positiveText: '清空并新建',
+    positiveButtonProps: { type: 'error' },
+    onNegativeClick: () => { if (stillCurrent()) showDraft() },
+    onPositiveClick: () => {
+      if (!stillCurrent()) return
+      if (local.submitting || local.pending || local.content !== content
+        || local.files.length !== files.length || files.some((file, i) => local.files[i] !== file)) {
+        message.info('草稿已变化，已保留最新内容')
+        return
+      }
+      loopStore.remove('draft')
+      showDraft()
+    },
+    onAfterLeave: () => {
+      draftDialog = undefined
+      if (!currentSessionId.value) workspace.value?.focus()
+    },
+  })
 }
 
 /** 仅 owner 可切换会话私有/团队共享范围，服务端为最终权限裁决。 */
@@ -471,7 +531,7 @@ function removeInaccessibleSession(sid: string, navigate = true) {
   if (next) {
     void selectSession(next.id)
   } else {
-    void handleCreateSession()
+    resetToDraftSession()
   }
 }
 
@@ -484,7 +544,7 @@ function removeInaccessibleSessions(sids: string[]) {
   if (next) {
     void selectSession(next.id)
   } else {
-    void handleCreateSession()
+    resetToDraftSession()
   }
 }
 
@@ -506,31 +566,39 @@ function handleSelectAllChange(event: Event) {
 }
 
 onMounted(async () => {
-  await loadSessions()
-  // 全局搜索直达：有效会话优先打开，避免被草稿态覆盖。
+  const generation = pageGeneration
+  const canPrefill = loopStore.guardEmptyDraft()
+  await loadSessions(generation)
+  if (generation !== pageGeneration) return
+  // 只处理最新导航。列表返回前如果已经操作过草稿，就不再自动换会话或恢复旧文字。
   const targetSessionId = String(route.query.session_id || '')
-  if (targetSessionId && sessions.value.some((session) => session.id === targetSessionId)) {
-    await selectSession(targetSessionId)
-  } else if (!currentSessionId.value) {
-    // 异步初始化不能覆盖用户已经选中的 AgentLoop 会话。
-    resetToDraftSession()
+  const interpretId = String(route.query.interpret || route.query.report_id || '')
+  if (!targetSessionId && !interpretId) return
+  if (currentSessionId.value || !canPrefill()) {
+    message.info('已保留当前输入，未自动切换会话或填入报告')
+    return
   }
-  // 报告直达仅预填 AgentLoop 草稿，实际发送统一经过 v2 composer。
-  const interpretId = (route.query.interpret || route.query.report_id) as string | undefined
-  if (interpretId) {
-    handleInterpretReport(interpretId)
+  if (targetSessionId) {
+    selectSession(targetSessionId)
+    if (currentSessionId.value !== targetSessionId) {
+      message.info('目标会话不可用，已保留当前草稿')
+      return
+    }
   }
+  if (interpretId) handleInterpretReport(interpretId)
 })
 
 // 同一页面内再次从搜索面板跳转时，onMounted 不会重跑，需要响应查询参数。
-watch(() => route.query.session_id, async (sid) => {
+watch(() => route.query.session_id, (sid) => {
   const target = String(sid || '')
   if (target && sessions.value.some((session) => session.id === target)) {
-    await selectSession(target)
+    selectSession(target)
   }
 })
 
 onBeforeUnmount(() => {
+  pageGeneration++
+  draftDialog?.destroy()
   loopStore.close()
   window.clearInterval(idleTimer)
 })
@@ -538,6 +606,10 @@ onBeforeUnmount(() => {
 /** 报告解读入口：AgentLoop 只写入草稿，避免 v2 会话被旧 WebSocket 入口误发。 */
 function handleInterpretReport(reportId: string) {
   const draft = loopStore.draft(currentSessionId.value || 'draft')
+  if (draft.content || draft.files.length || draft.submitting || draft.pending) {
+    message.info('已保留当前输入，未自动填入报告')
+    return
+  }
   draft.content = `请解读报告 #${reportId}`
   message.info('已将报告解读请求填入 AgentLoop 输入框')
 }
