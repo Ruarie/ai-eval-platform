@@ -33,6 +33,14 @@
 }
 .strategy-weight-error { color: var(--accent-error); }
 .source-file-input { display: none; }
+.auto-supplement-option {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+.auto-supplement-option .field-hint { margin: 6px 0 0; }
 .candidate-list {
   max-height: 420px;
   overflow-y: auto;

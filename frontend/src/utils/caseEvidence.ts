@@ -357,3 +357,31 @@ export function evidenceSupplementText(
   if (!gap) return base
   return `${base}\n补充关注：${gap.label}。${gap.detail}`.trim()
 }
+
+/**
+ * 首轮自动补漏只汇总当前已选候选仍有缺口的完整需求条目。
+ *
+ * 超出单次补生成上限时保留前面的完整条目，不截断原文；返回空串表示本轮无需自动补生成。
+ */
+export function evidenceAutoSupplementText(
+  requirements: readonly RequirementEvidenceFinding[],
+  limit = 20_000,
+): string {
+  const chunks: string[] = []
+  let used = 0
+  for (const requirement of requirements) {
+    if (!requirement.gaps.length) continue
+    const base = evidenceSupplementText({
+      id: requirement.requirementId,
+      title: requirement.title,
+      evidence: requirement.evidence,
+    })
+    const focus = uniqueStrings(requirement.gaps.map(gap => `${gap.label}（${gap.detail}）`)).join('；')
+    const chunk = `${base}\n补充关注：${focus}`.trim()
+    const size = Array.from(chunk).length + (chunks.length ? 2 : 0)
+    if (size > limit || used + size > limit) break
+    chunks.push(chunk)
+    used += size
+  }
+  return chunks.join('\n\n')
+}
