@@ -1,6 +1,6 @@
 # Harness WebSocket 协议探针（harness-ws-probe）
 
-> 对 `http://<host>:8000/ws/agent?ticket=...` 做**黑盒抓包 + 契约断言**的工具：不依赖前端、不依赖后端内部实现，只按 API.md V1.62 的 WS 事件契约收发帧，并用 `ExpectMatcher` 对帧做白名单 / 单调性 / 时序 / 字段级断言。
+> 对 AgentLoop WebSocket 做**黑盒抓包 + 契约断言**的工具：legacy `/ws/agent` 按 API.md V1.62 事件契约验证；v2 `/ws/agent/v2` 按持久游标、正文与恢复一致性验证。不依赖前端或后端内部实现。
 
 | 项 | 内容 |
 | :--- | :--- |
@@ -71,6 +71,7 @@ python -m harness_ws_probe --base http://127.0.0.1:8000 --suite all --allow-enqu
 | `--user` / `--password` | 登录账号，默认 `admin` / `admin123` |
 | `--insecure` | 跳过 TLS 证书校验（https 自签场景） |
 | `--suite` | `l0` / `l1` / `l2` / `chat` / `all`，默认 `l0` |
+| `--v2-scenario` | `v2` 套件场景：`smoke` / `multi-turn` / `interrupt` / `cancel` / `all` |
 | `--prompt` | chat 套件的用户句，可重复；缺省跑自我介绍与平台能力两句 |
 | `--allow-enqueue` | 允许 L1 真实入队（`/stress` → 确认卡 → `confirm_ack`） |
 | `--dump` | 打印人类可读帧时间线 |
@@ -101,6 +102,23 @@ pytest live 套件（`backend/api/tests/test_harness_probe_live.py`）把 L0/L1/
 - `persistent=false` 的帧（`think` 增量、`assistant_delta`、`pong`）为瞬态帧，不占事件号；
 - 抓包默认脱敏：`ticket`、`system_prompt` 等敏感字段落盘为 `<redacted>`，禁止明文凭据进入产物；
 - `traces/*.jsonl` 已被 `.gitignore` 排除，仅作本地/服务器回归证据，不提交仓库。
+
+### 5.1 AgentLoop WS v2 抓包
+
+`v2` 套件连接公开协议 `/ws/agent/v2`，自动完成短票、`subscribe`、`turn.submit` 与 `turn.cancel`，覆盖：
+
+| 场景 | 断言 |
+| :--- | :--- |
+| `smoke` | 正常回复落为持久 `assistant.message`；断线重连回放完整持久事件序列（游标、类型、关联与公开载荷）、正文与终态一致 |
+| `multi-turn` | 同会话第二轮引用第一轮暗号，恢复后两轮 `turn.end.reason=completed` |
+| `interrupt` | 正文流式输出期间断开，重连得到稳定持久终态，回放不含瞬态思考/正文增量 |
+| `cancel` | 显式取消后原连接与恢复连接均为 `cancelled`，早取消不伪造助手正文 |
+
+```powershell
+python -m harness_ws_probe --base http://47.119.132.83 --user <账号> --password <密码> --suite v2 --v2-scenario all --trace-dir traces
+```
+
+v2 抓包用于验证 **AI 回复内容及恢复内容**：公开 `assistant.message` 正文会保留在 JSONL 中供一致性断言；用户提示词、`turn.submit.content`、`user.message.content`、`assistant.reasoning.delta` 与 `reasoning_preview` 一律写成 `<redacted>`，短票/Cookie 等凭据同样不会落盘。
 
 ## 6. 契约断言点（ExpectMatcher）
 
