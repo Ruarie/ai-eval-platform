@@ -10,24 +10,48 @@ VERIFIED = [{"name": "Deploy verified target", "status": "completed", "conclusio
 
 
 class DeployedBaselineTest(unittest.TestCase):
-    def call(self, runs, jobs):
+    def call(self, runs, jobs, forbidden=()):
         code = r"""
 const find = require(process.argv[1]).findLastDeployment;
 const data = JSON.parse(process.argv[2]);
 const github = {rest: {actions: {
   listWorkflowRuns: async (args) => {
-    if (args.workflow_id !== 'deploy.yml' || args.branch !== 'main') throw Error('wrong query');
+    if (args.workflow_id !== 'deploy.yml' || args.branch !== 'main' || args.per_page !== 20) {
+      throw Error('wrong query');
+    }
     return {data: {workflow_runs: data.runs.filter(run =>
       !run.conclusion || args.status === 'completed' || run.conclusion === args.status)}};
   },
-  listJobsForWorkflowRun: async (args) => ({data: {jobs: data.jobs[args.run_id] || []}}),
+  listJobsForWorkflowRun: async (args) => {
+    if (data.forbidden.includes(String(args.run_id))) throw Error('unexpected jobs query');
+    return {data: {jobs: data.jobs[args.run_id] || []}};
+  },
 }}};
 find(github, 'owner', 'repo').then(result => console.log(JSON.stringify(result))).catch(() => process.exit(1));
 """
         result = subprocess.run(["node", "-e", code, str(ROOT / "deploy/last_deployment.cjs"),
-                                 json.dumps({"runs": runs, "jobs": jobs})],
+                                 json.dumps({"runs": runs, "jobs": jobs, "forbidden": list(forbidden)})],
                                 capture_output=True, text=True, check=True)
         return json.loads(result.stdout)
+
+    def test_workflow_level_skipped_runs_do_not_query_jobs(self):
+        actual = "a" * 40
+        result = self.call([
+            {"id": 3, "conclusion": "skipped"},
+            {"id": 2, "conclusion": "skipped"},
+            {"id": 1, "conclusion": "success"},
+        ], {
+            "1": [{"name": f"Deploy {actual}", "status": "completed", "conclusion": "success",
+                   "completed_at": "2026-12-07T10:00:00Z", "steps": VERIFIED}],
+        }, forbidden=("3", "2"))
+        self.assertEqual(result, actual)
+
+    def test_recent_window_with_only_skipped_runs_falls_back_to_full_build(self):
+        result = self.call([
+            {"id": 2, "conclusion": "skipped"},
+            {"id": 1, "conclusion": "skipped"},
+        ], {}, forbidden=("2", "1"))
+        self.assertEqual(result, "")
 
     def test_ignores_skipped_deploy_jobs_and_uses_actual_target(self):
         actual = "a" * 40
