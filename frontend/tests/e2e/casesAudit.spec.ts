@@ -281,6 +281,56 @@ test('候选补漏只发送勾选原文，原候选编辑与选择保持不变',
   expect([ctx.saves.length, ctx.confirms.length, ctx.candidateCreates.length]).toEqual([0, 0, 0])
 })
 
+test('候选审核直接给出需求证据和分支缺口，一键补漏只发送该需求关注点', async ({ page }) => {
+  const ctx = await setup(page)
+  const posted: Record<string, unknown>[] = []
+  await page.route('**/api/case-sets/ai-generate', route => {
+    posted.push(route.request().postDataJSON())
+    return route.fulfill({ status: 202, json: { job_id: `evidence-run-${posted.length}`, status: 'queued' } })
+  })
+  await page.route('**/api/case-sets/ai-jobs/evidence-run-*', route => route.fulfill({ json: {
+    status: 'succeeded',
+    result: route.request().url().endsWith('-1') ? {
+      items: [row('initial', '管理员邀请新成员成功')],
+      generation_scope: {
+        batches: [{ id: 'batch-1', title: '邀请规则', status: 'completed', candidate_count: 1 }],
+        requirements: [{
+          id: 'FR-01', title: '重复邀请返回错误',
+          evidence: '同一邮箱重复邀请不得创建第二条记录，应返回错误；最多允许 1 条待确认记录。',
+          candidate_count: 1,
+        }],
+        requirements_truncated: false,
+      },
+    } : {
+      items: [{ ...row('supplement', '重复邮箱邀请返回错误'), strategy: '反向', expected: '返回错误并提示已邀请' }],
+    },
+  } }))
+
+  await page.getByRole('button', { name: 'PRD 用例推导向导', exact: true }).click()
+  await page.getByPlaceholder('粘贴需求文档段落、状态转移逻辑或 OpenAPI 规范...').fill('FR-01 同一邮箱重复邀请应返回错误；最多允许 1 条待确认记录。')
+  await page.getByRole('button', { name: '推导候选用例 →' }).click()
+
+  const evidence = page.getByRole('region', { name: '需求证据与分支缺口' })
+  await expect(evidence.locator('.evidence-summary > div').nth(2)).toContainText('2')
+  await expect(evidence.getByText('反向/异常分支', { exact: true })).toBeVisible()
+  await expect(evidence.getByText('边界分支', { exact: true })).toBeVisible()
+  await expect(page.locator('.candidate-evidence-line')).toContainText('词面命中：邀请')
+  await expect(page.locator('.candidate-evidence-warnings')).toContainText('预期结果较笼统')
+  await page.screenshot({ path: 'test-results/case-evidence-desktop.png', fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
+  await page.screenshot({ path: 'test-results/case-evidence-mobile.png', fullPage: true })
+
+  await evidence.getByRole('button', { name: '补生成 FR-01 反向/异常分支' }).click()
+  await expect(page.getByLabel('候选 2 用例描述')).toHaveValue('重复邮箱邀请返回错误')
+  expect(posted).toHaveLength(2)
+  expect(posted[1].source_text).toContain('同一邮箱重复邀请不得创建第二条记录')
+  expect(posted[1].source_text).toContain('补充关注：反向/异常分支')
+  await expect(evidence.getByRole('button', { name: '补生成 FR-01 反向/异常分支' })).toHaveCount(0)
+  await expect(evidence.getByRole('button', { name: '补生成 FR-01 边界分支' })).toBeVisible()
+  expect([ctx.saves.length, ctx.confirms.length, ctx.candidateCreates.length]).toEqual([0, 0, 0])
+})
+
 test('未读部分从原粘贴快照提取，补生成失败不吞掉候选或所选片段', async ({ page }) => {
   const ctx = await setup(page)
   const suffix = 'FR-002 本次未读取的后半段'
