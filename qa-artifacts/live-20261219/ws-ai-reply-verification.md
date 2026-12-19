@@ -33,6 +33,7 @@
 | WSR-09 | 鉴权与旧协议 | 短票访问 v2，另一新短票访问旧 `/ws/agent` | v2 可用；旧连接明确关闭而非静默断网 | v2 正常打开/关闭 1000；旧路由握手后关闭 4400，原因提示改用 v2 |
 | WSR-10 | 抓包隐私 | 录正常、思考、重同步快照并落 JSONL | 不含提示词、短票、思考正文/预览；保留公开助手回复 | 4 项 v2 脱敏/契约测试通过；全套探针 28 passed / 1 skipped |
 | WSR-11 | 清理 | 删除 3 个测试会话并复核 | 无测试会话残留 | 3 个 `DELETE /api/sessions/{id}` 均 204 |
+| WSR-12 | Python v2 CLI 线上冒烟 | 用临时成员运行 `python -m harness_ws_probe --suite v2 --v2-scenario smoke` | 真实模型正常回复、恢复一致、JSONL 脱敏、会话清理 | CLI 退出码 0；实时/回放各 1 条 `assistant.message` 均为 `正常回复通过`，终态 `completed`、游标 8；用户消息为 `<redacted>`、137 个 reasoning delta 的 `text` 与 `reasoning_preview` 均脱敏；测试账号已停用且活动会话 0 |
 
 ## 3. 可复跑命令与产物
 
@@ -54,6 +55,7 @@ python -m pytest tests/test_harness_probe_v2.py tests/test_harness_probe_l0.py t
 
 - 正常回复与恢复：`../ws-reply-recovery-20261219/evidence.json`
 - 多轮、断线、取消：`../ws-reply-recovery-20261219/extended-evidence.json`
+- 新 Python v2 CLI 真实线上抓包：`../ws-reply-recovery-20261219/python-live/v2-20261219T082538Z.jsonl`
 - 线上复跑脚本：`../ws-reply-recovery-20261219/verify.mjs`、`verify-extended.mjs`（从工作区外临时文件读取会话 Cookie，仓库不保存凭据）
 
 ## 4. 未覆盖边界
