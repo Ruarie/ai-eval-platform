@@ -2,14 +2,14 @@
   <div class="loop-composer" :class="{ 'is-busy': busy || draft.submitting }" @dragover.prevent @drop.prevent="drop">
     <div v-if="busy || draft.submitting" class="composer-border-beam" aria-hidden="true"></div>
     <div v-if="draft.files.length" class="draft-files"><AttachmentPreview v-for="file in draft.files" :key="file.key" :attachment="{file_id:file.id,filename:file.filename,size:file.size,content_type:file.content_type,preview_url:file.source,uploading:file.uploading,uploadProgress:file.progress,error:!!file.error}" removable @remove="remove(file)"/></div>
-    <textarea ref="input" v-model="draftState.content" aria-label="消息" placeholder="输入消息，或拖入附件" aria-keyshortcuts="Enter Shift+Enter" rows="1" @input="resize" @paste="() => nextTick(resize)" @keydown="keydown" />
+    <textarea ref="input" v-model="draftState.content" aria-label="消息" placeholder="输入消息，或拖入附件" aria-keyshortcuts="Enter Shift+Enter" rows="1" @input="handleInput" @paste="() => nextTick(resize)" @keydown="keydown" />
     <div class="composer-bottom">
       <input ref="picker" type="file" multiple hidden :accept="ui?.attachments.upload_suffixes.join(',')" @change="pick"/>
       <button class="loop-control attach-trigger" aria-label="添加附件" type="button" :disabled="!ui" @click="picker?.click()"><n-icon :component="AddIcon" :size="15"/></button>
       <n-popover v-model:show="agentOpen" trigger="click" placement="top-start" :show-arrow="false">
         <template #trigger>
           <button class="loop-control model-trigger agent-trigger" type="button" aria-haspopup="dialog" :aria-expanded="agentOpen" :disabled="!agents.length">
-            <span class="model-name">{{ agent?.name || '通用助手' }}</span><n-icon :component="ChevronDownIcon" :size="13" class="model-chevron"/>
+            <span class="model-name">{{ agent?.name || (agents.length ? '请选择专家' : '通用助手') }}</span><n-icon :component="ChevronDownIcon" :size="13" class="model-chevron"/>
           </button>
         </template>
         <section class="model-popover" aria-label="选择 Agent 专家">
@@ -118,7 +118,7 @@
         :class="{ 'is-busy': busy, 'is-cancelling': cancelling, 'is-ready': ready && draft.content.trim().length > 0 }"
         :aria-label="sendLabel"
         :title="sendLabel"
-        :disabled="busy ? !canStop : !ready || !draft.content.trim() || draft.files.some(f => f.uploading || f.error) || draft.submitting"
+        :disabled="busy ? !canStop : !canSend"
         type="button"
         @click="handleClickSend"
       >
@@ -152,7 +152,10 @@
         <span class="sr-only">{{ sendLabel }}</span>
       </button>
     </div>
-    <p v-if="draft.pending" class="draft-note">提交结果待同步。<button :disabled="!ready" @click="emit('retry')">使用原请求 ID 重发</button></p>
+    <p v-if="draft.pending || draft.unsent" class="draft-note" role="status">
+      {{ draft.unsent ? '原消息尚未发送。' : draft.submitting ? '提交结果待同步。' : '提交结果待核对。请先查看原会话，重发只会使用原内容和原选择。' }}
+      <button type="button" :disabled="!ready || draft.submitting" @click="emit('retry')">使用原请求 ID 重发</button>
+    </p>
     <p v-if="notice" class="draft-note" role="status">{{ notice }}</p>
   </div>
 </template>
@@ -253,6 +256,8 @@ function chooseTier(value: string) {
   tierOpen.value = false
   emit('updatePermissionTier', value)
 }
+const canSend = computed(() => props.ready && !!props.draft.content.trim() && !props.draft.submitting && !props.draft.pending
+  && !props.draft.files.some(file => file.uploading || file.error))
 const sendLabel = computed(() => props.busy ? (props.cancelling ? '正在取消' : '停止执行') : props.draft.submitting ? '正在提交' : '发送')
 const protocolLabels: Record<string, string> = { openai_chat: 'OpenAI 兼容', openai_responses: 'Responses', anthropic_messages: 'Anthropic' }
 function handleClickSend() {
@@ -263,10 +268,15 @@ function handleClickSend() {
 function keydown(event: KeyboardEvent) {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
     event.preventDefault()
-    if (!props.busy && props.ready && props.draft.content.trim() && !props.draft.submitting && !props.draft.files.some(f => f.uploading || f.error)) {
+    if (!props.busy && canSend.value) {
       emit('submit')
     }
   }
+}
+function handleInput() {
+  // 用户清空后重新写入相同文字仍是下一份草稿，不能只按字符串是否相等结算。
+  if (draftState.value.sentInput) draftState.value.sentInput.edited = true
+  resize()
 }
 function resize() {
   const el = input.value
@@ -301,8 +311,10 @@ async function upload(files: File[]) {
   // 新建/切换会话时能力尚在读取，不能把此时拖入的文件误报为不支持的类型。
   if (!props.ui) { notice.value = '正在读取附件能力，请稍后重试'; return }
   const draft = props.draft
+  const caps = props.ui.attachments
   for (const file of files) {
-    const caps = props.ui?.attachments, suffix = '.' + file.name.split('.').pop()?.toLowerCase()
+    if (draft.disposed) return
+    const suffix = '.' + file.name.split('.').pop()?.toLowerCase()
     if (!caps || !caps.upload_suffixes.includes(suffix) || file.size > caps.max_bytes || (caps.image_suffixes.includes(suffix) && file.size > caps.max_image_bytes)) { notice.value = `附件 ${file.name} 不符合服务端类型或大小限制`; continue }
     const value: DraftFile = { key: createRequestId(), filename: file.name, size: file.size, content_type: file.type, source: URL.createObjectURL(file), uploading: true, progress: 0, removed: false }
     draft.files.push(value)

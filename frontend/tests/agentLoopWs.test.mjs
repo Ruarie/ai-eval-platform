@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { AgentLoopWebSocket, createRequestId } from '../src/api/agentLoopWs.ts'
 import { createLoopState } from '../src/agent/loop/reducer.ts'
+import { createLoopStore } from '../src/agent/loop/store.ts'
 
 globalThis.location = { protocol:'http:',host:'localhost' }
 /** 可控 socket 模拟网络事件，不模拟业务副作用。 */
@@ -11,6 +12,119 @@ class Socket {
   close(){this.readyState=3}
   frame(type,data={},extra={}) { this.onmessage({data:JSON.stringify({protocol_version:2,type,data,durability:'control',correlation:{},ts:'2026-09-09T00:00:00Z',...extra})}) }
 }
+/** 传输与 Store 一起运行，覆盖关闭通知尚未到达而 socket 已不可写的瞬间。 */
+async function connectedStore(t) {
+  const socket = new Socket()
+  const store = createLoopStore(() => {}, (id, options) => new AgentLoopWebSocket(id, {
+    ...options, ticket: async () => 'ticket', socket: () => socket,
+  }))
+  t.after(() => store.close())
+  const client = store.open('s')
+  await Promise.resolve()
+  store.sessions.s.ready = true
+  const draft = store.draft('s')
+  draft.content = '原稿'
+  const command = client.command('turn.submit', { client_message_id: 'm', content: draft.content, attachment_refs: [] })
+  return { store, draft, socket, command, client }
+}
+
+test('H06 写入前连接已关闭，允许修改后主动发送，不把未发原稿锁成待核对', async t => {
+  const { store, draft, socket, command, client } = await connectedStore(t)
+  draft.submitting = true
+  draft.unsent = command
+  socket.readyState = 2
+  assert.equal(store.send('s', command), false)
+  assert.equal(draft.submitting, false)
+  assert.equal(draft.pending, undefined)
+  assert.equal(draft.unsent?.request_id, command.request_id)
+  assert.equal(draft.content, '原稿')
+  assert.equal(socket.sent.length, 0)
+  draft.content = '改短'
+  socket.readyState = 1
+  const revised = client.command('turn.submit', { client_message_id: 'm2', content: draft.content, attachment_refs: [] })
+  assert.equal(store.send('s', revised), true)
+  assert.deepEqual(socket.sent, [revised])
+  assert.equal(draft.unsent, undefined)
+})
+
+test('H06 传输拦下超限命令时保留全文，不生成重试或未决提交', async t => {
+  const { store, draft, socket, command } = await connectedStore(t)
+  draft.content = command.data.content = '测'.repeat(22000)
+  draft.submitting = true
+  draft.unsent = command
+  assert.equal(store.send('s', command), false)
+  assert.equal(socket.sent.length, 0)
+  assert.equal(draft.submitting, false)
+  assert.equal(draft.pending, undefined)
+  assert.equal(draft.unsent, undefined)
+  assert.equal(draft.content, command.data.content)
+  assert.match(draft.sendError, /过长/)
+})
+
+test('H06 写入时才发生异常，之后即使重试未写入，也不能把首次结果当成未发', async t => {
+  const { store, draft, socket, command } = await connectedStore(t)
+  socket.send = () => { throw new Error('网络关闭') }
+  assert.equal(store.send('s', command), false)
+  assert.equal(draft.submitting, false)
+  assert.equal(draft.pending?.request_id, command.request_id)
+  assert.equal(store.send('s', draft.pending), false)
+  assert.equal(draft.pending?.request_id, command.request_id)
+  assert.equal(draft.unsent, undefined)
+  assert.equal(draft.content, '原稿')
+})
+
+test('H06 交互尚未写入时释放当前按钮，不清除其他交互', async t => {
+  const { store, draft, socket, client } = await connectedStore(t)
+  socket.readyState = 2
+  store.sessions.s.interactions = { i: { submitting: true }, j: { submitting: true } }
+  draft.pendingInteraction = 'i'
+  assert.equal(store.send('s', client.command('approval.respond', { interaction_id: 'i' })), false)
+  assert.equal(draft.pendingInteraction, undefined)
+  assert.equal(draft.pending, undefined)
+  assert.equal(store.sessions.s.interactions.i.submitting, false)
+  assert.equal(store.sessions.s.interactions.j.submitting, true)
+  assert.equal(socket.sent.length, 0)
+})
+
+test('H06 以完整 JSON 的 UTF-8 字节数为界，超限不发、不触发重连', async () => {
+  const state = createLoopState('s'), socket = new Socket()
+  const client = new AgentLoopWebSocket('s', {ticket:async()=>'ticket',state:()=>state,replace:()=>{},socket:()=>socket})
+  try {
+    await client.connect()
+    state.ready = true
+    for (const size of [65535, 65536, 65537]) {
+      const cmd = client.command('turn.submit', {
+        client_message_id: createRequestId(), agent_id: 'testcase-agent', attachment_refs: ['f'],
+        content: '📝\n"\\' + '测'.repeat(19000),
+      })
+      cmd.data.content += 'a'.repeat(size - Buffer.byteLength(JSON.stringify(cmd)))
+      assert.equal(Buffer.byteLength(JSON.stringify(cmd)), size)
+      assert.equal(client.send(cmd), size <= 65536, String(size))
+    }
+    assert.equal(socket.sent.length, 2)
+    assert.equal(state.ready, true)
+    assert.equal(socket.readyState, 1)
+  } finally { client.close() }
+})
+
+test('H06 普通消息按六万个码点和实际帧字节分别校验，其他命令也不写入非法大帧', async () => {
+  const state = createLoopState('s'), socket = new Socket()
+  const client = new AgentLoopWebSocket('s', {ticket:async()=>'ticket',state:()=>state,replace:()=>{},socket:()=>socket})
+  try {
+    await client.connect()
+    state.ready = true
+    const submit = content => client.send(client.command('turn.submit', { client_message_id: 'm', content }))
+    assert.equal(submit('a'.repeat(59999) + '📝'), true)
+    assert.equal(submit('a'.repeat(60001)), false)
+    assert.equal(submit('\n'.repeat(33000)), false)
+    assert.equal(client.send(client.command('turn.submit', { content: '附件', attachment_refs: Array(33).fill('f') })), false)
+    assert.equal(client.send(client.command('question.respond', { answers: [{ question_id: 'n', answer: 'a'.repeat(16001) }] })), false)
+    assert.equal(client.send(client.command('question.respond', { answers: ['测'.repeat(23000)] })), false)
+    assert.equal(socket.sent.length, 1)
+    assert.equal(state.ready, true)
+  } finally { client.close() }
+})
+
 test('socket 写入时断线保留冻结请求，不伪造发送成功', async () => {
   const state = createLoopState('s'), socket = new Socket()
   const client = new AgentLoopWebSocket('s', {ticket:async()=>'ticket',state:()=>state,replace:()=>{},socket:()=>socket})

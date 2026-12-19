@@ -1,6 +1,7 @@
 import type { LoopCommand, LoopFrame } from './agentLoopTypes.ts'
 import { applyFrame, restoreSnapshot, type LoopState } from '../agent/loop/reducer.ts'
 import { createRequestId } from '../utils/requestId.ts'
+import { createLoopCommand, encodeLoopCommand } from '../utils/loopCommand.ts'
 
 // 保持既有传输层测试和调用方的导出路径，同时复用全局唯一的 HTTP UUID 实现。
 export { createRequestId } from '../utils/requestId.ts'
@@ -9,6 +10,7 @@ export { createRequestId } from '../utils/requestId.ts'
 export interface LoopTransportOptions {
   ticket: () => Promise<string>; state: () => LoopState; replace: (state: LoopState) => void
   socket?: (url: string) => WebSocket; onFrame?: (frame: LoopFrame) => void; onRevoke?: () => void
+  onDisconnect?: () => void
 }
 
 export class AgentLoopWebSocket {
@@ -29,18 +31,24 @@ export class AgentLoopWebSocket {
   constructor(private sessionId: string, private options: LoopTransportOptions) {}
   /** 幂等请求由调用者保存；重连不会自动换 ID 或提交草稿。 */
   send(command: LoopCommand): boolean {
-    if (!this.ws || this.ws.readyState !== 1) return false
-    if (!this.options.state().ready && !['subscribe', 'ping'].includes(command.type)) return false
-    try { this.ws.send(JSON.stringify(command)); return true }
+    return this.write(command) === 'sent'
+  }
+  /** 尚未调用 socket.send 时可以确定未发。尝试写入后发生异常，只能等待原请求的回执。 */
+  write(command: LoopCommand): 'offline' | 'oversize' | 'unknown' | 'sent' {
+    if (!this.ws || this.ws.readyState !== 1) return 'offline'
+    if (!this.options.state().ready && !['subscribe', 'ping'].includes(command.type)) return 'offline'
+    const json = encodeLoopCommand(command)
+    if (json === null) return 'oversize'
+    try { this.ws.send(json); return 'sent' }
     catch {
       // OPEN 检查与写入间也可能断线；交给连接恢复并保留调用方的冻结请求。
       this.options.state().ready = false
       this.options.state().connection = 'reconnecting'
-      this.ws.close(); this.schedule(); return false
+      this.ws.close(); this.schedule(); return 'unknown'
     }
   }
   command(type: string, data: Record<string, unknown> = {}): LoopCommand {
-    return { protocol_version: 2, type, session_id: this.sessionId, request_id: createRequestId(), data }
+    return createLoopCommand(this.sessionId, type, data)
   }
   /** 同连接重新订阅保留控制权，不发送会触发 detach 的 unsubscribe。 */
   resync(): void {
@@ -78,7 +86,7 @@ export class AgentLoopWebSocket {
           if (frame.type === 'hello') return
           // 退订后丢弃在途诊断帧，不能重新填入已清理的授权记录。
           if (['trace.event', 'schema.catalog'].includes(frame.type) && !this.traceEnabled) return
-          if (frame.type === 'command.rejected' && frame.request_id === this.traceRequestId) {
+          if (frame.type === 'command.rejected' && frame.request_id && frame.request_id === this.traceRequestId) {
             this.traceEnabled = false
             this.traceRequestId = null
           }
@@ -102,6 +110,7 @@ export class AgentLoopWebSocket {
           if (outcome !== 'duplicate') this.options.onFrame?.(frame)
         } catch {
           this.options.state().error = 'Agent 协议或快照无效，请重新打开会话'
+          this.options.onDisconnect?.()
           this.close()
         }
       }
@@ -110,6 +119,7 @@ export class AgentLoopWebSocket {
         clearInterval(this.heartbeat)
         const s = this.options.state(); s.ready = false; s.controlled = false
         if (event.code === 4404) { s.connection = 'revoked'; this.options.onRevoke?.(); this.close(); return }
+        this.options.onDisconnect?.()
         s.connection = 'reconnecting'
         if (event.code === 1013) s.error = 'Agent 服务尚未就绪'
         this.schedule()

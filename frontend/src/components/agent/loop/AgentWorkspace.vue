@@ -11,7 +11,7 @@
       </div>
     </div>
     <p v-if="connectionState && connectionState.connection !== 'online'" class="loop-notice" role="status">{{ connectionState.connection === 'connecting' ? '正在同步会话…' : '连接中断，状态待同步。' }}<button @click="store.clients.get(sessionId)?.connect()">重新连接</button></p>
-    <p v-if="connectionState?.error || error" class="loop-notice error" role="alert">{{ connectionState?.error || error }}</p>
+    <p v-if="notice" class="loop-notice error" role="alert">{{ notice }}</p>
     <CollaborationPanel v-if="sessionId" :session-id="sessionId" :can-control="canControl" />
     <div class="loop-content">
       <div class="loop-center">
@@ -288,7 +288,7 @@
               :key="prompt.title"
               class="empty-prompt-card"
               type="button"
-              :title="(draft.content.trim() ? '追加到草稿 · ' : '填入草稿 · ') + prompt.text"
+              :title="promptGuard || (draft.content ? '追加到草稿 · ' : '填入草稿 · ') + prompt.text"
               :disabled="draft.submitting || !!draft.pending"
               @click="fill(prompt.text)"
             >
@@ -398,10 +398,11 @@ import http, { ApiError, api } from '../../../api/http'
 import { createAgentUiRefresh } from '../../../agent/loop/uiRefresh'
 import { createAttachmentHydration, type AttachmentRowRefs } from '../../../agent/loop/attachmentHydration'
 import { createRequestId } from '../../../utils/requestId'
+import { createLoopCommand, encodeLoopCommand, MAX_ATTACHMENT_REFS } from '../../../utils/loopCommand.ts'
 import type { AttachmentReference, AgentSession } from '../../../api/types'
 import type { ConversationMetrics, Data, Effort, InteractionRecord, LoopAgent, LoopProfile, LoopRecord, LoopUi, TaskPlanDisplay, ToolRun } from '../../../api/agentLoopTypes'
 import { conversationRows, identity } from '../../../agent/loop/reducer'
-import type { LoopStore } from '../../../agent/loop/store'
+import type { LoopDraft, LoopStore } from '../../../agent/loop/store.ts'
 import { useAuthStore } from '../../../stores/auth'
 import { getModelLogoKey } from '../../../utils/providerLogo'
 import { copyText } from '../../../utils/clipboard'
@@ -433,7 +434,7 @@ const props = withDefaults(
     sessionId: string
     session?: AgentSession | null
     store: LoopStore
-    createSession: (workspaceId?: string, preparedTicket?: Promise<string>, permissionTier?: string, initialTitle?: string) => Promise<string>
+    createSession: (source: LoopDraft, workspaceId?: string, preparedTicket?: Promise<string>, permissionTier?: string, initialTitle?: string) => Promise<string>
   }>(),
   {
     session: null
@@ -459,6 +460,8 @@ const draftWorkspaceId = ref<string | null>(null)
 const draftWorkspaceName = ref<string>('')
 const newWorkspaceName = ref('')
 const creatingWorkspace = ref(false)
+let workspaceEpoch = 0
+let workspaceChoice = 0
 
 const sessionTier = ref<string>('')
 let tierRequest = 0
@@ -510,30 +513,37 @@ const activeWorkspaceName = computed<string>(() => {
 
 async function loadWorkspaces(autoSelect = true) {
   if (loadingWorkspaces.value) return
+  const epoch = workspaceEpoch
+  const canRestore = autoSelect && !props.sessionId ? props.store.guardEmptyDraft() : undefined
   loadingWorkspaces.value = true
   workspaceLoadError.value = ''
   try {
-    const payload = await api.workspaces.list()
-    const items = Array.isArray(payload) ? payload : (payload as any)?.items || []
-    workspaces.value = items.map((item: any) => ({
+    const { items } = await api.workspaces.list()
+    if (epoch !== workspaceEpoch) return
+    workspaces.value = items.map(item => ({
       id: String(item.id),
       name: String(item.name)
     }))
-    if (!props.sessionId && !draftWorkspaceId.value && workspaces.value.length > 0 && autoSelect) {
+    if (!props.sessionId && !draftWorkspaceId.value && workspaces.value.length > 0 && canRestore) {
       const savedWsId = localPreference('last-workspace')
       if (savedWsId) {
         const matched = workspaces.value.find(ws => ws.id === savedWsId)
         if (matched) {
+          if (!canRestore()) {
+            message.info('草稿已变化，未自动绑定上次工作区')
+            return
+          }
           draftWorkspaceId.value = matched.id
           draftWorkspaceName.value = matched.name
         }
       }
     }
   } catch (err: unknown) {
+    if (epoch !== workspaceEpoch) return
     // 保留已读到的列表。失败不能显示成「暂无工作区」，否则会让人再建一个同名目录。
     workspaceLoadError.value = getErrorMessage(err, '工作区列表加载失败，请重试')
   } finally {
-    loadingWorkspaces.value = false
+    if (epoch === workspaceEpoch) loadingWorkspaces.value = false
   }
 }
 
@@ -574,6 +584,7 @@ function handleSelectWorkspace(ws: { id: string; name: string } | null) {
     workspacePopoverOpen.value = false
     return
   }
+  workspaceChoice++
   if (!ws) {
     draftWorkspaceId.value = null
     draftWorkspaceName.value = ''
@@ -594,21 +605,26 @@ async function handleCreateWorkspace() {
     message.warning(`工作区名称最多 ${WORKSPACE_NAME_MAX} 个字符`)
     return
   }
+  const source = draft.value
+  const epoch = workspaceEpoch
+  const choice = ++workspaceChoice
+  const canBind = () => epoch === workspaceEpoch && choice === workspaceChoice
+    && !props.sessionId && source === props.store.drafts.draft && !source.submitting && !source.pending
   creatingWorkspace.value = true
   try {
     const created = await api.workspaces.create(name)
+    if (epoch !== workspaceEpoch) return
     const newWs = { id: String(created.id), name: String(created.name) }
     workspaces.value.unshift(newWs)
-    draftWorkspaceId.value = newWs.id
-    draftWorkspaceName.value = newWs.name
-    try { localStorage.setItem(`last-workspace:${auth.user?.id}`, newWs.id) } catch { /* 忽略 */ }
+    // 创建操作本身已完成，只有仍在原草稿且没有另外选择时才绑定并写入偏好。
+    if (!canBind()) return
+    handleSelectWorkspace(newWs)
     newWorkspaceName.value = ''
-    workspacePopoverOpen.value = false
     message.success('工作区已创建并选中')
   } catch (err: unknown) {
-    message.error(getErrorMessage(err, '创建工作区失败'))
+    if (canBind()) message.error(getErrorMessage(err, '创建工作区失败'))
   } finally {
-    creatingWorkspace.value = false
+    if (epoch === workspaceEpoch) creatingWorkspace.value = false
   }
 }
 
@@ -629,6 +645,7 @@ const attachmentHydration = createAttachmentHydration({
   onRow: (rowKey, refs) => { attachments.value[rowKey] = refs },
 })
 const composer = ref<InstanceType<typeof AgentComposer>>(), scroller = ref<HTMLElement>(), chatShell = ref<HTMLElement>(), atBottom = ref(true)
+defineExpose({ focus: () => composer.value?.focus() })
 type ResizeEdge = 'left' | 'right'
 const chatWidth = ref<number | null>(null), isResizing = ref(false), resizeEdge = ref<ResizeEdge | null>(null), hoverResizeEdge = ref<ResizeEdge | null>(null)
 const resizeHandleOffsets = ref<Record<ResizeEdge, number>>({ left: 110, right: 110 })
@@ -659,8 +676,12 @@ const busy = computed(() => !!state.value?.activeTurn)
 /** 草稿协议档可独立于平台默认项选择；后端在提交时再次校验。 */
 const selectedProfile = computed<LoopProfile | null>(() => pickProfile(ui.value, selectedProfileId.value))
 /** 草稿专家可独立选择；后端按会话最近一轮记忆并在提交时复核（未知 ID 回落默认专家）。 */
-const selectedAgent = computed<LoopAgent | null>(() => pickAgent(ui.value, selectedAgentId.value))
-const ready = computed(() => !!selectedProfile.value && !!effort.value && (props.sessionId ? !!state.value?.ready : !!ui.value?.enabled))
+const agentMissing = computed(() => !!draft.value.needsAgentChoice || (!!ui.value && !!selectedAgentId.value
+  && !ui.value.agents?.some(item => item.id === selectedAgentId.value)))
+const selectedAgent = computed<LoopAgent | null>(() => agentMissing.value ? null : pickAgent(ui.value, selectedAgentId.value))
+const notice = computed(() => connectionState.value?.error
+  || (agentMissing.value ? '所选专家已不可用，请重新选择专家后发送' : draft.value.sendError || error.value))
+const ready = computed(() => !agentMissing.value && !!selectedProfile.value && !!effort.value && (props.sessionId ? !!state.value?.ready : !!ui.value?.enabled))
 const canControl = computed(() => !!state.value?.controlled && !!ui.value?.permissions.interactions)
 /** 同一会话只展示当前待处理的工具审批或补充问题，历史卡保留在事实流而不占聊天高度。 */
 const activeInteractionDrawer = computed<InteractionRecord | null>(() => {
@@ -699,6 +720,7 @@ const uiRefresh = createAgentUiRefresh(
     return data
   },
   data => {
+    const refreshing = !!ui.value
     ui.value = data
     const savedProfileId = localPreference('agent-profile')
     const profile = data.profiles.find(item => item.id === selectedProfileId.value)
@@ -710,12 +732,20 @@ const uiRefresh = createAgentUiRefresh(
     // 专家优先沿用会话记忆（data.agent 由后端按最近一轮解析），草稿回落本地偏好与默认专家。
     const savedAgentId = localPreference('agent-expert')
     const agentList = data.agents || []
+    // 等待建会或订阅时，目录可能先于下一次页面切换刷新。只标记本次原稿，切到 B 不能影响 A。
+    const source = draft.value
+    const input = source.sentInput
+    if (source.submitting && !source.pending && input?.agentId && !agentList.some(item => item.id === input.agentId)) {
+      input.agentInvalidated = true
+      source.needsAgentChoice = true
+    }
     const agent = agentList.find(item => item.id === selectedAgentId.value)
       || agentList.find(item => item.id === data.agent)
       || agentList.find(item => item.id === savedAgentId)
       || agentList.find(item => item.default)
       || null
-    selectedAgentId.value = agent?.id || ''
+    // 同一会话刷新时已选专家被下架，不能悄悄替用户改用默认助手。
+    if (!refreshing || !selectedAgentId.value) selectedAgentId.value = agent?.id || ''
     if (!data.permissions.reasoning && state.value) { for (const a of Object.values(state.value.attempts)) { a.reasoning = ''; delete a.reasoning_preview }; for (const event of state.value.facts) delete event.data.reasoning_preview }
     if (trace.value) {
       trace.value.denied = !data.permissions.trace
@@ -762,13 +792,33 @@ function selectProfile(id: string) {
 function selectAgent(id: string) {
   const agent = ui.value?.agents.find(item => item.id === id)
   if (!agent) return
+  delete draft.value.needsAgentChoice
   selectedAgentId.value = agent.id
   try { localStorage.setItem(`agent-expert:${auth.user?.id}`, agent.id) } catch { /* 本地存储不可用不影响发送。 */ }
 }
-watch([() => props.sessionId, () => auth.user?.id], ([newSid]) => { ui.value = null; error.value = ''; attachmentHydration.reset(); attachments.value = {}; shown.value = 80; tab.value='chat'; props.store.focus(props.sessionId, props.session?.active_task?.id)
+watch([() => props.sessionId, () => auth.user?.id], ([newSid, userId], [, previousUserId]) => {
+  workspaceChoice++
+  workspacePopoverOpen.value = false
+  if (previousUserId && previousUserId !== userId) {
+    workspaceEpoch++
+    loadingWorkspaces.value = creatingWorkspace.value = false
+    workspaces.value = []
+    draftWorkspaceId.value = null
+    draftWorkspaceName.value = newWorkspaceName.value = workspaceLoadError.value = ''
+    selectedAgentId.value = selectedProfileId.value = ''
+  }
+  ui.value = null
+  error.value = ''
+  attachmentHydration.reset()
+  attachments.value = {}
+  shown.value = 80
+  tab.value = 'chat'
+  props.store.focus(newSid, props.session?.active_task?.id)
   // 退出登录时身份已清空：不再发起会话能力与工作区请求，避免登出瞬间的 401 噪声。
   if (!auth.user) return
-  void refreshUi(); if (!newSid) void loadWorkspaces(true) }, { immediate: true })
+  void refreshUi()
+  if (!newSid) void loadWorkspaces(true)
+}, { immediate: true })
 // 轨迹订阅属于当前可见面板；切会话/卸载仅退订诊断，不关闭执行中的控制连接。
 watch([tab, () => props.sessionId, () => ui.value?.permissions.trace], ([view, sid, permitted], _, cleanup) => {
   if (!sid || view !== 'trace' || !permitted) return
@@ -789,14 +839,31 @@ try {
   const savedWidth = Number(localStorage.getItem(chatWidthStorageKey))
   if (Number.isFinite(savedWidth) && savedWidth >= minimumChatWidth) chatWidth.value = savedWidth
 } catch { /* 本地存储不可用时使用默认宽度。 */ }
-onBeforeUnmount(() => { uiRefresh.cancel(); attachmentHydration.reset(); props.store.focus(''); clearInterval(refreshTimer); window.removeEventListener('focus', refreshUiOnFocus); finishContentResize() })
+onBeforeUnmount(() => {
+  workspaceEpoch++
+  uiRefresh.cancel()
+  attachmentHydration.reset()
+  props.store.focus('')
+  clearInterval(refreshTimer)
+  window.removeEventListener('focus', refreshUiOnFocus)
+  finishContentResize()
+})
 function interactions(row: LoopRecord) { return Object.values(state.value?.interactions || {}).filter(i => identity({session_id:props.sessionId,correlation:i.correlation},true) === row.key) }
-/** 示例只写入当前输入框。保留已有需求，连点不会重复追加。 */
+/** 即使附件尚未上传成功，也不能把示例与原附件混在一起。纯空白可能是用户保留的缩进。 */
+const promptGuard = computed(() => {
+  const { files, content } = draft.value
+  if (files.some(file => !file.removed)) return '已有附件，请先处理附件后再使用快捷提示'
+  if (content && !content.trim()) return '已有输入，请先编辑或清空后再使用快捷提示'
+  return ''
+})
+
+/** 空稿填入，已有纯文字仍按原方式另起一行追加，连点不重复。 */
 function fill(text: string) {
   const current = draft.value
   if (current.submitting || current.pending) return
   const before = current.content
-  if (!before.trim()) current.content = text
+  if (promptGuard.value) message.info(promptGuard.value)
+  else if (!before) current.content = text
   else if (!before.split('\n').some(line => line.trim() === text)) {
     current.content = before + (before.endsWith('\n') ? '' : '\n') + text
   }
@@ -967,26 +1034,56 @@ function formatSessionTitle(rawText: string): string {
   return cleaned.slice(0, 24)
 }
 
-/** 冻结输入/附件/effort 与幂等 ID；未受理时保留可恢复草稿。 */
+const lengthError = '消息过长，请拆分后再发送。正文最多 60,000 个字符，含附件引用的完整命令最多 65,536 字节。'
+
+/** 首次建会会切换能力目录。发送前冻结本轮正文、附件、档位与专家，后续选择只对下一轮生效。 */
 async function submit(override?: { content: string; attachmentRefs: string[] }) {
-  if (!ready.value || busy.value || draft.value.submitting) return
-  const source = draft.value, selectedEffort=effort.value, profile=selectedProfile.value
-  if (!selectedEffort || !profile) return
-  source.submitting = true; error.value = ''
+  if (!ready.value || busy.value || draft.value.submitting || draft.value.pending) return
+  const source = draft.value, selectedEffort = effort.value, profile = selectedProfile.value
+  const owner = auth.user?.id
+  if (!owner || !selectedEffort || !profile) return
+  let sid = props.sessionId
+  const ownsDraft = () => auth.user?.id === owner && props.store.drafts[sid || 'draft'] === source
+  delete source.unsent
+  delete source.sentInput
+  delete source.sendError
+  error.value = ''
   if (state.value) state.value.error = ''
-  const content=override?.content ?? source.content, refs=override?.attachmentRefs ?? source.files.filter(f=>!f.removed && f.id).map(f=>f.id!)
   try {
-    let sid=props.sessionId
+    const content = override?.content ?? source.content
+    const files = override ? [] : source.files.filter(file => !file.removed && file.id)
+    const refs = override?.attachmentRefs ?? files.map(file => file.id!)
+    if (refs.length > MAX_ATTACHMENT_REFS) {
+      source.sendError = `一次最多发送 ${MAX_ATTACHMENT_REFS} 个附件，请移除多余附件后再发送`
+      return
+    }
+    const command = createLoopCommand(sid, 'turn.submit', {
+      client_message_id: createRequestId(), content, attachment_refs: refs,
+      profile_id: profile.id, reasoning_effort: selectedEffort, agent_id: selectedAgent.value?.id,
+    })
+    // 新建时只缺真实会话 ID。即使留空也超限的消息不取票、不建会。
+    if (encodeLoopCommand(command) === null) {
+      source.sendError = lengthError
+      return
+    }
+    source.submitting = true
+    // 重新生成使用历史消息，不消耗输入框中的同名文字或文件。
+    source.sentInput = { edited: !!override, fileKeys: files.map(file => file.key), agentId: command.data.agent_id }
     // 短票与 REST 建会没有依赖关系，先并行领取可缩短新会话的首次发送等待。
-    let preparedTicket: Promise<string> | undefined
-    if(!sid) {
-      preparedTicket=api.auth.getWsTicket().then(({ticket})=>ticket)
+    if (!sid) {
+      const preparedTicket = api.auth.getWsTicket().then(({ ticket }) => ticket)
       // 建会失败时仍消费此 Promise 的拒绝，避免后台短票请求产生未处理异常。
       void preparedTicket.catch(()=>undefined)
       const initialTitle = formatSessionTitle(content)
-      sid=await props.createSession(activeWorkspaceId.value || undefined, preparedTicket, sessionTier.value || undefined, initialTitle)
-      if(!sid) throw new Error()
-      props.store.adoptDraft('draft', sid)
+      sid = await props.createSession(source, activeWorkspaceId.value || undefined, preparedTicket, sessionTier.value || undefined, initialTitle)
+      if (!ownsDraft()) return
+      command.session_id = sid
+      if (encodeLoopCommand(command) === null) {
+        source.submitting = false
+        delete source.sentInput
+        source.sendError = lengthError
+        return
+      }
     } else if (props.session && (!props.session.title || props.session.title === '新会话')) {
       const newTitle = formatSessionTitle(content)
       if (newTitle && newTitle !== '新会话') {
@@ -995,48 +1092,90 @@ async function submit(override?: { content: string; attachmentRefs: string[] }) 
         void api.sessions.updateTitle(sid, newTitle).catch(() => {})
       }
     }
-    const client=props.store.open(sid, preparedTicket)
-    // 上次未确认的冻结命令只在输入完全相同时复用；用户改了正文/附件/模型后
-    // 必须生成新请求，不能把旧命令悄悄重发。
-    if (source.pending) {
-      const frozen = source.pending.data as Record<string, unknown>
-      if (frozen.content !== content
-        || JSON.stringify(frozen.attachment_refs) !== JSON.stringify(refs)
-        || frozen.profile_id !== profile.id
-        || frozen.reasoning_effort !== selectedEffort) {
-        delete source.pending
-      }
-    }
-    source.pending ??= client.command('turn.submit',{client_message_id:createRequestId(),content,attachment_refs:refs,profile_id:profile.id,reasoning_effort:selectedEffort,agent_id:selectedAgent.value?.id})
+    if (!ownsDraft()) return
+    const client = props.store.clients.get(sid)
+    if (!client) throw new Error('会话连接已失效')
+    source.unsent = command
     // 只有首次订阅完成后才发送；超时取消等待，不能在以后重连时偷偷补发。
-    if (!props.store.sessions[sid].ready) await new Promise<void>((resolve, reject) => {
-      const unwatch = watch(() => props.store.sessions[sid]?.ready, ok => {
-        if (ok) { clearTimeout(timer); unwatch(); resolve() }
+    const readyOrInvalidated = () => source.sentInput?.agentInvalidated || props.store.sessions[sid]?.ready
+    if (!readyOrInvalidated()) await new Promise<void>((resolve, reject) => {
+      const unwatch = watch(readyOrInvalidated, ok => {
+        if (ok === false) return
+        clearTimeout(timer)
+        unwatch()
+        if (ok) resolve()
+        else reject(new Error('会话已关闭'))
       })
       const timer = setTimeout(() => { unwatch(); reject(new Error('连接超时')) }, 15000)
     })
-    if (!client.send(source.pending)) throw new Error('连接中断')
-    props.store.markControlled(sid)
+    if (!ownsDraft()) return
+    // 新选的专家只能用于下次主动发送。建会成功也不能恢复已经失效的旧选择。
+    if (source.sentInput?.agentInvalidated) {
+      source.submitting = false
+      delete source.unsent
+      delete source.sentInput
+      if (!source.needsAgentChoice) source.sendError = '原专家已不可用，已保留草稿，请重新发送'
+      return
+    }
+    if (props.store.clients.get(sid) !== client || !props.store.sessions[sid]?.ready) throw new Error('连接中断')
+    props.store.send(sid, command)
   } catch (exc) {
+    if (!ownsDraft()) return
     source.submitting = false
-    error.value = exc instanceof ApiError ? `${exc.message}，草稿已保留`
-      : source.pending ? '消息尚未确认发送，请连接恢复后使用原请求 ID 重发，草稿已保留'
+    if (!source.unsent && !source.pending) delete source.sentInput
+    source.sendError = exc instanceof ApiError ? `${exc.message}，草稿已保留`
+      : source.unsent ? '消息尚未确认发送，草稿已保留。连接恢复后可修改再发，或使用原请求 ID 重发'
       : '无法创建或发送会话，草稿已保留'
   }
 }
-/** 重试保留原请求及正文，只有实际写入 socket 才显示发送中。 */
+/** 只重发原请求。用户改动输入或切换专家不会改变已经冻结的命令。 */
 function retry() {
-  if (draft.value.pending && state.value?.ready && props.store.send(props.sessionId, draft.value.pending)) {
-    draft.value.submitting = true; error.value = ''; state.value.error = ''
+  const source = draft.value
+  const command = source.pending || source.unsent
+  if (!command || source.submitting || !ready.value || !state.value?.ready || command.session_id !== props.sessionId) return
+  if (encodeLoopCommand(command) === null) {
+    // 历史超限帧不可能被服务端受理，不能把用户锁在原样重试里。
+    delete source.pending
+    delete source.unsent
+    delete source.sentInput
+    source.sendError = lengthError
+    return
   }
+  if (command.type === 'turn.submit') {
+    const { agent_id, profile_id, reasoning_effort } = command.data
+    const profile = ui.value?.profiles.find(item => item.id === profile_id)
+    if ((agent_id && !ui.value?.agents?.some(item => item.id === agent_id))
+      || !profile?.allowed_efforts.includes(reasoning_effort)) {
+      source.sendError = '原请求的专家、模型或思考档位已不可用，请先核对原会话'
+      return
+    }
+  } else {
+    const item = source.pendingInteraction && state.value.interactions[source.pendingInteraction]
+    if (!item || !canControl.value || item.resolved || item.restricted || item.nonce !== command.data.nonce
+      || (item.expires_at && item.expires_at * 1000 <= Date.now())) {
+      source.sendError = '原交互已失效或无权重试，请先核对原会话'
+      return
+    }
+  }
+  error.value = ''
+  state.value.error = ''
+  props.store.send(props.sessionId, command)
 }
 function stop() { if(!canControl.value || !state.value?.activeTurn) return; const client=props.store.clients.get(props.sessionId)!; const command=client.command('turn.cancel',{turn_id:state.value.activeTurn}); if(client.send(command)) { state.value.cancelling=true; draft.value.cancelRequestId=command.request_id } }
 function respond(interaction: InteractionRecord, values: Data) {
-  if(!canControl.value || !state.value?.ready || interaction.submitting) return
+  if (!canControl.value || !state.value?.ready || interaction.submitting || draft.value.pending || draft.value.submitting) return
   const c=interaction.correlation
   const data={interaction_id:interaction.interaction_id,turn_id:c.turn_id,turn:c.turn,attempt_id:c.attempt_id,call_id:c.call_id,nonce:interaction.nonce,...values,...(interaction.kind==='task_confirmation'?{spec_hash:interaction.spec_hash}:{})}
   const client=props.store.clients.get(props.sessionId)!, command=client.command(`${interaction.kind}.respond`,data)
-  if(client.send(command)){interaction.submitting=true;draft.value.pending=command;draft.value.pendingInteraction=interaction.key}
+  if (encodeLoopCommand(command) === null) {
+    error.value = '回复过长，请缩短后再提交'
+    return
+  }
+  error.value = ''
+  state.value.error = ''
+  interaction.submitting = true
+  draft.value.pendingInteraction = interaction.key
+  props.store.send(props.sessionId, command)
 }
 /** 历史附件元数据交给控制器按 file_id 缓存、复用与退避重试；成功项先显示，404 不再重试。 */
 function hydrateAttachments() {

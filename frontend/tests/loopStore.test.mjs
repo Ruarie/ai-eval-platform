@@ -18,6 +18,7 @@ function fakeTransport() {
       closed: false,
       connect: async () => {},
       send(command) { client.sent.push(command); return true },
+      write(command) { client.sent.push(command); return 'sent' },
       close() { client.closed = true },
     }
     created.push(client)
@@ -43,10 +44,34 @@ test('draft：惰性初始化，同会话复用，不同会话隔离', () => {
   const { factory } = fakeTransport()
   const store = createLoopStore(() => {}, factory)
   const first = store.draft('s1')
+  assert.equal(first, store.drafts.s1, '第一次取到的草稿也必须是同一个响应式对象')
   assert.deepEqual({ ...first }, { content: '', files: [], submitting: false })
   first.content = '输入'
   assert.equal(store.draft('s1').content, '输入')
   assert.notEqual(store.draft('s1'), store.draft('s2'))
+})
+
+test('H03 预填只面向同一份空稿，编辑撤回、附件增删和会话往返都会使旧请求失效', () => {
+  const store = createLoopStore(() => {}, fakeTransport().factory)
+  const source = store.draft('draft')
+  const beforeTyping = store.guardEmptyDraft()
+  assert.equal(beforeTyping(), true)
+  source.content = ' '
+  assert.equal(store.guardEmptyDraft()(), false)
+  source.content = ''
+  assert.equal(beforeTyping(), false)
+  const beforeFile = store.guardEmptyDraft()
+  source.files.push({ key: 'temp' })
+  source.files.pop()
+  assert.equal(beforeFile(), false)
+  const beforeSwitch = store.guardEmptyDraft()
+  store.focus('s1')
+  store.focus('')
+  assert.equal(beforeSwitch(), false)
+  const beforeReset = store.guardEmptyDraft()
+  store.remove('draft')
+  store.draft('draft')
+  assert.equal(beforeReset(), false)
 })
 
 test('open：同会话复用连接，不重复创建；新会话各自建连', () => {
@@ -190,6 +215,71 @@ test('cancelRequestId 匹配的 command.rejected：清除取消中并记录错�
   assert.equal(draft.cancelRequestId, undefined)
 })
 
+test('H06 无标识的拒绝不能误结算取消或提交，迟到回显仅清冻结内容', () => {
+  const { store, client, draft } = setup()
+  const state = store.sessions.s1
+  state.cancelling = true
+  draft.cancelRequestId = 'cancel'
+  draft.content = '下一份文字'
+  draft.pending = { type: 'turn.submit', request_id: 'original',
+    data: { client_message_id: 'm', content: '原稿', attachment_refs: [] } }
+  draft.submitting = true
+  client.options.onFrame(frame('command.rejected', { message: '不可归属的拒绝' }))
+  assert.equal(state.cancelling, true)
+  assert.equal(draft.cancelRequestId, 'cancel')
+  assert.equal(draft.pending.request_id, 'original')
+  assert.equal(draft.submitting, false)
+  client.options.onFrame(frame('user.message', { client_message_id: 'm' }))
+  assert.equal(draft.pending, undefined)
+  assert.equal(draft.content, '下一份文字')
+})
+
+test('H06 未创建草稿的会话也能收到无关联的拒绝，不导致连接异常', () => {
+  const { factory } = fakeTransport()
+  const store = createLoopStore(() => {}, factory)
+  const client = store.open('s1')
+  client.options.onFrame(frame('command.rejected', { message: '命令无效' }))
+  assert.equal(store.drafts.s1, undefined)
+})
+
+test('H06 无关回显、无标识拒绝与旧连接关闭不能误清交互，真实拒绝只解锁匹配项', () => {
+  const { store, client, draft } = setup()
+  const state = store.sessions.s1
+  state.interactions = { i1: { submitting: true }, i2: { submitting: true } }
+  draft.pending = { type: 'question.respond', request_id: 'r1', data: { interaction_id: 'i1' } }
+  draft.pendingInteraction = 'i1'
+  draft.submitting = true
+  client.options.onFrame(frame('user.message', { content: '早期无 client_message_id 的消息' }))
+  assert.equal(draft.pending?.request_id, 'r1')
+  client.options.onFrame(frame('command.rejected', { message: '无法定位' }))
+  assert.equal(draft.pending?.request_id, 'r1')
+  assert.equal(draft.submitting, false)
+  assert.equal(state.interactions.i1.submitting, true)
+  client.options.onFrame(frame('command.rejected', { message: '明确拒绝' }, {}, { request_id: 'r1' }))
+  assert.equal(draft.pending, undefined)
+  assert.equal(draft.pendingInteraction, undefined)
+  assert.equal(state.interactions.i1.submitting, false)
+  assert.equal(state.interactions.i2.submitting, true)
+})
+
+test('H06 断线不清正文，重同步快照只能由匹配的持久消息结算原提交', () => {
+  const { store, client, draft } = setup()
+  draft.content = '待核对'
+  draft.pending = { type: 'turn.submit', request_id: 'r1',
+    data: { client_message_id: 'm1', attachment_refs: [], content: '待核对' } }
+  draft.submitting = true
+  client.options.onDisconnect()
+  assert.equal(draft.submitting, false)
+  assert.equal(draft.content, '待核对')
+  client.options.onFrame(frame('replay.completed'))
+  assert.equal(draft.pending.request_id, 'r1')
+  store.sessions.s1.messages.m1 = { role: 'user', client_message_id: 'm1', content: '待核对' }
+  client.options.onFrame(frame('replay.completed'))
+  assert.equal(draft.pending, undefined)
+  assert.equal(draft.content, '')
+  assert.equal(client.sent.length, 0)
+})
+
 test('无关帧：不清除 pending，不产生副作用', () => {
   const { client, draft } = setup()
   draft.pending = {
@@ -244,6 +334,21 @@ test('send：委托给已建连接并透传命令', () => {
   const command = { protocol_version: 2, type: 'ping', data: {} }
   assert.equal(store.send('s1', command), true)
   assert.deepEqual(client.sent, [command])
+})
+
+test('H06 只能重发保存的原命令，不能用同一个请求号替换内容或跨会话发送', () => {
+  const { store, client, draft } = setup()
+  const command = { type: 'turn.submit', request_id: 'request', session_id: 's1',
+    data: { client_message_id: 'message', content: '原消息', attachment_refs: [] } }
+  try {
+    assert.equal(store.send('s1', command), true)
+    assert.equal(store.send('s1', draft.pending), false)
+    client.options.onDisconnect()
+    assert.equal(store.send('s1', { ...command, session_id: 's2' }), false)
+    assert.equal(store.send('s1', { ...command, data: { ...command.data, content: '新内容' } }), false)
+    assert.equal(store.send('s1', draft.pending), true)
+    assert.deepEqual(client.sent, [command, command])
+  } finally { store.close() }
 })
 
 test('快速切回不重建，后台空闲满一分钟释放连接并保留草稿及完整游标状态', t => {
@@ -378,6 +483,21 @@ test('有效模型增量重置空闲时间，心跳不会无限续期', t => {
   }
   now = 110000; store.releaseIdle()
   assert.equal(created[0].closed, true, '持续心跳不应推迟最后业务事件后的回收')
+})
+
+test('H05 旧建会回包不能拿走后来创建的同名草稿，也不能覆盖目标草稿', () => {
+  const { store } = setup()
+  const original = store.draft('draft')
+  store.remove('draft')
+  const replacement = store.draft('draft')
+  replacement.content = '新草稿'
+  store.adoptDraft('draft', 's2', original)
+  assert.equal(store.drafts.draft, replacement)
+  assert.equal(store.drafts.s2, undefined)
+  const target = store.draft('s2')
+  store.adoptDraft('draft', 's2', replacement)
+  assert.equal(store.drafts.s2, target)
+  assert.equal(store.drafts.draft.content, '新草稿')
 })
 
 test('adoptDraft：新会话建好后把草稿槽位迁到真实会话，原槽位清空', () => {

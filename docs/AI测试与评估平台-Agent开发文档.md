@@ -2,10 +2,10 @@
 
 > ⚠️ **文档维护提示（2026-09-11）**：本文部分章节含历史实现引用（`agent/react.py`、`plan_solve.py`、`reflect.py`、`clarify.py` 等模块已删除，ReAct / Plan-Solve 图已由 AgentLoop v2 取代）；当前实现与契约以 `AGENTS.md` 状态地图及本文最新修订为准。
 
-> 版本：V1.7.27
+> 版本：V1.7.28
 > 状态：新建会话统一使用 AgentLoop v2；历史 legacy 行仅保留审计与显式回放路径。此前骨架化与混合引擎说明属于 legacy 路径及其历史阶段，不能据此认定新路径仍为纯对话。前端输入栏按每回合协议档选择模型和思考强度，完整真实供应商/Linux Runner 联调验收仍未结束。
-> 审查日期：2026-12-17
-> 对应需求：`AI测试与评估平台-PRD.md` V1.103
+> 审查日期：2026-12-18
+> 对应需求：`AI测试与评估平台-PRD.md` V1.104
 > 对应接口：`AI测试与评估平台-API.md` V2.105
 
 ## 1. legacy 骨架化运行链路（历史基线）
@@ -862,3 +862,16 @@ Worker 在原有终态锁及事务内保存来源裁剪和分批状态、整理�
 - `backend/shared/case_compare_workbench.py` 将共用提示版本标记为 `case-compare-evidence-v2`，保留历史版本。 `frontend/src/api/types.ts` 补充候选丢弃原因类型。
 - `frontend/src/agent/loop/taskPresentation.ts` 与 `frontend/src/components/agent/loop/ToolInteraction.vue` 展示模型、条数上限、文本长度、裁剪及确认结果。
 - `backend/api/tests/test_{loop_wiring,task_schema,case_batch_reliability}.py`、`backend/worker/tests/test_testcase.py`、`frontend/tests/agentLoop.test.mjs` 和 `frontend/tests/e2e/agentLoop.spec.ts` 覆盖授权、确认、批次、质量和回读。
+
+## V1.7.28 普通对话首发与回执（2026-12-18）
+
+- 先冻结原稿对象、正文、附件、专家、协议档、思考档与请求标识。新会话只在建会成功且身份、目标和原稿仍匹配时迁移。切走后允许原会话继续首次订阅，不切回前台。退出、撤权、卸载后拒绝旧回调。
+- 客户端沿用 `ws_v2.Submit` 与 `parse_command` 约束。正文至多 60,000 码点，附件引用至多 32 个，整条 JSON 至多 65,536 个 UTF-8 字节。先以空会话 ID 作最小长度检查，取得真实 ID 后精确复验，写入前再次使用相同序列化规则。超限只保留可编辑内容。
+- 首次订阅等待 15 秒仍未就绪，或首次写入前发现连接已关闭时，保留尚未写入的消息。用户可编辑后主动发送或显式重试。未写出的交互只恢复本次按钮。尝试写入后发生异常、断线、等待回执超过 15 秒或收到无请求 ID 的拒绝时只提示待核对。此时不允许普通发送替换在途请求，重试必须沿用原请求和原选择。重试时连接已关闭也不能据此判定首次未发。两个 15 秒均为浏览器提示阈值，不取消服务端运行。
+- 带请求 ID 的受理或拒绝仅处理匹配项。持久消息按 `client_message_id` 结算，交互按种类、交互 ID 与完整执行身份结算。支持断线后的持久回放与快照核对。只释放当时选中的文件，保留以后重新输入的同文与重新添加的附件。页面内存不持久化未发稿或交互凭据。
+
+### 修改代码文件与作用清单
+
+- `frontend/src/views/Agent.vue`、`frontend/src/components/agent/loop/AgentWorkspace.vue` 和 `AgentComposer.vue` 协调原稿归属、首发与显式重试。
+- `frontend/src/agent/loop/store.ts`、`frontend/src/api/agentLoopWs.ts` 与 `frontend/src/utils/loopCommand.ts` 维护等待、校验和结算。没有增加 REST、WS 字段、数据库结构、运行时 Skill 或 MCP。
+- `frontend/tests/loopStore.test.mjs`、`frontend/tests/agentLoopWs.test.mjs` 及 `frontend/tests/e2e/agentDraftRecovery.spec.ts` 固定公共回归，详见[验证记录](./AI测试与评估平台-智能体普通对话回归验证.md)。
