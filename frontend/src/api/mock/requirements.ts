@@ -9,6 +9,7 @@ import type {
   RequirementDiff,
   RequirementImpact,
   RequirementImpactCase,
+  RequirementImpactSet,
   RequirementItem,
   TestCase,
 } from '../types.ts'
@@ -247,7 +248,7 @@ export function createRequirementsMock({ store, ApiError }: RequirementsMockDeps
       const baseByReqNo = new Map(base.requirements.map((item) => [item.req_no, item]))
       const changes = [...delta.changed, ...delta.removed]
       const affectedCases: RequirementImpactCase[] = []
-      const affectedSets = new Map<string, { case_set_id: string; name: string; status: string; affected_cases: number }>()
+      const affectedSets = new Map<string, RequirementImpactSet>()
       for (const change of changes) {
         const requirement = baseByReqNo.get(change.req_no)
         if (!requirement) continue
@@ -266,6 +267,10 @@ export function createRequirementsMock({ store, ApiError }: RequirementsMockDeps
             set_status: caseSet.status,
             case_item_id: caseItem.id,
             case_name: caseItem.name,
+            module: caseItem.module,
+            submodule: caseItem.submodule || '',
+            feature_point: caseItem.feature_point || '',
+            priority: caseItem.priority || '',
             req_no: change.req_no,
             req_title: change.title,
             change_type: delta.changed.some((item) => item.req_no === change.req_no) ? 'changed' : 'removed',
@@ -275,6 +280,13 @@ export function createRequirementsMock({ store, ApiError }: RequirementsMockDeps
             name: caseSet.name,
             status: caseSet.status,
             affected_cases: 0,
+            revision: caseSet.revision,
+            review_state: caseSet.review_state || 'draft',
+            expires_at: caseSet.expires_at || null,
+            active_review_request_id: null,
+            can_request_review: caseSet.status === 'generated'
+              && caseSet.review_state !== 'reviewing'
+              && (!caseSet.expires_at || new Date(caseSet.expires_at).getTime() > Date.now()),
           }
           group.affected_cases += 1
           affectedSets.set(caseSet.id, group)

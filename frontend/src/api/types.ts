@@ -1270,6 +1270,10 @@ export interface RequirementImpactCase {
   set_status: string
   case_item_id: string
   case_name: string
+  module: string
+  submodule: string
+  feature_point: string
+  priority: string
   req_no: string
   req_title: string
   change_type: 'changed' | 'removed'
@@ -1280,6 +1284,11 @@ export interface RequirementImpactSet {
   name: string
   status: string
   affected_cases: number
+  revision: number
+  review_state: string
+  expires_at: string | null
+  active_review_request_id: string | null
+  can_request_review: boolean
 }
 
 export interface RequirementImpact {

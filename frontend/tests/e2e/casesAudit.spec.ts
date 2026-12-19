@@ -492,8 +492,89 @@ test('需求变更影响说明未关联风险和截断的原因明细', async ({
   await page.getByRole('button', { name: '解析并分析影响' }).click()
   const impact = page.locator('.req-change-impact')
   await expect(impact).toContainText('仅返回部分影响明细，需继续核对')
-  await expect(impact).toContainText('仅展示前 50 条关联原因')
-  await expect(impact.locator('.req-change-cases .req-change-row')).toHaveCount(50)
+  await expect(impact).toContainText('当前影响范围内没有可直接发起复核的草稿')
+  await expect(impact.locator('.impact-row')).toHaveCount(10)
+  await impact.getByRole('button', { name: '展开全部 51 条原因' }).click()
+  await expect(impact.locator('.impact-row')).toHaveCount(51)
+  await expect(impact).toContainText('集合摘要已被截断，当前不能一键发起复核')
+})
+
+test('需求变更复核按集合展示证据，只对可编辑草稿发起既有评审', async ({ page }) => {
+  await setup(page, { baseline: true })
+  const { result } = await stubConfirmedBaseline(page)
+  await page.route('**/api/case-sets/a/coverage', route => route.fulfill({ json: result(false) }))
+  const target = { id: 'version-2', name: '退款需求 V2', status: 'draft', requirement_count: 2, revision: 2 }
+  const diff = {
+    base_id: 'baseline-1', target_id: target.id, base_name: '退款已确认基线', target_name: target.name,
+    added_count: 1, changed_count: 1, removed_count: 1,
+    added: [{ id: 'r3', req_no: 'FR-103', title: '新增审批', priority: 'P1', module: '退款', fields: [] }],
+    changed: [{ id: 'r1', req_no: 'FR-101', title: '退款超时', priority: 'P0', module: '退款',
+      fields: [{ field: 'title', label: '标题', before: '退款 100 元直接退', after: '退款 200 元直接退' }] }],
+    removed: [{ id: 'r2', req_no: 'FR-102', title: '关闭退款', priority: 'P1', module: '退款', fields: [] }],
+    truncated: false,
+  }
+  const impact = {
+    base_id: 'baseline-1', target_id: target.id, diff, affected_set_count: 4, affected_case_count: 4,
+    sets: [
+      { case_set_id: 'set-draft', name: '退款草稿', status: 'generated', affected_cases: 1,
+        revision: 3, review_state: 'draft', expires_at: null, active_review_request_id: null, can_request_review: true },
+      { case_set_id: 'set-live', name: '退款评审中', status: 'generated', affected_cases: 1,
+        revision: 2, review_state: 'reviewing', expires_at: null, active_review_request_id: 'review-live', can_request_review: false },
+      { case_set_id: 'set-done', name: '退款正式集', status: 'confirmed', affected_cases: 1,
+        revision: 7, review_state: 'approved', expires_at: null, active_review_request_id: null, can_request_review: false },
+      { case_set_id: 'set-expired', name: '超时草稿', status: 'generated', affected_cases: 1,
+        revision: 5, review_state: 'draft', expires_at: '2020-01-01T00:00:00Z', active_review_request_id: null, can_request_review: false },
+    ],
+    cases: [
+      { case_set_id: 'set-draft', set_name: '退款草稿', set_status: 'generated', case_item_id: 'case-draft',
+        case_name: '退款 200 元直接退', module: '退款', submodule: '限额', feature_point: 'FR-101 边界', priority: 'HX',
+        req_no: 'FR-101', req_title: '退款超时', change_type: 'changed' },
+      { case_set_id: 'set-live', set_name: '退款评审中', set_status: 'generated', case_item_id: 'case-live',
+        case_name: '关闭退款后状态保持', module: '退款', submodule: '关闭', feature_point: 'FR-102', priority: 'YC',
+        req_no: 'FR-102', req_title: '关闭退款', change_type: 'removed' },
+      { case_set_id: 'set-done', set_name: '退款正式集', set_status: 'confirmed', case_item_id: 'case-done',
+        case_name: '历史退款用例', module: '退款', submodule: '', feature_point: 'FR-101', priority: 'FHX',
+        req_no: 'FR-101', req_title: '退款超时', change_type: 'changed' },
+      { case_set_id: 'set-expired', set_name: '超时草稿', set_status: 'generated', case_item_id: 'case-expired',
+        case_name: '超时用例', module: '退款', submodule: '', feature_point: 'FR-101', priority: 'HX',
+        req_no: 'FR-101', req_title: '退款超时', change_type: 'changed' },
+    ],
+    truncated: false,
+  }
+  let posted: unknown
+  await page.route('**/api/requirement-baselines/baseline-1/versions', route => route.fulfill({ json: target }))
+  await page.route('**/api/requirement-baselines/version-2/diff**', route => route.fulfill({ json: diff }))
+  await page.route('**/api/requirement-baselines/version-2/impact**', route => route.fulfill({ json: impact }))
+  await page.route('**/api/case-sets/set-draft/review-requests', route => {
+    posted = route.request().postDataJSON()
+    return route.fulfill({ json: { case_set_id: 'set-draft', revision: 3, review_state: 'reviewing' } })
+  })
+
+  await page.getByRole('button', { name: '查看需求覆盖与缺口' }).click()
+  await page.getByRole('button', { name: '粘贴新版本需求' }).click()
+  await page.getByPlaceholder('粘贴改版后的需求文本；平台只抽取 FR-/NFR-/BR-/SR- 条目并与当前版本对比。').fill('FR-101 新规则')
+  await page.getByRole('button', { name: '解析并分析影响' }).click()
+
+  const workbench = page.getByTestId('requirement-impact-workbench')
+  await expect(workbench).toContainText('受影响用例集 4 个 · 用例 4 条')
+  await expect(workbench).toContainText('标题：退款 100 元直接退 → 退款 200 元直接退')
+  await expect(workbench.locator('[data-set-id="set-live"]')).toContainText('已有进行中的评审（review-live）')
+  await expect(workbench.locator('[data-set-id="set-done"]')).toContainText('已入库且只读')
+  await expect(workbench.locator('[data-set-id="set-expired"]')).toContainText('确认期限已过，不能再发起评审')
+
+  const downloadPromise = page.waitForEvent('download')
+  await workbench.getByRole('button', { name: '导出复核清单' }).click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('需求变更复核清单-退款需求 V2.md')
+
+  await workbench.getByLabel('选择复核 退款草稿').check()
+  await workbench.getByRole('button', { name: '为所选 1 个草稿发起复核' }).click()
+  await page.getByRole('button', { name: '发起复核', exact: true }).click()
+  await expect.poll(() => posted).toMatchObject({ expected_revision: 3 })
+  expect(String((posted as { note?: string }).note)).toContain('退款已确认基线 → 退款需求 V2')
+  expect(String((posted as { note?: string }).note)).toContain('FR-101（1 条）')
+  await expect(workbench.locator('[data-set-id="set-draft"]')).toContainText('已发起人工评审')
+  await expect(workbench.getByRole('button', { name: '为所选 0 个草稿发起复核' })).toBeDisabled()
 })
 
 test('待复核需求不计入覆盖，逐项确认时绑定当前修订', async ({ page }) => {
