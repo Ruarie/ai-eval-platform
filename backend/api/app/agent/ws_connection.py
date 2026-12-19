@@ -37,10 +37,14 @@ async def handle_connection(websocket: Any) -> None:
             if session_id:
                 session = ws_router.require_visible_session(db, session_id, user.id)
                 if getattr(session, "engine_version", "legacy") == "agent_loop_v2":
+                    # 先完成握手再关闭，浏览器才能收到文档约定的业务关闭码 4400；
+                    # 此时短票与账号已校验，不会接受未认证连接。
+                    await websocket.accept()
                     await websocket.close(code=4400, reason="该会话请使用 WS v2 协议")
                     return
             else:
                 # 禁止旧入口隐式创建 legacy 会话，避免绕过 AgentLoop 的会话绑定。
+                await websocket.accept()
                 await websocket.close(code=4400, reason="新会话请使用 AgentLoop WS v2 协议")
                 return
             raw_last_event_id = websocket.query_params.get("last_event_id", "0")

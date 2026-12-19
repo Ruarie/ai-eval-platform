@@ -564,6 +564,15 @@ export function diagnosePilotFailure(input: {
 export type PilotFeedbackOutcome = 'yes' | 'maybe' | 'no'
 
 export interface PilotFeedback {
+  /** 服务端试点反馈字段；旧本地记录可缺少这些可选字段。 */
+  overallRating?: number | null
+  completedWithoutHelp?: boolean | null
+  minutesSpent?: number | null
+  mostValuable?: string
+  wouldRecommend?: boolean | null
+  painPoint?: string
+  allowFollowUp?: boolean | null
+  /** 兼容旧版本地报告字段。 */
   outcome: PilotFeedbackOutcome | ''
   wouldUseAgain: boolean | null
   minutesSaved: number | null
@@ -596,6 +605,15 @@ export interface PilotRunRecord {
 
 export const PILOT_RUNS_KEY = 'ai-eval:pilot-runs-v1'
 const MAX_PILOT_RUNS = 20
+export const PILOT_VALUE_LABELS: Record<string, string> = {
+  generation: '生成候选',
+  review: '人工审核',
+  traceability: '需求追溯',
+  export: '导出交付',
+  setup: '首次配置',
+  other: '其他',
+}
+const PILOT_VALUES = new Set(Object.keys(PILOT_VALUE_LABELS))
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>
 
@@ -643,6 +661,19 @@ function sanitizeRun(value: unknown): PilotRunRecord | null {
     baselineName: cleanText(raw.baselineName, 160) || null,
     impactAffectedCases: cleanNumber(raw.impactAffectedCases),
     feedback: {
+      overallRating: (() => {
+        const value = cleanNumber(feedback.overallRating, 5)
+        return value !== null && value >= 1 ? value : null
+      })(),
+      completedWithoutHelp: typeof feedback.completedWithoutHelp === 'boolean' ? feedback.completedWithoutHelp : null,
+      minutesSpent: (() => {
+        const value = cleanNumber(feedback.minutesSpent, 480)
+        return value !== null && value >= 1 ? value : null
+      })(),
+      mostValuable: PILOT_VALUES.has(feedback.mostValuable || '') ? String(feedback.mostValuable) : '',
+      wouldRecommend: typeof feedback.wouldRecommend === 'boolean' ? feedback.wouldRecommend : null,
+      painPoint: cleanText(feedback.painPoint, 2000),
+      allowFollowUp: typeof feedback.allowFollowUp === 'boolean' ? feedback.allowFollowUp : null,
       outcome: ['yes', 'maybe', 'no'].includes(raw.feedback?.outcome || '') ? raw.feedback!.outcome as PilotFeedbackOutcome : '',
       wouldUseAgain: typeof feedback.wouldUseAgain === 'boolean' ? feedback.wouldUseAgain : null,
       minutesSaved: cleanNumber(feedback.minutesSaved, 10_000),
@@ -696,6 +727,24 @@ export function buildPilotMarkdownReport(record: PilotRunRecord): string {
   const minutesSaved = record.feedback.minutesSaved === null ? '未填写' : `${record.feedback.minutesSaved} 分钟`
   const useAgain = record.feedback.wouldUseAgain === null ? '未填写' : record.feedback.wouldUseAgain ? '是' : '否'
   const outcomeLabels: Record<string, string> = { yes: '是', maybe: '不确定', no: '否' }
+  const hasServerFeedback = typeof record.feedback.overallRating === 'number'
+  const feedbackLines = hasServerFeedback
+    ? [
+        `- 总体评分：${record.feedback.overallRating} / 5`,
+        `- 无需帮助完成：${record.feedback.completedWithoutHelp ? '是' : '否'}`,
+        `- 完成耗时：${record.feedback.minutesSpent ?? '未填写'} 分钟`,
+        `- 最有价值环节：${PILOT_VALUE_LABELS[record.feedback.mostValuable || ''] || '未填写'}`,
+        `- 愿意推荐：${record.feedback.wouldRecommend ? '是' : '否'}`,
+        `- 最大阻力或保留能力：${record.feedback.painPoint || '未填写'}`,
+        `- 允许后续回访：${record.feedback.allowFollowUp ? '是' : '否'}`,
+      ]
+    : [
+        `- 本次是否节省时间：${outcomeLabels[record.feedback.outcome] || '未填写'}`,
+        `- 是否愿意再次使用：${useAgain}`,
+        `- 估计节省时间：${minutesSaved}`,
+        `- 最大阻力：${record.feedback.biggestFriction || '未填写'}`,
+        `- 补充说明：${record.feedback.note || '未填写'}`,
+      ]
   return [
     '# 受控试点记录',
     '',
@@ -716,11 +765,7 @@ export function buildPilotMarkdownReport(record: PilotRunRecord): string {
     '',
     '## 人工反馈',
     '',
-    `- 本次是否节省时间：${outcomeLabels[record.feedback.outcome] || '未填写'}`,
-    `- 是否愿意再次使用：${useAgain}`,
-    `- 估计节省时间：${minutesSaved}`,
-    `- 最大阻力：${record.feedback.biggestFriction || '未填写'}`,
-    `- 补充说明：${record.feedback.note || '未填写'}`,
+    ...feedbackLines,
     '',
     '> 报告只包含操作计数、内部 ID 与人工反馈，不包含需求原文或用例正文。',
     '',

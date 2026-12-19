@@ -26,6 +26,7 @@ function source(text: string) {
 
 async function mockPilotCommon(page: Page) {
   await page.route('**/api/auth/me', route => route.fulfill({ json: ADMIN }))
+  await mockPilotFeedback(page)
   await page.route('**/api/case-sets/compare-source', async (route) => {
     const body = route.request().postDataJSON() as { source_text?: string }
     await route.fulfill({ json: source(body.source_text || '') })
@@ -40,6 +41,18 @@ async function mockPilotCommon(page: Page) {
         items: [CANDIDATE], checks: [], source_truncated: false,
         dropped: { dropped_unknown_strategy: 0, dropped_over_quota: 0 },
       },
+    },
+  }))
+}
+
+async function mockPilotFeedback(page: Page) {
+  await page.route('**/api/pilot/feedback/mine', route => route.fulfill({ json: null }))
+  await page.route('**/api/pilot/feedback/summary', route => route.fulfill({
+    json: {
+      total: 0, average_rating: null, independent_completion_rate: null,
+      recommend_rate: null, average_minutes: null,
+      by_valuable: ['generation', 'review', 'traceability', 'export', 'setup', 'other'].map(value => ({ value, count: 0 })),
+      recent: [],
     },
   }))
 }
@@ -170,6 +183,7 @@ test('基线绑定半成功后重试复用已确认基线，不重复创建', as
 
 test('等待超时后查询到原作业仍在运行，会重新轮询并恢复结果', async ({ page }) => {
   await page.route('**/api/auth/me', route => route.fulfill({ json: ADMIN }))
+  await mockPilotFeedback(page)
   await page.route('**/api/case-sets/compare-source', (route) => {
     const body = route.request().postDataJSON() as { source_text?: string }
     return route.fulfill({ json: source(body.source_text || '') })

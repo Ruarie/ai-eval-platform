@@ -1386,6 +1386,54 @@ export interface UsageRecent {
 
 export type UsageScope = 'self' | 'team' | 'all' | 'none'
 
+/** 外部试点最有价值环节；与后端枚举及数据库约束一致。 */
+export type PilotValue = 'generation' | 'review' | 'traceability' | 'export' | 'setup' | 'other'
+
+/** 当前成员的一份试点反馈；复提更新同一记录。 */
+export interface PilotFeedback {
+  id: string
+  user_id: string
+  username: string
+  overall_rating: number
+  completed_without_help: boolean
+  minutes_spent: number
+  most_valuable: PilotValue
+  would_recommend: boolean
+  pain_point: string
+  allow_follow_up: boolean
+  case_set_id: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** 试点反馈提交字段，不包含服务端回填的身份与时间。 */
+export interface PilotFeedbackInput {
+  overall_rating: number
+  completed_without_help: boolean
+  minutes_spent: number
+  most_valuable: PilotValue
+  would_recommend: boolean
+  pain_point: string
+  allow_follow_up: boolean
+  case_set_id: string | null
+}
+
+/** 管理员聚合中的单桶；空值不做比率补零。 */
+export interface PilotValueCount {
+  value: PilotValue
+  count: number
+}
+
+export interface PilotFeedbackSummary {
+  total: number
+  average_rating: number | null
+  independent_completion_rate: number | null
+  recommend_rate: number | null
+  average_minutes: number | null
+  by_valuable: PilotValueCount[]
+  recent: PilotFeedback[]
+}
+
 export interface UsageSummary {
   days: number
   /** 服务端裁剪后的用量范围：self 本人 / team 团队 / all 全部 / none 未知角色。 */

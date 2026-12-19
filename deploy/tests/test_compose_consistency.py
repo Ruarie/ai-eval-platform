@@ -164,6 +164,15 @@ class ComposeLoggingContractTest(unittest.TestCase):
         for name, block in self.blocks.items():
             self.assertIn("    logging: *default-logging", block, f"{name} 未引用默认日志上限")
 
+    def test_api_receives_deploy_commit_for_reused_image_observability(self) -> None:
+        """API 复用旧镜像时仍须通过运行环境报告本次部署目标提交。"""
+        self.assertRegex(
+            self.blocks["api"],
+            r"(?m)^\s+DEPLOY_COMMIT:\s*\$\{DEPLOY_COMMIT:-[^}]*\}\s*$",
+        )
+        deploy = (ROOT / "deploy/deploy.sh").read_text(encoding="utf-8")
+        self.assertIn("补充重启以刷新 DEPLOY_COMMIT", deploy)
+
 
 class LightragStopGraceTest(unittest.TestCase):
     """LightRAG 停机宽限契约（纯标准库）：容器宽限必须覆盖引擎收尾 30s 并留出余量。"""

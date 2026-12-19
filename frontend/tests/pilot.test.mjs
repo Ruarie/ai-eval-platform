@@ -152,3 +152,49 @@ test('试点记录只保留计数与反馈，不保存需求原文，并能恢�
   assert.match(report, /不包含需求原文或用例正文/)
 })
 
+test('服务端试点反馈字段进入本地运行报告，不伪造旧版节省时间口径', () => {
+  const store = storage()
+  const rows = savePilotRun({
+    id: 'run-server-feedback',
+    createdAt: '2026-12-19T06:00:00.000Z',
+    sourceKind: 'sample',
+    sourceName: '成员邀请与权限',
+    sourceChars: 165,
+    sourceTruncated: false,
+    requirementCount: 4,
+    candidateCount: 14,
+    selectedCount: 14,
+    warningCount: 0,
+    branchGapCount: 0,
+    generationElapsedMs: 8300,
+    retryCount: 0,
+    jobId: 'job-2',
+    savedSetId: 'set-2',
+    savedSetName: '成员邀请与权限 · 试点草稿',
+    baselineId: null,
+    baselineName: null,
+    impactAffectedCases: null,
+    feedback: {
+      overallRating: 5,
+      completedWithoutHelp: true,
+      minutesSpent: 18,
+      mostValuable: 'review',
+      wouldRecommend: true,
+      painPoint: '希望批量编辑预期结果',
+      allowFollowUp: true,
+      outcome: 'yes',
+      wouldUseAgain: true,
+      minutesSaved: null,
+      biggestFriction: '希望批量编辑预期结果',
+      note: '希望批量编辑预期结果',
+    },
+  }, store)
+  assert.equal(readPilotRuns(store)[0].feedback.overallRating, 5)
+  assert.equal(readPilotRuns(store)[0].feedback.minutesSpent, 18)
+  const report = buildPilotMarkdownReport(rows[0])
+  assert.match(report, /总体评分：5 \/ 5/)
+  assert.match(report, /完成耗时：18 分钟/)
+  assert.match(report, /最有价值环节：人工审核/)
+  assert.equal(report.includes('估计节省时间'), false)
+})
+
