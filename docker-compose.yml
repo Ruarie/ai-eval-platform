@@ -37,7 +37,7 @@ services:
     mem_limit: 256m
     restart: unless-stopped
     logging: *default-logging
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "192mb", "--maxmemory-policy", "volatile-ttl"]
     volumes:
       - redisdata:/data
     healthcheck:
@@ -130,6 +130,13 @@ services:
       AGENT_HITL_STRICT_PG: ${AGENT_HITL_STRICT_PG:-false}
       AGENT_INSTANCE_ID: ${AGENT_INSTANCE_ID:-}
       HYBRID_ENGINE_ENABLED: ${HYBRID_ENGINE_ENABLED:-false}
+      # H0 静态一致性、提示词缓存、外部 MCP 灰度开关（未进入白名单会静默无效）。
+      AGENT_REGISTRY_STRICT: ${AGENT_REGISTRY_STRICT:-true}
+      PROMPT_CACHE_ENABLED: ${PROMPT_CACHE_ENABLED:-false}
+      EXTERNAL_MCP_ENABLED: ${EXTERNAL_MCP_ENABLED:-false}
+      # 模型端点 SSRF 边界：默认放行内网自建网关；生产多成员建议 true + 精确白名单。
+      MODEL_BLOCK_PRIVATE_ENDPOINTS: ${MODEL_BLOCK_PRIVATE_ENDPOINTS:-false}
+      MODEL_ALLOWED_PRIVATE_HOSTS: ${MODEL_ALLOWED_PRIVATE_HOSTS:-}
       # H5 收尾演练开关（默认 false fail-closed；仅演练环境临时置 true，结束置回）。
       AGENT_DRILL_SANDBOX_ENABLED: ${AGENT_DRILL_SANDBOX_ENABLED:-false}
       # native 首轮流式；默认开启。并行默认关，且必须填写协议档白名单或 *。
@@ -194,10 +201,12 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=4).close()"]
       interval: 10s
       timeout: 5s
-      # 冷启动要跑 alembic + 导入 langgraph/openai/anthropic 等重依赖；宿主内存紧张时会换页，
-      # 实测冷启动可超过 85s（2026-11-18 部署因此被判 unhealthy 并中断）。放宽到 ~4 分钟。
-      retries: 12
-      start_period: 120s
+      # 冷启动要跑 alembic + 导入 langgraph/openai/anthropic 等重依赖；宿主内存紧张时会换页。
+      # 最坏路径：数据库等待最多 ~120s + 迁移超时 180s + 应用导入（实测可超 85s）。
+      # 健康检查判定窗口 start_period(180s) + retries(24) × interval(10s) ≈ 420s，
+      # 与 deploy.sh verify_deployed_api_health 的等待窗口保持一致。
+      retries: 24
+      start_period: 180s
 
   media-mcp:
     # 独立 Streamable HTTP MCP：只在 Compose 内网开放，由平台后端接入。
@@ -286,6 +295,8 @@ services:
       context: ./backend
       dockerfile: worker/Dockerfile
     restart: unless-stopped
+    # 优雅停机：SIGTERM 后完成当前任务再退出；部署脚本会先排空在途任务再滚动更新。
+    stop_grace_period: ${WORKER_STOP_GRACE_PERIOD:-600s}
     logging: *default-logging
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-aieval}:${POSTGRES_PASSWORD:-aieval_pass}@postgres:5432/${POSTGRES_DB:-aieval}
@@ -308,8 +319,7 @@ services:
       LIGHTRAG_INDEX_TIMEOUT_SECONDS: ${LIGHTRAG_INDEX_TIMEOUT_SECONDS:-15}
       LIGHTRAG_STATUS_TIMEOUT_SECONDS: ${LIGHTRAG_STATUS_TIMEOUT_SECONDS:-15}
       LIGHTRAG_DELETE_TIMEOUT_SECONDS: ${LIGHTRAG_DELETE_TIMEOUT_SECONDS:-120}
-      # 压测引擎已下线（见文末说明）；如需恢复，同时补回 stress 服务与 depends_on。
-      STRESS_URL: ${STRESS_URL:-http://stress:19090}
+      # 压测引擎已下线；STRESS_URL 仅为兼容历史环境变量保留，Worker 不再消费。
       # 调度星图用稳定节点 ID；多副本时必须分别指定，避免互相覆盖心跳。
       WORKER_NODE_ID: ${WORKER_NODE_ID:-worker-1}
       WORKER_NODE_NAME: ${WORKER_NODE_NAME:-用例 Worker}
@@ -350,7 +360,8 @@ services:
   # HTTPS 反向代理（自签证书）：https://<host>:8443 -> web 的 nginx。
   # 用官方 nginx 镜像 + 只读挂载配置与证书，避免为几行配置单独发布镜像。
   https:
-    image: nginx:1.27-alpine
+    image: ${HTTPS_IMAGE:-nginx:1.27.3-alpine}
+    mem_limit: 64m
     restart: unless-stopped
     logging: *default-logging
     ports:
@@ -360,6 +371,13 @@ services:
       - ./data/https:/etc/nginx/certs:ro
     depends_on:
       - web
+    healthcheck:
+      # 只验证配置与证书可加载；证书缺失时容器本就会启动失败。
+      test: ["CMD-SHELL", "nginx -t >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
 
   lightrag:
     image: ${LIGHTRAG_IMAGE:-ai-eval-platform-lightrag}

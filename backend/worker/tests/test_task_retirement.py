@@ -78,7 +78,7 @@ def test_worker_only_claims_testcase_even_before_legacy_cleanup(worker_db_factor
     def _stop_loop(_seconds: float) -> None:
         raise StopIteration
 
-    monkeypatch.setattr(main.time, "sleep", _stop_loop)
+    monkeypatch.setattr(main, "wait_for_next_round", _stop_loop)
     with pytest.raises(StopIteration):
         main.loop()
     assert executed == ["testcase-second"]
@@ -117,7 +117,7 @@ def test_idle_loop_sleeps_longer_between_empty_rounds(worker_db_factory, monkeyp
         if len(sleeps) >= 4:
             raise StopIteration
 
-    monkeypatch.setattr(main.time, "sleep", fake_sleep)
+    monkeypatch.setattr(main, "wait_for_next_round", fake_sleep)
     with pytest.raises(StopIteration):
         main.loop()
     assert sleeps[0] > main.IDLE_POLL_MIN_S

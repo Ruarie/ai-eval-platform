@@ -277,3 +277,153 @@ echo stopped-preserved
                                 encoding="utf-8", timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("stopped-preserved", result.stdout)
+
+
+@unittest.skipUnless(Path(BASH).exists(), "需要 Bash")
+class WorkerDrainAndEntrySmokeTest(unittest.TestCase):
+    """Worker 在途任务排空、Runner 收据回收与入口冒烟部署闸门。"""
+
+    def run_script(self, body, scenario):
+        """在独立临时目录执行 source 后的脚本片段，返回退出码与输出。"""
+        with tempfile.TemporaryDirectory(prefix="deploy-gate-") as directory:
+            script = body.replace("SCRIPT_PATH", shlex.quote((ROOT / "deploy/drain-agents.sh").as_posix()))
+            return subprocess.run(
+                [BASH, "-c", script], capture_output=True, text=True, encoding="utf-8",
+                env={
+                    **os.environ, "SCENARIO": scenario, "TEST_ROOT": Path(directory).as_posix(),
+                }, timeout=20,
+            )
+
+    def test_drain_worker_tasks_blocks_until_idle_or_fails_closed(self):
+        """无 Worker 直接通过；空闲/等待清空通过；超时、查询失败或脏计数拒绝部署。"""
+        body = r'''
+set -euo pipefail
+mkdir -p "$TEST_ROOT/data"
+docker() {
+    case "$*" in
+        'compose ps -q worker') [ "$SCENARIO" = absent ] || echo worker1 ;;
+        'inspect --format {{range .Mounts}}'*) echo "$TEST_ROOT/data" ;;
+        inspect*'State.Paused'*)
+            if [ "$SCENARIO" = paused ]; then echo 'true|running'; else echo 'false|running'; fi ;;
+        'compose exec -T postgres'*)
+            [ "$SCENARIO" != query_fail ] || return 1
+            [ "$SCENARIO" != malformed ] || { echo invalid; return; }
+            if [ "$SCENARIO" = idle ] || { [ "$SCENARIO" = wait ] && [ -f "$TEST_ROOT/polled" ]; }; then
+                echo 0
+            else
+                touch "$TEST_ROOT/polled"
+                echo 1
+            fi ;;
+        *) return 1 ;;
+    esac
+}
+flock() { [ "$SCENARIO" != lock_busy ]; }
+timeout() { shift; "$@"; }
+sleep() { SECONDS=$((SECONDS + 2)); }
+source SCRIPT_PATH
+DEPLOY_WORKER_DRAIN_TIMEOUT=2
+drain_worker_tasks
+echo worker-drained
+'''
+        for scenario in ("absent", "idle", "wait", "paused"):
+            with self.subTest(scenario=scenario):
+                result = self.run_script(body, scenario)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("worker-drained", result.stdout)
+        for scenario in ("timeout", "query_fail", "malformed", "lock_busy"):
+            with self.subTest(scenario=scenario):
+                result = self.run_script(body, scenario)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertNotIn("worker-drained", result.stdout)
+
+    def test_entry_smoke_requires_proxy_health_and_commit_match(self):
+        """经 web 入口校验首页与 /api/health commit；未运行/保留状态按部署与否区分。"""
+        body = r'''
+set -euo pipefail
+docker() {
+    case "$*" in
+        'compose ps -q web') [ "$SCENARIO" = absent ] || echo web1 ;;
+        'compose ps -q api') [ "$SCENARIO" = api_stopped ] || echo api1 ;;
+        inspect*'State.Paused'*)
+            if [ "$SCENARIO" = paused ]; then echo 'true|running'; else echo 'false|running'; fi ;;
+        'compose exec -T web wget -qO- http://127.0.0.1/api/health')
+            case "$SCENARIO" in
+                health_fail) return 1 ;;
+                wrong_commit) echo '{"status":"ok","commit":"0000000"}' ;;
+                *) echo '{"status":"ok","commit":"abcdef1"}' ;;
+            esac ;;
+        'compose exec -T web wget -q -O /dev/null http://127.0.0.1/') [ "$SCENARIO" != root_fail ] ;;
+        'compose logs --tail=40 web') : ;;
+        *) return 1 ;;
+    esac
+}
+seq() { echo 1; }
+sleep() { :; }
+timeout() { shift; "$@"; }
+source SCRIPT_PATH
+DEPLOY_COMMIT=abcdef1234567890abcdef1234567890abcdef12
+DEPLOY_SERVICES=(${SERVICES:-web api})
+verify_entry_health
+echo entry-ok
+'''
+        result = self.run_script(body, "healthy")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("entry-ok", result.stdout)
+        for scenario in ("health_fail", "wrong_commit", "root_fail"):
+            with self.subTest(scenario=scenario):
+                result = self.run_script(body, scenario)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertNotIn("entry-ok", result.stdout)
+        # 仅更新 Web/Worker（不重建 API）：commit_target 为空，不要求 commit 匹配目标提交。
+        absent_ok = body.replace("DEPLOY_SERVICES=(${SERVICES:-web api})", "DEPLOY_SERVICES=(worker)")
+        result = self.run_script(absent_ok, "absent")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("entry-ok", result.stdout)
+        paused_ok = self.run_script(absent_ok, "paused")
+        self.assertEqual(paused_ok.returncode, 0, paused_ok.stderr)
+        result = self.run_script(body, "absent")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        result = self.run_script(body, "paused")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        result = self.run_script(absent_ok, "wrong_commit")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("entry-ok", result.stdout)
+        # API 被人工停止且未纳入部署：只校验首页，不因 /api/health 502 误失败。
+        result = self.run_script(absent_ok, "api_stopped")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("entry-ok", result.stdout)
+
+    def test_recycle_runner_only_warns_when_busy(self):
+        """Runner 回收成功输出结果；运行中/失败只告警，不阻断部署。"""
+        body = r'''
+set -euo pipefail
+docker() {
+    case "$*" in
+        'compose ps -q runner') [ "$SCENARIO" = absent ] || echo runner1 ;;
+        'compose exec -T runner python -m runner.recycle')
+            if [ "$SCENARIO" = busy ]; then echo '{"error":{"code":"BUSY"}}'; return 3; fi
+            echo '{"recycled":true,"execution_records":0}' ;;
+        *) return 1 ;;
+    esac
+}
+timeout() { shift; "$@"; }
+source SCRIPT_PATH
+recycle_idle_runner
+echo recycle-continued
+'''
+        for scenario in ("absent", "ok", "busy"):
+            with self.subTest(scenario=scenario):
+                result = self.run_script(body, scenario)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("recycle-continued", result.stdout)
+
+    def test_deploy_script_wires_gates_before_marker_and_unset_local_tags(self):
+        """入口冒烟在成功标记之前；本地构建前清除继承的 GHCR 标签。"""
+        deploy = (ROOT / "deploy/deploy.sh").read_text(encoding="utf-8")
+        self.assertIn("\nverify_entry_health\n", deploy)
+        self.assertLess(deploy.index("\nverify_entry_health\n"), deploy.index('mv -f "$MARKER_NEXT"'))
+        self.assertIn("\n    drain_worker_tasks\n", deploy)
+        self.assertIn("${RECONCILED_SERVICES[*]:-} \" == *\" worker \"", deploy)
+        self.assertIn("recycle_idle_runner", deploy)
+        local_build = deploy.split("else\n    echo \"==> 本次构建服务", 1)[1].split("docker compose build", 1)[0]
+        self.assertIn('unset "$image_variable"', local_build)

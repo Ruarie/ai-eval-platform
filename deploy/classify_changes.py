@@ -5,9 +5,9 @@ GitHub Actions 的 `paths` 只能挂在 workflow 级别，粒度太粗：一个 
 workflow 会启动，但 backend（96s）、frontend（410s）该不该跑，得按实际改动决定。
 
 用法：
-    git diff --name-only BASE HEAD | python3 deploy/classify_changes.py >> "$GITHUB_OUTPUT"
+    git diff --name-only -z --no-renames BASE HEAD | python3 deploy/classify_changes.py >> "$GITHUB_OUTPUT"
 
-输出四行 `key=true|false`：backend / frontend / deploy / migrations。
+输出六行 `key=true|false`：backend / frontend / deploy / migrations / worker / runner。
 `.github/**` 与守卫脚本自身视为「全量」——改 CI 配置时应该把所有作业都验一遍。
 """
 
@@ -17,7 +17,7 @@ import sys
 from collections.abc import Iterable
 from pathlib import PurePosixPath
 
-# 改了这些路径就当成「配置面」，四个作业全开。
+# 改了这些路径就当成「配置面」，全部作业打开。
 CONFIG_PATTERNS = (
     ".github/",
     "deploy/classify_changes.py",
@@ -43,7 +43,10 @@ DEPLOY_CONTRACT_INPUTS = frozenset(
 def classify(paths: Iterable[str]) -> dict[str, bool]:
     """返回每个作业是否需要运行。"""
     files = [p.strip().replace("\\", "/") for p in paths if p.strip()]
-    result = {"backend": False, "frontend": False, "deploy": False, "migrations": False}
+    result = {
+        "backend": False, "frontend": False, "deploy": False, "migrations": False,
+        "worker": False, "runner": False,
+    }
 
     for path in files:
         if path.startswith(CONFIG_PATTERNS):
@@ -51,6 +54,18 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
         if path.startswith("backend/api/migrations/"):
             result["migrations"] = True
             result["backend"] = True
+        elif path.startswith("backend/worker/"):
+            result["worker"] = True
+            # API 的主链路回归也会调用真实评审执行器，单改执行器时同样要验证入库门禁。
+            if path == "backend/worker/app/case_ai.py":
+                result["backend"] = True
+        elif path.startswith("backend/runner/"):
+            result["runner"] = True
+        elif path.startswith("backend/shared/"):
+            # shared 同时被 API、Worker、Runner 导入（测试也会加载），保守联动三套作业。
+            result["backend"] = True
+            result["worker"] = True
+            result["runner"] = True
         elif path.startswith("backend/"):
             result["backend"] = True
         elif path.startswith("frontend/"):
@@ -71,7 +86,9 @@ def classify(paths: Iterable[str]) -> dict[str, bool]:
 
 
 def main() -> int:
-    paths = sys.stdin.read().splitlines()
+    """接受 Git 的 NUL 分隔原始路径，同时兼容按行传入的手工检查。"""
+    data = sys.stdin.buffer.read().decode("utf-8", errors="surrogateescape")
+    paths = data.split("\0") if "\0" in data else data.splitlines()
     for key, value in classify(paths).items():
         print(f"{key}={'true' if value else 'false'}")
     return 0

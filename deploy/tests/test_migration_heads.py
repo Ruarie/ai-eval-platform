@@ -6,6 +6,7 @@ CI 的迁移作业失败、部署被跳过。这组用例锁定脚本的判定�
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import tempfile
 import unittest
@@ -67,6 +68,31 @@ class MigrationHeadsTest(unittest.TestCase):
         """唯一 head 但父节点不存在时也必须失败，不能等到 Alembic upgrade。"""
         self.write("a.py", "a1", "ghost")
         self.assertEqual(CHECKER.main(["check", str(self.dir)]), 1)
+
+
+class PublishedMigrationTest(unittest.TestCase):
+    """上线的角色与反馈迁移必须可从旧版本重放，后续仍允许新增迁移。"""
+
+    def test_pilot_feedback_preserves_published_history(self) -> None:
+        """即使手工合并为一个 head，也不能重复创建反馈表或替换已发布的 revision。"""
+        directory = ROOT / "backend/api/migrations/versions"
+        revisions, _ = CHECKER.collect(directory)
+        parents = {}
+        creators = []
+        for revision, filename in revisions.items():
+            tree = ast.parse((directory / filename).read_text(encoding="utf-8"))
+            parents[revision] = CHECKER._assignments(tree).get("down_revision")
+            for function in tree.body:
+                if not isinstance(function, ast.FunctionDef) or function.name != "upgrade":
+                    continue
+                for call in ast.walk(function):
+                    if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                            and call.func.attr == "create_table" and call.args
+                            and isinstance(call.args[0], ast.Constant) and call.args[0].value == "pilot_feedback"):
+                        creators.append(revision)
+        self.assertEqual(parents["7f3c4d9e2a11"], "e596cd73d8ce")
+        self.assertEqual(parents["c8f4a7e2b901"], "7f3c4d9e2a11")
+        self.assertEqual(creators, ["c8f4a7e2b901"])
 
 
 if __name__ == "__main__":

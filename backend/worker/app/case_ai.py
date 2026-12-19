@@ -25,6 +25,7 @@ from shared.case_preview import (
 )
 from shared.case_review_terminal import confirmation_expired
 from shared.casegen import MAX_COUNT, build_review_prompt, parse_review
+from shared.error_log import log_exception_safely
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
@@ -568,8 +569,8 @@ def run_case_ai_job(job_id: str) -> None:
     except ProtocolCallError as exc:
         db.rollback()
         _fail(db, job_id, exc.code, exc.message, _review_diagnostics(started, attempts) if kind == "review" else None)
-    except Exception:
-        logger.exception("case ai job %s failed", job_id)
+    except Exception as exc:
+        log_exception_safely(logger, logging.ERROR, "case ai job %s failed", job_id, exc=exc)
         db.rollback()
         _fail(db, job_id, "INTERNAL", "AI 生成调用失败，请稍后重试",
               _review_diagnostics(started, attempts) if kind == "review" else None)

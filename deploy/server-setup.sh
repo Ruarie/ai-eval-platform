@@ -18,7 +18,7 @@ set -euo pipefail
 
 APP_DIR=/opt/ai-eval-platform
 DEPLOY_USER=deploy
-GIT_REPO=git@github.com:Rue1218/ai-eval-platform.git
+GIT_REPO=git@github.com:Ruarie/ai-eval-platform.git
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "请以 root 运行：sudo bash server-setup.sh"
@@ -128,10 +128,8 @@ API_PORT=8000
 API_BIND_HOST=127.0.0.1
 # 生产默认关闭 Swagger/OpenAPI（/docs、/redoc、/openapi.json）。
 API_DOCS_ENABLED=false
-LIGHTRAG_PORT=9621
 # 平台 ↔ LightRAG 适配服务内部口令；未填 LLM/Embedding 时引擎保持未就绪。
 LIGHTRAG_API_KEY=$LIGHTRAG_API_KEY
-STRESS_PORT=19090
 EOF
     chown "$DEPLOY_USER:$DEPLOY_USER" "$APP_DIR/.env"
     chmod 600 "$APP_DIR/.env"
@@ -189,13 +187,13 @@ cat <<MSG
 初始化完成！请手动完成以下两步：
 
 A. 添加 GitHub Deploy Key（只读）：
-   打开 https://github.com/Rue1218/ai-eval-platform/settings/keys
+   打开 https://github.com/Ruarie/ai-eval-platform/settings/keys
    点 "Add deploy key"，粘贴下面公钥，勾选 Allow write access 可不勾（只读即可）：
 
    $PUBKEY
 
 B. 配置 GitHub Actions Secrets：
-   打开 https://github.com/Rue1218/ai-eval-platform/settings/secrets/actions
+   打开 https://github.com/Ruarie/ai-eval-platform/settings/secrets/actions
    新增 5 个 Secret：
 
    SSH_HOST        服务器公网 IP

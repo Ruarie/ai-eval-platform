@@ -18,6 +18,8 @@ bash 执行体从 api 容器迁出：本服务在容器内直接执行命令（`
 - ``GET /executions``：发现本次启动的实例代次。
 - ``POST /executions``：按 execution_id 幂等派发，body 增加 session_id/turn_id/call_id。
 - ``GET /executions/{id}``、``POST /executions/{id}/cancel``：查询与幂等取消。
+- ``POST /executions/recycle``：仅在无运行中执行时清空本代次收据并轮换实例代次，
+  供部署排空后回收既有容量；旧 ID 仍得到 unknown/409，绝不在同代次重放。
   所有可执行端点（含 ``/run``/``/run/stream``/``/probe``）统一要求
   Bearer RUNNER_INTERNAL_TOKEN，未配置令牌即 fail-closed；``/executions*``
   除代次发现外还需 X-Runner-Instance-ID。RUNNER_CGROUP_ROOT 须指向可写 cgroup v2 委派；
@@ -171,6 +173,26 @@ class _ExecutionRegistry:
             "error": {"code": "OUTCOME_UNKNOWN", "message": "执行记录或 Runner 实例不可证实"},
         }
 
+    def record_count(self) -> int:
+        """返回当前代次保留的执行收据数，供健康检查与容量回收判断。"""
+        with self.lock:
+            return len(self.records)
+
+    def recycle_if_idle(self) -> tuple[bool, int]:
+        """仅在没有运行中执行时清空收据并轮换代次，防止容量满后永久 BUSY。
+
+        不在同一代次内单独淘汰旧 ID（否则延迟重放可能重复执行）；轮换代次后旧
+        ``X-Runner-Instance-ID`` 请求一律得到 409/unknown，保持 fail-closed 语义。
+        存在运行中执行时返回 ``(False, active_count)``，由调用方稍后重试。
+        """
+        with self.lock:
+            active = sum(1 for record in self.records.values() if record.status == "running")
+            if active:
+                return False, active
+            self.records.clear()
+            self.instance_id = str(uuid4())
+            return True, 0
+
     def execute(self, record: _Execution, arguments: dict[str, Any], gate: _SlotGate) -> None:
         """单独线程驱动内核，查询与取消不占执行槽；所有结果都检验终止证据。"""
         status, output, error = "succeeded", "", None
@@ -238,6 +260,8 @@ class _SandboxHandler(BaseHTTPRequestHandler):
         elif self.path == "/health":
             payload = {"status": "ok"}
             payload.update(SLOT_GATE.snapshot())
+            payload["execution_records"] = EXECUTIONS.record_count()
+            payload["execution_capacity"] = MAX_EXECUTION_RECORDS
             self._send(200, payload)
         else:
             self._send(404, {"ok": False, "error": {"code": "VALIDATION", "message": "未知端点"}})
@@ -331,7 +355,15 @@ class _SandboxHandler(BaseHTTPRequestHandler):
             return
         registry = EXECUTIONS
         if self.path == "/executions" and self.command == "GET":
-            self._send(200, {"runner_instance_id": registry.instance_id, "protocol_version": 1})
+            self._send(200, {
+                "runner_instance_id": registry.instance_id,
+                "protocol_version": 1,
+                "execution_records": registry.record_count(),
+                "execution_capacity": MAX_EXECUTION_RECORDS,
+            })
+            return
+        if self.path == "/executions/recycle" and self.command == "POST":
+            self._recycle_executions(registry)
             return
         try:
             if self.path == "/executions" and self.command == "POST":
@@ -368,6 +400,24 @@ class _SandboxHandler(BaseHTTPRequestHandler):
         except (SandboxError, ValueError, TypeError) as exc:
             message = exc.message if isinstance(exc, SandboxError) else "执行请求字段非法"
             self._send(400, {"error": {"code": "VALIDATION", "message": message}})
+
+    def _recycle_executions(self, registry: _ExecutionRegistry) -> None:
+        """部署排空后回收空闲收据；仍有运行中执行时 fail-closed 拒绝。"""
+        recycled, active = registry.recycle_if_idle()
+        if not recycled:
+            self._send(409, {
+                "error": {
+                    "code": "BUSY",
+                    "message": f"仍有 {active} 个运行中的执行，暂不能回收执行收据",
+                },
+            })
+            return
+        self._send(200, {
+            "recycled": True,
+            "runner_instance_id": registry.instance_id,
+            "execution_records": 0,
+            "execution_capacity": MAX_EXECUTION_RECORDS,
+        })
 
     def _submit_execution(self, registry: _ExecutionRegistry, execution_id: str, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         """原子登记、幂等对比再派发；容量耗尽时不驱逐旧 ID。"""
