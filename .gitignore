@@ -35,6 +35,9 @@ backend/stress/*.exe
 
 # Data & runtime
 data/
+# QA 归档中的原始 JSON/CSV 证据不是运行时数据，必须随报告入库。
+!qa-artifacts/live-20261219/data/
+!qa-artifacts/live-20261219/data/**
 *.log
 .DS_Store
 .deploy.lock

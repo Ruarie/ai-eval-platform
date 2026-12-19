@@ -1,0 +1,1021 @@
+{
+  "summary": {
+    "total_get_routes": 84,
+    "by_status": [
+      {
+        "status": "200",
+        "count": 2
+      },
+      {
+        "status": "401",
+        "count": 80
+      },
+      {
+        "status": "404",
+        "count": 2
+      }
+    ],
+    "unexpected_2xx": [
+      {
+        "method": "GET",
+        "route": "/api/health",
+        "target": "/api/health",
+        "status": 200,
+        "ms": 165,
+        "content_type": "application/json",
+        "code": null,
+        "bytes": 152,
+        "sensitive_leak": false
+      },
+      {
+        "method": "GET",
+        "route": "/api/ready",
+        "target": "/api/ready",
+        "status": 200,
+        "ms": 90,
+        "content_type": "application/json",
+        "code": null,
+        "bytes": 62,
+        "sensitive_leak": false
+      }
+    ],
+    "unexpected_5xx": [],
+    "sensitive_leaks": [],
+    "extra": [
+      {
+        "target": "/docs",
+        "status": 200,
+        "content_type": "text/html",
+        "bytes": 597,
+        "is_spa_html": true,
+        "body_prefix": "<!DOCTYPE html> <html lang=\"zh-CN\"> <head> <meta charset=\"UTF-8\" /> <meta name=\"viewport\" content=\"width=device-width, i"
+      },
+      {
+        "target": "/redoc",
+        "status": 200,
+        "content_type": "text/html",
+        "bytes": 597,
+        "is_spa_html": true,
+        "body_prefix": "<!DOCTYPE html> <html lang=\"zh-CN\"> <head> <meta charset=\"UTF-8\" /> <meta name=\"viewport\" content=\"width=device-width, i"
+      },
+      {
+        "target": "/openapi.json",
+        "status": 200,
+        "content_type": "text/html",
+        "bytes": 597,
+        "is_spa_html": true,
+        "body_prefix": "<!DOCTYPE html> <html lang=\"zh-CN\"> <head> <meta charset=\"UTF-8\" /> <meta name=\"viewport\" content=\"width=device-width, i"
+      },
+      {
+        "target": "/robots.txt",
+        "status": 200,
+        "content_type": "text/plain",
+        "bytes": 26,
+        "is_spa_html": false,
+        "body_prefix": "User-agent: * Disallow: / "
+      },
+      {
+        "target": "/favicon.ico",
+        "status": 404,
+        "content_type": "text/html",
+        "bytes": 548,
+        "is_spa_html": false,
+        "body_prefix": "<html> <head><title>404 Not Found</title></head> <body> <center><h1>404 Not Found</h1></center> <hr><center>nginx</cente"
+      },
+      {
+        "target": "/.well-known/security.txt",
+        "status": 404,
+        "content_type": "text/html",
+        "bytes": 548,
+        "is_spa_html": false,
+        "body_prefix": "<html> <head><title>404 Not Found</title></head> <body> <center><h1>404 Not Found</h1></center> <hr><center>nginx</cente"
+      }
+    ]
+  },
+  "results": [
+    {
+      "method": "GET",
+      "route": "/api/health",
+      "target": "/api/health",
+      "status": 200,
+      "ms": 165,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 152,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/ready",
+      "target": "/api/ready",
+      "status": 200,
+      "ms": 90,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 62,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/admin/settings",
+      "target": "/api/admin/settings",
+      "status": 401,
+      "ms": 137,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/admin/skills",
+      "target": "/api/admin/skills",
+      "status": 401,
+      "ms": 195,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/admin/skills/{skill_id}",
+      "target": "/api/admin/skills/__qa_missing__",
+      "status": 401,
+      "ms": 214,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/admin/experts",
+      "target": "/api/admin/experts",
+      "status": 401,
+      "ms": 231,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/admin/experts/{expert_id}/prompt",
+      "target": "/api/admin/experts/__qa_missing__/prompt",
+      "status": 401,
+      "ms": 40,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/admin/agent-prompts/{profile_id}",
+      "target": "/api/admin/agent-prompts/__qa_missing__",
+      "status": 401,
+      "ms": 57,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/admin/rag-models",
+      "target": "/api/admin/rag-models",
+      "status": 401,
+      "ms": 21,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/admin/stress/whitelist",
+      "target": "/api/admin/stress/whitelist",
+      "status": 401,
+      "ms": 74,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/admin/audit-actions",
+      "target": "/api/admin/audit-actions",
+      "status": 401,
+      "ms": 112,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/admin/audit-logs",
+      "target": "/api/admin/audit-logs",
+      "status": 401,
+      "ms": 94,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/admin/overview",
+      "target": "/api/admin/overview",
+      "status": 401,
+      "ms": 73,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/agent/prefs",
+      "target": "/api/agent/prefs",
+      "status": 401,
+      "ms": 40,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/agent/metrics",
+      "target": "/api/agent/metrics",
+      "status": 401,
+      "ms": 57,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/auth/me",
+      "target": "/api/auth/me",
+      "status": 401,
+      "ms": 20,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/case-assets/stats",
+      "target": "/api/case-assets/stats",
+      "status": 401,
+      "ms": 118,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/case-assets/{asset_id}",
+      "target": "/api/case-assets/__qa_missing__",
+      "status": 401,
+      "ms": 102,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/case-sets/{set_id}/review",
+      "target": "/api/case-sets/__qa_missing__/review",
+      "status": 401,
+      "ms": 27,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/case-sets/{set_id}/review-requests/{request_id}/diff",
+      "target": "/api/case-sets/__qa_missing__/review-requests/__qa_missing__/diff",
+      "status": 401,
+      "ms": 69,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/case-sets/{set_id}/ai-reviews",
+      "target": "/api/case-sets/__qa_missing__/ai-reviews",
+      "status": 401,
+      "ms": 46,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/case-sets/{set_id}/versions",
+      "target": "/api/case-sets/__qa_missing__/versions",
+      "status": 401,
+      "ms": 87,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/case-sets/{set_id}/versions/{version}/diff",
+      "target": "/api/case-sets/__qa_missing__/versions/__qa_missing__/diff",
+      "status": 401,
+      "ms": 141,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/case-sets/{set_id}/versions/{version}",
+      "target": "/api/case-sets/__qa_missing__/versions/__qa_missing__",
+      "status": 401,
+      "ms": 160,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/case-sets/generation-records",
+      "target": "/api/case-sets/generation-records",
+      "status": 401,
+      "ms": 132,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/case-sets/ai-jobs/{job_id}",
+      "target": "/api/case-sets/ai-jobs/__qa_missing__",
+      "status": 401,
+      "ms": 22,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/case-sets/adoption-intents/{intent_id}",
+      "target": "/api/case-sets/adoption-intents/__qa_missing__",
+      "status": 401,
+      "ms": 156,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/case-sets/import-template",
+      "target": "/api/case-sets/import-template",
+      "status": 401,
+      "ms": 173,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/case-sets/{set_id}",
+      "target": "/api/case-sets/__qa_missing__",
+      "status": 401,
+      "ms": 191,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/case-sets/{set_id}/export",
+      "target": "/api/case-sets/__qa_missing__/export",
+      "status": 401,
+      "ms": 209,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/sessions/{session_id}/collaborations",
+      "target": "/api/sessions/__qa_missing__/collaborations",
+      "status": 401,
+      "ms": 17,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/collaborations/{collaboration_id}",
+      "target": "/api/collaborations/__qa_missing__",
+      "status": 401,
+      "ms": 35,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/agent-runs/{run_id}/events",
+      "target": "/api/agent-runs/__qa_missing__/events",
+      "status": 401,
+      "ms": 70,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/dataset-catalog",
+      "target": "/api/dataset-catalog",
+      "status": 401,
+      "ms": 53,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/dataset-imports/{import_id}",
+      "target": "/api/dataset-imports/__qa_missing__",
+      "status": 401,
+      "ms": 89,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/datasets/{dataset_id}",
+      "target": "/api/datasets/__qa_missing__",
+      "status": 401,
+      "ms": 106,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/datasets/{dataset_id}/versions",
+      "target": "/api/datasets/__qa_missing__/versions",
+      "status": 401,
+      "ms": 17,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/datasets/{dataset_id}/versions/diff",
+      "target": "/api/datasets/__qa_missing__/versions/diff",
+      "status": 401,
+      "ms": 34,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/datasets/{dataset_id}/rows",
+      "target": "/api/datasets/__qa_missing__/rows",
+      "status": 401,
+      "ms": 54,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/dispatch/overview",
+      "target": "/api/dispatch/overview",
+      "status": 401,
+      "ms": 76,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/dispatch/workers",
+      "target": "/api/dispatch/workers",
+      "status": 401,
+      "ms": 92,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/dispatch/events",
+      "target": "/api/dispatch/events",
+      "status": 401,
+      "ms": 111,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/files/{file_id}",
+      "target": "/api/files/__qa_missing__",
+      "status": 401,
+      "ms": 82,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/files/{file_id}/content",
+      "target": "/api/files/__qa_missing__/content",
+      "status": 401,
+      "ms": 66,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/kb/{kb_id}",
+      "target": "/api/kb/__qa_missing__",
+      "status": 401,
+      "ms": 23,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/kb/{kb_id}/documents",
+      "target": "/api/kb/__qa_missing__/documents",
+      "status": 401,
+      "ms": 44,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/kb/{kb_id}/documents/{doc_id}/chunks",
+      "target": "/api/kb/__qa_missing__/documents/__qa_missing__/chunks",
+      "status": 401,
+      "ms": 99,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/kb/{kb_id}/graph",
+      "target": "/api/kb/__qa_missing__/graph",
+      "status": 401,
+      "ms": 116,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/kb/{kb_id}/gold-qa",
+      "target": "/api/kb/__qa_missing__/gold-qa",
+      "status": 401,
+      "ms": 54,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/mcp/media-config",
+      "target": "/api/mcp/media-config",
+      "status": 401,
+      "ms": 39,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/mcp/tools",
+      "target": "/api/mcp/tools",
+      "status": 401,
+      "ms": 70,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/mcp/all-tools",
+      "target": "/api/mcp/all-tools",
+      "status": 401,
+      "ms": 17,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/mcp/health-check",
+      "target": "/api/mcp/health-check",
+      "status": 401,
+      "ms": 85,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/mcp/metrics",
+      "target": "/api/mcp/metrics",
+      "status": 401,
+      "ms": 101,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/metrics/casegen",
+      "target": "/api/metrics/casegen",
+      "status": 401,
+      "ms": 98,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/notifications/unread-count",
+      "target": "/api/notifications/unread-count",
+      "status": 401,
+      "ms": 83,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/pilot/feedback/mine",
+      "target": "/api/pilot/feedback/mine",
+      "status": 404,
+      "ms": 68,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 38,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/pilot/feedback/summary",
+      "target": "/api/pilot/feedback/summary",
+      "status": 404,
+      "ms": 20,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 38,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/profiles/reasoning-templates",
+      "target": "/api/profiles/reasoning-templates",
+      "status": 401,
+      "ms": 118,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/profiles/{profile_id}",
+      "target": "/api/profiles/__qa_missing__",
+      "status": 401,
+      "ms": 136,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/profiles/{profile_id}/models",
+      "target": "/api/profiles/__qa_missing__/models",
+      "status": 401,
+      "ms": 22,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/reports/{report_id}",
+      "target": "/api/reports/__qa_missing__",
+      "status": 401,
+      "ms": 74,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/reports/{report_id}/samples",
+      "target": "/api/reports/__qa_missing__/samples",
+      "status": 401,
+      "ms": 93,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/requirement-baselines",
+      "target": "/api/requirement-baselines",
+      "status": 401,
+      "ms": 111,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/requirement-baselines/{baseline_id}",
+      "target": "/api/requirement-baselines/__qa_missing__",
+      "status": 401,
+      "ms": 129,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/requirement-baselines/{baseline_id}/diff",
+      "target": "/api/requirement-baselines/__qa_missing__/diff",
+      "status": 401,
+      "ms": 146,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/requirement-baselines/{baseline_id}/impact",
+      "target": "/api/requirement-baselines/__qa_missing__/impact",
+      "status": 401,
+      "ms": 17,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/case-sets/{set_id}/coverage",
+      "target": "/api/case-sets/__qa_missing__/coverage",
+      "status": 401,
+      "ms": 31,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/sessions/agent-ui",
+      "target": "/api/sessions/agent-ui",
+      "status": 401,
+      "ms": 46,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/sessions/{session_id}/agent-ui",
+      "target": "/api/sessions/__qa_missing__/agent-ui",
+      "status": 401,
+      "ms": 60,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/sessions/{session_id}/messages",
+      "target": "/api/sessions/__qa_missing__/messages",
+      "status": 401,
+      "ms": 79,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/tasks/summary",
+      "target": "/api/tasks/summary",
+      "status": 401,
+      "ms": 98,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/tasks/{task_id}",
+      "target": "/api/tasks/__qa_missing__",
+      "status": 401,
+      "ms": 34,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/tasks/{task_id}/stress-series",
+      "target": "/api/tasks/__qa_missing__/stress-series",
+      "status": 401,
+      "ms": 88,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/sessions/{session_id}/trace/turns",
+      "target": "/api/sessions/__qa_missing__/trace/turns",
+      "status": 401,
+      "ms": 73,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/sessions/{session_id}/trace/turns/{turn}",
+      "target": "/api/sessions/__qa_missing__/trace/turns/__qa_missing__",
+      "status": 401,
+      "ms": 19,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/usage/summary",
+      "target": "/api/usage/summary",
+      "status": 401,
+      "ms": 102,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/workspaces/{workspace_id}/files",
+      "target": "/api/workspaces/__qa_missing__/files",
+      "status": 401,
+      "ms": 121,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/workspaces/{workspace_id}/files/tree",
+      "target": "/api/workspaces/__qa_missing__/files/tree",
+      "status": 401,
+      "ms": 30,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/workspaces/{workspace_id}/files/content",
+      "target": "/api/workspaces/__qa_missing__/files/content",
+      "status": 401,
+      "ms": 60,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/workspaces/{workspace_id}/files/raw",
+      "target": "/api/workspaces/__qa_missing__/files/raw",
+      "status": 401,
+      "ms": 16,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/workspaces/{workspace_id}/exec/{approval_id}",
+      "target": "/api/workspaces/__qa_missing__/exec/__qa_missing__",
+      "status": 401,
+      "ms": 44,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/users/activity-summary",
+      "target": "/api/users/activity-summary",
+      "status": 401,
+      "ms": 77,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    },
+    {
+      "method": "GET",
+      "route": "/api/users/{user_id}/audit-logs",
+      "target": "/api/users/__qa_missing__/audit-logs",
+      "status": 401,
+      "ms": 93,
+      "content_type": "application/json",
+      "code": "UNAUTHORIZED",
+      "bytes": 44,
+      "sensitive_leak": false
+    }
+  ]
+}

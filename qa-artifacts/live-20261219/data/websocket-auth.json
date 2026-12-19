@@ -1,0 +1,40 @@
+{
+  "ticket_issue": {
+    "v2_status": 200,
+    "v2_has_ticket": true,
+    "old_status": 200,
+    "old_has_ticket": true
+  },
+  "ws_v2_first": {
+    "opened": true,
+    "close_code": 1000,
+    "reason": "qa-handshake-complete",
+    "error": false,
+    "timed_out": false,
+    "protocol": ""
+  },
+  "ws_v2_reuse_same_ticket": {
+    "opened": false,
+    "close_code": 1006,
+    "reason": "",
+    "error": true,
+    "timed_out": false,
+    "protocol": ""
+  },
+  "ws_legacy_first": {
+    "opened": false,
+    "close_code": 1006,
+    "reason": "",
+    "error": true,
+    "timed_out": false,
+    "protocol": ""
+  },
+  "ws_legacy_reuse_same_ticket": {
+    "opened": false,
+    "close_code": 1006,
+    "reason": "",
+    "error": true,
+    "timed_out": false,
+    "protocol": ""
+  }
+}

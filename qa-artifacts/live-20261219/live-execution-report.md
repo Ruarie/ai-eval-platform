@@ -5,7 +5,7 @@
 - 浏览器：ego-browser（ego lite），桌面 1536×740 与移动 390×844，浅色/深色主题
 - 测试方式：真实线上页面交互 + 页面上下文请求 + SSH 只读运行状态核对
 - 首轮结果汇总：已执行/尝试 **36** 条；通过 **35**；失败/兼容风险 **1**；另有 8 类高成本或破坏性测试保留在隔离环境执行
-- 修复后状态：首轮 3 项发现通过 PR #448 修复并复验；另完成 **AI 回复/恢复 WebSocket 抓包专项**（4 个真实模型场景）
+- 修复后状态：首轮 3 项发现通过 PR #448 修复并复验；另完成 **AI 回复/恢复 WebSocket 抓包专项**（4 个真实模型场景）及 **试点反馈真实写入/更新/聚合/清理复验**
 
 > 下方 36 条表格记录 **首轮线上执行快照**（当时 Web `6aec859b`、API 镜像 `df8e228a`）。修复后状态见 [fix-verification.md](fix-verification.md)、[ws-ai-reply-verification.md](ws-ai-reply-verification.md) 和 [findings.md](findings.md)；首轮的 35 项通过不等同于修复后版本已全量重跑。
 
@@ -29,6 +29,8 @@
 | Web 镜像 | `926f5c8010238181e12d3d6e88a7e7c5b5b20f0e` |
 | 工作树 | HEAD=926f5c80，仅 `.deploy-mode` 未跟踪；无服务器本地源码修复残留 |
 | `/metrics` 安全复核 | Web `/metrics` 为 200 `text/html` 前端 SPA 回退，不是指标；API `/metrics` 404；`/api/agent/metrics`、`/api/mcp/metrics` 未登录均 401 |
+| HTTPS 状态 | 公网仅 HTTP 80；`https` 容器只绑定 `127.0.0.1:8443`，公网 443/8443 均不可用；证书为 `CN=127.0.0.1` 自签证书。需外部可信域名/证书后再切换，详见 `findings.md` F-05 |
+| 全量测试点重扫 | 以线上提交 `926f5c80` 干净工作树扫描：387 个测试文件、3555 个静态测试定义、239 条源码路由；历史首轮 36 条执行快照仍保留在下方 |
 
 ## 执行结果
 
@@ -91,6 +93,7 @@
 - 全量源码测试点：[full-test-cases.md](full-test-cases.md)、[full-test-cases.csv](full-test-cases.csv)
 - 线上功能用例（含步骤/预期/实际）：[live-test-cases.csv](live-test-cases.csv)
 - 修复复验：[fix-verification.md](fix-verification.md)、[../fix-verify-20261219/evidence.json](../fix-verify-20261219/evidence.json)
+- 试点反馈真实写入复验：[data/pilot-feedback-e2e.json](data/pilot-feedback-e2e.json)
 - WebSocket AI 回复/恢复专项：[ws-ai-reply-verification.md](ws-ai-reply-verification.md)、[../ws-reply-recovery-20261219/evidence.json](../ws-reply-recovery-20261219/evidence.json)、[../ws-reply-recovery-20261219/extended-evidence.json](../ws-reply-recovery-20261219/extended-evidence.json)
 - 原始结构化结果：[data/](data/)；页面与导出证据：[evidence/](evidence/)；可复现 ego 脚本：[ego/](ego/)
 - 风险与版本差异：[findings.md](findings.md)

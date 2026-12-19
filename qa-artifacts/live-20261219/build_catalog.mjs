@@ -1,9 +1,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve("D:/code/ai-eval-platform");
-const OUT = path.join(ROOT, "qa-artifacts", "live-20261219");
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(process.env.CATALOG_ROOT || path.resolve(SCRIPT_DIR, "../.."));
+const OUT = path.resolve(process.env.CATALOG_OUT || SCRIPT_DIR);
 const DATA = path.join(OUT, "data");
 const SCAN_DIRS = [
   "backend",
@@ -12,6 +15,27 @@ const SCAN_DIRS = [
   "tools/agent-eval/tests",
 ];
 const TEST_FILE_RE = /(?:test_.*\.py|\.spec\.ts|\.test\.mjs)$/;
+
+function gitValue(args, fallback = "") {
+  try {
+    return execFileSync("git", ["-C", ROOT, ...args], { encoding: "utf8" }).trim();
+  } catch {
+    return fallback;
+  }
+}
+
+function csv(value) {
+  const text = value == null ? "" : String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+function markdownTable(headers, rows) {
+  return [
+    `| ${headers.join(" | ")} |`,
+    `| ${headers.map(() => "---").join(" | ")} |`,
+    ...rows.map((row) => `| ${row.map((cell) => String(cell).replaceAll("|", "\\|").replaceAll("\n", "<br>")).join(" | ")} |`),
+  ].join("\n");
+}
 
 /**
  * 递归收集测试文件，跳过依赖目录和生成产物。
@@ -96,14 +120,6 @@ function priorityOf(file, name) {
     return "P2";
   }
   return "P1";
-}
-
-/**
- * 生成 CSV 字段转义。
- */
-function csv(value) {
-  const text = value == null ? "" : String(value);
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
 /**
@@ -209,9 +225,14 @@ async function main() {
   const byPriority = Object.entries(Object.groupBy(cases, (item) => item.priority))
     .map(([k, v]) => [k, v.length])
     .sort();
+  const branchHead = process.env.CATALOG_BASELINE_HEAD || gitValue(["rev-parse", "HEAD"], "unknown");
+  const branchName = process.env.CATALOG_BASELINE_LABEL || gitValue(["rev-parse", "--abbrev-ref", "HEAD"], "working-tree");
+  const workingTreeDirty = process.env.CATALOG_WORKING_TREE_DIRTY === "1";
   const meta = {
     generated_at: new Date().toISOString(),
-    branch_head: "7e2a0afc3455685d760b1149d67f5b3804b74738",
+    branch_head: branchHead,
+    branch_name: branchName,
+    working_tree_dirty: workingTreeDirty,
     source_files: files.length,
     test_definitions: cases.length,
     api_routes: routes.length,
@@ -229,6 +250,46 @@ async function main() {
   for (const route of routes) routeLines.push(routeHeaders.map((key) => csv(route[key])).join(","));
   await fs.writeFile(path.join(DATA, "api-route-matrix.csv"), `\uFEFF${routeLines.join("\n")}\n`, "utf8");
   await fs.writeFile(path.join(DATA, "catalog-meta.json"), JSON.stringify(meta, null, 2), "utf8");
+  await fs.copyFile(path.join(DATA, "test-catalog.csv"), path.join(OUT, "full-test-cases.csv"));
+  const layerRows = byLayer.map(([name, count]) => [name, count, `${(count / cases.length * 100).toFixed(1)}%`]);
+  const moduleRows = byModule.map(([name, count]) => [name, count, `${(count / cases.length * 100).toFixed(1)}%`]);
+  const groupedByModule = new Map();
+  for (const item of cases) {
+    if (!groupedByModule.has(item.module)) groupedByModule.set(item.module, []);
+    groupedByModule.get(item.module).push(item);
+  }
+  const fullLines = [
+    "# AI 测试与评估平台全量测试用例（源码测试点清单）",
+    "",
+    `- 生成时间：${meta.generated_at}`,
+    `- 代码基线：\`${meta.branch_name}\`，HEAD \`${meta.branch_head}\`${meta.working_tree_dirty ? "（含工作树改动）" : "（干净提交）"}`,
+    `- 扫描结果：${meta.source_files} 个测试文件，${meta.test_definitions} 个静态测试定义，${meta.api_routes} 条源码路由定义`,
+    "- 完整机器可读文件：[full-test-cases.csv](full-test-cases.csv)、[data/test-catalog.json](data/test-catalog.json)",
+    "- 说明：静态定义按源码中的 `def test_*`、`test(...)`、`it(...)` 抽取；pytest 参数化会在隔离执行时展开为更多实例。本清单是测试点追踪矩阵，不等同于本次线上浏览器实际执行数。",
+    "",
+    "## 分层统计",
+    "",
+    markdownTable(["层级", "数量", "占比"], layerRows),
+    "",
+    "## 业务域统计",
+    "",
+    markdownTable(["业务域", "数量", "占比"], moduleRows),
+    "",
+    "## 风险优先级",
+    "",
+    markdownTable(["优先级", "数量"], byPriority),
+    "",
+    "## 全量逐条测试点",
+    "",
+  ];
+  for (const [module, items] of [...groupedByModule.entries()].sort((a, b) => b[1].length - a[1].length)) {
+    fullLines.push(`### ${module}（${items.length}）`, "");
+    for (const item of items) {
+      fullLines.push(`- **${item.id}** [${item.priority}] \`${item.test_name}\` — ${item.layer}；源码 \`${item.source}\``);
+    }
+    fullLines.push("");
+  }
+  await fs.writeFile(path.join(OUT, "full-test-cases.md"), `${fullLines.join("\n").trimEnd()}\n`, "utf8");
   console.log(JSON.stringify(meta, null, 2));
 }
 

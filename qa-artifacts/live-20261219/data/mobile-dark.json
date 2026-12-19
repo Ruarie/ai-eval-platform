@@ -1,0 +1,223 @@
+{
+  "generated_at": "2026-12-19T05:11:55.018Z",
+  "theme_before": "light",
+  "theme_after_restore": "light",
+  "total": 8,
+  "overflow_routes": [],
+  "results": [
+    {
+      "route": "/pilot",
+      "href": "http://47.119.132.83/pilot",
+      "title": "受控试点 · AI 测试与评估平台",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "document_width": 390,
+      "body_width": 390,
+      "horizontal_overflow": false,
+      "offenders": [],
+      "nav_button_visible": true,
+      "headings": [
+        "受控试点",
+        "把一份需求变成可核对、可导出的测试用例",
+        "1. 准备一份真实需求"
+      ],
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/15-mobile-dark-pilot.png"
+    },
+    {
+      "route": "/cases?set_id=6c99d0f2-885f-473c-9942-950873eec753",
+      "href": "http://47.119.132.83/cases?set_id=6c99d0f2-885f-473c-9942-950873eec753",
+      "title": "用例 · AI 测试与评估平台",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "document_width": 390,
+      "body_width": 390,
+      "horizontal_overflow": false,
+      "offenders": [],
+      "nav_button_visible": true,
+      "headings": [
+        "用例库",
+        "正在读取用例集"
+      ],
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/15-mobile-dark-cases_set_id_6c99d0f2_885f_473c_9942_950873eec753.png"
+    },
+    {
+      "route": "/agent",
+      "href": "http://47.119.132.83/agent",
+      "title": "智能体 · AI 测试与评估平台",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "document_width": 390,
+      "body_width": 390,
+      "horizontal_overflow": false,
+      "offenders": [],
+      "nav_button_visible": true,
+      "headings": [
+        "智能体",
+        "从一个目标开始"
+      ],
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/15-mobile-dark-agent.png"
+    },
+    {
+      "route": "/model-compare",
+      "href": "http://47.119.132.83/model-compare",
+      "title": "模型对比 · AI 测试与评估平台",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "document_width": 390,
+      "body_width": 390,
+      "horizontal_overflow": false,
+      "offenders": [],
+      "nav_button_visible": true,
+      "headings": [
+        "同需求 · 双模型用例对比",
+        "同一份需求，两种测试视角"
+      ],
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/15-mobile-dark-model_compare.png"
+    },
+    {
+      "route": "/case-quality",
+      "href": "http://47.119.132.83/case-quality",
+      "title": "用例质量 · AI 测试与评估平台",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "document_width": 390,
+      "body_width": 390,
+      "horizontal_overflow": false,
+      "offenders": [
+        {
+          "tag": "TABLE",
+          "cls": "ds-table model-table",
+          "right": 649,
+          "width": 620
+        },
+        {
+          "tag": "THEAD",
+          "cls": "",
+          "right": 649,
+          "width": 620
+        },
+        {
+          "tag": "TR",
+          "cls": "",
+          "right": 649,
+          "width": 620
+        },
+        {
+          "tag": "TH",
+          "cls": "number-cell",
+          "right": 397,
+          "width": 57
+        },
+        {
+          "tag": "TH",
+          "cls": "number-cell",
+          "right": 454,
+          "width": 57
+        },
+        {
+          "tag": "TH",
+          "cls": "number-cell",
+          "right": 565,
+          "width": 111
+        },
+        {
+          "tag": "TH",
+          "cls": "number-cell",
+          "right": 649,
+          "width": 84
+        },
+        {
+          "tag": "TBODY",
+          "cls": "",
+          "right": 649,
+          "width": 620
+        }
+      ],
+      "nav_button_visible": true,
+      "headings": [
+        "用例质量看板",
+        "生成与确认趋势",
+        "历史评审参考",
+        "按模型 / 协议档",
+        "状态与模块分布",
+        "模块用例数"
+      ],
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/15-mobile-dark-case_quality.png"
+    },
+    {
+      "route": "/usage",
+      "href": "http://47.119.132.83/usage",
+      "title": "用量中心 · AI 测试与评估平台",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "document_width": 390,
+      "body_width": 390,
+      "horizontal_overflow": false,
+      "offenders": [],
+      "nav_button_visible": true,
+      "headings": [
+        "用量中心"
+      ],
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/15-mobile-dark-usage.png"
+    },
+    {
+      "route": "/kb",
+      "href": "http://47.119.132.83/kb",
+      "title": "知识库 · AI 测试与评估平台",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "document_width": 390,
+      "body_width": 390,
+      "horizontal_overflow": false,
+      "offenders": [],
+      "nav_button_visible": true,
+      "headings": [
+        "知识库",
+        "知识文档",
+        "当前库暂无文档",
+        "选择一份文档查看正文"
+      ],
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/15-mobile-dark-kb.png"
+    },
+    {
+      "route": "/datasets/catalog",
+      "href": "http://47.119.132.83/datasets/catalog",
+      "title": "数据集目录 · AI 测试与评估平台",
+      "theme": "dark",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "document_width": 390,
+      "body_width": 390,
+      "horizontal_overflow": false,
+      "offenders": [],
+      "nav_button_visible": true,
+      "headings": [
+        "数据集目录"
+      ],
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/15-mobile-dark-datasets_catalog.png"
+    }
+  ]
+}

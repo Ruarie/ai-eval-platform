@@ -1,0 +1,121 @@
+{
+  "login": {
+    "href": "http://47.119.132.83/cases",
+    "pathname": "/cases",
+    "title": "用例 · AI 测试与评估平台",
+    "documentCookie": "",
+    "localStorageKeys": [
+      "data-theme",
+      "ae_user"
+    ],
+    "sidebarText": "AI Eval\n测试与评估平台\n工作台\n受控试点\n智能体\n用例\n模型对比\n用例质量\n用量中心\n资产与历史\n用例资产\n历史数据集\n数据集目录\n知识库\n历史报告\n个人域\n我的工作区\n我的记忆\n我的模型\nQ\nqa-full-20261219\n成员"
+  },
+  "me": {
+    "status": 200,
+    "id": "009e4b2c-3857-49bd-aa5c-6c2a4de4ebfe",
+    "username": "qa-full-20261219",
+    "role": "member",
+    "disabled": false,
+    "role_enforcement_mode": "audit",
+    "capabilities": null
+  },
+  "rbac": [
+    {
+      "path": "/api/admin/overview",
+      "status": 403,
+      "code": "DENIED"
+    },
+    {
+      "path": "/api/admin/settings",
+      "status": 403,
+      "code": "DENIED"
+    },
+    {
+      "path": "/api/admin/audit-logs",
+      "status": 403,
+      "code": "DENIED"
+    },
+    {
+      "path": "/api/admin/workspace-guards",
+      "status": 403,
+      "code": "DENIED"
+    },
+    {
+      "path": "/api/mcp/media-config",
+      "status": 403,
+      "code": "DENIED"
+    },
+    {
+      "path": "/api/owner/overview",
+      "status": 403,
+      "code": "DENIED"
+    },
+    {
+      "path": "/api/users/activity-summary",
+      "status": 403,
+      "code": "DENIED"
+    }
+  ],
+  "forbidden_create": {
+    "status": 403,
+    "code": "DENIED"
+  },
+  "users_privacy": {
+    "total": 18,
+    "self_email_matches": true,
+    "others_with_email": 0,
+    "others_with_last_login_at": 0,
+    "others_with_last_login_ip": 0
+  },
+  "profiles": {
+    "count": 1,
+    "keys": [
+      "items",
+      "total"
+    ]
+  },
+  "role_routes": [
+    {
+      "requested": "/",
+      "href": "http://47.119.132.83/agent",
+      "pathname": "/agent",
+      "title": "智能体 · AI 测试与评估平台",
+      "body_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 Q qa-full-20261219 成员 智能体 搜索 Ctrl K 实时 API 新建会话 状态 暂无历史会话 新会话 对话 轨迹 运行信息 从一个目标开始 描述功能或上传需求文档，生成可审核的测试用例草稿。 绑定工作区 通用助手 继承全局默认 未配置模型 思考 不可用 发送 生成测试用例 将需求文档转成用例草稿 查"
+    },
+    {
+      "requested": "/admin",
+      "href": "http://47.119.132.83/agent",
+      "pathname": "/agent",
+      "title": "智能体 · AI 测试与评估平台",
+      "body_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 Q qa-full-20261219 成员 智能体 搜索 Ctrl K 实时 API 新建会话 状态 暂无历史会话 新会话 对话 轨迹 运行信息 从一个目标开始 描述功能或上传需求文档，生成可审核的测试用例草稿。 绑定工作区 通用助手 继承全局默认 未配置模型 思考 不可用 发送 生成测试用例 将需求文档转成用例草稿 查"
+    },
+    {
+      "requested": "/owner",
+      "href": "http://47.119.132.83/agent",
+      "pathname": "/agent",
+      "title": "智能体 · AI 测试与评估平台",
+      "body_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 Q qa-full-20261219 成员 智能体 搜索 Ctrl K 实时 API 新建会话 状态 暂无历史会话 新会话 对话 轨迹 运行信息 从一个目标开始 描述功能或上传需求文档，生成可审核的测试用例草稿。 绑定工作区 通用助手 继承全局默认 未配置模型 思考 不可用 发送 生成测试用例 将需求文档转成用例草稿 查"
+    },
+    {
+      "requested": "/owner/members",
+      "href": "http://47.119.132.83/agent",
+      "pathname": "/agent",
+      "title": "智能体 · AI 测试与评估平台",
+      "body_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 Q qa-full-20261219 成员 智能体 搜索 Ctrl K 实时 API 新建会话 状态 暂无历史会话 新会话 对话 轨迹 运行信息 从一个目标开始 描述功能或上传需求文档，生成可审核的测试用例草稿。 绑定工作区 通用助手 继承全局默认 未配置模型 思考 不可用 发送 生成测试用例 将需求文档转成用例草稿 查"
+    },
+    {
+      "requested": "/mcp",
+      "href": "http://47.119.132.83/agent",
+      "pathname": "/agent",
+      "title": "智能体 · AI 测试与评估平台",
+      "body_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 Q qa-full-20261219 成员 智能体 搜索 Ctrl K 实时 API 新建会话 状态 暂无历史会话 新会话 对话 轨迹 运行信息 从一个目标开始 描述功能或上传需求文档，生成可审核的测试用例草稿。 绑定工作区 通用助手 继承全局默认 未配置模型 思考 不可用 发送 生成测试用例 将需求文档转成用例草稿 查"
+    },
+    {
+      "requested": "/dispatch",
+      "href": "http://47.119.132.83/agent",
+      "pathname": "/agent",
+      "title": "智能体 · AI 测试与评估平台",
+      "body_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 Q qa-full-20261219 成员 智能体 搜索 Ctrl K 实时 API 新建会话 状态 暂无历史会话 新会话 对话 轨迹 运行信息 从一个目标开始 描述功能或上传需求文档，生成可审核的测试用例草稿。 绑定工作区 通用助手 继承全局默认 未配置模型 思考 不可用 发送 生成测试用例 将需求文档转成用例草稿 查"
+    }
+  ]
+}

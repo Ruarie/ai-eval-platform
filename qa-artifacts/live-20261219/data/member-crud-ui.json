@@ -1,0 +1,276 @@
+{
+  "generated_at": "2026-12-19T05:09:37.141Z",
+  "profile_evidence": {
+    "status": 200,
+    "count": 1,
+    "keys": [
+      "allowed_efforts",
+      "anthropic_version",
+      "base_url",
+      "can_check",
+      "can_manage",
+      "can_use",
+      "context_window",
+      "created_at",
+      "embedding_base_url",
+      "embedding_model",
+      "full_url",
+      "has_api_key",
+      "has_embedding_api_key",
+      "has_reranker_api_key",
+      "id",
+      "is_builtin",
+      "max_output_tokens",
+      "model",
+      "name",
+      "owner_id",
+      "owner_username",
+      "protocol",
+      "provider",
+      "reasoning_effort",
+      "reasoning_mode",
+      "reasoning_note",
+      "reasoning_probe_status",
+      "reasoning_template_id",
+      "reasoning_template_name",
+      "reranker_base_url",
+      "reranker_model",
+      "tool_call_mode",
+      "tool_probe_status",
+      "updated_at",
+      "usages",
+      "visibility"
+    ],
+    "raw_secret_fields": false,
+    "profiles": [
+      {
+        "id": "9e8a6c5b-a808-411a-94c8-d35e96a204a6",
+        "name": "DeepSeek (deepseek-flash)",
+        "protocol": "anthropic_messages",
+        "visibility": "platform",
+        "usages": [
+          "agent",
+          "judge"
+        ],
+        "has_api_key": true
+      }
+    ]
+  },
+  "memory": {
+    "id": "3f6767ea-1293-47ab-815b-10ce0bef8ff8",
+    "list_found": true,
+    "stale_update_status": 409,
+    "update_status": 200,
+    "revoked": true,
+    "hidden_after_delete": true
+  },
+  "workspace": {
+    "id": "3f3f4234-0b02-4fce-aca7-b7741c1f80cb",
+    "files_roundtrip_ok": true,
+    "traversal_status": 400,
+    "bound_session_team_share_status": 400,
+    "soft_deleted": true,
+    "purged": true
+  },
+  "case_set": {
+    "id": "3959b957-933b-4af7-922c-d99849ab06bb",
+    "detail_ok": true,
+    "export_ok": false,
+    "stale_revision_status": 409,
+    "deleted": true
+  },
+  "steps": [
+    {
+      "name": "memory_create",
+      "status": 201,
+      "code": null,
+      "content_type": "application/json",
+      "bytes": 321
+    },
+    {
+      "name": "memory_list",
+      "status": 200,
+      "code": null,
+      "content_type": "application/json",
+      "bytes": 343,
+      "found": true
+    },
+    {
+      "name": "memory_update_stale_version",
+      "status": 409,
+      "code": "CONCURRENCY",
+      "content_type": "application/json",
+      "bytes": 47,
+      "expected": "409 CONCURRENCY"
+    },
+    {
+      "name": "memory_update",
+      "status": 200,
+      "code": null,
+      "content_type": "application/json",
+      "bytes": 316
+    },
+    {
+      "name": "workspace_create",
+      "status": 201,
+      "code": null,
+      "content_type": "application/json",
+      "bytes": 567
+    },
+    {
+      "name": "workspace_duplicate_rejected",
+      "status": 400,
+      "code": "VALIDATION",
+      "content_type": "application/json",
+      "bytes": 42
+    },
+    {
+      "name": "workspace_folder_create",
+      "status": 201,
+      "code": null,
+      "content_type": "application/json",
+      "bytes": 25
+    },
+    {
+      "name": "workspace_file_create",
+      "status": 201,
+      "code": null,
+      "content_type": "application/json",
+      "bytes": 163
+    },
+    {
+      "name": "workspace_file_read_create",
+      "status": 200,
+      "code": null,
+      "content_type": "application/json",
+      "bytes": 204,
+      "contains_expected": true
+    },
+    {
+      "name": "workspace_file_update",
+      "status": 200,
+      "code": null,
+      "content_type": "application/json",
+      "bytes": 163
+    },
+    {
+      "name": "workspace_file_rename",
+      "status": 200,
+      "code": null,
+      "content_type": "application/json",
+      "bytes": 143
+    },
+    {
+      "name": "workspace_file_read_after_rename",
+      "status": 200,
+      "code": null,
+      "content_type": "application/json",
+      "bytes": 210,
+      "contains_updated": true
+    },
+    {
+      "name": "workspace_traversal_rejected",
+      "status": 400,
+      "code": "VALIDATION",
+      "content_type": "application/json",
+      "bytes": 48,
+      "expected": "400 VALIDATION"
+    },
+    {
+      "name": "bound_session_create",
+      "status": 201,
+      "code": null,
+      "content_type": "application/json",
+      "bytes": 455
+    },
+    {
+      "name": "bound_session_team_share_rejected",
+      "status": 400,
+      "code": "VALIDATION",
+      "content_type": "application/json",
+      "bytes": 50,
+      "expected": "400 VALIDATION"
+    },
+    {
+      "name": "case_set_create",
+      "status": 201,
+      "code": null,
+      "content_type": "application/json",
+      "bytes": 584
+    },
+    {
+      "name": "case_set_save_cases",
+      "status": 200,
+      "code": null,
+      "content_type": "application/json",
+      "bytes": 518,
+      "saved_count": 1
+    },
+    {
+      "name": "case_set_stale_revision_rejected",
+      "status": 409,
+      "code": "CONCURRENCY",
+      "content_type": "application/json",
+      "bytes": 53,
+      "expected": "409 CONCURRENCY"
+    },
+    {
+      "name": "case_set_detail",
+      "status": 200,
+      "code": null,
+      "content_type": "application/json",
+      "bytes": 1096,
+      "contains_saved_case": true
+    },
+    {
+      "name": "case_set_export",
+      "status": 400,
+      "code": "VALIDATION",
+      "content_type": "application/json",
+      "bytes": 75,
+      "spreadsheet_binary": false
+    }
+  ],
+  "cleanup": [
+    {
+      "asset": "memory",
+      "status": 204,
+      "code": null
+    },
+    {
+      "asset": "memory_hidden_after_delete",
+      "hidden": true
+    },
+    {
+      "asset": "session",
+      "status": 204,
+      "code": null
+    },
+    {
+      "asset": "workspace_soft_delete",
+      "status": 200,
+      "code": null
+    },
+    {
+      "asset": "workspace_purge",
+      "status": 200,
+      "purged": true,
+      "residual_dir": false
+    },
+    {
+      "asset": "case_set_delete",
+      "status": 204,
+      "code": null
+    },
+    {
+      "asset": "case_set_hidden_after_delete",
+      "status": 404,
+      "code": "NOT_FOUND"
+    }
+  ],
+  "screenshots": [
+    "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/09-memories.png",
+    "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/09-workspaces.png",
+    "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/09-cases-temp.png"
+  ]
+}

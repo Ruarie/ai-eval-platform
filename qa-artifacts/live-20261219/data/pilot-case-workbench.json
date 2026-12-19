@@ -1,0 +1,33 @@
+{
+  "set_id": "6c99d0f2-885f-473c-9942-950873eec753",
+  "detail_status": 200,
+  "detail_summary": {
+    "name": "成员邀请与权限 · 试点草稿",
+    "status": "generated",
+    "generated_count": 14,
+    "cases_length": 14,
+    "revision": 1,
+    "created_by": "009e4b2c-3857-49bd-aa5c-6c2a4de4ebfe"
+  },
+  "exports": {
+    "xlsx_status": 200,
+    "xlsx_content_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "xlsx_bytes": 8234,
+    "xmind_status": 200,
+    "xmind_content_type": "application/vnd.xmind.workbook",
+    "xmind_bytes": 1934,
+    "invalid_fmt_status": 400,
+    "invalid_fmt_code": "VALIDATION"
+  },
+  "page": {
+    "href": "http://47.119.132.83/cases?set_id=6c99d0f2-885f-473c-9942-950873eec753",
+    "title": "用例 · AI 测试与评估平台",
+    "headings": [
+      "用例库"
+    ],
+    "body_has_saved_name": true,
+    "body_has_case_name": true,
+    "horizontal_overflow": false,
+    "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 Q qa-full-20261219 成员 用例库 生成记录 搜索 Ctrl K 实时 API 用例集资源 导入 Excel + PRD 推导 + 新建 用例集目录 22 成员邀请与权限 · 试点草稿 草稿 手机号登录需求 · 试点草稿 草稿 文件上传需求 · 试点草稿 草稿 订单退款需求 · 试点草稿 草稿 工单处理需求 · 试点草稿 草稿 采购审批需求 · 试点草稿 草稿 粘贴的需求正文 · 试点草稿 草稿 粘贴的需求正文 · 试点草稿 草稿 粘贴的需求正文 · 试点草稿 草稿 粘贴的需求正文 · 试点草稿 草稿 粘贴的需求正文 · 试点草稿 草稿 成员邀请与权限 · 试点草稿 草稿 AI 生成用例集 · 任务 92174200 已入库 ui-live-20261203-wiYYHP-真实生成候选采纳草稿 草稿 ui-live-20261203-wiYYHP-Excel真实往返草稿 草稿 ui-live-20261203-wiYYHP-Excel真实往返草稿 草稿 ui-live-20261203-wiYYHP-八字段支付测试草稿 草稿 AI 生成用例集 · 任务 35103383 "
+  }
+}

@@ -21,6 +21,14 @@
 - 线上页面：`/pilot` 正常加载
 - 复验脚本与截图：`D:/code/ai-eval-platform-live-qa-fixes/qa-artifacts/fix-verify-20261219/`
 
+## 试点反馈真实写入复验（2026-12-19 16:23 +08:00）
+
+- 通过服务器回环新建两个随机强口令临时账号（普通成员 + 管理员），真实调用登录、`POST /api/pilot/feedback`、`GET /api/pilot/feedback/mine`、管理员 `GET /api/pilot/feedback/summary`。
+- 成员首次提交 200，`mine` 从 `null` 变为该记录；管理员聚合 `total=1`、`average_rating=4.0`、`review=1`；成员访问 `summary` 为 403。
+- 同成员再次提交更新同一 `id`，用户侧回读更新后的 5 分/30 分钟/`generation`，管理员聚合变为 `average_rating=5.0`、`generation=1`；数据库该成员仅 1 行。
+- 清理：删除测试反馈，库内 `feedback_count=0`；两个临时账号均 `disabled=true` 且 `auth_version` 递增，禁用后的旧会话请求返回 401。证据见 [data/pilot-feedback-e2e.json](data/pilot-feedback-e2e.json)。
+- 说明：临时账号因平台无账号删除 API，保留为停用审计行；没有改动任何真实成员反馈。
+
 ## 最终生产基线复核（15:59 +08:00）
 
 - 部署目标 `GET /api/health.commit` 与服务器 `.deploy-success-sha` 均为 `926f5c8010238181e12d3d6e88a7e7c5b5b20f0e`，对应后续合并的 Web 视觉提交；`image_commit` 仍为 `a9a25d6133d39b32e2d85e863bc34c87f8da0383`，因为 `926f5c80` 未改动 API 镜像。两者分别表示部署目标与镜像自身提交，当前组合符合部署脚本契约。

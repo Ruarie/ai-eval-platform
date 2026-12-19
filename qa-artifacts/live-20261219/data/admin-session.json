@@ -1,0 +1,18 @@
+{
+  "me_status": 200,
+  "me": "{\"id\":\"4049a226-e0d9-403a-8f56-54b97c687e21\",\"username\":\"admin\",\"display_name\":null,\"email\":null,\"role\":\"admin\",\"disabled\":false,\"must_change_password\":false,\"last_login_at\":\"2026-12-19T04:07:44.248473Z\",\"last_login_ip\":\"REDACTED\",\"created_at\":\"2026-08-17T14:04:38.993214Z\",\"role_enforcement_mode\":\"audit\"}",
+  "state": {
+    "href": "http://47.119.132.83/admin",
+    "title": "平台概览 · AI 测试与评估平台",
+    "viewport": {
+      "width": 1536,
+      "height": 740
+    },
+    "documentWidth": 1536,
+    "sidebarText": [
+      "AI Eval\n测试与评估平台\n工作台\n受控试点\n智能体\n用例\n模型对比\n用例质量\n用量中心\n资产与历史\n用例资产\n历史数据集\n数据集目录\n知识库\n历史报告\n个人域\n我的工作区\n我的记忆\n我的模型\n团队管理\n团队概览\n成员管理\n团队审计\n调度中心\n管理\n平台概览\n审计日志\nMCP 中心\n模型管理\n账号\nA\nadmin\n管理员",
+      "工作台\n受控试点\n智能体\n用例\n模型对比\n用例质量\n用量中心\n资产与历史\n用例资产\n历史数据集\n数据集目录\n知识库\n历史报告\n个人域\n我的工作区\n我的记忆\n我的模型\n团队管理\n团队概览\n成员管理\n团队审计\n调度中心\n管理\n平台概览\n审计日志\nMCP 中心\n模型管理\n账号"
+    ],
+    "bodyText": "AI Eval\n测试与评估平台\n工作台\n受控试点\n智能体\n用例\n模型对比\n用例质量\n用量中心\n资产与历史\n用例资产\n历史数据集\n数据集目录\n知识库\n历史报告\n个人域\n我的工作区\n我的记忆\n我的模型\n团队管理\n团队概览\n成员管理\n团队审计\n调度中心\n管理\n平台概览\n审计日志\nMCP 中心\n模型管理\n账号\nA\nadmin\n管理员\n平台概览\n搜索\nCtrl K\n实时 API\n\n查看成员活跃情况、任务进度和近期操作。\n\n刷新\n审计日志\n成员\n—\n近 7 天活跃 — · 停用 —\n会话\n—\n近 7 天新增 — · 共享 —\n任务（7 天）\n—\n成功 0 · 失败 0\n文件存储\n—\n— 个文件 · 知识库 — 个\n审计（24h）\n—\n写操作全量留痕\n任务状态\n近 7 天 — 个\n近 7 天没有任务\n审计热点\n近 24 小时 — 条\n近 24 小时没有审计事件\n角色分布\n启用 / 停用分列\n暂无角色分布数据\n最近操作\n查看全部 →\n还没有审计记录\n\n统计生成于 —"
+  }
+}

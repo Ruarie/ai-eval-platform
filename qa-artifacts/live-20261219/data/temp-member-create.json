@@ -1,0 +1,22 @@
+{
+  "weak_password": {
+    "status": 400,
+    "code": "VALIDATION",
+    "created": false
+  },
+  "create": {
+    "status": 201,
+    "user": {
+      "id": "009e4b2c-3857-49bd-aa5c-6c2a4de4ebfe",
+      "username": "qa-full-20261219",
+      "role": "member",
+      "disabled": false,
+      "must_change_password": false
+    },
+    "response_leaks_hash": false
+  },
+  "duplicate": {
+    "status": 400,
+    "code": "VALIDATION"
+  }
+}

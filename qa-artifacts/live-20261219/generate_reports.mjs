@@ -1,7 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ROOT = "D:/code/ai-eval-platform/qa-artifacts/live-20261219";
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA = path.join(ROOT, "data");
 const catalog = JSON.parse(await fs.readFile(path.join(DATA, "test-catalog.json"), "utf8"));
 
@@ -36,7 +37,7 @@ const fullLines = [
   "# AI 测试与评估平台全量测试用例（源码测试点清单）",
   "",
   `- 生成时间：${meta.generated_at}`,
-  "- 代码基线：当前工作树 `feat/pilot-readiness`，HEAD `7e2a0afc`（含未提交改动）",
+  `- 代码基线：\`${meta.branch_name || "unknown"}\`，HEAD \`${meta.branch_head}\`${meta.working_tree_dirty ? "（含工作树改动）" : "（干净提交）"}`,
   `- 扫描结果：${meta.source_files} 个测试文件，${meta.test_definitions} 个静态测试定义，${meta.api_routes} 条源码路由定义`,
   "- 完整机器可读文件：[full-test-cases.csv](full-test-cases.csv)、[data/test-catalog.json](data/test-catalog.json)",
   "- 说明：静态定义按源码中的 `def test_*`、`test(...)`、`it(...)` 抽取；pytest 参数化会在隔离执行时展开为更多实例。本清单是测试点追踪矩阵，不等同于本次线上浏览器实际执行数。",

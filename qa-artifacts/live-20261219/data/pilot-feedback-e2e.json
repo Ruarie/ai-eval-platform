@@ -1,0 +1,95 @@
+{
+  "executed_at": "2026-12-19T08:23:28Z",
+  "target": "production server loopback -> 127.0.0.1:8080",
+  "before_count": 0,
+  "accounts": {
+    "member": "qa-feedback-m-20261219082327",
+    "admin": "qa-feedback-a-20261219082327",
+    "note": "临时随机强口令账号；测试后已停用并递增 auth_version"
+  },
+  "member_login_status": 200,
+  "member_login_role": "member",
+  "member_mine_before_status": 200,
+  "member_mine_before": null,
+  "member_summary_status": 403,
+  "submit_first_status": 200,
+  "submit_first": {
+    "id": "f990240d-a280-4cac-82fd-ec0e64d9ae93",
+    "username": "qa-feedback-m-20261219082327",
+    "overall_rating": 4,
+    "completed_without_help": true,
+    "minutes_spent": 18,
+    "most_valuable": "review",
+    "would_recommend": true,
+    "pain_point": "QA production feedback verification (cleaned after test)",
+    "case_set_id": null
+  },
+  "member_mine_after_status": 200,
+  "member_mine_after": {
+    "id": "f990240d-a280-4cac-82fd-ec0e64d9ae93",
+    "username": "qa-feedback-m-20261219082327",
+    "overall_rating": 4,
+    "completed_without_help": true,
+    "minutes_spent": 18,
+    "most_valuable": "review",
+    "would_recommend": true,
+    "pain_point": "QA production feedback verification (cleaned after test)",
+    "case_set_id": null
+  },
+  "admin_login_status": 200,
+  "admin_login_role": "admin",
+  "admin_mine_status": 200,
+  "admin_mine": null,
+  "summary_first_status": 200,
+  "summary_first": {
+    "total": 1,
+    "average_rating": 4.0,
+    "independent_completion_rate": 1.0,
+    "recommend_rate": 1.0,
+    "average_minutes": 18.0,
+    "by_valuable": [
+      {"value": "generation", "count": 0},
+      {"value": "review", "count": 1},
+      {"value": "traceability", "count": 0},
+      {"value": "export", "count": 0},
+      {"value": "setup", "count": 0},
+      {"value": "other", "count": 0}
+    ]
+  },
+  "submit_update_status": 200,
+  "submit_update": {
+    "id": "f990240d-a280-4cac-82fd-ec0e64d9ae93",
+    "username": "qa-feedback-m-20261219082327",
+    "overall_rating": 5,
+    "completed_without_help": false,
+    "minutes_spent": 30,
+    "most_valuable": "generation",
+    "would_recommend": true,
+    "pain_point": "QA production feedback verification (updated; cleaned after test)",
+    "case_set_id": null
+  },
+  "summary_update_status": 200,
+  "summary_update": {
+    "total": 1,
+    "average_rating": 5.0,
+    "independent_completion_rate": 0.0,
+    "recommend_rate": 1.0,
+    "average_minutes": 30.0,
+    "by_valuable": [
+      {"value": "generation", "count": 1},
+      {"value": "review", "count": 0},
+      {"value": "traceability", "count": 0},
+      {"value": "export", "count": 0},
+      {"value": "setup", "count": 0},
+      {"value": "other", "count": 0}
+    ]
+  },
+  "db_member_rows_after_update": 1,
+  "cleanup": {
+    "feedback_count": 0,
+    "users_disabled": 2,
+    "auth_version_incremented": true,
+    "old_session_after_disable_status": 401
+  },
+  "conclusion": "真实提交、本人读取、同成员幂等更新、管理员聚合变化、权限隔离和清理均通过"
+}

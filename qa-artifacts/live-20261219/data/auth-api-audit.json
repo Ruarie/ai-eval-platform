@@ -1,0 +1,2620 @@
+{
+  "summary": {
+    "total_get_routes": 101,
+    "by_status": [
+      {
+        "status": "200",
+        "count": 47
+      },
+      {
+        "status": "400",
+        "count": 9
+      },
+      {
+        "status": "404",
+        "count": 44
+      },
+      {
+        "status": "SKIPPED",
+        "count": 1
+      }
+    ],
+    "unauthorized_after_login": [],
+    "forbidden": [],
+    "not_found": [
+      {
+        "route": "/api/admin/skills/{skill_id}",
+        "target": "/api/admin/skills/__qa_missing__",
+        "status": 404,
+        "ms": 141,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 40,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/admin/experts/{expert_id}/prompt",
+        "target": "/api/admin/experts/__qa_missing__/prompt",
+        "status": 404,
+        "ms": 44,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 38,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/admin/agent-prompts/{profile_id}",
+        "target": "/api/admin/agent-prompts/__qa_missing__",
+        "status": 404,
+        "ms": 194,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 45,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/case-assets/{asset_id}",
+        "target": "/api/case-assets/__qa_missing__",
+        "status": 404,
+        "ms": 53,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 44,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/case-sets/{set_id}/review",
+        "target": "/api/case-sets/__qa_missing__/review",
+        "status": 404,
+        "ms": 32,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/case-sets/{set_id}/review-requests/{request_id}/diff",
+        "target": "/api/case-sets/__qa_missing__/review-requests/__qa_missing__/diff",
+        "status": 404,
+        "ms": 80,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/case-sets/{set_id}/ai-reviews",
+        "target": "/api/case-sets/__qa_missing__/ai-reviews",
+        "status": 404,
+        "ms": 99,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/case-sets/{set_id}/versions",
+        "target": "/api/case-sets/__qa_missing__/versions",
+        "status": 404,
+        "ms": 120,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/case-sets/ai-jobs/{job_id}",
+        "target": "/api/case-sets/ai-jobs/__qa_missing__",
+        "status": 404,
+        "ms": 479,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 41,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/case-sets/adoption-intents/{intent_id}",
+        "target": "/api/case-sets/adoption-intents/__qa_missing__",
+        "status": 404,
+        "ms": 193,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 45,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/case-sets/{set_id}",
+        "target": "/api/case-sets/__qa_missing__",
+        "status": 404,
+        "ms": 318,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/sessions/{session_id}/collaborations",
+        "target": "/api/sessions/__qa_missing__/collaborations",
+        "status": 404,
+        "ms": 79,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 38,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/collaborations/{collaboration_id}",
+        "target": "/api/collaborations/__qa_missing__",
+        "status": 404,
+        "ms": 97,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 40,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/agent-runs/{run_id}/events",
+        "target": "/api/agent-runs/__qa_missing__/events",
+        "status": 404,
+        "ms": 23,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 40,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/dataset-imports/{import_id}",
+        "target": "/api/dataset-imports/__qa_missing__",
+        "status": 404,
+        "ms": 123,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 40,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/datasets/{dataset_id}",
+        "target": "/api/datasets/__qa_missing__",
+        "status": 404,
+        "ms": 25,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/datasets/{dataset_id}/versions",
+        "target": "/api/datasets/__qa_missing__/versions",
+        "status": 404,
+        "ms": 45,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/datasets/{dataset_id}/rows",
+        "target": "/api/datasets/__qa_missing__/rows",
+        "status": 404,
+        "ms": 100,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/files/{file_id}",
+        "target": "/api/files/__qa_missing__",
+        "status": 404,
+        "ms": 136,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 38,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/files/{file_id}/content",
+        "target": "/api/files/__qa_missing__/content",
+        "status": 404,
+        "ms": 23,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 38,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/kb/{kb_id}",
+        "target": "/api/kb/__qa_missing__",
+        "status": 404,
+        "ms": 68,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/kb/{kb_id}/documents",
+        "target": "/api/kb/__qa_missing__/documents",
+        "status": 404,
+        "ms": 87,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/kb/{kb_id}/documents/{doc_id}/chunks",
+        "target": "/api/kb/__qa_missing__/documents/__qa_missing__/chunks",
+        "status": 404,
+        "ms": 106,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 38,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/kb/{kb_id}/graph",
+        "target": "/api/kb/__qa_missing__/graph",
+        "status": 404,
+        "ms": 66,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/kb/{kb_id}/gold-qa",
+        "target": "/api/kb/__qa_missing__/gold-qa",
+        "status": 404,
+        "ms": 38,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/pilot/feedback/mine",
+        "target": "/api/pilot/feedback/mine",
+        "status": 404,
+        "ms": 54,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 38,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/pilot/feedback/summary",
+        "target": "/api/pilot/feedback/summary",
+        "status": 404,
+        "ms": 87,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 38,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/profiles/{profile_id}",
+        "target": "/api/profiles/__qa_missing__",
+        "status": 404,
+        "ms": 108,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/profiles/{profile_id}/models",
+        "target": "/api/profiles/__qa_missing__/models",
+        "status": 404,
+        "ms": 43,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/reports/{report_id}",
+        "target": "/api/reports/__qa_missing__",
+        "status": 404,
+        "ms": 79,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 42,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/reports/{report_id}/samples",
+        "target": "/api/reports/__qa_missing__/samples",
+        "status": 404,
+        "ms": 62,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 42,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/requirement-baselines/{baseline_id}",
+        "target": "/api/requirement-baselines/__qa_missing__",
+        "status": 404,
+        "ms": 39,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 40,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/requirement-baselines/{baseline_id}/diff",
+        "target": "/api/requirement-baselines/__qa_missing__/diff",
+        "status": 404,
+        "ms": 21,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 40,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/requirement-baselines/{baseline_id}/impact",
+        "target": "/api/requirement-baselines/__qa_missing__/impact",
+        "status": 404,
+        "ms": 73,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 40,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/case-sets/{set_id}/coverage",
+        "target": "/api/case-sets/__qa_missing__/coverage",
+        "status": 404,
+        "ms": 56,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/sessions/{session_id}/agent-ui",
+        "target": "/api/sessions/__qa_missing__/agent-ui",
+        "status": 404,
+        "ms": 80,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 38,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/sessions/{session_id}/messages",
+        "target": "/api/sessions/__qa_missing__/messages",
+        "status": 404,
+        "ms": 63,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 38,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/tasks/{task_id}",
+        "target": "/api/tasks/__qa_missing__",
+        "status": 404,
+        "ms": 35,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 38,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/tasks/{task_id}/stress-series",
+        "target": "/api/tasks/__qa_missing__/stress-series",
+        "status": 404,
+        "ms": 68,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 40,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/sessions/{session_id}/trace/turns",
+        "target": "/api/sessions/__qa_missing__/trace/turns",
+        "status": 404,
+        "ms": 19,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 38,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/workspaces/{workspace_id}/files",
+        "target": "/api/workspaces/__qa_missing__/files",
+        "status": 404,
+        "ms": 42,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/workspaces/{workspace_id}/files/tree",
+        "target": "/api/workspaces/__qa_missing__/files/tree",
+        "status": 404,
+        "ms": 90,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/workspaces/{workspace_id}/exec/{approval_id}",
+        "target": "/api/workspaces/__qa_missing__/exec/__qa_missing__",
+        "status": 404,
+        "ms": 42,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 39,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      },
+      {
+        "route": "/api/users/{user_id}/audit-logs",
+        "target": "/api/users/__qa_missing__/audit-logs",
+        "status": 404,
+        "ms": 105,
+        "content_type": "application/json",
+        "code": "NOT_FOUND",
+        "bytes": 38,
+        "body_summary": {
+          "kind": "object",
+          "keys": [
+            "code",
+            "message"
+          ]
+        },
+        "sensitive_leak": false
+      }
+    ],
+    "server_errors": [],
+    "sensitive_leaks": [],
+    "extras": [
+      {
+        "target": "/api/admin/overview",
+        "status": 200,
+        "code": null,
+        "bytes": 1997
+      },
+      {
+        "target": "/api/owner/overview",
+        "status": 200,
+        "code": null,
+        "bytes": 616
+      },
+      {
+        "target": "/api/owner/members",
+        "status": 404,
+        "code": "NOT_FOUND",
+        "bytes": 38
+      },
+      {
+        "target": "/api/owner/audit",
+        "status": 404,
+        "code": "NOT_FOUND",
+        "bytes": 38
+      },
+      {
+        "target": "/api/pilot/feedback/mine",
+        "status": 404,
+        "code": "NOT_FOUND",
+        "bytes": 38
+      },
+      {
+        "target": "/api/pilot/feedback/summary",
+        "status": 404,
+        "code": "NOT_FOUND",
+        "bytes": 38
+      }
+    ]
+  },
+  "results": [
+    {
+      "route": "/api/health",
+      "target": "/api/health",
+      "status": 200,
+      "ms": 65,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 152,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "build_time",
+          "commit",
+          "instance_id",
+          "status",
+          "version"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/ready",
+      "target": "/api/ready",
+      "status": 200,
+      "ms": 22,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 62,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "database",
+          "redis",
+          "status",
+          "version"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/admin/settings",
+      "target": "/api/admin/settings",
+      "status": 200,
+      "ms": 100,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 457,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "agent_profile_id",
+          "agent_reasoning",
+          "default_max_usd",
+          "max_inflight_model_calls",
+          "max_running_tasks",
+          "notify",
+          "permission_tier_default",
+          "prod_approvers",
+          "runtime",
+          "stress"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/admin/skills",
+      "target": "/api/admin/skills",
+      "status": 200,
+      "ms": 50,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 137,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/admin/skills/{skill_id}",
+      "target": "/api/admin/skills/__qa_missing__",
+      "status": 404,
+      "ms": 141,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 40,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/admin/experts",
+      "target": "/api/admin/experts",
+      "status": 200,
+      "ms": 122,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 749,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/admin/experts/{expert_id}/prompt",
+      "target": "/api/admin/experts/__qa_missing__/prompt",
+      "status": 404,
+      "ms": 44,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 38,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/admin/agent-prompts/{profile_id}",
+      "target": "/api/admin/agent-prompts/__qa_missing__",
+      "status": 404,
+      "ms": 194,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 45,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/admin/rag-models",
+      "target": "/api/admin/rag-models",
+      "status": 200,
+      "ms": 150,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 238,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "embedding_base_url",
+          "embedding_model",
+          "has_embedding_api_key",
+          "has_reranker_api_key",
+          "reranker_base_url",
+          "reranker_model"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/admin/stress/whitelist",
+      "target": "/api/admin/stress/whitelist",
+      "status": 200,
+      "ms": 217,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 22,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/admin/audit-actions",
+      "target": "/api/admin/audit-actions",
+      "status": 200,
+      "ms": 95,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 2004,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/admin/audit-logs",
+      "target": "/api/admin/audit-logs",
+      "status": 200,
+      "ms": 145,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 15403,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/admin/overview",
+      "target": "/api/admin/overview",
+      "status": 200,
+      "ms": 189,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 2018,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "audit_24h",
+          "generated_at",
+          "recent_audit",
+          "sessions",
+          "storage",
+          "tasks",
+          "top_actions",
+          "users"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/agent/memories",
+      "target": "/api/agent/memories",
+      "status": 200,
+      "ms": 64,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 22,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/agent/prefs",
+      "target": "/api/agent/prefs",
+      "status": 200,
+      "ms": 208,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 178,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "last_dataset_id",
+          "last_gold_qa_id",
+          "last_kb_id",
+          "last_kind",
+          "last_profile_ids",
+          "last_with_stress",
+          "updated_at"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/agent/metrics",
+      "target": "/api/agent/metrics",
+      "status": 200,
+      "ms": 124,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 496,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "batch",
+          "rollout",
+          "stream"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/agents",
+      "target": "/api/agents",
+      "status": 200,
+      "ms": 39,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 1119,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "agents"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/auth/me",
+      "target": "/api/auth/me",
+      "status": 200,
+      "ms": 148,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 312,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "created_at",
+          "disabled",
+          "display_name",
+          "email",
+          "id",
+          "last_login_at",
+          "last_login_ip",
+          "must_change_password",
+          "role",
+          "role_enforcement_mode",
+          "username"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-assets",
+      "target": "/api/case-assets",
+      "status": 200,
+      "ms": 103,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 11979,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "limit",
+          "offset",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-assets/stats",
+      "target": "/api/case-assets/stats",
+      "status": 200,
+      "ms": 181,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 337,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "modules",
+          "source_sets",
+          "tags",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-assets/{asset_id}",
+      "target": "/api/case-assets/__qa_missing__",
+      "status": 404,
+      "ms": 53,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 44,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-sets/{set_id}/review",
+      "target": "/api/case-sets/__qa_missing__/review",
+      "status": 404,
+      "ms": 32,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-sets/{set_id}/review-requests/{request_id}/diff",
+      "target": "/api/case-sets/__qa_missing__/review-requests/__qa_missing__/diff",
+      "status": 404,
+      "ms": 80,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-sets/{set_id}/ai-reviews",
+      "target": "/api/case-sets/__qa_missing__/ai-reviews",
+      "status": 404,
+      "ms": 99,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-sets/{set_id}/versions",
+      "target": "/api/case-sets/__qa_missing__/versions",
+      "status": 404,
+      "ms": 120,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-sets/{set_id}/versions/{version}/diff",
+      "target": "/api/case-sets/__qa_missing__/versions/__qa_missing__/diff",
+      "status": 400,
+      "ms": 125,
+      "content_type": "application/json",
+      "code": "VALIDATION",
+      "bytes": 134,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "fields",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-sets/{set_id}/versions/{version}",
+      "target": "/api/case-sets/__qa_missing__/versions/__qa_missing__",
+      "status": 400,
+      "ms": 422,
+      "content_type": "application/json",
+      "code": "VALIDATION",
+      "bytes": 134,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "fields",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-sets",
+      "target": "/api/case-sets",
+      "status": 200,
+      "ms": 403,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 19014,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total",
+          "truncated"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-sets/generation-records",
+      "target": "/api/case-sets/generation-records",
+      "status": 200,
+      "ms": 105,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 4750,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-sets/ai-jobs/{job_id}",
+      "target": "/api/case-sets/ai-jobs/__qa_missing__",
+      "status": 404,
+      "ms": 479,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 41,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-sets/adoption-intents/{intent_id}",
+      "target": "/api/case-sets/adoption-intents/__qa_missing__",
+      "status": 404,
+      "ms": 193,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 45,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-sets/import-template",
+      "target": "/api/case-sets/import-template",
+      "status": 200,
+      "ms": 156,
+      "content_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "code": null,
+      "bytes": 6815,
+      "body_summary": {
+        "kind": "text",
+        "bytes": 6815
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-sets/{set_id}",
+      "target": "/api/case-sets/__qa_missing__",
+      "status": 404,
+      "ms": 318,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-sets/{set_id}/export",
+      "target": "/api/case-sets/__qa_missing__/export",
+      "status": 400,
+      "ms": 216,
+      "content_type": "application/json",
+      "code": "VALIDATION",
+      "bytes": 75,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "fields",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-folders",
+      "target": "/api/case-folders",
+      "status": 200,
+      "ms": 296,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 156,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/sessions/{session_id}/collaborations",
+      "target": "/api/sessions/__qa_missing__/collaborations",
+      "status": 404,
+      "ms": 79,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 38,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/collaborations/{collaboration_id}",
+      "target": "/api/collaborations/__qa_missing__",
+      "status": 404,
+      "ms": 97,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 40,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/agent-runs/{run_id}/events",
+      "target": "/api/agent-runs/__qa_missing__/events",
+      "status": 404,
+      "ms": 23,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 40,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/dataset-catalog",
+      "target": "/api/dataset-catalog",
+      "status": 200,
+      "ms": 57,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 22,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/dataset-imports/{import_id}",
+      "target": "/api/dataset-imports/__qa_missing__",
+      "status": 404,
+      "ms": 123,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 40,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/datasets",
+      "target": "/api/datasets",
+      "status": 200,
+      "ms": 80,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 370,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/datasets/{dataset_id}",
+      "target": "/api/datasets/__qa_missing__",
+      "status": 404,
+      "ms": 25,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/datasets/{dataset_id}/versions",
+      "target": "/api/datasets/__qa_missing__/versions",
+      "status": 404,
+      "ms": 45,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/datasets/{dataset_id}/versions/diff",
+      "target": "/api/datasets/__qa_missing__/versions/diff",
+      "status": 400,
+      "ms": 60,
+      "content_type": "application/json",
+      "code": "VALIDATION",
+      "bytes": 101,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "fields",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/datasets/{dataset_id}/rows",
+      "target": "/api/datasets/__qa_missing__/rows",
+      "status": 404,
+      "ms": 100,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/dataset-folders",
+      "target": "/api/dataset-folders",
+      "status": 200,
+      "ms": 57,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 293,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/dispatch/overview",
+      "target": "/api/dispatch/overview",
+      "status": 200,
+      "ms": 95,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 336,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "assigned_today",
+          "avg_dispatch_cost_ms",
+          "heartbeat_interval_ms",
+          "max_running_tasks",
+          "online_workers",
+          "paused",
+          "queue_depth",
+          "strategy",
+          "total_workers",
+          "workloads"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/dispatch/workers",
+      "target": "/api/dispatch/workers",
+      "status": 200,
+      "ms": 29,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 255,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/dispatch/events",
+      "target": "/api/dispatch/events",
+      "status": 200,
+      "ms": 114,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 30,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "next_after_id"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/files/{file_id}",
+      "target": "/api/files/__qa_missing__",
+      "status": 404,
+      "ms": 136,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 38,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/files/{file_id}/content",
+      "target": "/api/files/__qa_missing__/content",
+      "status": 404,
+      "ms": 23,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 38,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/kb",
+      "target": "/api/kb",
+      "status": 200,
+      "ms": 49,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 265,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/kb/{kb_id}",
+      "target": "/api/kb/__qa_missing__",
+      "status": 404,
+      "ms": 68,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/kb/{kb_id}/documents",
+      "target": "/api/kb/__qa_missing__/documents",
+      "status": 404,
+      "ms": 87,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/kb/{kb_id}/documents/{doc_id}/chunks",
+      "target": "/api/kb/__qa_missing__/documents/__qa_missing__/chunks",
+      "status": 404,
+      "ms": 106,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 38,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/kb/{kb_id}/graph",
+      "target": "/api/kb/__qa_missing__/graph",
+      "status": 404,
+      "ms": 66,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/kb/{kb_id}/gold-qa",
+      "target": "/api/kb/__qa_missing__/gold-qa",
+      "status": 404,
+      "ms": 38,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/mcp/media-config",
+      "target": "/api/mcp/media-config",
+      "status": 200,
+      "ms": 21,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 223,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "compatible_base_url",
+          "enabled",
+          "has_api_key",
+          "image_model",
+          "request_timeout_s",
+          "video_model"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/mcp/tools",
+      "target": "/api/mcp/tools",
+      "status": 200,
+      "ms": 84,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 1192,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/mcp/all-tools",
+      "target": "/api/mcp/all-tools",
+      "status": 200,
+      "ms": 129,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 38816,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/mcp/health-check",
+      "skipped": "可能触发外部健康探测，未在线上自动执行"
+    },
+    {
+      "route": "/api/mcp/metrics",
+      "target": "/api/mcp/metrics",
+      "status": 200,
+      "ms": 38,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 110,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "circuits",
+          "summary",
+          "tools"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/metrics/casegen",
+      "target": "/api/metrics/casegen",
+      "status": 200,
+      "ms": 161,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 7159,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "adoption_rate",
+          "ai_scored_runs",
+          "avg_ai_score",
+          "awaiting_runs",
+          "by_model",
+          "by_status",
+          "cancelled_runs",
+          "days",
+          "failed_runs",
+          "generated_at",
+          "matched_runs",
+          "modules",
+          "recent",
+          "review_approved",
+          "sample_limit",
+          "series",
+          "succeeded_runs",
+          "success_rate",
+          "total_confirmed",
+          "total_generated",
+          "total_runs",
+          "truncated"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/notifications",
+      "target": "/api/notifications",
+      "status": 200,
+      "ms": 112,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 1642,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "limit",
+          "offset",
+          "total",
+          "unread"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/notifications/unread-count",
+      "target": "/api/notifications/unread-count",
+      "status": 200,
+      "ms": 62,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 12,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "unread"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/pilot/feedback/mine",
+      "target": "/api/pilot/feedback/mine",
+      "status": 404,
+      "ms": 54,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 38,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/pilot/feedback/summary",
+      "target": "/api/pilot/feedback/summary",
+      "status": 404,
+      "ms": 87,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 38,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/profiles",
+      "target": "/api/profiles",
+      "status": 200,
+      "ms": 36,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 1224,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/profiles/reasoning-templates",
+      "target": "/api/profiles/reasoning-templates",
+      "status": 400,
+      "ms": 72,
+      "content_type": "application/json",
+      "code": "VALIDATION",
+      "bytes": 133,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "fields",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/profiles/{profile_id}",
+      "target": "/api/profiles/__qa_missing__",
+      "status": 404,
+      "ms": 108,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/profiles/{profile_id}/models",
+      "target": "/api/profiles/__qa_missing__/models",
+      "status": 404,
+      "ms": 43,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/reports",
+      "target": "/api/reports",
+      "status": 200,
+      "ms": 25,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 22,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/reports/{report_id}",
+      "target": "/api/reports/__qa_missing__",
+      "status": 404,
+      "ms": 79,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 42,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/reports/{report_id}/samples",
+      "target": "/api/reports/__qa_missing__/samples",
+      "status": 404,
+      "ms": 62,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 42,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/requirement-baselines",
+      "target": "/api/requirement-baselines",
+      "status": 200,
+      "ms": 99,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 2377,
+      "body_summary": {
+        "kind": "array",
+        "count": 7
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/requirement-baselines/{baseline_id}",
+      "target": "/api/requirement-baselines/__qa_missing__",
+      "status": 404,
+      "ms": 39,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 40,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/requirement-baselines/{baseline_id}/diff",
+      "target": "/api/requirement-baselines/__qa_missing__/diff",
+      "status": 404,
+      "ms": 21,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 40,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/requirement-baselines/{baseline_id}/impact",
+      "target": "/api/requirement-baselines/__qa_missing__/impact",
+      "status": 404,
+      "ms": 73,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 40,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/case-sets/{set_id}/coverage",
+      "target": "/api/case-sets/__qa_missing__/coverage",
+      "status": 404,
+      "ms": 56,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/search",
+      "target": "/api/search",
+      "status": 400,
+      "ms": 91,
+      "content_type": "application/json",
+      "code": "VALIDATION",
+      "bytes": 73,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "fields",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/sessions/agent-ui",
+      "target": "/api/sessions/agent-ui",
+      "status": 200,
+      "ms": 22,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 1732,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "agent",
+          "agents",
+          "allowed_efforts",
+          "attachments",
+          "controller",
+          "default_effort",
+          "enabled",
+          "permissions",
+          "profile",
+          "profiles",
+          "unavailable_reason",
+          "version"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/sessions/{session_id}/agent-ui",
+      "target": "/api/sessions/__qa_missing__/agent-ui",
+      "status": 404,
+      "ms": 80,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 38,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/sessions",
+      "target": "/api/sessions",
+      "status": 200,
+      "ms": 45,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 9243,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/sessions/{session_id}/messages",
+      "target": "/api/sessions/__qa_missing__/messages",
+      "status": 404,
+      "ms": 63,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 38,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/tasks",
+      "target": "/api/tasks",
+      "status": 200,
+      "ms": 110,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 6126,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/tasks/summary",
+      "target": "/api/tasks/summary",
+      "status": 200,
+      "ms": 51,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 134,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "diagnosis",
+          "series",
+          "status_counts"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/tasks/{task_id}",
+      "target": "/api/tasks/__qa_missing__",
+      "status": 404,
+      "ms": 35,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 38,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/tasks/{task_id}/stress-series",
+      "target": "/api/tasks/__qa_missing__/stress-series",
+      "status": 404,
+      "ms": 68,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 40,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/sessions/{session_id}/trace/turns",
+      "target": "/api/sessions/__qa_missing__/trace/turns",
+      "status": 404,
+      "ms": 19,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 38,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/sessions/{session_id}/trace/turns/{turn}",
+      "target": "/api/sessions/__qa_missing__/trace/turns/__qa_missing__",
+      "status": 400,
+      "ms": 84,
+      "content_type": "application/json",
+      "code": "VALIDATION",
+      "bytes": 131,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "fields",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/usage/summary",
+      "target": "/api/usage/summary",
+      "status": 200,
+      "ms": 71,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 6707,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "by_model",
+          "by_user",
+          "calls",
+          "completion_tokens",
+          "days",
+          "generated_at",
+          "prompt_tokens",
+          "recent",
+          "sample_limit",
+          "scanned_messages",
+          "scope",
+          "series",
+          "sessions",
+          "total_tokens",
+          "truncated",
+          "users"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/workspaces",
+      "target": "/api/workspaces",
+      "status": 200,
+      "ms": 24,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 22,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/workspaces/{workspace_id}/files",
+      "target": "/api/workspaces/__qa_missing__/files",
+      "status": 404,
+      "ms": 42,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/workspaces/{workspace_id}/files/tree",
+      "target": "/api/workspaces/__qa_missing__/files/tree",
+      "status": 404,
+      "ms": 90,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/workspaces/{workspace_id}/files/content",
+      "target": "/api/workspaces/__qa_missing__/files/content",
+      "status": 400,
+      "ms": 113,
+      "content_type": "application/json",
+      "code": "VALIDATION",
+      "bytes": 53,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "fields",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/workspaces/{workspace_id}/files/raw",
+      "target": "/api/workspaces/__qa_missing__/files/raw",
+      "status": 400,
+      "ms": 20,
+      "content_type": "application/json",
+      "code": "VALIDATION",
+      "bytes": 53,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "fields",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/workspaces/{workspace_id}/exec/{approval_id}",
+      "target": "/api/workspaces/__qa_missing__/exec/__qa_missing__",
+      "status": 404,
+      "ms": 42,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 39,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/users",
+      "target": "/api/users",
+      "status": 200,
+      "ms": 88,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 4970,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "items",
+          "total"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/users/activity-summary",
+      "target": "/api/users/activity-summary",
+      "status": 200,
+      "ms": 67,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 1267,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "kpis",
+          "login_buckets",
+          "range"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/users/{user_id}/audit-logs",
+      "target": "/api/users/__qa_missing__/audit-logs",
+      "status": 404,
+      "ms": 105,
+      "content_type": "application/json",
+      "code": "NOT_FOUND",
+      "bytes": 38,
+      "body_summary": {
+        "kind": "object",
+        "keys": [
+          "code",
+          "message"
+        ]
+      },
+      "sensitive_leak": false
+    },
+    {
+      "route": "/api/admin/workspace-guards",
+      "target": "/api/admin/workspace-guards",
+      "status": 200,
+      "ms": 46,
+      "content_type": "application/json",
+      "code": null,
+      "bytes": 1636,
+      "body_summary": {
+        "kind": "array",
+        "count": 3
+      },
+      "sensitive_leak": false
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "logout_confirmation_required": true,
+  "after_logout": {
+    "href": "http://47.119.132.83/login",
+    "pathname": "/login",
+    "title": "登录 · AI 测试与评估平台"
+  },
+  "protected_redirect": {
+    "href": "http://47.119.132.83/login?returnTo=/cases",
+    "pathname": "/login",
+    "search": "?returnTo=/cases"
+  },
+  "external_return_to_rejected": true,
+  "remember_checkbox_was_checked_before": true,
+  "after_relogin": {
+    "href": "http://47.119.132.83/agent",
+    "pathname": "/agent",
+    "origin": "http://47.119.132.83",
+    "title": "智能体 · AI 测试与评估平台",
+    "remembered_user": "qa-full-20261219",
+    "document_cookie": ""
+  }
+}

@@ -1,0 +1,679 @@
+{
+  "generated_at": "2026-12-19T05:07:54.931Z",
+  "total": 24,
+  "horizontal_overflows": [],
+  "visible_loading": [],
+  "error_pages": [],
+  "results": [
+    {
+      "route": "/admin",
+      "expected_title_fragment": "平台概览",
+      "ms": 573,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/admin",
+        "title": "平台概览 · AI 测试与评估平台",
+        "headings": [
+          "平台概览",
+          "任务状态",
+          "审计热点",
+          "角色分布",
+          "最近操作"
+        ],
+        "active": [
+          "平台概览"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [],
+        "error_hints": [],
+        "text_length": 1121,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 平台概览 搜索 Ctrl K 实"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-admin.png"
+    },
+    {
+      "route": "/owner",
+      "expected_title_fragment": "团队概览",
+      "ms": 420,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/owner",
+        "title": "团队概览 · AI 测试与评估平台",
+        "headings": [
+          "团队概览",
+          "团队概览"
+        ],
+        "active": [
+          "团队概览"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [],
+        "error_hints": [],
+        "text_length": 446,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 团队概览 搜索 Ctrl K 实"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-owner.png"
+    },
+    {
+      "route": "/owner/members",
+      "expected_title_fragment": "成员管理",
+      "ms": 401,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/owner/members",
+        "title": "成员管理 · AI 测试与评估平台",
+        "headings": [
+          "成员管理",
+          "成员管理"
+        ],
+        "active": [
+          "成员管理"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [],
+        "error_hints": [],
+        "text_length": 1769,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 成员管理 搜索 Ctrl K 实"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-owner_members.png"
+    },
+    {
+      "route": "/owner/audit",
+      "expected_title_fragment": "团队审计",
+      "ms": 606,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/owner/audit",
+        "title": "团队审计 · AI 测试与评估平台",
+        "headings": [
+          "团队审计",
+          "筛选记录",
+          "操作记录 共 344 条"
+        ],
+        "active": [
+          "团队审计"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [],
+        "error_hints": [],
+        "text_length": 4615,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 团队审计 搜索 Ctrl K 实"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-owner_audit.png"
+    },
+    {
+      "route": "/admin/audit",
+      "expected_title_fragment": "审计日志",
+      "ms": 524,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/admin/audit",
+        "title": "审计日志 · AI 测试与评估平台",
+        "headings": [
+          "审计日志",
+          "audit 影响面（Top 8）",
+          "enforce 拒绝聚合（最近 8 组）",
+          "筛选记录",
+          "操作记录 共 452 条"
+        ],
+        "active": [
+          "审计日志"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [
+          "暂无 would-deny 记录",
+          "暂无 enforce 拒绝计数"
+        ],
+        "error_hints": [],
+        "text_length": 5491,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 审计日志 搜索 Ctrl K 实"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-admin_audit.png"
+    },
+    {
+      "route": "/admin/profiles",
+      "expected_title_fragment": "模型管理",
+      "ms": 518,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/admin/profiles",
+        "title": "模型管理 · AI 测试与评估平台",
+        "headings": [
+          "模型管理"
+        ],
+        "active": [
+          "模型管理"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [],
+        "error_hints": [],
+        "text_length": 710,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 模型管理 搜索 Ctrl K 实"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-admin_profiles.png"
+    },
+    {
+      "route": "/admin/users",
+      "expected_title_fragment": "账号",
+      "ms": 351,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/admin/users",
+        "title": "账号 · AI 测试与评估平台",
+        "headings": [
+          "账号"
+        ],
+        "active": [
+          "账号"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [],
+        "error_hints": [],
+        "text_length": 3204,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 账号 搜索 Ctrl K 实时 "
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-admin_users.png"
+    },
+    {
+      "route": "/mcp",
+      "expected_title_fragment": "MCP 中心",
+      "ms": 505,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/mcp",
+        "title": "MCP 中心 · AI 测试与评估平台",
+        "headings": [
+          "MCP 中心",
+          "通道状态",
+          "原生工具",
+          "内部 MCP",
+          "媒体 MCP",
+          "工具清单",
+          "读取文件",
+          "读取图片",
+          "查找文件",
+          "搜索文件内容",
+          "写入文件",
+          "编辑文件"
+        ],
+        "active": [
+          "MCP 中心"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [
+          "暂无记录",
+          "暂无已观测服务器状态",
+          "暂无 MCP 调用记录"
+        ],
+        "error_hints": [],
+        "text_length": 5297,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 MCP 中心 搜索 Ctrl K"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-mcp.png"
+    },
+    {
+      "route": "/dispatch",
+      "expected_title_fragment": "调度中心",
+      "ms": 510,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/dispatch",
+        "title": "调度中心 · AI 测试与评估平台",
+        "headings": [
+          "调度中心",
+          "Worker 作业队列",
+          "领取设置",
+          "Worker 节点",
+          "最近调度事件",
+          "近期任务时间线"
+        ],
+        "active": [
+          "调度中心"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [
+          "暂无调度事件"
+        ],
+        "error_hints": [],
+        "text_length": 1296,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 调度中心 搜索 Ctrl K 实"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-dispatch.png"
+    },
+    {
+      "route": "/pilot",
+      "expected_title_fragment": "受控试点",
+      "ms": 423,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/pilot",
+        "title": "受控试点 · AI 测试与评估平台",
+        "headings": [
+          "受控试点",
+          "把一份需求变成可核对、可导出的测试用例",
+          "1. 准备一份真实需求"
+        ],
+        "active": [
+          "受控试点"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [],
+        "error_hints": [],
+        "text_length": 667,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 受控试点 搜索 Ctrl K 实"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-pilot.png"
+    },
+    {
+      "route": "/agent",
+      "expected_title_fragment": "智能体",
+      "ms": 1244,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/agent",
+        "title": "智能体 · AI 测试与评估平台",
+        "headings": [
+          "智能体",
+          "从一个目标开始"
+        ],
+        "active": [
+          "智能体"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [],
+        "error_hints": [],
+        "text_length": 938,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 智能体 搜索 Ctrl K 实时"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-agent.png"
+    },
+    {
+      "route": "/cases",
+      "expected_title_fragment": "用例",
+      "ms": 478,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/cases",
+        "title": "用例 · AI 测试与评估平台",
+        "headings": [
+          "用例库"
+        ],
+        "active": [
+          "用例"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [
+          "暂无用例"
+        ],
+        "error_hints": [],
+        "text_length": 973,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 用例库 生成记录 搜索 Ctrl"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-cases.png"
+    },
+    {
+      "route": "/model-compare",
+      "expected_title_fragment": "模型对比",
+      "ms": 350,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/model-compare",
+        "title": "模型对比 · AI 测试与评估平台",
+        "headings": [
+          "同需求 · 双模型用例对比",
+          "同一份需求，两种测试视角"
+        ],
+        "active": [
+          "模型对比",
+          "用例生成对比",
+          "历史评测查询"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [],
+        "error_hints": [],
+        "text_length": 703,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 同需求 · 双模型用例对比 搜索"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-model-compare.png"
+    },
+    {
+      "route": "/case-quality",
+      "expected_title_fragment": "用例质量",
+      "ms": 347,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/case-quality",
+        "title": "用例质量 · AI 测试与评估平台",
+        "headings": [
+          "用例质量看板",
+          "生成与确认趋势",
+          "历史评审参考",
+          "按模型 / 协议档",
+          "状态与模块分布",
+          "模块用例数",
+          "最近生成运行"
+        ],
+        "active": [
+          "用例质量"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [],
+        "error_hints": [],
+        "text_length": 2000,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 用例质量看板 搜索 Ctrl K"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-case-quality.png"
+    },
+    {
+      "route": "/usage",
+      "expected_title_fragment": "用量中心",
+      "ms": 353,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/usage",
+        "title": "用量中心 · AI 测试与评估平台",
+        "headings": [
+          "用量中心",
+          "每日 token",
+          "按模型 / 协议档",
+          "按成员",
+          "最近调用"
+        ],
+        "active": [
+          "用量中心"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [],
+        "error_hints": [],
+        "text_length": 1715,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 用量中心 搜索 Ctrl K 实"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-usage.png"
+    },
+    {
+      "route": "/case-assets",
+      "expected_title_fragment": "用例资产",
+      "ms": 450,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/case-assets",
+        "title": "用例资产 · AI 测试与评估平台",
+        "headings": [
+          "用例资产库",
+          "资产检索",
+          "资产列表"
+        ],
+        "active": [
+          "用例资产"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [],
+        "error_hints": [],
+        "text_length": 2800,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 用例资产库 搜索 Ctrl K "
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-case-assets.png"
+    },
+    {
+      "route": "/datasets",
+      "expected_title_fragment": "历史数据集",
+      "ms": 392,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/datasets",
+        "title": "历史数据集 · AI 测试与评估平台",
+        "headings": [
+          "历史数据集"
+        ],
+        "active": [
+          "历史数据集"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [],
+        "error_hints": [],
+        "text_length": 1351,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 历史数据集 搜索 Ctrl K "
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-datasets.png"
+    },
+    {
+      "route": "/datasets/catalog",
+      "expected_title_fragment": "数据集目录",
+      "ms": 316,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/datasets/catalog",
+        "title": "数据集目录 · AI 测试与评估平台",
+        "headings": [
+          "数据集目录"
+        ],
+        "active": [
+          "数据集目录"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [],
+        "error_hints": [],
+        "text_length": 371,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 数据集目录 搜索 Ctrl K "
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-datasets_catalog.png"
+    },
+    {
+      "route": "/kb",
+      "expected_title_fragment": "知识库",
+      "ms": 315,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/kb",
+        "title": "知识库 · AI 测试与评估平台",
+        "headings": [
+          "知识库",
+          "知识文档",
+          "当前库暂无文档",
+          "选择一份文档查看正文"
+        ],
+        "active": [
+          "知识库"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [
+          "暂无文档"
+        ],
+        "error_hints": [],
+        "text_length": 536,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 知识库 搜索 Ctrl K 实时"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-kb.png"
+    },
+    {
+      "route": "/reports",
+      "expected_title_fragment": "历史报告",
+      "ms": 358,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/reports",
+        "title": "历史报告 · AI 测试与评估平台",
+        "headings": [
+          "历史报告",
+          "报告列表"
+        ],
+        "active": [
+          "历史报告"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [
+          "暂无历史报告"
+        ],
+        "error_hints": [],
+        "text_length": 384,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 历史报告 搜索 Ctrl K 实"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-reports.png"
+    },
+    {
+      "route": "/workspaces",
+      "expected_title_fragment": "我的工作区",
+      "ms": 366,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/workspaces",
+        "title": "我的工作区 · AI 测试与评估平台",
+        "headings": [
+          "我的工作区",
+          "我的工作区"
+        ],
+        "active": [
+          "我的工作区"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [
+          "暂无文件"
+        ],
+        "error_hints": [],
+        "text_length": 362,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 我的工作区 搜索 Ctrl K "
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-workspaces.png"
+    },
+    {
+      "route": "/memories",
+      "expected_title_fragment": "我的记忆",
+      "ms": 488,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/memories",
+        "title": "我的记忆 · AI 测试与评估平台",
+        "headings": [
+          "我的记忆"
+        ],
+        "active": [
+          "我的记忆"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [
+          "还没有保存记忆"
+        ],
+        "error_hints": [],
+        "text_length": 366,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 我的记忆 搜索 Ctrl K 实"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-memories.png"
+    },
+    {
+      "route": "/my-models",
+      "expected_title_fragment": "我的模型",
+      "ms": 302,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/my-models",
+        "title": "我的模型 · AI 测试与评估平台",
+        "headings": [
+          "我的模型"
+        ],
+        "active": [
+          "我的模型"
+        ],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [
+          "还没有个人模型"
+        ],
+        "error_hints": [],
+        "text_length": 576,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 我的模型 搜索 Ctrl K 实"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-my-models.png"
+    },
+    {
+      "route": "/notifications",
+      "expected_title_fragment": "通知中心",
+      "ms": 317,
+      "navigation_error": null,
+      "metrics": {
+        "href": "http://47.119.132.83/notifications",
+        "title": "通知中心 · AI 测试与评估平台",
+        "headings": [
+          "通知中心"
+        ],
+        "active": [],
+        "viewport_width": 1536,
+        "document_width": 1536,
+        "horizontal_overflow": false,
+        "visible_loading": false,
+        "empty_state_hints": [],
+        "error_hints": [],
+        "text_length": 626,
+        "text_prefix": "AI Eval 测试与评估平台 工作台 受控试点 智能体 用例 模型对比 用例质量 用量中心 资产与历史 用例资产 历史数据集 数据集目录 知识库 历史报告 个人域 我的工作区 我的记忆 我的模型 团队管理 团队概览 成员管理 团队审计 调度中心 管理 平台概览 审计日志 MCP 中心 模型管理 账号 A admin 管理员 通知中心 搜索 Ctrl K 实"
+      },
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/route-notifications.png"
+    }
+  ]
+}

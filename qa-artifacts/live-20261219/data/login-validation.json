@@ -1,0 +1,18 @@
+{
+  "state": {
+    "title": "登录 · AI 测试与评估平台",
+    "href": "http://47.119.132.83/login",
+    "validation_text": [
+      "请输入用户名",
+      "请输入密码"
+    ],
+    "form_rect": {
+      "width": 372.7749938964844,
+      "height": 337.20001220703125,
+      "top": 219.1999969482422
+    },
+    "overflow": false,
+    "validation_source": "ego-browser accessibility snapshot after empty submit"
+  },
+  "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/01-login-final.png"
+}

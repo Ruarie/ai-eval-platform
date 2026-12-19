@@ -1,0 +1,44 @@
+{
+  "results": [
+    {
+      "asset": "pilot_draft_delete",
+      "status": 204,
+      "code": null
+    },
+    {
+      "asset": "pilot_draft_hidden",
+      "status": 404,
+      "code": "NOT_FOUND"
+    },
+    {
+      "asset": "temp_member_disable",
+      "status": 200,
+      "code": null,
+      "disabled": true
+    },
+    {
+      "asset": "disabled_member_login_rejected",
+      "status": 401,
+      "code": "UNAUTHORIZED"
+    },
+    {
+      "asset": "admin_session_preserved",
+      "status": 200,
+      "username": "admin",
+      "role": "admin"
+    }
+  ],
+  "browser_final": {
+    "href": "http://47.119.132.83/login",
+    "title": "登录 · AI 测试与评估平台",
+    "localStorageKeys": [
+      "aieval_remembered_username",
+      "data-theme",
+      "ae_user"
+    ],
+    "pilot_storage_removed": true,
+    "remembered_user": "admin",
+    "theme": "light",
+    "document_cookie": ""
+  }
+}

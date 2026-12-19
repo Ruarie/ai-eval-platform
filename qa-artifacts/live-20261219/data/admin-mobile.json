@@ -1,0 +1,176 @@
+{
+  "admin_me": {
+    "status": 200,
+    "username": "admin",
+    "role": "admin",
+    "role_enforcement_mode": "audit"
+  },
+  "theme_before": "light",
+  "theme_after": "light",
+  "overflow_routes": [],
+  "error_routes": [],
+  "mobile_results": [
+    {
+      "route": "/admin",
+      "href": "http://47.119.132.83/admin",
+      "title": "平台概览 · AI 测试与评估平台",
+      "theme": "dark",
+      "viewport_width": 390,
+      "document_width": 390,
+      "overflow": false,
+      "headings": [
+        "平台概览",
+        "任务状态",
+        "审计热点",
+        "角色分布",
+        "最近操作"
+      ],
+      "text_length": 1033,
+      "error_hints": [],
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/20-admin-mobile-dark-admin.png"
+    },
+    {
+      "route": "/owner",
+      "href": "http://47.119.132.83/owner",
+      "title": "团队概览 · AI 测试与评估平台",
+      "theme": "dark",
+      "viewport_width": 390,
+      "document_width": 390,
+      "overflow": false,
+      "headings": [
+        "团队概览",
+        "团队概览"
+      ],
+      "text_length": 261,
+      "error_hints": [],
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/20-admin-mobile-dark-owner.png"
+    },
+    {
+      "route": "/owner/members",
+      "href": "http://47.119.132.83/owner/members",
+      "title": "成员管理 · AI 测试与评估平台",
+      "theme": "dark",
+      "viewport_width": 390,
+      "document_width": 390,
+      "overflow": false,
+      "headings": [
+        "成员管理",
+        "成员管理"
+      ],
+      "text_length": 134,
+      "error_hints": [],
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/20-admin-mobile-dark-owner_members.png"
+    },
+    {
+      "route": "/owner/audit",
+      "href": "http://47.119.132.83/owner/audit",
+      "title": "团队审计 · AI 测试与评估平台",
+      "theme": "dark",
+      "viewport_width": 390,
+      "document_width": 390,
+      "overflow": false,
+      "headings": [
+        "团队审计",
+        "筛选记录",
+        "操作记录 数量待读取"
+      ],
+      "text_length": 244,
+      "error_hints": [],
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/20-admin-mobile-dark-owner_audit.png"
+    },
+    {
+      "route": "/admin/audit",
+      "href": "http://47.119.132.83/admin/audit",
+      "title": "审计日志 · AI 测试与评估平台",
+      "theme": "dark",
+      "viewport_width": 390,
+      "document_width": 390,
+      "overflow": false,
+      "headings": [
+        "审计日志",
+        "筛选记录",
+        "操作记录 数量待读取"
+      ],
+      "text_length": 301,
+      "error_hints": [],
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/20-admin-mobile-dark-admin_audit.png"
+    },
+    {
+      "route": "/admin/profiles",
+      "href": "http://47.119.132.83/admin/profiles",
+      "title": "模型管理 · AI 测试与评估平台",
+      "theme": "dark",
+      "viewport_width": 390,
+      "document_width": 390,
+      "overflow": false,
+      "headings": [
+        "模型管理"
+      ],
+      "text_length": 529,
+      "error_hints": [],
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/20-admin-mobile-dark-admin_profiles.png"
+    },
+    {
+      "route": "/admin/users",
+      "href": "http://47.119.132.83/admin/users",
+      "title": "账号 · AI 测试与评估平台",
+      "theme": "dark",
+      "viewport_width": 390,
+      "document_width": 390,
+      "overflow": false,
+      "headings": [
+        "账号"
+      ],
+      "text_length": 269,
+      "error_hints": [],
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/20-admin-mobile-dark-admin_users.png"
+    },
+    {
+      "route": "/mcp",
+      "href": "http://47.119.132.83/mcp",
+      "title": "MCP 中心 · AI 测试与评估平台",
+      "theme": "dark",
+      "viewport_width": 390,
+      "document_width": 390,
+      "overflow": false,
+      "headings": [
+        "MCP 中心",
+        "通道状态",
+        "原生工具",
+        "内部 MCP",
+        "媒体 MCP",
+        "工具清单",
+        "读取文件",
+        "读取图片"
+      ],
+      "text_length": 5601,
+      "error_hints": [],
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/20-admin-mobile-dark-mcp.png"
+    },
+    {
+      "route": "/dispatch",
+      "href": "http://47.119.132.83/dispatch",
+      "title": "调度中心 · AI 测试与评估平台",
+      "theme": "dark",
+      "viewport_width": 390,
+      "document_width": 390,
+      "overflow": false,
+      "headings": [
+        "调度中心",
+        "Worker 作业队列",
+        "领取设置",
+        "Worker 节点",
+        "最近调度事件",
+        "近期任务时间线"
+      ],
+      "text_length": 601,
+      "error_hints": [],
+      "screenshot": "D:/code/ai-eval-platform/qa-artifacts/live-20261219/evidence/20-admin-mobile-dark-dispatch.png"
+    }
+  ],
+  "members_search": {
+    "placeholder": "搜索用户名 / 显示名 / 邮箱…",
+    "filtered": true,
+    "visible_text_has_temp_member": true
+  }
+}
