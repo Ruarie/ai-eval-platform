@@ -23,8 +23,27 @@ from app.harness.prompts.system import assert_no_secret_leak, assert_no_takeover
 
 SKILL_FILENAME: Final[str] = "SKILL.md"
 HEADER_READ_LIMIT: Final[int] = 8192
-SKILL_IDS: Final[tuple[str, ...]] = ("skill-testcase",)
-SKILL_KINDS: Final[dict[str, str]] = {"skill-testcase": "testcase"}
+SKILL_REFERENCE_DIR: Final[str] = "references"
+SKILL_REFERENCE_SUFFIXES: Final[frozenset[str]] = frozenset({".md", ".txt"})
+SKILL_REFERENCE_MAX_BYTES: Final[int] = 64 * 1024
+SKILL_REFERENCE_MAX_FILES: Final[int] = 32
+SKILL_SCRIPT_DIR: Final[str] = "scripts"
+SKILL_SCRIPT_MAX_BYTES: Final[int] = 128 * 1024
+SKILL_SCRIPT_MAX_FILES: Final[int] = 8
+SKILL_IDS: Final[tuple[str, ...]] = (
+    "skill-testcase",
+    "skill-7vb8ftm4",
+    "skill-lv7tfcwu",
+    "skill-6w14lym8",
+    "skill-9gcyehoj",
+)
+SKILL_KINDS: Final[dict[str, str]] = {
+    "skill-testcase": "testcase",
+    "skill-7vb8ftm4": "review",
+    "skill-lv7tfcwu": "test_plan",
+    "skill-6w14lym8": "case_convert",
+    "skill-9gcyehoj": "case_compliance",
+}
 # 仅精确匹配未修改的旧内置全文才升级；版本号相同的管理员定制文件绝不覆盖。
 _LEGACY_TEMPLATE_DIGESTS: Final[dict[str, frozenset[str]]] = {
     "skill-testcase": frozenset({
@@ -136,11 +155,118 @@ def ensure_skill_files() -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         with _skill_mutation_lock(target):
             # 等待其他写入完成后再判断旧模板，不能用等待前的指纹决定覆盖。
+            should_write = True
             if target.is_file():
-                digest = sha256(target.read_bytes()).hexdigest()
-                if digest not in _LEGACY_TEMPLATE_DIGESTS.get(skill_id, frozenset()):
-                    continue
-            _write_skill_document(target, _normalize_skill_document(skill_id, source.read_text("utf-8")))
+                raw = target.read_bytes()
+                legacy_digests = _LEGACY_TEMPLATE_DIGESTS.get(skill_id, frozenset())
+                digest = sha256(raw).hexdigest()
+                # Windows 文本模式可能把模板写成 CRLF；换行差异不算管理员定制。
+                normalized_digest = sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
+                if digest not in legacy_digests and normalized_digest not in legacy_digests:
+                    should_write = False
+            if should_write:
+                _write_skill_document(
+                    target, _normalize_skill_document(skill_id, source.read_text("utf-8"))
+                )
+            _sync_skill_references(skill_id, template_root, target_root)
+            _sync_skill_scripts(skill_id, template_root, target_root)
+
+
+def _write_bytes_atomic(target: Path, data: bytes) -> None:
+    """与技能文件相同地用临时文件原子替换，避免半写入参考文件。"""
+    with NamedTemporaryFile("wb", dir=target.parent, delete=False) as handle:
+        handle.write(data)
+        temp_path = Path(handle.name)
+    try:
+        os.chmod(temp_path, 0o600)
+        os.replace(temp_path, target)
+    finally:
+        if temp_path.exists():
+            temp_path.unlink()
+
+
+def _sync_skill_references(skill_id: str, template_root: Path, target_root: Path) -> None:
+    """把内置参考文件补齐到运行时目录；已存在文件一律不覆盖。"""
+    source_dir = template_root / skill_id / SKILL_REFERENCE_DIR
+    if not source_dir.is_dir():
+        return
+    target_dir = target_root / skill_id / SKILL_REFERENCE_DIR
+    for current, dirnames, filenames in os.walk(source_dir, followlinks=False):
+        current_path = Path(current)
+        for directory in sorted(dirnames):
+            if (current_path / directory).is_symlink():
+                raise RuntimeError(f"内置技能参考目录不能包含符号链接：{skill_id}")
+        for filename in sorted(filenames):
+            source = current_path / filename
+            if source.is_symlink():
+                raise RuntimeError(f"内置技能参考文件不能是符号链接：{skill_id}")
+            if source.suffix.lower() not in SKILL_REFERENCE_SUFFIXES:
+                continue
+            relative = source.relative_to(source_dir)
+            if any(part.startswith(".") or part in {"", ".", ".."} for part in relative.parts):
+                raise RuntimeError(f"内置技能参考路径非法：{skill_id}")
+            data = source.read_bytes()
+            if len(data) > SKILL_REFERENCE_MAX_BYTES:
+                raise RuntimeError(f"内置技能参考文件超过大小上限：{skill_id}")
+            try:
+                text = data.decode("utf-8-sig")
+            except UnicodeDecodeError as exc:
+                raise RuntimeError(f"内置技能参考文件不是有效 UTF-8：{skill_id}") from exc
+            assert_no_secret_leak(text)
+            assert_no_takeover(text)
+            target = target_dir / relative
+            if target.exists() or target.is_symlink():
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _write_bytes_atomic(target, data)
+
+
+def _sync_skill_scripts(skill_id: str, template_root: Path, target_root: Path) -> None:
+    """同步内置技能脚本到运行时目录；脚本按发布版本原子覆盖，确保不运行陈旧副本。"""
+    source_dir = template_root / skill_id / SKILL_SCRIPT_DIR
+    if not source_dir.is_dir():
+        return
+    target_dir = target_root / skill_id / SKILL_SCRIPT_DIR
+    if target_dir.is_symlink() or (target_dir.exists() and not target_dir.is_dir()):
+        raise RuntimeError(f"运行时技能脚本目录规格非法：{skill_id}")
+    seen = 0
+    for current, dirnames, filenames in os.walk(source_dir, followlinks=False):
+        current_path = Path(current)
+        for directory in sorted(dirnames):
+            if (current_path / directory).is_symlink():
+                raise RuntimeError(f"内置技能脚本目录不能包含符号链接：{skill_id}")
+        for filename in sorted(filenames):
+            source = current_path / filename
+            if source.is_symlink():
+                raise RuntimeError(f"内置技能脚本不能是符号链接：{skill_id}")
+            if source.suffix.lower() != ".py":
+                continue
+            relative = source.relative_to(source_dir)
+            if any(part.startswith(".") or part in {"", ".", ".."} for part in relative.parts):
+                raise RuntimeError(f"内置技能脚本路径非法：{skill_id}")
+            data = source.read_bytes()
+            if len(data) > SKILL_SCRIPT_MAX_BYTES:
+                raise RuntimeError(f"内置技能脚本超过大小上限：{skill_id}")
+            try:
+                text = data.decode("utf-8-sig")
+            except UnicodeDecodeError as exc:
+                raise RuntimeError(f"内置技能脚本不是有效 UTF-8：{skill_id}") from exc
+            try:
+                compile(text, f"{skill_id}/{relative.as_posix()}", "exec")
+            except SyntaxError as exc:
+                raise RuntimeError(f"内置技能脚本语法无效：{skill_id}") from exc
+            seen += 1
+            if seen > SKILL_SCRIPT_MAX_FILES:
+                raise RuntimeError(f"内置技能脚本数量超过上限：{skill_id}")
+            target = target_dir / relative
+            if target.is_symlink():
+                raise RuntimeError(f"运行时技能脚本目标不能是符号链接：{skill_id}")
+            if target.is_file() and target.read_bytes() == data:
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if not target.parent.resolve().is_relative_to(target_dir.resolve()):
+                raise RuntimeError(f"运行时技能脚本目标越出目录：{skill_id}")
+            _write_bytes_atomic(target, data)
 
 
 def skill_file_exists(skill_id: str) -> bool:

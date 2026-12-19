@@ -1,6 +1,7 @@
 """服务装配回归：真实请求转换与 Bridge，数据库/SDK 资源使用可控替身。"""
 
 import asyncio
+import json
 import time
 from contextlib import contextmanager
 from copy import deepcopy
@@ -561,6 +562,167 @@ async def test_skill_loading_requires_main_run_and_generation_tool(wired, monkey
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("expert_id,skill_id", [
+    ("code-impact-analyst", "skill-lv7tfcwu"),
+    ("prd-gap-reviewer", "skill-7vb8ftm4"),
+])
+async def test_advisory_expert_injects_bound_skill_without_task_creation(
+    wired, monkeypatch, expert_id, skill_id,
+):
+    """新专家按绑定注入对应技能正文；工具视野不因此获得 task.create。"""
+    reads = []
+
+    def record_read(requested):
+        """记录服务端按专家绑定读取的技能索引。"""
+        reads.append(requested)
+        return read_skill_document(requested)
+
+    monkeypatch.setattr(loop_wiring, "read_skill_document", record_read)
+    monkeypatch.setattr(loop_wiring, "get_effective_expert_prompt", lambda db, expert: expert.system_prompt)
+    wired.session.permission_tier = "read-only"
+    deps, resources = await loop_wiring.build_dependencies(
+        wired.service, wired.entry, "actor", {"content": "分析这次改动", "agent_id": expert_id},
+    )
+    try:
+        document = read_skill_document(skill_id)
+        assert reads == [skill_id]
+        assert document.workflow in deps.request.system
+        assert loop_wiring.ADVISORY_SKILL_PREFIX in deps.request.system
+        assert loop_wiring.SKILL_PREFIX not in deps.request.system
+        assert f"revision={document.revision}" in deps.request.system
+        tools = {tool.definition.name for tool in deps.scheduler._by_name.values()}
+        assert "task.create" not in tools
+    finally:
+        await wired.service._close_resources(resources)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("expert_id,has_skill_read", [
+    ("prd-gap-reviewer", True),
+    ("code-impact-analyst", False),
+    ("general", False),
+    ("testcase-agent", False),
+])
+async def test_skill_reference_tool_is_only_wired_for_bound_skill_with_references(
+    wired, monkeypatch, expert_id, has_skill_read,
+):
+    """只有绑定技能确实带 references 的主运行才追加 skill.read，不进静态专家白名单。"""
+    monkeypatch.setattr(loop_wiring, "get_effective_expert_prompt", lambda db, expert: expert.system_prompt)
+    deps, resources = await loop_wiring.build_dependencies(
+        wired.service, wired.entry, "actor", {"content": "对照 PRD 与交互稿", "agent_id": expert_id},
+    )
+    try:
+        specs = {tool.name for tool in deps.request.tools}
+        assert ("platform_skill_read" in specs) is has_skill_read
+        scheduler_tools = {tool.definition.name for tool in deps.scheduler._by_name.values()}
+        assert ("skill.read" in scheduler_tools) is has_skill_read
+    finally:
+        await wired.service._close_resources(resources)
+
+
+@pytest.mark.asyncio
+async def test_subagent_never_receives_skill_reference_tool(wired, monkeypatch):
+    """子专家不注入主运行技能，也不能读取父技能包的 references。"""
+    monkeypatch.setattr(loop_wiring, "get_effective_expert_prompt", lambda db, expert: expert.system_prompt)
+    wired.session.permission_tier = "tier1"
+    deps, resources = await loop_wiring.build_dependencies(
+        wired.service, wired.entry, "actor", {
+            "content": "核对差异", "agent_id": "prd-gap-reviewer",
+            "_subagent": True, "_subagent_workspace": str(wired.root),
+        },
+    )
+    try:
+        specs = {tool.name for tool in deps.request.tools}
+        assert "platform_skill_read" not in specs
+        scheduler_tools = {tool.definition.name for tool in deps.scheduler._by_name.values()}
+        assert "skill.read" not in scheduler_tools
+    finally:
+        await wired.service._close_resources(resources)
+
+
+@pytest.mark.asyncio
+async def test_skill_read_executes_through_real_scheduler(wired, monkeypatch):
+    """skill.read 经真实 Bridge/调度器执行，返回绑定技能的只读模板分页。"""
+    monkeypatch.setattr(loop_wiring, "get_effective_expert_prompt", lambda db, expert: expert.system_prompt)
+    log = wired.entry.log
+    deps, resources = await loop_wiring.build_dependencies(
+        wired.service, wired.entry, "actor", {
+            "content": "对照 PRD 与交互稿", "agent_id": "prd-gap-reviewer",
+        },
+    )
+    try:
+        call = {
+            "id": "skill-read-call",
+            "name": "platform_skill_read",
+            "args": {"path": "references/gap-report-template.md", "max_chars": 200},
+        }
+        log.append("assistant/message", {
+            "message": {"role": "assistant", "content": "", "tool_calls": [call]},
+        })
+        results = await deps.scheduler.execute(
+            session_id=log.session_id, log=log, turn=1, step=1,
+            attempt_id="skill-read-attempt", calls=[call],
+            emit=lambda event: None, allow_dispatch=True,
+        )
+        result = next(event["data"] for event in log.read() if event["type"] == "tool/result")
+        assert result["status"] == "succeeded" and result["content"] == results[0]["content"]
+        payload = json.loads(result["content"])
+        assert payload["skill_id"] == "skill-7vb8ftm4"
+        item = payload["items"][0]
+        assert item["path"] == "references/gap-report-template.md"
+        assert item["offset"] == 0 and item["next_offset"] == 200
+        assert len(item["text"]) == 200
+    finally:
+        await wired.service._close_resources(resources)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("expert_id,skill_id,script_rel", [
+    ("xmind-to-testcase", "skill-6w14lym8", "scripts/run.py"),
+    ("testcase-compliance-checker", "skill-9gcyehoj", "scripts/check_compliance.py"),
+])
+async def test_script_skill_expert_materializes_scripts_and_injects_notice(
+    wired, monkeypatch, expert_id, skill_id, script_rel,
+):
+    """绑定带脚本技能的主运行把脚本同步到工作区，并在技能段注入真实路径提示。"""
+    monkeypatch.setattr(loop_wiring, "get_effective_expert_prompt", lambda db, expert: expert.system_prompt)
+    deps, resources = await loop_wiring.build_dependencies(
+        wired.service, wired.entry, "actor", {
+            "content": "运行绑定技能脚本", "agent_id": expert_id,
+        },
+    )
+    try:
+        script_path = wired.root / f".aieval/skills/{skill_id}/{script_rel}"
+        relative = f".aieval/skills/{skill_id}/{script_rel}"
+        assert script_path.is_file()
+        assert "【技能脚本副本】" in deps.request.system
+        assert relative in deps.request.system
+        assert f"python3 {relative}" in deps.request.system
+    finally:
+        await wired.service._close_resources(resources)
+
+
+@pytest.mark.asyncio
+async def test_subagent_does_not_materialize_skill_scripts(wired, monkeypatch):
+    """子专家不注入技能，也不向其独立工作区同步父技能脚本。"""
+    monkeypatch.setattr(loop_wiring, "get_effective_expert_prompt", lambda db, expert: expert.system_prompt)
+    wired.session.permission_tier = "tier1"
+    child_dir = wired.root / "child"
+    child_dir.mkdir()
+    deps, resources = await loop_wiring.build_dependencies(
+        wired.service, wired.entry, "actor", {
+            "content": "转换脑图", "agent_id": "xmind-to-testcase",
+            "_subagent": True, "_subagent_workspace": str(child_dir),
+        },
+    )
+    try:
+        assert not (child_dir / ".aieval").exists()
+        assert "【技能脚本副本】" not in deps.request.system
+    finally:
+        await wired.service._close_resources(resources)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("fault", ["missing", "malformed", "disabled", "takeover", "credentials"])
 async def test_invalid_skill_fails_before_model_or_tool_side_effects(wired, fault):
     """技能缺失、非法或不安全时直接拒绝，不降级、不构造模型、不提交用户消息。"""
@@ -618,6 +780,25 @@ def test_skill_token_attribution_uses_real_injected_segments(wired, protocol, wi
     legacy = loop_wiring._prompt_token_breakdown(request)
     assert legacy["skills_tokens"] > 0
     assert sum(value for name, value in legacy.items() if name != "input_tokens") == legacy["input_tokens"]
+
+
+def test_advisory_skill_token_attribution_uses_current_prefix(wired):
+    """新增专家绑定的技能段同样从系统提示词中准确归因，不被当成纯核心开销。"""
+    profile = wired.profile
+    document = read_skill_document("skill-lv7tfcwu")
+    segments = loop_wiring._loop_system_segments("", "", document)
+    messages = [{"role": "user", "content": "看看这次提交影响什么"}]
+    request = loop_wiring._full_request(profile, segments, [], messages, "off")
+    bare = loop_wiring._full_request(
+        profile,
+        tuple(segment for segment in segments if not segment.text.startswith(loop_wiring.SKILL_PREFIXES)),
+        [], messages, "off",
+    )
+    breakdown = loop_wiring._prompt_breakdown(request)
+    assert breakdown["skill"] == loop_wiring._prompt_tokens(request) - loop_wiring._prompt_tokens(bare)
+    assert breakdown["skill"] > 0
+    assert sum(breakdown.values()) == loop_wiring._prompt_tokens(request)
+    assert loop_wiring._prompt_token_breakdown(request)["skills_tokens"] > 0
 
 
 @pytest.mark.asyncio

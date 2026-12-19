@@ -15,6 +15,26 @@ from app.harness.skills.storage import list_skill_metadata, read_skill_metadata
 # 技能目录（单一事实源；skill_id → (名称, 一句话描述, kind)）
 SKILL_CATALOG: dict[str, tuple[str, str, str]] = {
     "skill-testcase": ("用例生成", "核实需求来源与测试分支，生成可执行、可审核的用例草稿", "testcase"),
+    "skill-7vb8ftm4": (
+        "PRD 与交互稿差异审查",
+        "对照 PRD 与交互稿建立应有/实有清单，双向识别缺失、不一致与 PRD 未覆盖项，输出带依据和建议的结构化差异报告",
+        "review",
+    ),
+    "skill-lv7tfcwu": (
+        "变更回归测试方案",
+        "从提交、diff、文件行号或模块出发，结合可读源码梳理改动影响链，输出回归测试方案、测试点与待确认项",
+        "test_plan",
+    ),
+    "skill-6w14lym8": (
+        "XMind 转测试用例",
+        "解析 XMind 8/2020+ 脑图并输出标准 8 列测试用例 Excel，支持层级推断、备注、图片与可配置表头",
+        "case_convert",
+    ),
+    "skill-9gcyehoj": (
+        "测试用例合规性检查",
+        "校验测试用例 Excel 的命名、八列表头顺序与分类取值，输出 Markdown/Excel 报告，并可生成列顺序修复与空值补齐副本",
+        "case_compliance",
+    ),
 }
 
 

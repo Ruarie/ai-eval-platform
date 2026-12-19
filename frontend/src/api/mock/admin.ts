@@ -44,16 +44,40 @@ export function createAdminMock({ store, ApiError }: AdminMockDeps) {
   const mockExpertPrompts = new Map<string, AgentExpertPromptDocument>()
   let mockExpertPromptRevision = 0
 
+  const MOCK_EXPERT_PROMPTS: Record<string, { name: string; content: string }> = {
+    'testcase-agent': {
+      name: '测试用例设计专家',
+      content: '# 测试用例设计专家\n\n优先覆盖关键路径、隐藏风险与模块耦合。',
+    },
+    'code-impact-analyst': {
+      name: '代码影响面评估',
+      content: '# 代码影响面评估\n\n按变更回归测试方案梳理影响链、风险与测试点。',
+    },
+    'prd-gap-reviewer': {
+      name: 'PRD 与交互稿差异审查',
+      content: '# PRD 与交互稿差异审查\n\n按六维度建立应有/实有清单并输出差异报告。',
+    },
+    'xmind-to-testcase': {
+      name: 'XMind 用例转换',
+      content: '# XMind 用例转换\n\n确认工作区 .xmind 后运行同步脚本，输出标准 8 列测试用例 Excel。',
+    },
+    'testcase-compliance-checker': {
+      name: '用例合规检查',
+      content: '# 用例合规检查\n\n校验工作区 Excel 的命名、八列表头与分类取值，输出报告或修复副本。',
+    },
+  }
+
   /** Mock 与真实接口一样严格寻址，返回副本避免草稿直接修改已保存对象。 */
   function readMockExpertPrompt(expertId: string): AgentExpertPromptDocument {
-    if (expertId !== 'testcase-agent') {
+    const definition = MOCK_EXPERT_PROMPTS[expertId]
+    if (!definition) {
       throw new ApiError(expertId === 'general' ? '该专家没有专属提示词，无需配置' : '专家不存在',
         expertId === 'general' ? ErrorCode.VALIDATION : ErrorCode.NOT_FOUND, expertId === 'general' ? 400 : 404)
     }
     const saved = mockExpertPrompts.get(expertId)
     if (saved) return { ...saved }
-    const content = '# 测试用例设计专家\n\n优先覆盖关键路径、隐藏风险与模块耦合。'
-    return { expert_id: expertId, name: '测试用例设计专家', content, builtin_content: content, revision: '0000000000000000', overridden: false }
+    const content = definition.content
+    return { expert_id: expertId, name: definition.name, content, builtin_content: content, revision: '0000000000000000', overridden: false }
   }
 
   const mock = {
@@ -73,6 +97,10 @@ export function createAdminMock({ store, ApiError }: AdminMockDeps) {
     listAgentSkills(): AgentSkillMetadata[] {
       return [
         { id: 'skill-testcase', name: '用例生成', kind: 'testcase', version: '2.0', enabled: true, summary: '核实需求来源与测试分支，生成可执行、可审核的用例草稿' },
+        { id: 'skill-7vb8ftm4', name: 'PRD 与交互稿差异审查', kind: 'review', version: '1.0.0', enabled: true, summary: '对照 PRD 与交互稿建立应有/实有清单，双向识别缺失、不一致与 PRD 未覆盖项，输出带依据和建议的结构化差异报告' },
+        { id: 'skill-lv7tfcwu', name: '变更回归测试方案', kind: 'test_plan', version: '1.0.0', enabled: true, summary: '从提交、diff、文件行号或模块出发，结合可读源码梳理改动影响链，输出回归测试方案、测试点与待确认项' },
+        { id: 'skill-6w14lym8', name: 'XMind 转测试用例', kind: 'case_convert', version: '1.0.0', enabled: true, summary: '解析 XMind 8/2020+ 脑图并输出标准 8 列测试用例 Excel，支持层级推断、备注、图片与可配置表头' },
+        { id: 'skill-9gcyehoj', name: '测试用例合规性检查', kind: 'case_compliance', version: '1.1.0', enabled: true, summary: '校验测试用例 Excel 的命名、八列表头顺序与分类取值，输出 Markdown/Excel 报告，并可生成列顺序修复与空值补齐副本' },
       ]
     },
 
@@ -98,6 +126,10 @@ export function createAdminMock({ store, ApiError }: AdminMockDeps) {
       return [
         { id: 'general', name: '通用助手', description: '平台默认助手：对话、工作区文件、用例生成任务入队与查询。', badge: '通用', prompt_available: false, overridden: false },
         { id: 'testcase-agent', name: '测试用例设计专家', description: '根据需求发起测试用例生成任务，在「用例」页审核生成的草稿。', badge: '用例设计', prompt_available: true, overridden: readMockExpertPrompt('testcase-agent').overridden },
+        { id: 'code-impact-analyst', name: '代码影响面评估', description: '根据提交、diff 或模块梳理改动影响链、风险等级与回归测试方案。', badge: '影响评估', prompt_available: true, overridden: readMockExpertPrompt('code-impact-analyst').overridden },
+        { id: 'prd-gap-reviewer', name: 'PRD 与交互稿差异审查', description: '对照 PRD 与交互稿识别缺失、不一致与 PRD 未覆盖项，输出结构化差异报告。', badge: '需求走查', prompt_available: true, overridden: readMockExpertPrompt('prd-gap-reviewer').overridden },
+        { id: 'xmind-to-testcase', name: 'XMind 用例转换', description: '将 XMind 脑图转换为标准 8 列测试用例 Excel，支持层级推断、备注、图片与表头配置。', badge: '脑图转换', prompt_available: true, overridden: readMockExpertPrompt('xmind-to-testcase').overridden },
+        { id: 'testcase-compliance-checker', name: '用例合规检查', description: '检查测试用例 Excel 的命名、八列表头与分类取值，输出合规报告或生成修复副本。', badge: '合规检查', prompt_available: true, overridden: readMockExpertPrompt('testcase-compliance-checker').overridden },
       ]
     },
 

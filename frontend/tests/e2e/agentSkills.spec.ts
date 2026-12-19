@@ -21,7 +21,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('卡片和表格目录只有用例生成，不暴露停用技能', async ({ page }) => {
-  await expect(page.getByText('唯一内置用例生成 Skill · 编辑后下回合生效')).toBeVisible()
+  await expect(page.getByText('内置技能目录 · 编辑后下回合生效')).toBeVisible()
   const card = page.locator('.skill-card-v2')
   await expect(card).toContainText('用例生成')
   await expect(card).toContainText('2.0')

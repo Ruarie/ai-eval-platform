@@ -91,8 +91,11 @@ async def test_retired_experts_are_hidden_and_cannot_spawn(collaboration_db):
         ModelCallBudget(max_calls=80, max_concurrent=3, max_calls_per_run=20),
     )
     listed = await coordinator._list({}, {})
-    assert {item["id"] for item in listed["experts"]} == {"general", "testcase-agent"}
-    assert listed["count"] == 2
+    assert {item["id"] for item in listed["experts"]} == {
+        "general", "testcase-agent", "code-impact-analyst", "prd-gap-reviewer",
+        "xmind-to-testcase", "testcase-compliance-checker",
+    }
+    assert listed["count"] == 6
     for expert_id in (
         "benchmark-designer", "benchmark-data-curator", "benchmark-scoring-designer",
     ):

@@ -261,7 +261,7 @@ confirm_ack 收包 → 行锁读 sessions.pending_confirm
 
 ## 5. 技能体系需求（MoE + Progressive Disclosure）
 
-平台 Skills 体系按评测域组织。2026-12-13 复核：benchmark/rag/stress 三个模板已随能力停用删除（AGENTS V2.60），当前唯一内置技能为 `skill-testcase`（2.0）；SK-3 的 skill↔kind 映射按 testcase 单域生效。
+平台 Skills 体系按评测域组织。2026-12-13 复核：benchmark/rag/stress 三个模板已随能力停用删除（AGENTS V2.60）。2026-12-19 复核（AGENTS V2.96）：登记 3 个技能——`skill-testcase`（testcase，2.0）、`skill-7vb8ftm4`（PRD 与交互稿差异审查，review，1.0.0）、`skill-lv7tfcwu`（变更回归测试方案，test_plan，1.0.0）；后两个为专家绑定的 prompt-only 对话技能，只有 `testcase` 仍映射后台任务 kind 与确认入队链路。
 
 | 需求编号 | 需求条目 | 验收标准 |
 | :--- | :--- | :--- |

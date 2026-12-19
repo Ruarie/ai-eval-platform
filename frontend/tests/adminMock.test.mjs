@@ -90,8 +90,9 @@ test('listAuditLogs 在 mock 下返回空页', async () => {
 test('listAgentSkills 返回示例技能目录', async () => {
   const api = await loadMockApi()
   const skills = await api.admin.listAgentSkills()
-  assert.equal(skills.length, 1)
-  assert.equal(skills[0].id, 'skill-testcase')
+  assert.equal(skills.length, 5)
+  assert.deepEqual(skills.map(item => item.id), ['skill-testcase', 'skill-7vb8ftm4', 'skill-lv7tfcwu', 'skill-6w14lym8', 'skill-9gcyehoj'])
+  assert.deepEqual(skills.map(item => item.kind), ['testcase', 'review', 'test_plan', 'case_convert', 'case_compliance'])
   assert.equal(skills[0].enabled, true)
 })
 
@@ -128,11 +129,19 @@ test('updateAgentSkill 写入新正文并换新修订指纹', async () => {
 test('listAgentExpertPrompts 返回专家目录且不含提示词正文', async () => {
   const api = await loadMockApi()
   const experts = await api.admin.listAgentExpertPrompts()
-  assert.equal(experts.length, 2)
+  assert.equal(experts.length, 6)
   assert.equal(experts[0].id, 'general')
   assert.equal(experts[0].prompt_available, false)
   assert.equal(experts[1].id, 'testcase-agent')
   assert.equal(experts[1].prompt_available, true)
+  assert.equal(experts[2].id, 'code-impact-analyst')
+  assert.equal(experts[3].id, 'prd-gap-reviewer')
+  assert.equal(experts[4].id, 'xmind-to-testcase')
+  assert.equal(experts[5].id, 'testcase-compliance-checker')
+  assert.equal(experts[2].prompt_available, true)
+  assert.equal(experts[3].prompt_available, true)
+  assert.equal(experts[4].prompt_available, true)
+  assert.equal(experts[5].prompt_available, true)
 })
 
 test('getAgentExpertPrompt 返回未覆盖的内置提示词', async () => {
@@ -142,6 +151,23 @@ test('getAgentExpertPrompt 返回未覆盖的内置提示词', async () => {
   assert.equal(doc.overridden, false)
   assert.equal(doc.content, doc.builtin_content)
   assert.equal(doc.revision, '0000000000000000')
+})
+
+test('getAgentExpertPrompt 支持新增的 iWarden 专家', async () => {
+  const api = await loadMockApi()
+  const analyst = await api.admin.getAgentExpertPrompt('code-impact-analyst')
+  assert.equal(analyst.name, '代码影响面评估')
+  assert.equal(analyst.content, analyst.builtin_content)
+  assert.equal(analyst.overridden, false)
+  const reviewer = await api.admin.getAgentExpertPrompt('prd-gap-reviewer')
+  assert.equal(reviewer.name, 'PRD 与交互稿差异审查')
+  assert.equal(reviewer.content, reviewer.builtin_content)
+  const converter = await api.admin.getAgentExpertPrompt('xmind-to-testcase')
+  assert.equal(converter.name, 'XMind 用例转换')
+  assert.equal(converter.content, converter.builtin_content)
+  const compliance = await api.admin.getAgentExpertPrompt('testcase-compliance-checker')
+  assert.equal(compliance.name, '用例合规检查')
+  assert.equal(compliance.content, compliance.builtin_content)
 })
 
 test('getAgentExpertPrompt 对通用助手抛 VALIDATION 400', async () => {
