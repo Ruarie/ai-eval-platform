@@ -134,9 +134,6 @@ services:
       AGENT_REGISTRY_STRICT: ${AGENT_REGISTRY_STRICT:-true}
       PROMPT_CACHE_ENABLED: ${PROMPT_CACHE_ENABLED:-false}
       EXTERNAL_MCP_ENABLED: ${EXTERNAL_MCP_ENABLED:-false}
-      # 模型端点 SSRF 边界：默认放行内网自建网关；生产多成员建议 true + 精确白名单。
-      MODEL_BLOCK_PRIVATE_ENDPOINTS: ${MODEL_BLOCK_PRIVATE_ENDPOINTS:-false}
-      MODEL_ALLOWED_PRIVATE_HOSTS: ${MODEL_ALLOWED_PRIVATE_HOSTS:-}
       # H5 收尾演练开关（默认 false fail-closed；仅演练环境临时置 true，结束置回）。
       AGENT_DRILL_SANDBOX_ENABLED: ${AGENT_DRILL_SANDBOX_ENABLED:-false}
       # native 首轮流式；默认开启。并行默认关，且必须填写协议档白名单或 *。
