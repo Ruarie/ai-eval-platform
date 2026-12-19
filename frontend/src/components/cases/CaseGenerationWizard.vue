@@ -103,6 +103,16 @@
           </p>
           <p v-for="check in state.checks" :key="check.code" class="candidate-notice" :class="`check-${check.level}`">{{ check.message }}</p>
         </div>
+        <CaseEvidenceReview
+          v-if="state.step === 2 && state.candidates.length"
+          :report="caseEvidence"
+          :has-scope="Boolean(state.generationScope)"
+          :source-truncated="state.sourceTruncated"
+          :disabled="uncertainAdoption || state.applying || state.generating || state.comparing || state.coverageLoading || !!state.appliedToSetId"
+          :busy="state.supplementing || busy"
+          :remaining="Math.max(0, 80 - state.candidates.length)"
+          @supplement="text => emit('run-supplement', text)"
+        />
         <CaseGenerationGaps
           v-if="state.step === 2 && state.candidates.length"
           :scope="state.generationScope" :source-truncated="state.sourceTruncated" :unread-text="unreadText"
@@ -162,6 +172,15 @@
               <span v-if="candidateNeedsClarification(cand)" class="status-badge-amber">待澄清</span>
               <button class="link-btn danger" :disabled="uncertainAdoption || state.applying || !!state.appliedToSetId" @click="state.candidates.splice(ci, 1)">移除</button>
             </div>
+            <p v-if="candidateEvidence(ci)?.matchedTerms.length" class="candidate-evidence-line">
+              来源线索：{{ candidateEvidence(ci)?.matchedTerms.join(' · ') }}
+            </p>
+            <p v-else-if="state.generationScope?.requirements?.length" class="candidate-evidence-line muted">
+              未命中需求编号或词面线索，仍需人工确认来源。
+            </p>
+            <ul v-if="candidateEvidence(ci)?.warnings.length" class="candidate-evidence-warnings">
+              <li v-for="warning in candidateEvidence(ci)?.warnings || []" :key="warning">{{ warning }}</li>
+            </ul>
             <fieldset class="candidate-fields" :disabled="uncertainAdoption || state.applying || !!state.appliedToSetId">
               <div class="field"><label class="field-label">模块</label><n-input v-model:value="cand.module" :maxlength="100" :input-props="{ 'aria-label': `候选 ${ci + 1} 模块` }" /></div>
               <div class="field"><label class="field-label">子模块</label><n-input v-model:value="cand.submodule" :maxlength="100" :input-props="{ 'aria-label': `候选 ${ci + 1} 子模块` }" /></div>
@@ -203,11 +222,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { CaseCoverageResult, CaseCompareResult, CaseGenerationScope, CaseSet, TestCaseCheck } from '../../api/types'
 import { caseClassificationOptions } from '../../utils/caseClassification'
+import { analyzeCaseEvidence } from '../../utils/caseEvidence.ts'
 import type { CaseStrategy } from '../../utils/caseModel'
 import type { AiCaseCandidate, GenerationInputSnapshot } from '../../utils/caseWorkbench'
+import CaseEvidenceReview from './CaseEvidenceReview.vue'
 import CaseGenerationGaps from './CaseGenerationGaps.vue'
 
 /** 向导状态对象：由 Cases.vue 持有并继续驱动；本组件通过 v-model:state 双向绑定，
@@ -295,6 +316,15 @@ const emit = defineEmits<{
 }>()
 
 const sourceFileInput = ref<HTMLInputElement | null>(null)
+const caseEvidence = computed(() => analyzeCaseEvidence(
+  state.value.generationScope?.requirements || [],
+  state.value.candidates,
+))
+
+/** 按候选下标返回实时证据分析结果；候选编辑或勾选变化后由 computed 重新计算。 */
+function candidateEvidence(index: number) {
+  return caseEvidence.value.cases[index]
+}
 
 function candidateNeedsClarification(c: AiCaseCandidate): boolean {
   return !c.name.trim() || !c.expected_result.trim() || !c.stepsText.trim()
