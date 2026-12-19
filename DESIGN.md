@@ -1,6 +1,6 @@
 # AI 测试与评估平台前端设计
 
-V1.42 · 审查日期 2026-12-19 · 对应[设计规范 V1.42](docs/AI测试与评估平台-设计规范.md)和 PRD V1.106。
+V1.44 · 审查日期 2026-12-19 · V1.43 光学增强上收口桌面壳层贴边铺满、受控试点玻璃工作台与全局页签转场；对应[设计规范 V1.42](docs/AI测试与评估平台-设计规范.md)基础材质与 PRD V1.106。
 
 平台的主要工作是读需求、生成和评审用例。界面以“光学测试台”为统一视觉语言：用反泛白液态玻璃组织层级，把强材质集中在登录、空态与概览等入口，密集工作台继续优先保证扫描、编辑和键盘操作效率。历史报告和旧评测继续按现有权限只读展示。
 
@@ -33,11 +33,11 @@ V1.42 · 审查日期 2026-12-19 · 对应[设计规范 V1.42](docs/AI测试与�
 
 | 视口 | 导航方式 | 内容区 |
 | --- | --- | --- |
-| 大于 1200px | 224px 液态玻璃导航栏，折叠后 72px，记住桌面选择 | 顶栏 56px，主区保留 10px 外边距和 24px 圆角 |
+| 大于 1200px | 224px 液态玻璃导航栏，折叠后 72px，记住桌面选择 | 顶栏 56px，主区与侧栏、视口齐平铺满，不保留外缘留白或大圆角 |
 | 769–1200px | 72px 图标栏，展开时临时覆盖 | 保留工作台宽度，页外不留边 |
 | 不超过 768px | 顶栏菜单打开导航抽屉 | 搜索、通知、主题切换留在顶栏，账号与改密入口在抽屉内 |
 
-- 壳层保持“透明应用底 + 液态玻璃侧栏 + 浮起工作区”。侧栏和工作区使用半透明表面、24–28px 背景模糊、双层内高光和外阴影；不透明页面不得遮住环境层。
+- 壳层保持“透明应用底 + 液态玻璃侧栏 + 贴边工作区”。主工作区去掉外层 10px 上/右/下留白与 24px 圆角，以纯玻璃底、左缘玻璃分隔线和内高光铺满剩余视口；内部卡片继续承担层次。
 - 导航按工作台、资产与历史、个人域、团队管理、管理分组。选中项同时使用三色光束强调条、半透明浅底和加粗文字。管理员入口由原有权限控制。
 - 折叠状态保留按钮的可访问名称和退出入口。关闭抽屉或按 Esc 后，焦点回到打开菜单的控件。关闭的抽屉不参与键盘导航。
 - 页标题在顶栏出现一次。智能体、用例、历史数据集和我的工作区充分利用主区高度。宽表在表格容器内横滚，窄屏由工作台纵向滚动，保留可拖动滚动条。
@@ -55,11 +55,14 @@ V1.42 · 审查日期 2026-12-19 · 对应[设计规范 V1.42](docs/AI测试与�
 
 **团队与平台概览**　首张核心指标卡使用整页唯一翡翠宝石色场，其余卡保持玻璃材质。概览区区分汇总数字、任务状态和最近操作；状态条按实际数值绘制，零值宽度为零。角色分布、待确认草稿与审计明细沿用真实数据口径，长表在容器内部横向滚动。
 
+**受控试点与页签**　受控试点的页头、五步进度与各业务区各自成为玻璃层。来源页签、候选筛选、改版来源、管理端五个 Tab、知识库右侧三个 Tab、智能体对话/轨迹、轨迹详情页签与生成记录双列表统一使用 `tab-swap` 转场：旧内容向左淡出，新内容从右侧滑入并轻微缩放，列表筛选逐项错峰。左侧导航切页使用 `optical-page-enter` 以淡入和轻微景深缩放更新右侧页面，避免整页位移造成边缘溢出。
+
 ## 4. 字体、图标与动效
 
 - 字体优先使用本地或系统已有的开源思源字族：`"Noto Sans SC", "Source Han Sans SC", "Noto Sans CJK SC", sans-serif`；等宽数据使用 Sarasa/思源等宽回退。禁止外链阻塞字体和闭源字体显式回退。保留 `rem` 字阶：正文、表格和输入框 16px，对话 17px，表头 15px，辅助说明 14px，时间与版本 13px。
 - 控件圆角维持 8–12px；工作台面板 12–18px；指标 Bento 卡 20px；登录玻璃舞台 28px；徽章和筛选项使用胶囊。复用 `components/common/BrandMark.vue`、`GridCheckbox.vue` 与 `ThinkingOrb.vue`。线性 SVG 使用 `currentColor` 或语义令牌。
 - 动效遵循“一屏一主角”：登录页是光学景深与镜头合焦插图，智能体空态是 `ThinkingOrb`，概览页是唯一宝石色场，不再额外叠加第二个强动效。指针镜面光斑只更新局部 `--gx/--gy` 并在一帧内合并；离开玻璃表面立即清除。
+- V1.43 将玻璃折射提升至 30–38px、饱和度约 190%，登录舞台启用两束反向旋转折射光与边缘轨道光；玻璃面板高光呼吸，核心宝石卡增加缓慢漂移的内部光斑与绕边轨道光。导航选中条、顶部进度光束、流程节点脉冲、流程线流光、插画悬浮与 CTA 扫光按页面主角分层出现；智能体保留 `ThinkingOrb` 并增加外圈轨道、品牌芯悬浮和提示卡错峰入场；输入框保留运行中三色光束并提高转速与亮度。大面积背景与工作台壳层不做持续重绘，优先使用 `transform` 与 `opacity`。
 - 系统启用 `prefers-reduced-motion: reduce` 时关闭入场、粒子循环、光斑、光束旋转和过渡。Canvas 离屏或页面不可见时停止 `requestAnimationFrame`，卸载时清理观察器和监听器。
 
 ## 5. 回归检查
@@ -70,14 +73,15 @@ V1.42 · 审查日期 2026-12-19 · 对应[设计规范 V1.42](docs/AI测试与�
 
 ## 修改代码文件与作用清单
 
-- `frontend/src/styles/{tokens,liquid-glass,base}.css`：光学测试台令牌、环境层、玻璃/光斑/宝石色场、面板与壳层材质。
+- `frontend/src/styles/{tokens,liquid-glass,base,optical-effects,tab-motion}.css`：光学测试台令牌、环境层、玻璃/光斑/宝石色场、面板与壳层材质，V1.43 的光学增强，以及 V1.44 的全局页签进退场转场。
 - `frontend/src/{App.vue,naive-theme.ts}`、`frontend/src/composables/useGlassSpecular.ts`：全局光学层、Naive 明暗主题与指针镜面光斑。
-- `frontend/src/layouts/MainLayout.vue`：透明应用底、液态玻璃侧栏与工作区、三色光束进度和导航选中态。
-- `frontend/src/views/Login.vue`：42/58 光学双栏、玻璃流程胶囊、镜头合焦插图与墨色主按钮。
-- `frontend/src/components/common/ThinkingOrb.vue`、`frontend/src/components/agent/loop/{AgentWorkspace,AgentComposer}.vue`：智能体空态活体、玻璃输入区和三色运行边框。
-- `frontend/src/views/{AdminOverview,OwnerOverview}.vue`：非对称 Bento、唯一宝石色场核心指标和玻璃面板。
+- `frontend/src/layouts/MainLayout.vue`：透明应用底、液态玻璃侧栏与工作区、三色光束进度和导航选中态，以及背景光晕、导航光束、顶部光带和图标悬停反馈。
+- `frontend/src/views/Login.vue`：42/58 光学双栏、玻璃流程胶囊、镜头合焦插图与墨色主按钮，以及舞台边缘轨道光、流程脉冲与插画悬浮。
+- `frontend/src/components/common/ThinkingOrb.vue`、`frontend/src/components/agent/loop/{AgentWorkspace,AgentComposer}.vue`：智能体空态活体、玻璃输入区和三色运行边框，以及活体外圈、背景呼吸、提示卡入场和输入区扫光。
+- `frontend/src/views/{AdminOverview,OwnerOverview}.vue`：非对称 Bento、唯一宝石色场核心指标和玻璃面板，以及标记呼吸、数据条揭示和核心卡辉光。
+- `frontend/src/styles/views/pilot.css`、`frontend/src/components/pilot/{PilotSourcePicker,PilotCandidateReview,PilotChangeImpact}.vue`、`frontend/src/views/{AdminProfiles,Kb}.vue`、`frontend/src/components/{agent/loop/AgentWorkspace,agent/loop/TraceWorkspace,drawers/GenerationRecordsDrawer}.vue`：受控试点玻璃工作台、页签内容进退场、候选逐项错峰与管理端/知识库/智能体/生成记录的统一切换动效。
 - `frontend/src/views/Datasets.vue`、`frontend/src/components/datasets/DatasetTreeSidebar.vue`、`frontend/src/styles/views/{cases,case-folder-tree}.css`：用例与数据集目录树和工作台玻璃统一。
 - `frontend/src/components/modals/AgentPromptModal.vue`：弹窗打开时同步发出对应协议档提示词读取，消除标题已出现而请求未发出的时序缝。
-- `frontend/tests/e2e/{designSystem,adminProfilesSkills,casesAudit,reportIntegration}.spec.ts`：锁定光学层、42/58 比例、深钛黑令牌、Bento 比例、手机溢出与 `ThinkingOrb` 像素，并同步主题令牌期望。
+- `frontend/tests/e2e/{designSystem,adminProfilesSkills,casesAudit,reportIntegration,pilot}.spec.ts`：锁定光学层、42/58 比例、深钛黑令牌、Bento 比例、手机溢出与 `ThinkingOrb` 像素，并新增光学增强动效、减弱动态效果停帧、桌面壳层贴边铺满与页签转场断言。
 
 主题、导航、工作台、共用控件与浏览器回归的逐项清单见[设计规范 V1.42 末节](docs/AI测试与评估平台-设计规范.md#v142-光学测试台视觉体系2026-12-19)。

@@ -375,3 +375,50 @@ button.owner-kpi:hover { transform: translateY(-2px); box-shadow: var(--glass-sh
   button.owner-kpi:hover { transform: none; }
 }
 </style>
+
+<style scoped>
+@keyframes owner-line-breathe {
+  0%, 100% { opacity: 0.34; transform: scaleX(0.72); }
+  50% { opacity: 0.95; transform: scaleX(1); }
+}
+
+.owner-kpi {
+  position: relative;
+  overflow: hidden;
+}
+
+.owner-kpi:not(.owner-kpi-hero)::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 18px;
+  left: 18px;
+  height: 1px;
+  transform-origin: center;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--glass-rim-a) 92%, var(--beam-c2) 8%),
+    transparent
+  );
+  animation: owner-line-breathe 4.2s ease-in-out infinite;
+}
+
+.owner-kpi:nth-child(2)::after { animation-delay: -1.4s; }
+.owner-kpi:nth-child(3)::after { animation-delay: -2.2s; }
+.owner-kpi:nth-child(4)::after { animation-delay: -3s; }
+
+button.owner-kpi:hover {
+  transform: translateY(-4px) scale(1.004);
+  box-shadow: var(--glass-shadow-float), 0 0 32px -14px var(--beam-c2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .owner-kpi::after {
+    animation: none !important;
+  }
+  button.owner-kpi:hover {
+    transform: none !important;
+  }
+}
+</style>

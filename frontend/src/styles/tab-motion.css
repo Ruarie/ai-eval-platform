@@ -1,0 +1,76 @@
+/* ============================================================
+   页签内容转场
+   mode="out-in"：旧内容向左淡出并轻微虚化，新内容从右侧滑入合焦。
+   列表筛选使用 TransitionGroup，保留布局稳定并逐项错峰。
+   ============================================================ */
+
+.tab-swap-enter-active {
+  transition:
+    opacity 200ms ease,
+    transform 280ms var(--ease-out);
+  will-change: transform, opacity;
+}
+
+.tab-swap-leave-active {
+  transition:
+    opacity 110ms ease,
+    transform 140ms ease;
+  will-change: transform, opacity;
+}
+
+.tab-swap-enter-from {
+  opacity: 0;
+  transform: translate3d(18px, 4px, 0) scale(0.986);
+}
+
+.tab-swap-leave-to {
+  opacity: 0;
+  transform: translate3d(-12px, -3px, 0) scale(0.992);
+}
+
+.case-list-stagger-move,
+.case-list-stagger-enter-active,
+.case-list-stagger-leave-active {
+  transition:
+    opacity 180ms ease,
+    transform 280ms var(--ease-out);
+}
+
+.case-list-stagger-enter-from {
+  opacity: 0;
+  transform: translate3d(16px, 8px, 0) scale(0.98);
+}
+
+.case-list-stagger-leave-to {
+  opacity: 0;
+  transform: translate3d(-12px, -4px, 0) scale(0.985);
+}
+
+.case-list-stagger-enter-active:nth-child(2) { transition-delay: 24ms; }
+.case-list-stagger-enter-active:nth-child(3) { transition-delay: 48ms; }
+.case-list-stagger-enter-active:nth-child(4) { transition-delay: 72ms; }
+.case-list-stagger-enter-active:nth-child(5) { transition-delay: 96ms; }
+.case-list-stagger-enter-active:nth-child(n + 6) { transition-delay: 120ms; }
+
+.trace-detail-pane {
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-swap-enter-active,
+  .tab-swap-leave-active,
+  .case-list-stagger-move,
+  .case-list-stagger-enter-active,
+  .case-list-stagger-leave-active {
+    transition: none !important;
+  }
+
+  .tab-swap-enter-from,
+  .tab-swap-leave-to,
+  .case-list-stagger-enter-from,
+  .case-list-stagger-leave-to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}

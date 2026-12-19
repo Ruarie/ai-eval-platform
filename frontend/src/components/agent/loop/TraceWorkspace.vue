@@ -26,6 +26,8 @@
         <div class="inspector-head trace-detail-head"><div><small class="trace-detail-eyebrow">{{ kind(current).toUpperCase() }} RECORD · {{ current.durability === 'persistent' ? 'DURABLE' : 'LIVE' }}</small><b class="trace-detail-title">{{ title(current) }}</b></div><div class="trace-detail-actions"><button class="trace-copy-button" @click="copy">{{ copyLabel }}</button><span class="trace-detail-state">{{ status(current) }}</span><button class="trace-close" aria-label="关闭详情" title="关闭详情" @click="clear">×</button></div></div>
         <nav class="trace-detail-tabs" aria-label="事件详情"><button v-for="item in tabs" :key="item.key" class="trace-detail-tab" :class="{active:tab===item.key}" :aria-pressed="tab===item.key" @click="tab=item.key">{{ item.label }}</button></nav>
         <div class="inspector-body trace-detail-body">
+        <Transition name="tab-swap" mode="out-in">
+        <div :key="tab" class="trace-detail-pane">
         <template v-if="tab === 'overview'">
           <p class="trace-purpose">{{ purpose(current) }}</p>
           <div class="trace-overview-label">业务记录概览</div>
@@ -37,6 +39,8 @@
         <template v-else-if="tab === 'timing'"><div class="trace-section-title">计时</div><dl class="trace-kv"><template v-for="item in timing" :key="item[0]"><dt>{{ item[0] }}</dt><dd>{{ item[1] }}</dd></template></dl><div class="trace-notice">仅显示服务端记录的时间和耗时；缺失时不推算 TTFT。</div></template>
         <template v-else-if="tab === 'schema'"><div v-if="schemaDetail" class="trace-schema-card"><div class="trace-schema-card-head"><strong><span class="trace-badge" data-category="tool">工具</span> {{ schemaDetail.name }}</strong><p v-if="schemaDetail.description">{{ schemaDetail.description }}</p></div><div class="trace-section-title">参数</div><div class="trace-json-tree"><JsonTree :value="schemaDetail.parameters" :label="`${schemaDetail.name} 参数 JSON`"/></div></div><p v-else class="trace-preview-empty">{{ emptyDetail }}</p></template>
         <template v-else><div class="trace-section-title">{{ activeTabLabel }}</div><TraceCodeBlock v-if="detail != null" :value="detail"/><p v-else class="trace-preview-empty">{{ emptyDetail }}</p></template>
+        </div>
+        </Transition>
         </div>
       </section>
     </div>

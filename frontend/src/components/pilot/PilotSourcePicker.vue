@@ -22,7 +22,8 @@
       </button>
     </div>
 
-    <div v-if="mode === 'sample'" class="pilot-source-body">
+    <Transition name="tab-swap" mode="out-in">
+    <div v-if="mode === 'sample'" key="sample" class="pilot-source-body">
       <div class="pilot-sample-list" role="radiogroup" aria-label="内置示例需求">
         <button
           v-for="sample in PILOT_SAMPLES"
@@ -40,7 +41,7 @@
       <pre class="pilot-source-preview">{{ selectedSample?.source }}</pre>
     </div>
 
-    <div v-else-if="mode === 'text'" class="pilot-source-body">
+    <div v-else-if="mode === 'text'" key="text" class="pilot-source-body">
       <label class="pilot-field-label" for="pilot-source-name">需求名称</label>
       <input
         id="pilot-source-name"
@@ -77,7 +78,7 @@
       </div>
     </div>
 
-    <div v-else class="pilot-source-body">
+    <div v-else key="github" class="pilot-source-body">
       <label class="pilot-field-label" for="pilot-github-url">公开 GitHub Issue 地址</label>
       <div class="pilot-inline-form">
         <input
@@ -94,6 +95,7 @@
         只读取公开仓库 Issue，固定访问 api.github.com，不需要也不会读取浏览器中的 GitHub 凭据。私有 Issue 请先脱敏后粘贴。
       </p>
     </div>
+    </Transition>
 
     <div v-if="error" class="pilot-alert error" role="alert">{{ error }}</div>
     <div v-if="prepared && !dirty" class="pilot-ready-strip" role="status">

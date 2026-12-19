@@ -738,3 +738,75 @@ function drop(event: DragEvent) { void upload(Array.from(event.dataTransfer?.fil
   }
 }
 </style>
+
+<style scoped>
+/* 输入区光学增强：运行光束加速、悬停高光与发送按钮流光。 */
+@keyframes composer-send-sheen {
+  from { background-position: 150% 0; }
+  to { background-position: -150% 0; }
+}
+
+.loop-composer {
+  isolation: isolate;
+}
+
+.loop-composer:hover {
+  border-color: color-mix(in srgb, var(--accent-ai) 34%, var(--glass-stroke));
+  box-shadow: var(--glass-shadow-float), 0 0 34px -15px var(--beam-c1), inset 0 1px 0 var(--glass-rim-a);
+}
+
+.loop-composer:focus-within {
+  box-shadow:
+    var(--glass-shadow-float),
+    var(--focus-ring),
+    0 0 42px -14px var(--beam-c2),
+    inset 0 1px 0 var(--glass-rim-a);
+}
+
+.loop-composer.is-busy {
+  box-shadow:
+    var(--glass-shadow-float),
+    0 0 0 2px var(--primary-weak),
+    0 0 42px -14px var(--beam-c1),
+    inset 0 1px 0 var(--glass-rim-a);
+}
+
+.composer-border-beam {
+  opacity: 0.96;
+  filter: saturate(1.28) drop-shadow(0 0 8px color-mix(in srgb, var(--beam-c2) 42%, transparent));
+}
+
+.composer-border-beam::before {
+  animation-duration: 2.7s;
+}
+
+.loop-send:not(:disabled):hover {
+  background-image: linear-gradient(
+    112deg,
+    transparent 16%,
+    rgba(255, 255, 255, 0.42) 40%,
+    rgba(255, 255, 255, 0.10) 54%,
+    transparent 72%
+  );
+  background-size: 230% 100%;
+  animation: composer-send-sheen 820ms var(--ease-out);
+  transform: scale(1.07) rotate(-4deg);
+  box-shadow: var(--shadow-md), 0 0 24px -7px var(--beam-c2);
+}
+
+.model-option.selected,
+.tier-option.is-selected {
+  box-shadow: inset 3px 0 0 var(--accent-ai), 0 0 20px -14px var(--beam-c1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-border-beam::before,
+  .loop-send:not(:disabled):hover {
+    animation: none !important;
+  }
+
+  .loop-send:not(:disabled):hover {
+    transform: none !important;
+  }
+}
+</style>

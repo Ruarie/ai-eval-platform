@@ -62,24 +62,27 @@
           读取公开 Issue
         </button>
       </div>
-      <textarea
-        v-if="mode === 'text'"
-        v-model="sourceText"
-        class="pilot-textarea"
-        rows="8"
-        placeholder="粘贴改版后的完整需求。保留原编号可识别修改/删除，新编号会列为新增。"
-      />
-      <div v-else class="pilot-change-github">
-        <input
-          v-model="githubUrl"
-          class="pilot-input"
-          type="url"
-          placeholder="https://github.com/owner/repo/issues/123"
+      <Transition name="tab-swap" mode="out-in">
+        <textarea
+          v-if="mode === 'text'"
+          key="text"
+          v-model="sourceText"
+          class="pilot-textarea"
+          rows="8"
+          placeholder="粘贴改版后的完整需求。保留原编号可识别修改/删除，新编号会列为新增。"
         />
-        <button class="btn btn-secondary" type="button" :disabled="!githubParsable || loading" @click="readIssue">
-          读取 Issue 正文
-        </button>
-      </div>
+        <div v-else key="github" class="pilot-change-github">
+          <input
+            v-model="githubUrl"
+            class="pilot-input"
+            type="url"
+            placeholder="https://github.com/owner/repo/issues/123"
+          />
+          <button class="btn btn-secondary" type="button" :disabled="!githubParsable || loading" @click="readIssue">
+            读取 Issue 正文
+          </button>
+        </div>
+      </Transition>
     </div>
 
     <div v-if="error" class="pilot-alert error" role="alert">{{ error }}</div>
