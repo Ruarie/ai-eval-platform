@@ -23,7 +23,8 @@
         {{ query || kind || status ? '没有符合筛选条件的记录' : history ? '暂无该类型的历史任务' : '暂无生成记录' }}
         <p v-if="!history">在用例页上传需求生成候选，或在智能体对话中确认生成任务后，记录会出现在这里。</p>
       </div>
-      <div v-if="!history" class="records-list">
+      <Transition name="tab-swap" mode="out-in">
+      <div v-if="!history" key="jobs" class="records-list">
         <article v-for="row in rows" :key="row.source + ':' + row.id" class="record-card" :data-record-id="row.id">
           <div class="record-heading">
             <strong>{{ kindLabels[row.kind] }}</strong>
@@ -51,7 +52,7 @@
           </div>
         </article>
       </div>
-      <div v-else class="records-list">
+      <div v-else key="legacy" class="records-list">
         <article v-for="task in legacyTasks" :key="task.id" class="record-card">
           <div class="record-heading"><KindTag :kind="task.kind" /><StatusBadge :status="task.status" /></div>
           <div class="record-meta">{{ creatorDisplayName(task) }} · {{ formatDateTime(task.created_at) }}</div>
@@ -62,6 +63,7 @@
           </div>
         </article>
       </div>
+      </Transition>
       <div v-if="total" class="records-pagination">
         <span>第 {{ page }} 页 · 共 {{ total }} 项</span>
         <div><n-button :disabled="page <= 1 || loading" @click="changePage(-1)">上一页</n-button><n-button :disabled="page * pageSize >= total || loading" @click="changePage(1)">下一页</n-button></div>

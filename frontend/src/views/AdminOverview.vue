@@ -336,3 +336,40 @@ onMounted(load)
   .ao-card { transition: none; }
 }
 </style>
+
+<style scoped>
+@keyframes ao-marker-pulse {
+  from { box-shadow: 0 0 8px color-mix(in srgb, var(--c) 34%, transparent); opacity: 0.78; }
+  to { box-shadow: 0 0 20px color-mix(in srgb, var(--c) 78%, transparent), 0 0 34px color-mix(in srgb, var(--c) 34%, transparent); opacity: 1; }
+}
+
+@keyframes ao-bar-reveal {
+  from { clip-path: inset(0 100% 0 0 round 999px); opacity: 0.35; }
+  to { clip-path: inset(0 0 0 0 round 999px); opacity: 1; }
+}
+
+.ao-card-top::before {
+  animation: ao-marker-pulse 3.2s ease-in-out infinite alternate;
+}
+.ao-card:nth-child(2) .ao-card-top::before { animation-delay: -0.7s; }
+.ao-card:nth-child(3) .ao-card-top::before { animation-delay: -1.3s; }
+.ao-card:nth-child(4) .ao-card-top::before { animation-delay: -1.9s; }
+.ao-card:nth-child(5) .ao-card-top::before { animation-delay: -2.4s; }
+
+.ao-bar-fill {
+  animation: ao-bar-reveal 900ms var(--ease-out) both;
+  transform-origin: left center;
+}
+.ao-bars .ao-bar:nth-child(2) .ao-bar-fill { animation-delay: 80ms; }
+.ao-bars .ao-bar:nth-child(3) .ao-bar-fill { animation-delay: 160ms; }
+.ao-bars .ao-bar:nth-child(4) .ao-bar-fill { animation-delay: 240ms; }
+.ao-bars .ao-bar:nth-child(5) .ao-bar-fill { animation-delay: 320ms; }
+.ao-bars .ao-bar:nth-child(6) .ao-bar-fill { animation-delay: 400ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ao-card-top::before,
+  .ao-bar-fill {
+    animation: none !important;
+  }
+}
+</style>

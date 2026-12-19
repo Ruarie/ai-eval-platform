@@ -13,43 +13,32 @@
       </button>
     </div>
 
-    <!-- ═══════════════════════════════════════════════════════════════
-         Tab 1：大模型协议档 (Profiles)
-         ═══════════════════════════════════════════════════════════════ -->
-    <template v-if="activeTab === 'profiles'">
+    <Transition name="tab-swap" mode="out-in">
+      <!-- Tab 1：大模型协议档 (Profiles) -->
       <AgentProfilesPanel
+        v-if="activeTab === 'profiles'"
+        key="profiles"
         @agent-profile-change="applyAgentProfile"
         @open-agent-prompt="handleOpenAgentPrompt"
       />
-    </template>
 
-    <!-- ═══════════════════════════════════════════════════════════════
-         Tab 2：向量与重排模型 (RAG)
-         ═══════════════════════════════════════════════════════════════ -->
-    <template v-else-if="activeTab === 'rag_models'">
-      <GlobalModelSettings />
-    </template>
+      <!-- Tab 2：向量与重排模型 (RAG) -->
+      <GlobalModelSettings v-else-if="activeTab === 'rag_models'" key="rag_models" />
 
-    <!-- ═══════════════════════════════════════════════════════════════
-         Tab 3：MCP 服务器与工具清单 (MCP)
-         ═══════════════════════════════════════════════════════════════ -->
-    <template v-else-if="activeTab === 'mcp'">
-      <McpToolsPanel />
-    </template>
+      <!-- Tab 3：MCP 服务器与工具清单 (MCP) -->
+      <McpToolsPanel v-else-if="activeTab === 'mcp'" key="mcp" />
 
-    <!-- ═══════════════════════════════════════════════════════════════
-         Tab 4：Agent 技能编排 (Skills)
-         ═══════════════════════════════════════════════════════════════ -->
-    <template v-else-if="activeTab === 'skills'">
-      <AgentSkillsPanel :agent-profile="defaultAgentProfile" @open-agent-prompt="handleOpenAgentPrompt(defaultAgentProfile)" />
-    </template>
+      <!-- Tab 4：Agent 技能编排 (Skills) -->
+      <AgentSkillsPanel
+        v-else-if="activeTab === 'skills'"
+        key="skills"
+        :agent-profile="defaultAgentProfile"
+        @open-agent-prompt="handleOpenAgentPrompt(defaultAgentProfile)"
+      />
 
-    <!-- ═══════════════════════════════════════════════════════════════
-         Tab 5：运行时与主机治理 (Runtime)
-         ═══════════════════════════════════════════════════════════════ -->
-    <template v-else>
-      <RuntimeGovernancePanel />
-    </template>
+      <!-- Tab 5：运行时与主机治理 (Runtime) -->
+      <RuntimeGovernancePanel v-else key="runtime" />
+    </Transition>
 
     <!-- 模态弹窗 -->
     <AgentPromptModal

@@ -129,3 +129,41 @@ test('390 像素手机宽度下试点工作台不产生页面级横向溢出', a
   expect(reviewOverflow).toBeLessThanOrEqual(1)
 })
 
+test('桌面端工作区贴边铺满且来源页签切换有进退场动画', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/pilot?data=mock')
+  await expect(page.getByRole('heading', { name: '把一份需求变成可核对、可导出的测试用例' })).toBeVisible()
+
+  const shell = await page.evaluate(() => {
+    const main = document.querySelector('.main') as HTMLElement
+    const sidebar = document.querySelector('.sidebar') as HTMLElement
+    const mainBox = main.getBoundingClientRect()
+    const sidebarBox = sidebar.getBoundingClientRect()
+    const style = getComputedStyle(main)
+    return {
+      leftGap: mainBox.left - sidebarBox.right,
+      topGap: mainBox.top,
+      rightGap: innerWidth - mainBox.right,
+      bottomGap: innerHeight - mainBox.bottom,
+      radius: style.borderRadius,
+    }
+  })
+  expect(Math.abs(shell.leftGap)).toBeLessThanOrEqual(1)
+  expect(Math.abs(shell.topGap)).toBeLessThanOrEqual(1)
+  expect(Math.abs(shell.rightGap)).toBeLessThanOrEqual(1)
+  expect(Math.abs(shell.bottomGap)).toBeLessThanOrEqual(1)
+  expect(shell.radius).toBe('0px')
+
+  await page.getByRole('tab', { name: '粘贴或文件' }).click()
+  expect(await page.locator('.tab-swap-leave-active, .tab-swap-enter-active').count()).toBeGreaterThan(0)
+  await expect(page.getByLabel('需求名称')).toBeVisible()
+
+  await page.getByRole('tab', { name: 'GitHub Issue' }).click()
+  expect(await page.locator('.tab-swap-leave-active, .tab-swap-enter-active').count()).toBeGreaterThan(0)
+  await expect(page.getByLabel('公开 GitHub Issue 地址')).toBeVisible()
+
+  await page.locator('.nav-item[href="/cases"]').click()
+  await expect(page).toHaveURL(/\/cases/)
+  expect(await page.locator('.page-motion').evaluate(node => getComputedStyle(node).animationName)).toContain('optical-page-enter')
+})
+

@@ -63,7 +63,8 @@
               <button id="kb-query-tab" type="button" role="tab" :aria-selected="tab === 'query'" aria-controls="kb-query-panel" @click="tab = 'query'">{{ currentKb.kind === 'lightrag' ? '检索验证' : '外部试问' }}</button>
               <button id="kb-gold-tab" type="button" role="tab" :aria-selected="tab === 'gold'" aria-controls="kb-gold-panel" @click="tab = 'gold'">参考问答</button>
             </div>
-            <div v-if="tab === 'preview'" id="kb-preview-panel" class="kb-tab-panel" role="tabpanel" aria-labelledby="kb-preview-tab">
+            <Transition name="tab-swap" mode="out-in">
+            <div v-if="tab === 'preview'" id="kb-preview-panel" key="preview" class="kb-tab-panel" role="tabpanel" aria-labelledby="kb-preview-tab">
               <template v-if="currentDoc">
                 <div class="kb-section-head"><div><h2>{{ currentDoc.filename }}</h2><p>正文只读预览，不是 LightRAG 向量索引的真实切块。</p></div><span class="kb-badge" :class="'tone-' + kbDocStatus(currentDoc.status).tone">{{ kbDocStatus(currentDoc.status).label }}</span></div>
                 <dl class="kb-doc-details"><div><dt>文档 ID</dt><dd><code>{{ currentDoc.doc_id }}</code></dd></div><div><dt>原件大小</dt><dd>{{ currentDoc.size }}</dd></div><div><dt>上传时间</dt><dd>{{ kbTime(currentDoc.created_at) }}</dd></div></dl>
@@ -83,7 +84,7 @@
               </template>
               <div v-else class="kb-empty"><h3>选择一份文档查看正文</h3><p>支持文本、DOCX、文字层 PDF 和 Excel；扫描件需先转换为可读文本，不执行 OCR。</p></div>
             </div>
-            <div v-else-if="tab === 'query'" id="kb-query-panel" class="kb-tab-panel" role="tabpanel" aria-labelledby="kb-query-tab">
+            <div v-else-if="tab === 'query'" id="kb-query-panel" key="query" class="kb-tab-panel" role="tabpanel" aria-labelledby="kb-query-tab">
               <div class="kb-section-head"><div><h2>{{ currentKb.kind === 'lightrag' ? '检索验证' : '外部知识库试问' }}</h2><p>{{ currentKb.kind === 'lightrag' ? '核对召回的业务资料与出处，不将相似度当作答案准确率。' : '只调用绑定的 Chat 服务；平台展示其答案和上下文，不回退本地文档。' }}</p></div></div>
               <form class="kb-query-form" aria-label="知识库检索问题" @submit.prevent="handleQuery">
                 <label class="kb-field"><span>问题（Ctrl + Enter 提交）</span><n-input v-model:value="queryText" type="textarea" :autosize="{ minRows: 2, maxRows: 5 }" :maxlength="20000" :input-props="{ 'aria-label': '检索问题' }" placeholder="输入你希望从当前知识库核实的业务问题" @keydown.ctrl.enter.prevent="handleQuery" /></label>
@@ -126,7 +127,7 @@
               </template>
               <div v-else-if="!queryLoading && !queryError" class="kb-empty"><h3>输入问题后开始核对</h3><p>检索不会随页面打开、切换模式或编辑问题自动触发。</p></div>
             </div>
-            <div v-else id="kb-gold-panel" class="kb-tab-panel" role="tabpanel" aria-labelledby="kb-gold-tab">
+            <div v-else id="kb-gold-panel" key="gold" class="kb-tab-panel" role="tabpanel" aria-labelledby="kb-gold-tab">
               <div class="kb-section-head"><div><h2>参考问答集</h2><p>用于单问题检索核对；历史黄金 QA 保留，不恢复 RAG 评测。</p></div><div class="kb-actions">
                 <n-button :disabled="goldLoading || mutationBusy" @click="loadGoldQas">刷新问答目录</n-button>
                 <n-button v-if="canWriteKb && currentKb.kind === 'lightrag'" :disabled="mutationBusy || !docs.length" @click="handleAiGenQa">AI 生成候选</n-button>
@@ -139,6 +140,7 @@
               <div class="kb-notice"><p>支持 UTF-8 JSON/JSONL/CSV，≤20MiB、≤10,000 有效行；包含 question、reference，可选 expected_doc_ids。同名上传会覆盖当前集合并升级版本，操作前须确认。</p></div>
               <p class="kb-secondary">AI 生成会调用平台当前模型，仅使用文档摘录；有截断时明确提示，生成候选不等于自动入库或质量通过。</p>
             </div>
+            </Transition>
           </section>
         </div>
       </template>

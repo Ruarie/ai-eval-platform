@@ -15,7 +15,8 @@
     <CollaborationPanel v-if="sessionId" :session-id="sessionId" :can-control="canControl" />
     <div class="loop-content">
       <div class="loop-center">
-        <section v-if="tab==='chat'" ref="chatShell" class="loop-chat-shell" :class="{ 'is-resizing': isResizing, 'is-empty': !rows.length, 'has-interaction': !!activeInteractionDrawer }" :style="chatShellStyle" aria-label="对话内容区域">
+        <Transition name="tab-swap" mode="out-in">
+        <section v-if="tab==='chat'" key="chat" ref="chatShell" class="loop-chat-shell" :class="{ 'is-resizing': isResizing, 'is-empty': !rows.length, 'has-interaction': !!activeInteractionDrawer }" :style="chatShellStyle" aria-label="对话内容区域">
           <!-- 先解释可以输入什么，示例按钮只填入草稿。 -->
           <div v-if="!rows.length" class="loop-empty-hero">
             <div class="empty-identity" aria-hidden="true">
@@ -312,7 +313,8 @@
             </button>
           </div>
         </section>
-        <TraceWorkspace v-else-if="state && trace" :state="state" :trace="trace"/>
+        <TraceWorkspace v-else-if="state && trace" key="trace" :state="state" :trace="trace"/>
+        </Transition>
         <button v-if="!atBottom && tab==='chat'" class="jump-bottom" @click="scrollBottom">↓ 回到最新</button>
       </div>
       <aside v-if="runtimeOpen" class="loop-runtime"><button class="runtime-close" @click="runtimeOpen=false">关闭</button><h3>当前运行</h3><p>{{ status }}</p><dl><dt>会话</dt><dd>{{ sessionId || '未发送的草稿' }}</dd><dt>实际模型</dt><dd>{{ summary?.model || '尚无实际请求' }}</dd><dt>思考档位</dt><dd>{{ summary?.reasoning_effort || '未知' }}</dd><dt>协议档版本</dt><dd>{{ summary?.profile_version || '未知' }}</dd><dt>最近活动</dt><dd v-for="event in state?.facts.slice(-5) || []" :key="event.cursor">{{ event.type }}</dd></dl><h4 v-if="tasks.length">Worker 任务</h4><div v-for="task in tasks" :key="task.key"><router-link :to="taskRecordLocation(task.correlation.task_id)">{{ task.key }}</router-link><p>{{ task.status || '等待状态' }}</p><p v-if="task.progress">{{ JSON.stringify(task.progress) }}</p><router-link v-if="task.report_id" :to="`/reports/${task.report_id}`">查看报告</router-link></div><p v-for="execution in quarantined" :key="execution.key" class="loop-notice">执行范围受限 · {{ execution.reason || '等待对账' }}</p></aside>
@@ -2140,6 +2142,135 @@ function hydrateAttachments() {
   .loop-workspace *,
   .ws-popover-card {
     animation: none !important;
+    transition: none !important;
+  }
+}
+</style>
+
+<style scoped>
+/* 智能体光学增强：活体轨道、背景呼吸、标签光束与提示卡错峰入场。 */
+@keyframes agent-ring-spin {
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+@keyframes agent-aura-pulse {
+  0%, 100% { transform: translate(-50%, -50%) scale(0.88); opacity: 0.34; }
+  50% { transform: translate(-50%, -50%) scale(1.14); opacity: 0.72; }
+}
+
+@keyframes agent-mark-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+.loop-tabs .workspace-tab.active::after {
+  box-shadow: 0 0 12px color-mix(in srgb, var(--beam-c2) 42%, transparent);
+}
+
+.loop-tabs .workspace-tab.active {
+  text-shadow: 0 0 18px color-mix(in srgb, var(--accent-ai) 26%, transparent);
+}
+
+.empty-identity::before,
+.empty-identity::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.empty-identity::before {
+  width: 126px;
+  height: 126px;
+  background: conic-gradient(
+    from var(--beam-angle),
+    transparent 0deg 178deg,
+    color-mix(in srgb, var(--beam-c1) 84%, transparent) 226deg,
+    color-mix(in srgb, var(--beam-c2) 92%, transparent) 282deg,
+    color-mix(in srgb, var(--beam-c3) 86%, transparent) 328deg,
+    transparent 356deg
+  );
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #fff calc(100% - 1.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #fff calc(100% - 1.5px));
+  animation: agent-ring-spin 13s linear infinite;
+  opacity: 0.72;
+  filter: saturate(1.2);
+}
+
+.empty-identity::after {
+  width: 92px;
+  height: 92px;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--beam-c1) 42%, transparent) 0%,
+    color-mix(in srgb, var(--beam-c2) 32%, transparent) 42%,
+    color-mix(in srgb, var(--beam-c3) 22%, transparent) 66%,
+    transparent 76%
+  );
+  filter: blur(14px);
+  animation: agent-aura-pulse 4.8s ease-in-out infinite;
+}
+
+.empty-thinking-orb {
+  z-index: 1;
+}
+
+.empty-identity-mark {
+  z-index: 2;
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-rim-a), 0 0 30px -9px var(--beam-c2);
+  animation: agent-mark-float 5.6s ease-in-out infinite;
+}
+
+.empty-prompt-card {
+  animation: prompt-card-rise 480ms var(--ease-out) both;
+  transition: border-color 220ms ease, box-shadow 260ms ease, transform 260ms var(--ease-out);
+}
+.empty-prompt-card:nth-child(1) { animation-delay: 500ms; }
+.empty-prompt-card:nth-child(2) { animation-delay: 580ms; }
+.empty-prompt-card:nth-child(3) { animation-delay: 660ms; }
+
+.empty-prompt-card::before {
+  background: linear-gradient(
+    132deg,
+    rgba(255, 255, 255, 0.38) 0%,
+    rgba(255, 255, 255, 0.08) 34%,
+    transparent 58%
+  );
+}
+
+[data-theme='dark'] .empty-prompt-card::before {
+  background-image: linear-gradient(
+    132deg,
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(226, 212, 183, 0.05) 36%,
+    transparent 62%
+  );
+}
+
+.empty-prompt-card:hover {
+  transform: translateY(-4px) scale(1.008);
+  box-shadow: var(--glass-shadow-float), 0 0 28px -14px var(--beam-c2);
+}
+
+.jump-bottom:hover {
+  border-color: var(--primary-border);
+  box-shadow: var(--glass-shadow-float), 0 0 22px -10px var(--beam-c2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loop-tabs .workspace-tab.active::after,
+  .empty-identity::before,
+  .empty-identity::after,
+  .empty-identity-mark,
+  .empty-prompt-card {
+    animation: none !important;
+  }
+
+  .empty-prompt-card,
+  .empty-prompt-card:hover {
+    transform: none !important;
     transition: none !important;
   }
 }

@@ -833,7 +833,7 @@ async function submitChangePassword() {
 .app.folded .avatar { display: none; }
 .app.folded .logout-btn { width: 40px; height: 40px; }
 
-/* 工作台内部保留完整高度，外框只在大屏留出窄边。 */
+/* 工作区与侧栏、视口齐平铺满，内部玻璃卡片继续承担层级。 */
 .main {
   position: relative;
   isolation: isolate;
@@ -842,16 +842,23 @@ async function submitChangePassword() {
   overflow: hidden;
   min-width: 0;
   min-height: 0;
-  margin: 10px 10px 10px 0;
+  margin: 0;
   background: var(--bg-main);
   -webkit-backdrop-filter: blur(28px) saturate(175%);
   backdrop-filter: blur(28px) saturate(175%);
-  border: 1px solid var(--glass-stroke);
-  border-radius: 24px;
+  border: 0;
+  border-left: 1px solid var(--glass-stroke);
+  border-radius: 0;
   box-shadow:
-    var(--glass-shadow-float),
+    inset 1px 0 0 rgba(255, 255, 255, 0.28),
     inset 0 1px 0 var(--glass-rim-a),
     inset 0 -1px 0 var(--glass-rim-bottom);
+}
+[data-theme='dark'] .main {
+  box-shadow:
+    inset 1px 0 0 rgba(255, 255, 255, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.48);
 }
 .topbar {
   position: relative;
@@ -1054,5 +1061,183 @@ async function submitChangePassword() {
     padding-bottom: max(16px, env(safe-area-inset-bottom));
   }
   .content.flush { padding: 0; }
+}
+</style>
+
+<style scoped>
+/* 壳层动效增强：背景光晕流动、导航光束巡航、主工作区顶部光带与图标悬停反馈。 */
+@keyframes shell-aura-drift {
+  0% { transform: translate3d(-1%, -1%, 0) scale(1); opacity: 0.32; }
+  50% { transform: translate3d(2%, 2%, 0) scale(1.08); opacity: 0.58; }
+  100% { transform: translate3d(-1%, 3%, 0) scale(1.03); opacity: 0.40; }
+}
+
+@keyframes shell-progress-flow {
+  0% { background-position: 0% 50%; filter: saturate(1); }
+  50% { background-position: 100% 50%; filter: saturate(1.3) brightness(1.08); }
+  100% { background-position: 0% 50%; filter: saturate(1); }
+}
+
+.sidebar::before {
+  inset: -18% -8%;
+  transform-origin: 30% 20%;
+  animation: shell-aura-drift 11s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.main {
+  animation: shell-main-enter 560ms var(--ease-out) both;
+}
+
+@keyframes shell-main-enter {
+  from { opacity: 0.86; }
+  to { opacity: 1; }
+}
+
+.main::before {
+  content: '';
+  position: absolute;
+  z-index: 16;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 2px;
+  pointer-events: none;
+  border-radius: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--beam-c1) 88%, transparent) 24%,
+    color-mix(in srgb, var(--beam-c2) 92%, transparent) 50%,
+    color-mix(in srgb, var(--beam-c3) 88%, transparent) 76%,
+    transparent 100%
+  );
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--beam-c2) 46%, transparent));
+  opacity: 0.72;
+}
+
+.nav-item {
+  isolation: isolate;
+}
+
+.nav-item .nav-label,
+.nav-item .nav-ico {
+  position: relative;
+  z-index: 1;
+}
+
+.nav-item:not(.active)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(
+    112deg,
+    transparent 16%,
+    rgba(255, 255, 255, 0.42) 42%,
+    rgba(255, 255, 255, 0.10) 56%,
+    transparent 76%
+  );
+  background-size: 220% 100%;
+  background-position: 150% 0;
+  opacity: 0;
+  mix-blend-mode: soft-light;
+  transition: opacity 180ms ease, background-position 520ms var(--ease-out);
+}
+
+.nav-item:not(.active):hover::after {
+  opacity: 0.62;
+  background-position: -30% 0;
+}
+
+[data-theme='dark'] .nav-item:not(.active)::after {
+  background-image: linear-gradient(
+    112deg,
+    transparent 16%,
+    rgba(255, 255, 255, 0.13) 42%,
+    rgba(226, 212, 183, 0.08) 56%,
+    transparent 76%
+  );
+  opacity: 0;
+}
+[data-theme='dark'] .nav-item:not(.active):hover::after { opacity: 0.9; }
+
+.nav-item.active::before {
+  box-shadow: 0 0 14px color-mix(in srgb, var(--beam-c2) 42%, transparent);
+}
+
+.nav-item.active {
+  box-shadow:
+    inset 0 1px 0 var(--glass-rim-a),
+    0 8px 20px -16px rgba(15, 32, 48, 0.32),
+    0 0 18px -12px var(--beam-c1);
+}
+
+.topbar-scroll-progress {
+  background-size: 220% 100%;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--beam-c2) 38%, transparent);
+}
+.topbar.is-scrolled .topbar-scroll-progress {
+  animation: shell-progress-flow 3.8s ease-in-out infinite;
+}
+
+.topbar-icon-btn svg,
+.topbar-search-btn svg {
+  transition: transform 220ms var(--ease-out), color 180ms ease;
+}
+
+.topbar-icon-btn:hover:not(:disabled) svg {
+  transform: scale(1.1) rotate(-6deg);
+}
+
+.topbar-icon-btn:active:not(:disabled) svg {
+  transform: scale(0.92);
+}
+
+.topbar-search-btn {
+  transition: border-color 180ms ease, color 180ms ease, background-color 180ms ease, box-shadow 220ms ease;
+}
+
+.topbar-search-btn:hover {
+  box-shadow: var(--shadow-sm), 0 0 22px -10px var(--accent-info);
+}
+
+.user-card {
+  transition: border-color 200ms ease, box-shadow 220ms ease, transform 220ms var(--ease-out);
+}
+
+.user-card:hover {
+  border-color: color-mix(in srgb, var(--glass-rim-a) 80%, var(--accent-ai) 20%);
+  box-shadow: var(--glass-shadow-float);
+  transform: translateY(-1px);
+}
+
+.data-source-badge.live {
+  background-image: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.46) 48%, transparent 74%);
+  background-size: 220% 100%;
+  animation: shell-progress-flow 4.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar::before,
+  .main,
+  .topbar-scroll-progress,
+  .data-source-badge.live {
+    animation: none !important;
+  }
+
+  .nav-item::after,
+  .topbar-icon-btn svg,
+  .topbar-search-btn,
+  .user-card {
+    transition: none !important;
+  }
+
+  .user-card:hover,
+  .topbar-icon-btn:hover svg {
+    transform: none !important;
+  }
 }
 </style>

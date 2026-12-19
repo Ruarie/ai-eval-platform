@@ -83,7 +83,7 @@
       </div>
     </div>
 
-    <div class="pilot-case-list">
+    <TransitionGroup name="case-list-stagger" tag="div" class="pilot-case-list">
       <article
         v-for="row in visibleCases"
         :key="row.key"
@@ -182,8 +182,8 @@
           </label>
         </div>
       </article>
-      <div v-if="!visibleCases.length" class="pilot-empty-note">当前筛选下没有候选用例。</div>
-    </div>
+    </TransitionGroup>
+    <div v-if="!visibleCases.length" class="pilot-empty-note">当前筛选下没有候选用例。</div>
 
     <div v-if="validationError" class="pilot-alert error" role="alert">{{ validationError }}</div>
     <div class="pilot-save-bar">

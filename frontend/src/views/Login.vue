@@ -1350,3 +1350,106 @@ onMounted(loadAgentStatus)
   }
 }
 </style>
+
+<style scoped>
+/* 光学舞台增强：边缘轨道光、流程脉冲、插画悬浮与按钮流光。 */
+@keyframes login-rim-orbit {
+  to { --beam-angle: 360deg; }
+}
+
+@keyframes login-art-float {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  50% { transform: translate3d(0, -7px, 0) rotate(-0.7deg); }
+}
+
+@keyframes login-button-sheen {
+  from { background-position: 150% 0; }
+  to { background-position: -150% 0; }
+}
+
+.login-main-card::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: 6;
+  padding: 1.6px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--beam-angle),
+    transparent 0deg 248deg,
+    color-mix(in srgb, var(--beam-c1) 82%, transparent) 282deg,
+    color-mix(in srgb, var(--beam-c2) 92%, transparent) 314deg,
+    color-mix(in srgb, var(--beam-c3) 86%, transparent) 338deg,
+    transparent 356deg
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  opacity: 0.72;
+  animation: login-rim-orbit 7.5s linear infinite;
+  filter: saturate(1.18);
+}
+
+[data-theme='dark'] .login-main-card::before {
+  opacity: 0.48;
+}
+
+.login-left-pane::before {
+  opacity: 0.9;
+}
+
+.login-flow-dot {
+  opacity: 0.92;
+}
+
+.login-flow-line {
+  height: 2px;
+  border-radius: 2px;
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--beam-c1) 72%, transparent) 24%,
+    color-mix(in srgb, var(--beam-c2) 82%, transparent) 50%,
+    color-mix(in srgb, var(--beam-c3) 72%, transparent) 76%,
+    transparent 100%
+  );
+}
+
+.login-illustration {
+  animation:
+    lens-focus 760ms var(--ease-cinema) 180ms both,
+    login-art-float 6.8s ease-in-out 1.05s infinite;
+  will-change: transform, opacity;
+}
+
+.ai-text {
+  text-shadow: 0 0 28px color-mix(in srgb, var(--accent-ai) 28%, transparent);
+}
+
+.online .status-dot,
+.offline .status-dot {
+  box-shadow: 0 0 10px currentColor;
+}
+
+.login-submit-btn:hover:not(:disabled) {
+  background-image: linear-gradient(
+    110deg,
+    transparent 16%,
+    rgba(255, 255, 255, 0.28) 40%,
+    rgba(255, 255, 255, 0.08) 52%,
+    transparent 68%
+  );
+  background-size: 230% 100%;
+  animation: login-button-sheen 950ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-main-card::before,
+  .login-illustration,
+  .login-submit-btn:hover:not(:disabled) {
+    animation: none !important;
+  }
+}
+</style>

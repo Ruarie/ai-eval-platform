@@ -1,0 +1,324 @@
+/* ============================================================
+   光学测试台增强层
+   在原有液态玻璃视觉上叠加：环境光缓慢漂移、玻璃扫光、
+   宝石边缘轨道光、按钮流光与更细腻的页面/卡片入场。
+   所有循环动画均为低幅度合成属性，并完整支持减弱动态效果。
+   ============================================================ */
+
+@keyframes optical-mesh-drift {
+  0% { transform: translate3d(-1.5%, -1%, 0) scale(1); }
+  50% { transform: translate3d(1.8%, 1.4%, 0) scale(1.025); }
+  100% { transform: translate3d(-0.8%, 2%, 0) scale(1.012); }
+}
+
+@keyframes optical-ribbon-orbit {
+  0% { transform: translate3d(-3%, -2%, 0) rotate(0deg) scale(1); }
+  50% { transform: translate3d(4%, 3%, 0) rotate(168deg) scale(1.08); }
+  100% { transform: translate3d(-2%, 4%, 0) rotate(360deg) scale(1.03); }
+}
+
+@keyframes optical-ribbon-counter {
+  0% { transform: translate3d(2%, 3%, 0) rotate(360deg) scale(1.04); }
+  50% { transform: translate3d(-4%, -2%, 0) rotate(180deg) scale(0.96); }
+  100% { transform: translate3d(3%, -4%, 0) rotate(0deg) scale(1.05); }
+}
+
+@keyframes glass-sheen-sweep {
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 1; }
+}
+
+@keyframes glass-rim-flow {
+  0% { background-position: 0% 50%; opacity: 0.78; }
+  50% { background-position: 100% 50%; opacity: 1; }
+  100% { background-position: 0% 50%; opacity: 0.82; }
+}
+
+@keyframes gem-field-shift {
+  0% { transform: translate3d(-2%, -1%, 0) scale(1.04); opacity: 0.72; }
+  50% { transform: translate3d(2%, 1.5%, 0) scale(1.1); opacity: 1; }
+  100% { transform: translate3d(-1%, 2%, 0) scale(1.06); opacity: 0.78; }
+}
+
+@keyframes gem-orbit {
+  to { --beam-angle: 360deg; }
+}
+
+@keyframes button-sheen {
+  from { background-position: 140% 0; }
+  to { background-position: -140% 0; }
+}
+
+@keyframes beam-gradient-flow {
+  0% { background-position: 0% 50%; filter: saturate(1); }
+  50% { background-position: 100% 50%; filter: saturate(1.25) brightness(1.08); }
+  100% { background-position: 0% 50%; filter: saturate(1); }
+}
+
+@keyframes optical-page-enter {
+  from { opacity: 0; transform: scale(0.996); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes prompt-card-rise {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 环境光：登录舞台启用缓慢漂移与反向旋转折射光；工作台保持静态以降低玻璃重算成本。 */
+body:has(.login-wrapper) .ambient-mesh {
+  animation: optical-mesh-drift 24s var(--ease-out) infinite alternate;
+  will-change: transform;
+}
+
+.ambient-mesh::before,
+.ambient-mesh::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  border-radius: 50%;
+  filter: blur(22px);
+  mix-blend-mode: screen;
+}
+
+.ambient-mesh::before {
+  top: -8%;
+  left: -7%;
+  width: 58%;
+  aspect-ratio: 1;
+  opacity: 0.42;
+  background:
+    conic-gradient(
+      from 20deg,
+      transparent 0deg,
+      color-mix(in srgb, var(--mesh-2) 88%, transparent) 58deg,
+      transparent 118deg,
+      color-mix(in srgb, var(--mesh-4) 80%, transparent) 190deg,
+      transparent 252deg,
+      color-mix(in srgb, var(--mesh-1) 76%, transparent) 318deg,
+      transparent 360deg
+    );
+  animation: none;
+}
+
+.ambient-mesh::after {
+  right: -8%;
+  bottom: -12%;
+  width: 54%;
+  aspect-ratio: 1;
+  opacity: 0.38;
+  background:
+    radial-gradient(circle at 38% 40%, color-mix(in srgb, var(--mesh-3) 86%, transparent), transparent 54%),
+    radial-gradient(circle at 66% 62%, color-mix(in srgb, var(--mesh-4) 82%, transparent), transparent 56%),
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--mesh-2) 60%, transparent), transparent 68%);
+  animation: none;
+}
+
+[data-theme='dark'] .ambient-mesh::before { opacity: 0.22; }
+[data-theme='dark'] .ambient-mesh::after { opacity: 0.18; }
+body:has(.login-wrapper) .ambient-mesh::before {
+  animation: optical-ribbon-orbit 28s linear infinite;
+  will-change: transform;
+}
+body:has(.login-wrapper) .ambient-mesh::after {
+  animation: optical-ribbon-counter 34s linear infinite;
+  will-change: transform;
+}
+
+/* 液态玻璃：更强的背景折射、流动边缘与周期性斜向高光。 */
+.liquid-glass {
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 4px)) saturate(calc(var(--glass-sat) + 12%));
+  backdrop-filter: blur(calc(var(--glass-blur) + 4px)) saturate(calc(var(--glass-sat) + 12%));
+}
+
+.liquid-glass::before {
+  background-size: 220% 220%;
+  animation: none;
+}
+
+.glass-panel {
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 2px)) saturate(calc(var(--glass-sat) + 8%));
+  backdrop-filter: blur(calc(var(--glass-blur) + 2px)) saturate(calc(var(--glass-sat) + 8%));
+  border-color: color-mix(in srgb, var(--glass-stroke) 88%, var(--accent-ai) 12%);
+  transition:
+    transform 260ms var(--ease-out),
+    border-color 260ms ease,
+    box-shadow 260ms ease;
+}
+
+.glass-panel::before {
+  background-size: 260% 260%;
+  animation: glass-sheen-sweep 12s var(--ease-out) infinite;
+  will-change: opacity;
+}
+
+.glass-panel:nth-child(2n)::before { animation-delay: -4s; }
+.glass-panel:nth-child(3n)::before { animation-delay: -8s; }
+
+.glass-specular::after {
+  background: radial-gradient(
+    340px circle at var(--gx, 50%) var(--gy, 50%),
+    rgba(255, 255, 255, 0.48) 0%,
+    rgba(255, 255, 255, 0.16) 28%,
+    rgba(255, 255, 255, 0.04) 48%,
+    transparent 70%
+  );
+  transition: opacity 240ms var(--ease-out);
+}
+
+[data-theme='dark'] .glass-specular::after {
+  background: radial-gradient(
+    340px circle at var(--gx, 50%) var(--gy, 50%),
+    rgba(246, 231, 201, 0.30) 0%,
+    rgba(184, 206, 236, 0.14) 30%,
+    rgba(255, 255, 255, 0.04) 50%,
+    transparent 72%
+  );
+}
+
+.glass-panel:hover {
+  border-color: color-mix(in srgb, var(--glass-stroke) 72%, var(--accent-ai) 28%);
+}
+
+.glass-list-row:hover {
+  box-shadow: var(--glass-shadow-float);
+}
+
+.brand-mark {
+  filter: drop-shadow(0 7px 14px color-mix(in srgb, var(--beam-c2) 26%, transparent));
+}
+
+/* 宝石信号卡：内部光斑缓慢漂移，描边上一束轨道光持续绕行。 */
+.gem-field {
+  background-size: 150% 150%;
+}
+
+.gem-field::before {
+  inset: -18%;
+  background:
+    radial-gradient(circle at 24% 28%, rgba(255, 255, 255, 0.36), transparent 30%),
+    radial-gradient(circle at 78% 68%, rgba(255, 255, 255, 0.20), transparent 36%),
+    linear-gradient(132deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.04) 42%, transparent 68%);
+  animation: gem-field-shift 9s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.gem-field::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: 3;
+  padding: 1.5px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--beam-angle),
+    transparent 0deg 282deg,
+    rgba(255, 255, 255, 0.86) 312deg,
+    rgba(255, 255, 255, 0.18) 328deg,
+    transparent 342deg 360deg
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  opacity: 0.68;
+  animation: gem-orbit 7s linear infinite;
+}
+
+.gem-field:hover::after {
+  opacity: 0.95;
+  animation-duration: 3.2s;
+}
+
+/* 动效工具栏与主按钮：悬停时有一束光从左上扫向右下。 */
+.btn-primary:not(:disabled),
+.btn-sign:not(:disabled),
+.btn-ai:not(:disabled) {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-primary:hover:not(:disabled),
+.btn-sign:hover:not(:disabled),
+.btn-ai:hover:not(:disabled) {
+  background-image: linear-gradient(
+    110deg,
+    transparent 18%,
+    rgba(255, 255, 255, 0.34) 42%,
+    rgba(255, 255, 255, 0.10) 52%,
+    transparent 68%
+  );
+  background-size: 230% 100%;
+  animation: button-sheen 900ms var(--ease-out);
+  box-shadow: var(--shadow-md), 0 0 24px -10px var(--accent);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  box-shadow: var(--glass-shadow), 0 0 22px -10px var(--accent-info);
+}
+
+.btn:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+
+.btn:not(:disabled):active {
+  transform: translateY(1px) scale(0.98);
+}
+
+/* 页面与卡片入场：比基础层多一层轻微景深，仍只使用变换与透明度。 */
+.page-motion {
+  animation: optical-page-enter 380ms var(--ease-out) backwards;
+}
+
+.motion-stagger > * {
+  animation-duration: 460ms;
+}
+
+.kpi-grid > * {
+  animation-duration: 460ms;
+}
+
+@media (hover: hover) {
+  .ao-card:hover {
+    transform: translateY(-4px) scale(1.004);
+    box-shadow: var(--glass-shadow-float);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-mesh,
+  body:has(.login-wrapper) .ambient-mesh,
+  .ambient-mesh::before,
+  .ambient-mesh::after,
+  body:has(.login-wrapper) .ambient-mesh::before,
+  body:has(.login-wrapper) .ambient-mesh::after,
+  .liquid-glass::before,
+  .glass-panel::before,
+  .gem-field::before,
+  .gem-field::after,
+  .btn-primary:hover,
+  .btn-sign:hover,
+  .btn-ai:hover,
+  .page-motion,
+  .motion-stagger > *,
+  .kpi-grid > * {
+    animation: none !important;
+  }
+
+  .glass-panel,
+  .glass-panel::before,
+  .gem-field::before,
+  .gem-field::after,
+  .ambient-mesh,
+  .ambient-mesh::before,
+  .ambient-mesh::after {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  .ao-card:hover,
+  .btn:not(:disabled):hover {
+    transform: none !important;
+  }
+}

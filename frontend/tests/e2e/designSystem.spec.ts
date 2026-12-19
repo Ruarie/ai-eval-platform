@@ -282,3 +282,71 @@ test('智能体空态：唯一 ThinkingOrb 活体与液态玻璃输入区', asyn
   await page.waitForTimeout(80)
   await page.screenshot({ path: 'test-results/visual/design-agent-empty-dark-desktop.png', animations: 'disabled', caret: 'hide' })
 })
+
+test('光学增强：登录舞台与环境光持续流动，减弱动态效果时全部停帧', async ({ page }) => {
+  await routeApi(page, null)
+  await page.addInitScript(() => localStorage.setItem('data-theme', 'light'))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/login')
+  await expect(page.locator('.login-main-card')).toBeVisible()
+
+  const readMotion = () => page.evaluate(() => {
+    const animation = (selector: string, pseudo?: string) => {
+      const node = document.querySelector(selector)
+      return node ? getComputedStyle(node, pseudo ?? null).animationName : ''
+    }
+    return {
+      ambient: animation('.ambient-mesh'),
+      ambientRibbon: animation('.ambient-mesh', '::before'),
+      stageRim: animation('.login-main-card', '::before'),
+      illustration: animation('.login-illustration'),
+    }
+  })
+
+  const active = await readMotion()
+  expect(active.ambient).toContain('optical-mesh-drift')
+  expect(active.ambientRibbon).toContain('optical-ribbon-orbit')
+  expect(active.stageRim).toContain('login-rim-orbit')
+  expect(active.illustration).toContain('lens-focus')
+  expect(active.illustration).toContain('login-art-float')
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.waitForTimeout(100)
+  const reduced = await readMotion()
+  expect(Object.values(reduced).every(name => name === 'none')).toBe(true)
+})
+
+test('光学增强：玻璃扫光、宝石轨道光与概览数据入场可观察且可停帧', async ({ page }) => {
+  await routeApi(page, ADMIN, { '/api/admin/overview': ADMIN_OVERVIEW })
+  await page.addInitScript(() => localStorage.setItem('data-theme', 'light'))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/admin')
+  await expect(page.locator('.ao-card').first()).toBeVisible()
+  await expect(page.locator('.ao-bar-fill').first()).toBeVisible()
+
+  const readMotion = () => page.evaluate(() => {
+    const animation = (selector: string, pseudo?: string) => {
+      const node = document.querySelector(selector)
+      return node ? getComputedStyle(node, pseudo ?? null).animationName : ''
+    }
+    return {
+      glassSweep: animation('.ao-card:nth-child(2)', '::before'),
+      gemOrbit: animation('.ao-card.gem-field', '::after'),
+      gemLight: animation('.ao-card.gem-field', '::before'),
+      marker: animation('.ao-card:nth-child(2) .ao-card-top', '::before'),
+      barReveal: animation('.ao-bar-fill'),
+    }
+  })
+
+  const active = await readMotion()
+  expect(active.glassSweep).toContain('glass-sheen-sweep')
+  expect(active.gemOrbit).toContain('gem-orbit')
+  expect(active.gemLight).toContain('gem-field-shift')
+  expect(active.marker).toContain('ao-marker-pulse')
+  expect(active.barReveal).toContain('ao-bar-reveal')
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.waitForTimeout(100)
+  const reduced = await readMotion()
+  expect(Object.values(reduced).every(name => name === 'none')).toBe(true)
+})
