@@ -272,12 +272,13 @@ def authorized_profile(
     from app.profile_env import read_profile_env
     from app.profile_reasoning import profile_reasoning
 
+    profile_env_values = read_profile_env(profile.id)
     reasoning = profile_reasoning(
         profile.protocol,
         base_url,
         model,
         profile.max_output_tokens,
-        full_url=read_profile_env(profile.id).full_url,
+        full_url=profile_env_values.full_url,
         reasoning_template_id=getattr(profile, "reasoning_template_id", None),
         reasoning_probe=getattr(profile, "reasoning_probe", None),
     )
@@ -293,9 +294,10 @@ def authorized_profile(
         raise AppError(ErrorCode.VALIDATION, "所选 Agent 协议档配置非法") from exc
     if context_window <= 0 or max_tokens <= 0:
         raise AppError(ErrorCode.VALIDATION, "所选 Agent 协议档配置非法")
-    config = ModelConfig(full_url=read_profile_env(profile.id).full_url, protocol=profile.protocol, base_url=base_url, model=model, api_key=key or "",
+    config = ModelConfig(full_url=profile_env_values.full_url, protocol=profile.protocol, base_url=base_url, model=model, api_key=key or "",
                          max_tokens=max_tokens, timeout_s=60,
                          anthropic_version=profile.anthropic_version,
+                         custom_headers=getattr(profile_env_values, "custom_headers", {}) or {},
                          reasoning_enabled=effort != "off", reasoning_effort=effort if effort != "off" else "medium",
                          reasoning_template_id=getattr(profile, "reasoning_template_id", None),
                          reasoning_allowed_efforts=(tuple(reasoning["allowed_efforts"])

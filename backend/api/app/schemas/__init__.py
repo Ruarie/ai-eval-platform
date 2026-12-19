@@ -10,6 +10,7 @@ from .accounts import (  # noqa: F401
     MediaMcpConfigUpdate,
     MeOut,
     MessageOut,
+    ModelMetadataIn,
     OrmOut,
     ProfileCreate,
     ProfileOut,

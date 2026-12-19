@@ -89,6 +89,7 @@ def resolve_request(
         "endpoint": endpoint, "api_key": model.api_key,
         "profile_id": snapshot.profile_id, "profile_version": snapshot.profile_version,
         "model_key": compatibility_key(provider, model.protocol, model.model),
+        "custom_headers": sorted((model.custom_headers or {}).items()),
     }, sort_keys=True))
     selected_effort = model.reasoning_effort if model.reasoning_enabled else "off"
     if (
@@ -151,6 +152,7 @@ def build_adapter(config: ModelConfig | AuthorizedProfileSnapshot) -> tuple[LlmA
         full_url=model.full_url,
         provider=_provider(snapshot),
         timeout_s=model.timeout_s,
+        custom_headers=dict(model.custom_headers or {}),
     ), model.model
 
 

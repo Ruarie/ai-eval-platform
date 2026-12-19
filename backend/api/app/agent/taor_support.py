@@ -14,7 +14,12 @@ from langgraph.config import get_config
 
 from app.harness.contracts import Observation, PlanArtifact, make_event
 from app.harness.contracts.artifacts import validate_plan_artifact
-from app.harness.memory import GraphState, SerializableRequest, rebuild_model_config
+from app.harness.memory import (
+    GraphState,
+    SerializableRequest,
+    credentials_custom_headers,
+    rebuild_model_config,
+)
 from app.llm import ModelRequest
 
 # ── 常量 ──
@@ -213,7 +218,11 @@ def _model_input(
         run_config = None
     configurable = (run_config or {}).get("configurable") or {}
     api_key = str(configurable.get("credentials", {}).get("api_key") or "")
-    model_config = rebuild_model_config(serializable, api_key=api_key)
+    model_config = rebuild_model_config(
+        serializable,
+        api_key=api_key,
+        custom_headers=credentials_custom_headers(configurable),
+    )
     messages: list[Mapping[str, object]] = [
         dict(message) for message in (serializable.get("messages") or ())
     ]

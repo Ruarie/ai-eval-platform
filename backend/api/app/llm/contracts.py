@@ -30,6 +30,8 @@ class ModelConfig:
     model: str
     api_key: str = field(default="", repr=False)
     anthropic_version: str | None = None
+    # 自定义请求头可能含网关租户令牌，不进入 repr、日志或检查点状态。
+    custom_headers: Mapping[str, str] = field(default_factory=dict, repr=False)
     temperature: float = 0.2
     max_tokens: int = 8192
     timeout_s: float = 60.0

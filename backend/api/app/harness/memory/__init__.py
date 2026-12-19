@@ -20,6 +20,7 @@ from .state import (
     ReflectVerdict,
     SerializableRequest,
     assert_serializable,
+    credentials_custom_headers,
     rebuild_model_config,
     to_serializable_request,
 )
@@ -34,6 +35,7 @@ __all__ = [
     "SerializableRequest",
     "append_event",
     "assert_serializable",
+    "credentials_custom_headers",
     "cleanup_orphaned_checkpoints",
     "cleanup_session_checkpoints",
     "get_active_tasks",

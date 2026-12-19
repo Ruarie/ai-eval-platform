@@ -160,7 +160,8 @@ def call_profile_model(
 
     from .profile_env import read_profile_env
 
-    full_url = read_profile_env(profile.id).full_url
+    profile_env_values = read_profile_env(profile.id)
+    full_url = profile_env_values.full_url
     # 进入模型调用前固化 ORM 元数据，后台与同步入口遵守同一模板探测门禁。
     reasoning_template_id = getattr(profile, "reasoning_template_id", None)
     reasoning_probe = deepcopy(getattr(profile, "reasoning_probe", None))
@@ -181,6 +182,7 @@ def call_profile_model(
             timeout_s=timeout_s,
             reasoning_template_id=reasoning_template_id,
             reasoning_probe=reasoning_probe,
+            custom_headers=getattr(profile_env_values, "custom_headers", {}) or {},
         )
 
     try:

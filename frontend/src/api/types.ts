@@ -138,6 +138,8 @@ export interface Profile {
   has_reranker_api_key?: boolean
   has_api_key?: boolean
   anthropic_version?: string
+  /** 已配置的自定义请求头名称；值只写不回显。 */
+  custom_header_names?: string[]
   usages?: ProfileUsage[]
   context_window?: number // 上下文窗口容量 (Tokens)
   max_output_tokens?: number // Agent 单回合模型输出上限 (max_tokens)
@@ -173,6 +175,7 @@ export interface ProfileCreateIn {
   reranker_model?: string
   reranker_api_key?: string
   anthropic_version?: string
+  custom_headers?: Record<string, string>
   usages?: ProfileUsage[]
   context_window?: number
   max_output_tokens?: number
@@ -196,6 +199,7 @@ export interface ProfileUpdateIn {
   reranker_model?: string
   reranker_api_key?: string
   anthropic_version?: string
+  custom_headers?: Record<string, string> | null
   usages?: ProfileUsage[]
   context_window?: number
   max_output_tokens?: number
@@ -263,6 +267,62 @@ export interface RemoteModel {
   name: string
   owned_by?: string
   parameters?: RemoteModelParameter[]
+}
+
+/** models.dev / 能力登记表返回的公共模型元数据；不包含任何用户凭据。 */
+export interface RemoteModelMetadata {
+  display_name?: string
+  kind?: 'chat' | 'image' | 'video' | 'audio' | 'embedding' | 'rerank'
+  context_window?: number
+  max_output_tokens?: number
+  reasoning?: boolean
+  reasoning_levels?: string[]
+  default_reasoning_level?: string
+  input_modalities?: string[]
+  output_modalities?: string[]
+  supports_tool_call?: boolean
+  supports_parallel_tool_calls?: boolean
+  cost?: {
+    input: number
+    output: number
+    cache_read?: number
+    cache_write?: number
+  }
+  source?: 'capability_registry' | 'models.dev'
+  provider_id?: string
+}
+
+export interface RemoteModelMetadataOut {
+  items: Record<string, RemoteModelMetadata>
+  pricing_available: boolean
+  synced_at?: string | null
+}
+
+export interface ProfileQuotaBalance {
+  currency: string
+  total: number
+  granted?: number | null
+  topped_up?: number | null
+}
+
+export interface ProfileQuotaTier {
+  name: string
+  utilization_percent: number
+  resets_at?: string | null
+}
+
+export interface ProfileQuotaResult {
+  supported: boolean
+  ok: boolean
+  provider?: string | null
+  kind?: 'balance' | 'coding_plan'
+  balances?: ProfileQuotaBalance[]
+  tiers?: ProfileQuotaTier[]
+  is_available?: boolean | null
+  code?: string
+  message: string
+  console_url?: string | null
+  queried_at?: string
 }
 
 // 任务类型与状态
@@ -1374,6 +1434,7 @@ export interface UsageModel {
   prompt_tokens: number
   completion_tokens: number
   total_tokens: number
+  estimated_cost_usd?: number | null
 }
 
 export interface UsageUser {
@@ -1454,6 +1515,11 @@ export interface UsageSummary {
   prompt_tokens: number
   completion_tokens: number
   total_tokens: number
+  estimated_cost_usd?: number | null
+  priced_tokens?: number
+  unpriced_tokens?: number
+  pricing_source?: string | null
+  pricing_synced_at?: string | null
   /** 时间窗内匹配消息超过聚合上限时只统计最近 N 条，页面需提示 */
   truncated?: boolean
   scanned_messages?: number

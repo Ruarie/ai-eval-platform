@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from copy import deepcopy
 from typing import Any
 
@@ -179,16 +179,20 @@ class AnthropicAdapter:
         provider: str = "anthropic",
         timeout_s: float = 60.0,
         full_url: bool = False,
+        custom_headers: Mapping[str, str] | None = None,
     ):
         self._provider = provider
-        self._client = anthropic.AsyncAnthropic(
-            api_key=api_key,
-            base_url=normalize_base_url(base_url, "anthropic_messages", full_url=full_url) if base_url else None,
-            timeout=timeout_s,
-            max_retries=0,
+        options: dict[str, Any] = {
+            "api_key": api_key,
+            "base_url": normalize_base_url(base_url, "anthropic_messages", full_url=full_url) if base_url else None,
+            "timeout": timeout_s,
+            "max_retries": 0,
             **(full_url_client_options(base_url, asynchronous=True) if full_url and base_url
                else safe_http_client_options(asynchronous=True)),
-        )
+        }
+        if custom_headers:
+            options["default_headers"] = dict(custom_headers)
+        self._client = anthropic.AsyncAnthropic(**options)
 
     async def close(self) -> None:
         """关闭本实例连接池。"""

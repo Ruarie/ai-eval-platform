@@ -219,7 +219,8 @@ def _caller(profile: Any) -> Any:
     # 工作台归因使用本档实际解析的模型；连接只存在内存，不写入结果快照。
     profile.model = model
     profile.base_url = base_url
-    full_url = read_profile_env(profile.id).full_url
+    profile_env_values = read_profile_env(profile.id)
+    full_url = profile_env_values.full_url
     protocol_name = profile.protocol
     anthropic_version = getattr(profile, "anthropic_version", None)
     reasoning_template_id = getattr(profile, "reasoning_template_id", None)
@@ -236,6 +237,7 @@ def _caller(profile: Any) -> Any:
             messages=[{"role": "user", "content": user}],
             system=system,
             anthropic_version=anthropic_version,
+            custom_headers=getattr(profile_env_values, "custom_headers", {}) or {},
             reasoning_template_id=reasoning_template_id,
             reasoning_probe=reasoning_probe,
             **kwargs,

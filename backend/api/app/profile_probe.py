@@ -140,6 +140,7 @@ async def _probe_all(config: ModelConfig, *, check_tools: bool = False) -> dict[
             tool_call_mode=config.tool_call_mode,
             full_url=config.full_url,
             reasoning_template_id=template.id,
+            custom_headers=config.custom_headers,
         )))
     # 预算被最小值/最大值夹紧后可能多档同参，只验证并开放一个代表档。
     # 优先保留模板默认档；非法请求仍由单档探测输出安全错误。

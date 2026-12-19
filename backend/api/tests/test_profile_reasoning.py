@@ -129,6 +129,8 @@ def test_provider_endpoint_wins_over_hosted_model_brand():
     """托管 DeepSeek 不等于调用 DeepSeek 原厂；伪造域名后缀也不能命中。"""
     assert detect_provider("https://integrate.api.nvidia.com/v1", "deepseek-ai/deepseek-v4-pro", "openai_chat") == "nvidia"
     assert detect_provider("https://dashscope.aliyuncs.com/compatible-mode/v1", "glm-4.7", "openai_chat") == "qwen"
+    assert detect_provider("https://token-plan.maas.qianwenaiapi.com/apps/anthropic", "glm-5.3", "anthropic_messages") == "qwen"
+    assert detect_provider("https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1", "deepseek-v4-pro", "openai_chat") == "qwen"
     assert detect_provider("https://nvidia.com.attacker.invalid/v1", "plain", "openai_chat") == "openai"
 
 

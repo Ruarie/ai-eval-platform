@@ -2,11 +2,17 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { getModelLogoKey, getServiceLogoKey } from '../src/utils/providerLogo.ts'
 import {
+  findCcProviderPresetByBaseUrl,
+  findCcProviderPresetByName,
+  findProfilePlanPreset,
   findPresetVendor,
   getProfileVendor,
   getVendorProtocolPreset,
+  PROFILE_PLAN_PRESETS,
   PROFILE_VENDORS,
+  QWEN_MODEL_CATALOG,
 } from '../src/utils/profileVendors.ts'
+import { CC_PROVIDER_PRESETS } from '../src/utils/ccProviderPresets.ts'
 
 test('新建供应商包含 New API 与 Ollama', () => {
   assert.deepEqual(PROFILE_VENDORS.map(v => v.key), ['zhipu', 'deepseek', 'qwen', 'moonshot', 'minimax', 'nvidia', 'volcengine', 'gemini', 'openai', 'anthropic', 'newapi', 'ollama'])
@@ -86,4 +92,81 @@ test('New API 档改名后仍按已保存模板恢复供应商和品牌', () => 
     assert.equal(getServiceLogoKey(profile), 'newapi')
     assert.equal(findPresetVendor(profile.base_url, 'openai_chat', profile.name, id), 'newapi')
   }
+})
+
+test('千问与 QwenCloud 套餐级预设覆盖按量、Coding 与 Token Plan', () => {
+  assert.deepEqual(
+    PROFILE_PLAN_PRESETS.map(plan => plan.id),
+    [
+      'qwen-cn-payg',
+      'qwen-cn-coding',
+      'qwen-cn-token-plan',
+      'qwencloud-payg',
+      'qwencloud-coding',
+      'qwencloud-token-plan',
+    ],
+  )
+  const cnToken = findProfilePlanPreset('https://token-plan.maas.qianwenaiapi.com/apps/anthropic', 'anthropic_messages')
+  assert.equal(cnToken?.id, 'qwen-cn-token-plan')
+  assert.equal(cnToken?.protocols.anthropic_messages?.model, 'qwen3.8-max')
+  assert.equal(cnToken?.protocols.anthropic_messages?.models_url, undefined)
+  // 兼容域名也必须命中同一套餐与模型元数据。
+  assert.equal(
+    findProfilePlanPreset('https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', 'openai_chat')?.id,
+    'qwen-cn-token-plan',
+  )
+  assert.equal(
+    findProfilePlanPreset('https://coding-intl.dashscope.aliyuncs.com/v1', 'openai_chat')?.id,
+    'qwencloud-coding',
+  )
+  assert.equal(findPresetVendor('https://token-plan.maas.qianwenaiapi.com/apps/anthropic', 'anthropic_messages'), 'qwen')
+  assert.equal(findPresetVendor('https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1', 'openai_chat'), 'qwen')
+  assert.equal(getServiceLogoKey({ base_url: 'https://token-plan.maas.qwencloudapi.com/apps/anthropic' }), 'qwen')
+})
+
+test('千问预设记录已核对的模型窗口、思考档位与非对话用途', () => {
+  const max = QWEN_MODEL_CATALOG['qwen3.8-max']
+  assert.equal(max.context_window, 983616)
+  assert.deepEqual(max.reasoning_levels, ['low', 'medium', 'xhigh'])
+  assert.equal(max.default_reasoning_level, 'xhigh')
+  assert.equal(max.supports_parallel_tool_calls, false)
+  assert.equal(QWEN_MODEL_CATALOG['qwen3.8-27b'].input_modalities?.includes('image'), true)
+  assert.equal(QWEN_MODEL_CATALOG['qwen-image-2.0'].kind, 'image')
+  assert.equal(QWEN_MODEL_CATALOG['wan3.0-video'].kind, 'video')
+  assert.equal(QWEN_MODEL_CATALOG['qwen-audio-3.0-tts-plus'].kind, 'audio')
+})
+
+test('导入 cc-switch 顶层供应商预设并覆盖主流与长尾入口', () => {
+  assert.equal(CC_PROVIDER_PRESETS.length, 176)
+  assert.equal(CC_PROVIDER_PRESETS.filter(preset => Object.keys(preset.protocols).length > 0).length, 164)
+  assert.equal(CC_PROVIDER_PRESETS.filter(preset => !preset.unsupported_reason).length, 160)
+  for (const name of [
+    'Kimi', 'DeepSeek', 'QwenCloud Token Plan', 'OpenRouter', 'Together AI', 'Nous Research',
+    'SiliconFlow', 'Groq', 'Mistral AI', 'Tencent Token Plan', 'Baidu Qianfan Token Plan',
+    'StepFun Step Plan', 'Nebius Token Factory', 'AWS Bedrock', 'Google Official', 'NewAPI',
+  ]) {
+    assert.ok(CC_PROVIDER_PRESETS.some(preset => preset.name === name), `缺少 cc-switch 预设：${name}`)
+  }
+  // 归一化会剔除推广/返利参数，不能把 cc-switch 的赞助链接带进平台。
+  for (const preset of CC_PROVIDER_PRESETS) {
+    for (const url of [preset.website_url, preset.api_key_url, ...(preset.endpoint_candidates || [])]) {
+      if (!url) continue
+      assert.equal(/[?&](?:aff|utm_|track_id)/i.test(url), false, `预设含有推广参数：${preset.name} ${url}`)
+    }
+  }
+})
+
+test('cc-switch 归一化预设参与 URL 识别、Logo 推断和协议填充', () => {
+  const together = findCcProviderPresetByBaseUrl('https://api.together.xyz/v1', 'openai_chat')
+  assert.equal(together?.name, 'Together AI')
+  assert.equal(together?.protocols.openai_chat?.model, 'Qwen/Qwen3.7-Max')
+  assert.equal(findCcProviderPresetByName('OpenRouter (聚合)')?.name, 'OpenRouter')
+  assert.equal(findPresetVendor('https://api.together.xyz/v1', 'openai_chat'), 'together')
+  assert.equal(getServiceLogoKey({ base_url: 'https://api.together.xyz/v1' }), 'together')
+  assert.equal(getProfileVendor({ base_url: 'https://api.together.xyz/v1' }), 'together')
+  assert.equal(findCcProviderPresetByName('Together AI')?.vendor, 'together')
+  // 同源多协议的 cc-switch 预设可提供不同入口，仍按当前协议取对应 Base URL。
+  const deepseek = findCcProviderPresetByBaseUrl('https://api.deepseek.com/anthropic', 'anthropic_messages')
+  assert.equal(deepseek?.name, 'DeepSeek')
+  assert.equal(deepseek?.protocols.openai_chat?.base_url, 'https://api.deepseek.com/v1')
 })

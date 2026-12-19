@@ -78,6 +78,38 @@ def test_full_endpoint_is_used_unchanged(monkeypatch, kind):
     assert captured == [url]
 
 
+def test_worker_call_protocol_applies_custom_headers(monkeypatch):
+    """Worker 协议调用必须携带已保存的自定义请求头，同时保留协议默认头。"""
+    captured = []
+
+    def post(url, body, headers, timeout_s):
+        captured.append(headers)
+        return {"choices": [{"message": {"content": "ok"}}]}
+
+    monkeypatch.setattr(protocol, "_post_json", post)
+    result = protocol.call_protocol(
+        protocol="openai_chat",
+        base_url="https://unit.invalid/v1",
+        model="unit",
+        api_key="unit-key",
+        messages=[{"role": "user", "content": "hi"}],
+        custom_headers={"X-Tenant-Id": "team-a"},
+    )
+    assert result.text == "ok"
+    assert captured[0]["Authorization"] == "Bearer unit-key"
+    assert captured[0]["X-Tenant-Id"] == "team-a"
+
+    with pytest.raises(protocol.ProtocolCallError, match="不允许自定义"):
+        protocol.call_protocol(
+            protocol="openai_chat",
+            base_url="https://unit.invalid/v1",
+            model="unit",
+            api_key="unit-key",
+            messages=[],
+            custom_headers={"Host": "evil.example"},
+        )
+
+
 @pytest.mark.parametrize(
     "protocol_name,payload,endpoint",
     [

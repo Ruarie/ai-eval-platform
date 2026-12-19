@@ -235,6 +235,8 @@ class UsageModelOut(ApiModel):
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
+    # 仅当协议档端点在 models.dev 命中且该模型有公开单价时给出参考费用（USD）。
+    estimated_cost_usd: float | None = None
 
 class UsageUserOut(ApiModel):
     """按会话属主用量。"""
@@ -256,7 +258,7 @@ class UsageRecentOut(ApiModel):
     total_tokens: int = 0
 
 class UsageSummaryOut(ApiModel):
-    """Token 用量中心响应；未配置单价时不做费用估算。
+    """Token 用量中心响应；参考费用仅在 models.dev 同端点命中公开单价时给出。
 
     ``truncated=True`` 表示时间窗内匹配消息超过聚合上限，当前数字只覆盖最近
     ``scanned_messages`` 条；页面必须显式提示，不能把样本当全量。
@@ -272,6 +274,11 @@ class UsageSummaryOut(ApiModel):
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
+    estimated_cost_usd: float | None = None
+    priced_tokens: int = 0
+    unpriced_tokens: int = 0
+    pricing_source: str | None = None
+    pricing_synced_at: Any | None = None
     truncated: bool = False
     scanned_messages: int = 0
     sample_limit: int = 0

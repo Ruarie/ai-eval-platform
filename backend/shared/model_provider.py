@@ -2,13 +2,27 @@
 
 from urllib.parse import urlparse
 
+_ALIYUN_MAAS_SUFFIXES = (
+    ".maas.aliyuncs.com",
+    ".maas.qianwenaiapi.com",
+    ".maas.qwencloudapi.com",
+)
+
+
+def is_aliyun_maas_url(base_url: str) -> bool:
+    """是否为阿里云 MaaS / 千问AI平台 / QwenCloud 的 MaaS 模型网关。"""
+    host = (urlparse(base_url).hostname or "").lower()
+    return any(host == suffix[1:] or host.endswith(suffix) for suffix in _ALIYUN_MAAS_SUFFIXES)
+
 
 def detect_provider(base_url: str, model: str, protocol: str) -> str:
     """先匹配真实主机边界，避免路径、伪后缀或托管模型品牌覆盖网关方言。"""
     host = (urlparse(base_url).hostname or "").lower()
     domains = {
         "nvidia.com": "nvidia", "volces.com": "volcengine",
-        "aliyuncs.com": "qwen", "bigmodel.cn": "zhipu", "z.ai": "zhipu",
+        "aliyuncs.com": "qwen", "qianwenaiapi.com": "qwen", "qwencloudapi.com": "qwen",
+        "qianwenai.com": "qwen", "qwencloud.com": "qwen",
+        "bigmodel.cn": "zhipu", "z.ai": "zhipu",
         "moonshot.cn": "moonshot", "moonshot.ai": "moonshot", "kimi.com": "moonshot",
         "minimaxi.com": "minimax", "minimax.cn": "minimax", "minimax.io": "minimax", "minimax.chat": "minimax",
         "deepseek.com": "deepseek", "anthropic.com": "anthropic",

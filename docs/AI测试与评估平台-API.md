@@ -1,5 +1,9 @@
 # AI 测试与评估平台 — API 契约
 
+> V2.113（2026-12-19）：模型接入增强。协议档新增可选 `custom_headers`（只写不回显，`ProfileOut` 仅返回 `custom_header_names`，值保存在受控环境文件并贯穿目录探测、探活、API/Worker 实际调用；跨源不复用）。新增只读 `POST /api/profiles/model-metadata`（能力登记表优先、models.dev 公共目录降级）与 `POST /api/profiles/{id}/quota`（仅支持固定第一方端点的 DeepSeek 余额和 Kimi Coding Plan 额度，其它供应商返回 `supported=false` 与控制台提示）。用量中心新增 `POST /api/usage/pricing/sync`，`/api/usage/summary` 与 `by_model` 增加参考费用、已定价/未定价 token 和价格目录同步时间；未命中同端点公开单价时保持 `null`，不冒用原厂或其它网关价格。无数据库迁移。
+
+> V2.112（2026-12-19）：`POST /api/profiles/fetch-models` / `POST /api/profiles/models` 增加可选请求字段 `models_url`，用于精确覆盖模型目录地址；必须与 `base_url` 同源，并按完整 URL 执行格式与 SSRF 校验。模型目录探测补充版本段优先、Anthropic 兼容子路径回退、阿里云 `apps/anthropic` 同源 `compatible-mode/v1/models` 目录、Codex `models[].slug` 与 Gemini `models/` 前缀解析，并默认过滤 new-api 声明的图片/视频/向量/重排非对话模型。
+
 > V2.110（2026-12-19）：需求变更影响响应增加用例定位字段 `module/submodule/feature_point/priority`，集合摘要增加 `revision/review_state/expires_at/active_review_request_id/can_request_review`。`can_request_review` 只投影当前草稿、期限与在途评审状态；实际发起仍由 `POST /api/case-sets/{set_id}/review-requests` 在行锁内复验角色、修订和并发。无新增路径、迁移或权限变化。
 
 > V2.109（2026-12-19）：受控试点反馈改为服务端持久化，新增 `GET /api/pilot/feedback/mine`、`POST /api/pilot/feedback`、`GET /api/pilot/feedback/summary` 与 `pilot_feedback` 表；`/api/health` 区分部署目标 `commit` 与复用镜像的 `image_commit`；旧 `/ws/agent` 在短票与账号已通过、但缺历史会话或误用 v2 会话时，先完成握手再返回约定关闭码 4400。
@@ -961,7 +965,7 @@ Embedding 与 Reranker 的 URL、模型和 Key 与主模型使用相同的“按
 
 #### `GET /api/profiles/{id}/models`、`POST /api/profiles/fetch-models` / `POST /api/profiles/models`
 
-`GET /api/profiles/{profile_id}/models` 按已保存协议档直接获取模型目录；`POST` 接口按输入的 `protocol`、`base_url`、可选 `api_key` / `profile_id` 获取远程模型目录。带 `profile_id` 或走 `GET /{profile_id}/models` 时仅 admin 或本人个人模型属主可调用（他人个人模型 404，普通成员对平台模型 403 `DENIED`），并共用进程内同步模型名额（耗尽 429 `RATE_LIMITED`）；不带 `profile_id` 时使用用户填写的配置与 Key。响应 `{ "ok":true, "models":[...], "total":N }`；每项至少含 `id`、`name`、`owned_by`，若上游声明
+`GET /api/profiles/{profile_id}/models` 按已保存协议档直接获取模型目录；`POST` 接口按输入的 `protocol`、`base_url`、可选 `api_key` / `profile_id` / `models_url` / `custom_headers` 获取远程模型目录。`models_url` 非空时必须与 `base_url` 同源，且按完整 URL 执行格式与 SSRF 校验，作为唯一目录候选（可带查询参数）；缺省时按版本段（如 `/v4/models` 优先）、Anthropic 兼容子路径、阿里云 `/apps/anthropic` 同源 `compatible-mode/v1/models`、宿主根和原始地址依次尝试。带 `profile_id` 或走 `GET /{profile_id}/models` 时仅 admin 或本人个人模型属主可调用（他人个人模型 404，普通成员对平台模型 403 `DENIED`），并共用进程内同步模型名额（耗尽 429 `RATE_LIMITED`）；不带 `profile_id` 时使用用户填写的配置与 Key。响应 `{ "ok":true, "models":[...], "total":N }`；每项至少含 `id`、`name`、`owned_by`（支持 OpenAI `data[]`、Codex `models[].slug`、Gemini `models/` 前缀与 Ollama `models[]`，其中 new-api 声明主接口类型为图片/视频/向量/重排的条目默认过滤），若上游声明
 可选请求字段则额外返回：
 
 ```json
@@ -5873,6 +5877,31 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 
 - `GET /api/health`：`commit` 表示当前部署目标提交，`image_commit` 表示实际容器镜像构建提交，`build_time` 仍属于镜像构建时间。服务未变化而复用镜像时，`commit` 随部署目标更新，`image_commit` 保留原构建提交。
 - 旧 `/ws/agent`：短票和成员校验通过后，如果缺少历史 `session_id`，或指定会话已经是 `agent_loop_v2`，服务端先完成握手再以 4400 关闭，使浏览器能读取文档约定的业务关闭码；不创建会话、不回放事件、不启动模型。
+
+### V2.113 模型接入增强
+
+#### 自定义请求头
+
+- `ProfileCreate` / `ProfileUpdate` 新增可选 `custom_headers: {name: value}`；最多 32 项、名称最长 128、值最长 4096，拒绝 `Host`、`Content-Length`、`Transfer-Encoding`、`Connection`、`Upgrade`、`Proxy-Authorization` 等跳转/框架头及控制字符。非法输入返回 400 `VALIDATION`。
+- 值只写不回显；`ProfileOut` 仅含 `custom_header_names`（排序后的名称）。无权限查看他人个人模型时返回空数组且不读取环境文件。
+- `POST /api/profiles/fetch-models` / `/models` 新增可选 `custom_headers`；省略且同源复用 `profile_id` 时使用已保存头，跨源覆盖 `base_url` 不复用已保存头。`GET /api/profiles/{id}/models` 使用该协议档已保存头。
+- 值写入受控环境文件的 `AI_PROFILE_<id>_CUSTOM_HEADERS_JSON`，与 API Key 同级权限；更新时 `custom_headers` 省略保留、显式 `{}` 或 `null` 清除，并失效思考探测结果。API 与 Worker 的 Chat/Responses/Messages 调用、目录探测、探活与思考/工具探测统一携带；检查点只通过运行时 `credentials` 注入，不落 State。
+
+#### 模型能力与公共目录
+
+- `backend/shared/model_capabilities.py`：精确型号的上下文、输出上限、思考档位、模态与用途登记表；未知型号不按前缀猜测，仍是 `None` 或交给真实探测。
+- `POST /api/profiles/model-metadata`（登录可读）：请求 `{protocol, base_url, models}`，`models` 最多 200 个；响应 `{items: {模型ID: 元数据}, pricing_available, synced_at}`。元数据含已知的 `display_name/kind/context_window/max_output_tokens/reasoning/reasoning_levels/default_reasoning_level/input_modalities/output_modalities/supports_tool_call/supports_parallel_tool_calls` 与 `source: capability_registry|models.dev`；同端点命中 models.dev 时额外含 `cost{input,output,cache_read?,cache_write?}`（USD/百万 token）。
+- models.dev 由服务端从固定地址 `https://models.dev/api.json` 拉取并进程内缓存 6 小时，失败 5 分钟内不重试且保留旧快照；不接收用户 URL、不携带用户凭据。目录不可用时接口仍返回登记表条目并 `pricing_available=false`。
+
+#### 费用与额度
+
+- `POST /api/usage/pricing/sync`（登录可用）：强制刷新 models.dev 公共目录，响应 `{ok, provider_count, model_count, synced_at}`；失败返回 `UPSTREAM`，不返回上游正文。
+- `GET /api/usage/summary` 新增 `estimated_cost_usd`（无任何已定价 token 时为 `null`）、`priced_tokens`、`unpriced_tokens`、`pricing_source`、`pricing_synced_at`；`by_model[]` 新增 `estimated_cost_usd`。仅当该用量行的 `profile_id` 对应协议档端点与 models.dev 条目匹配且有公开单价时计算，`summary` 只读取已缓存目录，不因查询触发外网；不回落到原厂或其它网关价格，不冒充实际账单。
+- `POST /api/profiles/{id}/quota`：权限同探活。仅对已核对第一方地址发起固定只读 GET：`api.deepseek.com` 返回 `{kind:"balance", balances:[{currency,total,granted?,topped_up?}], is_available}`；`api.kimi.com` / `api.kimi.ai` 且路径含 `coding` 返回 `{kind:"coding_plan", tiers:[{name,utilization_percent,resets_at}]}`。其它供应商返回 `{supported:false, ok:false, message, console_url?}` 且不发起网络。上游错误仅返回安全分类/状态码，不返回上游原文或凭据。
+
+#### 前端供应商预设目录
+
+- `frontend/src/utils/ccProviderPresets.ts` 由 cc-switch（MIT）顶层供应商预设归一化生成 176 个唯一预设；160 个具备可用协议入口，其余 OAuth/原生协议/自定义网关模板标记 `unsupported_reason` 并禁用选择。推广查询参数不导入。
 
 ### 修改代码文件与作用清单
 

@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from shared.model_provider import is_aliyun_maas_url
+
 from .config import settings
 from .errors import AppError, ErrorCode
 
@@ -116,7 +118,7 @@ def _apply_compatible_thinking(
     # 显式关闭思考，与 Worker 侧 protocol.py 保持同一口径（该字段已在评测链路验证）。
     # 其它推理供应商不在这里猜测专有字段：截断由 llm_client 的重试与
     # BUDGET_EXCEEDED 兜底，避免向不支持的端点发送未知参数。
-    if "maas.aliyuncs.com" in target:
+    if is_aliyun_maas_url(base) or "maas.aliyuncs.com" in target:
         body["thinking"] = {"type": "enabled" if enabled else "disabled"}
         return
 

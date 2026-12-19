@@ -1083,12 +1083,14 @@ def _selected_model_config(db: Session) -> tuple[ModelConfig, _ProfileSnapshot]:
         reasoning_effort = "medium"
     from ..profile_env import read_profile_env
 
+    profile_env_values = read_profile_env(profile.id)
     config = ModelConfig(
-        full_url=read_profile_env(profile.id).full_url,        protocol=profile.protocol,
+        full_url=profile_env_values.full_url,        protocol=profile.protocol,
         base_url=base_url,
         model=model,
         api_key=api_key or "",
         anthropic_version=profile.anthropic_version,
+        custom_headers=getattr(profile_env_values, "custom_headers", {}) or {},
         temperature=0.2,
         # 输出上限从协议档 max_output_tokens 读取（默认 8192）：长文档总结/
         # 导出类任务可调大，避免回答在输出上限处被上游截断。

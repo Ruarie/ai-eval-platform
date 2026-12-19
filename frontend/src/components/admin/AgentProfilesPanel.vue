@@ -385,7 +385,6 @@ const filteredProfiles = computed(() => profiles.value.filter(p => {
     && (!usageFilter.value || p.usages?.includes(usageFilter.value as any))
 }))
 
-const vendorFilters = computed(() => [...PROFILE_VENDORS.map(v => ({label:v.name,value:v.key})), {label:'其它已有协议档',value:'custom'}])
 const usageFilters = [{label:'Agent',value:'agent'},{label:'被测模型',value:'target'},{label:'裁判模型',value:'judge'}]
 
 const loading = ref(false)
@@ -450,6 +449,18 @@ const VENDOR_NAMES: Record<ProviderLogoKey, string> = {
   together: 'Together AI',
   custom: '自定义端点 / 内部代理',
 }
+
+const vendorFilters = computed(() => {
+  const presetKeys = new Set(PROFILE_VENDORS.map(v => v.key))
+  const extraProviders = (Object.entries(VENDOR_NAMES) as [ProviderLogoKey, string][])
+    .filter(([key]) => !presetKeys.has(key) && key !== 'custom')
+    .map(([key, label]) => ({ label, value: key }))
+  return [
+    ...PROFILE_VENDORS.map(v => ({ label: v.name, value: v.key })),
+    ...extraProviders,
+    { label: '其它已有协议档', value: 'custom' },
+  ]
+})
 
 const vendorGroups = computed<VendorGroup[]>(() => {
   const groups: Record<string, VendorGroup> = {}

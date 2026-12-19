@@ -1,7 +1,8 @@
 """OpenAI Responses 原生异步适配器，复用平台流和协议状态契约。"""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
+from typing import Any
 
 import openai
 from shared.responses import ResponsesStream, response_input
@@ -70,14 +71,18 @@ class ResponsesAdapter:
     """绑定单个授权端点，取消任务时释放当前流。"""
 
     def __init__(self, *, api_key: str, base_url: str | None = None,
-                 provider: str = "openai", timeout_s: float = 60.0, full_url: bool = False):
+                 provider: str = "openai", timeout_s: float = 60.0, full_url: bool = False,
+                 custom_headers: Mapping[str, str] | None = None):
         self._provider = provider
-        self._client = openai.AsyncOpenAI(
-            api_key=api_key, timeout=timeout_s, max_retries=0,
-            base_url=normalize_base_url(base_url, "openai_responses", full_url=full_url) if base_url else None,
+        options: dict[str, Any] = {
+            "api_key": api_key, "timeout": timeout_s, "max_retries": 0,
+            "base_url": normalize_base_url(base_url, "openai_responses", full_url=full_url) if base_url else None,
             **(full_url_client_options(base_url, asynchronous=True) if full_url and base_url
                else safe_http_client_options(asynchronous=True)),
-        )
+        }
+        if custom_headers:
+            options["default_headers"] = dict(custom_headers)
+        self._client = openai.AsyncOpenAI(**options)
 
     async def close(self) -> None:
         """由回合资源拥有者关闭连接池。"""

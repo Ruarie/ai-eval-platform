@@ -129,6 +129,7 @@ async def run_turn(
                 "abort": {"should_abort": abort.is_set},
                 "credentials": {
                     "api_key": config.api_key or "",
+                    "custom_headers": dict(config.custom_headers or {}),
                     "user_id": user_id,
                 },
                 "sandbox": {"dir": sandbox_dir},

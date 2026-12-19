@@ -305,7 +305,9 @@ def run_testcase(task_id: str) -> None:
         generation_profile_name = str(getattr(profile, "name", "") or "")
         protocol_name = getattr(profile, "protocol", None)
         anthropic_version = getattr(profile, "anthropic_version", None)
-        full_url = read_profile_env(generation_profile_id).full_url
+        profile_env_values = read_profile_env(generation_profile_id)
+        full_url = profile_env_values.full_url
+        custom_headers = getattr(profile_env_values, "custom_headers", {}) or {}
         if bound and config[GENERATION_BINDING_KEY] != generation_binding(
             generation_profile_id, protocol_name, base_url, model, full_url,
         ):
@@ -350,6 +352,7 @@ def run_testcase(task_id: str) -> None:
                 messages=[{"role": "user", "content": user_prompt}],
                 system=system_prompt,
                 anthropic_version=anthropic_version,
+                custom_headers=custom_headers,
                 reasoning_template_id=reasoning_template_id,
                 reasoning_probe=reasoning_probe,
                 **kwargs,

@@ -51,7 +51,14 @@ export function getServiceLogoKey(profile: { base_url?: string; name?: string; p
   if (url.includes('googleapis.com') || url.includes('generativelanguage')) return 'gemini'
   if (url.includes('deepseek')) return 'deepseek'
   if (url.includes('siliconflow')) return 'siliconflow'
-  if (url.includes('dashscope') || url.includes('aliyuncs')) return 'qwen'
+  if (
+    url.includes('dashscope')
+    || url.includes('aliyuncs')
+    || url.includes('qianwenaiapi')
+    || url.includes('qwencloudapi')
+    || url.includes('qianwenai.com')
+    || url.includes('qwencloud.com')
+  ) return 'qwen'
   if (url.includes('volces.com')) return 'volcengine'
   if (url.includes('qianfan') || url.includes('baidubce')) return 'qianfan'
   if (url.includes('hunyuan')) return 'hunyuan'
@@ -72,7 +79,7 @@ export function getServiceLogoKey(profile: { base_url?: string; name?: string; p
   if (name.includes('gemini') || name.includes('google')) return 'gemini'
   if (name.includes('deepseek')) return 'deepseek'
   if (name.includes('silicon') || name.includes('硅基')) return 'siliconflow'
-  if (name.includes('qwen') || name.includes('通义') || name.includes('百炼')) return 'qwen'
+  if (name.includes('qwen') || name.includes('通义') || name.includes('百炼') || name.includes('千问')) return 'qwen'
   if (name.includes('glm') || name.includes('智谱')) return 'zhipu'
   if (name.includes('kimi') || name.includes('月之暗面') || name.includes('moonshot')) return 'moonshot'
   if (name.includes('mistral')) return 'mistral'

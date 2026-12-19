@@ -194,6 +194,61 @@ def test_anthropic_model_list_roots():
     assert _anthropic_model_list_roots("https://api.anthropic.com") == []
 
 
+def test_model_list_candidates_version_segment_and_compat_suffixes():
+    """版本段候选优先命中正确路径，Anthropic 子路径可回退宿主根。"""
+    from app.adapters_models import _model_list_candidates
+
+    zhipu = _model_list_candidates(
+        "openai_chat", "https://open.bigmodel.cn/api/coding/paas/v4"
+    )
+    assert zhipu[:2] == [
+        "https://open.bigmodel.cn/api/coding/paas/v4/models",
+        "https://open.bigmodel.cn/api/coding/paas/v4/v1/models",
+    ]
+
+    deepseek = _model_list_candidates(
+        "anthropic_messages", "https://api.deepseek.com/anthropic"
+    )
+    assert deepseek[0] == "https://api.deepseek.com/anthropic/v1/models"
+    assert "https://api.deepseek.com/v1/models" in deepseek
+
+    zhipu_anthropic = _model_list_candidates(
+        "anthropic_messages", "https://open.bigmodel.cn/api/anthropic"
+    )
+    assert "https://open.bigmodel.cn/v1/models" in zhipu_anthropic
+    assert "https://open.bigmodel.cn/models" in zhipu_anthropic
+
+
+def test_model_list_candidates_models_url_override_is_exact():
+    """显式目录地址只返回自身，不再追加猜测候选。"""
+    from app.adapters_models import _model_list_candidates
+
+    override = " https://api.example.com/custom/models?pageSize=1000 "
+    assert _model_list_candidates(
+        "openai_chat", "https://api.example.com/v1", override
+    ) == ["https://api.example.com/custom/models?pageSize=1000"]
+
+
+def test_fetch_remote_models_exact_models_url_override():
+    """传入 models_url 时只请求覆盖地址，并由调用方完成同源/SSRF 校验。"""
+    seen: list[str] = []
+
+    def fake_urlopen(req, timeout=None):
+        seen.append(req.full_url)
+        return _response({"data": [{"id": "custom-chat"}]})
+
+    with patch("app.adapters_models.urlopen", side_effect=fake_urlopen):
+        models = fetch_remote_models(
+            protocol="openai_chat",
+            base_url="https://api.example.com/v1",
+            api_key="sk-test",
+            models_url="https://api.example.com/custom/models?pageSize=1000",
+        )
+
+    assert [m["id"] for m in models] == ["custom-chat"]
+    assert seen == ["https://api.example.com/custom/models?pageSize=1000"]
+
+
 def test_fetch_remote_models_deepseek_anthropic_subpath_fallback():
     """Anthropic 子路径无模型列表时，回退宿主根 /v1/models 获取（DeepSeek /anthropic 场景）。"""
     mock_data = {
@@ -221,6 +276,166 @@ def test_fetch_remote_models_deepseek_anthropic_subpath_fallback():
     # 子路径候选失败后必须尝试宿主根
     assert any(url.endswith("/anthropic/v1/models") for url in seen)
     assert "https://api.deepseek.com/v1/models" in seen
+
+
+def test_fetch_remote_models_aliyun_maas_anthropic_uses_compatible_catalog():
+    """阿里云 MaaS / Token Plan 的 Anthropic 网关回退到同源 compatible-mode 模型目录。"""
+    mock_data = {
+        "data": [
+            {"id": "qwen3.8-max", "owned_by": "system"},
+            {"id": "qwen3.8-flash", "owned_by": "system"},
+        ]
+    }
+    seen: list[str] = []
+
+    def fake_urlopen(req, timeout=None):
+        seen.append(req.full_url)
+        if req.full_url.endswith("/compatible-mode/v1/models"):
+            return _response(mock_data)
+        raise HTTPError(url=req.full_url, code=404, msg="Not Found", hdrs={}, fp=None)
+
+    base_url = "https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic"
+    with patch("app.adapters_models.urlopen", side_effect=fake_urlopen):
+        models = fetch_remote_models(
+            protocol="anthropic_messages",
+            base_url=base_url,
+            api_key="sk-sp-test",
+        )
+
+    assert [m["id"] for m in models] == ["qwen3.8-flash", "qwen3.8-max"]
+    # 先尝试 Anthropic 子路径，全部 404 后才回退同源兼容目录；不跨源转发凭据。
+    assert seen[0] == f"{base_url}/v1/models"
+    assert seen[-1] == "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/models"
+
+
+def test_fetch_remote_models_non_aliyun_host_has_no_compatible_catalog_fallback():
+    """兼容目录回退只针对阿里云模型网关，其他厂商不得被多打同源路径。"""
+    from app.adapters_models import _aliyun_anthropic_catalog_url
+
+    assert _aliyun_anthropic_catalog_url("https://api.deepseek.com/anthropic") is None
+    assert _aliyun_anthropic_catalog_url("https://dashscope.aliyuncs.com/apps/anthropic") == (
+        "https://dashscope.aliyuncs.com/compatible-mode/v1/models"
+    )
+    assert _aliyun_anthropic_catalog_url("https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic") == (
+        "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/models"
+    )
+    for host in (
+        "token-plan.maas.qianwenaiapi.com",
+        "token-plan.maas.qwencloudapi.com",
+        "ap-southeast-1.maas.qwencloudapi.com",
+        "coding.dashscope.aliyuncs.com",
+    ):
+        assert _aliyun_anthropic_catalog_url(f"https://{host}/apps/anthropic") == (
+            f"https://{host}/compatible-mode/v1/models"
+        )
+
+
+def test_fetch_remote_models_codex_slug_and_gemini_prefix_formats():
+    """Codex models[].slug、Gemini models/<id> 与 Ollama name 均能解析。"""
+    mock_data = {
+        "models": [
+            {"slug": "deepseek-v4-pro", "display_name": "DeepSeek V4 Pro"},
+            {"id": "fallback-id", "name": "Fallback Name"},
+            {"name": "models/gemini-2.5-flash"},
+            {"name": "llama3:latest"},
+        ]
+    }
+
+    with patch("app.adapters_models.urlopen", return_value=_response(mock_data)):
+        models = fetch_remote_models(
+            protocol="openai_chat",
+            base_url="https://gateway.example.com/v1",
+            api_key="sk-test",
+        )
+
+    assert [m["id"] for m in models] == [
+        "deepseek-v4-pro",
+        "fallback-id",
+        "gemini-2.5-flash",
+        "llama3:latest",
+    ]
+    by_id = {m["id"]: m for m in models}
+    assert by_id["deepseek-v4-pro"]["name"] == "DeepSeek V4 Pro"
+    assert by_id["gemini-2.5-flash"]["name"] == "gemini-2.5-flash"
+
+
+def test_fetch_remote_models_filters_newapi_non_chat_models():
+    """new-api 声明主类型为图片/视频/向量/重排时默认过滤，可显式保留。"""
+    mock_data = {
+        "data": [
+            {"id": "deepseek-flash", "supported_endpoint_types": ["openai"]},
+            {"id": "gemini-image", "supported_endpoint_types": ["image-generation", "gemini"]},
+            {"id": "dreamina-video", "supported_endpoint_types": ["openai-video"]},
+            {"id": "text-embedding-3-small", "supported_endpoint_types": ["embeddings"]},
+            {"id": "jina-rerank", "supported_endpoint_types": ["jina-rerank"]},
+            {"id": "claude-sonnet", "supported_endpoint_types": ["anthropic", "openai"]},
+            {"id": "odd-shape", "supported_endpoint_types": "image-generation"},
+            {"id": "empty-types", "supported_endpoint_types": []},
+            {"id": "unknown-type", "supported_endpoint_types": ["future-type"]},
+        ]
+    }
+
+    with patch("app.adapters_models.urlopen", return_value=_response(mock_data)):
+        default_models = fetch_remote_models(
+            protocol="openai_chat",
+            base_url="https://newapi.example.com/v1",
+            api_key="sk-test",
+        )
+    assert [m["id"] for m in default_models] == [
+        "claude-sonnet",
+        "deepseek-flash",
+        "empty-types",
+        "odd-shape",
+        "unknown-type",
+    ]
+
+    with patch("app.adapters_models.urlopen", return_value=_response(mock_data)):
+        all_models = fetch_remote_models(
+            protocol="openai_chat",
+            base_url="https://newapi.example.com/v1",
+            api_key="sk-test",
+            include_non_chat_models=True,
+        )
+    assert len(all_models) == len(mock_data["data"])
+
+
+def test_fetch_remote_models_all_filtered_returns_empty_catalog():
+    """目录全部由非对话模型组成时返回空列表，交给前端提示手工输入。"""
+    mock_data = {
+        "data": [
+            {"id": "text-embedding-3-small", "supported_endpoint_types": ["embeddings"]},
+        ]
+    }
+    with patch("app.adapters_models.urlopen", return_value=_response(mock_data)):
+        models = fetch_remote_models(
+            protocol="openai_chat",
+            base_url="https://newapi.example.com/v1",
+            api_key="sk-test",
+        )
+    assert models == []
+
+
+def test_fetch_remote_models_fails_fast_on_non_fallback_http_status():
+    """429/5xx 等真实上游错误立即暴露，不能继续尝试并被 404 覆盖。"""
+    import pytest
+
+    from app.errors import AppError, ErrorCode
+
+    seen: list[str] = []
+
+    def fake_urlopen(req, timeout=None):
+        seen.append(req.full_url)
+        raise HTTPError(url=req.full_url, code=502, msg="Bad Gateway", hdrs={}, fp=None)
+
+    with patch("app.adapters_models.urlopen", side_effect=fake_urlopen):
+        with pytest.raises(AppError) as exc_info:
+            fetch_remote_models(
+                protocol="openai_chat",
+                base_url="https://api.example.com/v1",
+                api_key="sk-test",
+            )
+    assert exc_info.value.code == ErrorCode.UPSTREAM
+    assert len(seen) == 1
 
 
 def test_fetch_remote_models_404_not_found():

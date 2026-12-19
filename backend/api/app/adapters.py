@@ -389,6 +389,7 @@ def call_protocol(
     prompt_cache: bool | None = None,
     reasoning_template_id: str | None = None,
     reasoning_probe: object = None,
+    custom_headers: Mapping[str, str] | None = None,
 ) -> AdapterResult:
     """按协议适配调用上游模型并返回统一结构的结果对象。
 
@@ -415,7 +416,7 @@ def call_protocol(
         return call_responses(base_url=base_url, api_key=api_key, timeout_s=timeout_s, full_url=full_url,
             model=model, messages=messages, system=system, temperature=temperature, max_tokens=max_tokens,
             reasoning_enabled=reasoning_enabled, reasoning_effort=reasoning_effort, tools=tools,
-            template_options=template_options)
+            template_options=template_options, custom_headers=custom_headers)
 
     base = base_url.strip() if full_url else service_base_url(base_url)
     client: object | None = None
@@ -438,10 +439,16 @@ def call_protocol(
     started = time.perf_counter()
     try:
         if protocol == "openai_chat":
-            client = _openai_client(base_url=base, api_key=api_key, timeout_s=timeout_s, **({"full_url": True} if full_url else {}))
+            client = _openai_client(
+                base_url=base, api_key=api_key, timeout_s=timeout_s,
+                custom_headers=custom_headers, **({"full_url": True} if full_url else {}),
+            )
             response = _openai_chat_create(client, body)
         else:
-            client = _anthropic_client(base_url=base, api_key=api_key, timeout_s=timeout_s, **({"full_url": True} if full_url else {}))
+            client = _anthropic_client(
+                base_url=base, api_key=api_key, timeout_s=timeout_s,
+                custom_headers=custom_headers, **({"full_url": True} if full_url else {}),
+            )
             response = _anthropic_messages_create(client, body, anthropic_version)
         data = _sdk_response_dict(response)
     except (openai.APITimeoutError, anthropic.APITimeoutError) as exc:
@@ -493,6 +500,7 @@ def stream_protocol(
     tools: list[dict] | None = None,
     system_segments: tuple[SystemSegment, ...] | None = None,
     prompt_cache: bool | None = None,
+    custom_headers: Mapping[str, str] | None = None,
 ) -> Iterator[tuple[str, str] | AdapterStreamEvent]:
     """按协议流式调用上游模型，逐块 yield ``(kind, text)`` 增量。
 
@@ -515,7 +523,8 @@ def stream_protocol(
 
         yield from stream_responses(base_url=base_url, api_key=api_key, timeout_s=timeout_s, full_url=full_url,
             model=model, messages=messages, system=system, temperature=temperature, max_tokens=max_tokens,
-            reasoning_enabled=reasoning_enabled, reasoning_effort=reasoning_effort, tools=tools, should_abort=should_abort)
+            reasoning_enabled=reasoning_enabled, reasoning_effort=reasoning_effort, tools=tools, should_abort=should_abort,
+            custom_headers=custom_headers)
         return
 
     base = base_url.strip() if full_url else service_base_url(base_url)
@@ -673,10 +682,16 @@ def stream_protocol(
     stream: object | None = None
     try:
         if protocol == "openai_chat":
-            client = _openai_client(base_url=base, api_key=api_key, timeout_s=timeout_s, **({"full_url": True} if full_url else {}))
+            client = _openai_client(
+                base_url=base, api_key=api_key, timeout_s=timeout_s,
+                custom_headers=custom_headers, **({"full_url": True} if full_url else {}),
+            )
             stream = _openai_chat_create(client, body, stream=True)
         else:
-            client = _anthropic_client(base_url=base, api_key=api_key, timeout_s=timeout_s, **({"full_url": True} if full_url else {}))
+            client = _anthropic_client(
+                base_url=base, api_key=api_key, timeout_s=timeout_s,
+                custom_headers=custom_headers, **({"full_url": True} if full_url else {}),
+            )
             stream = _anthropic_messages_create(
                 client,
                 body,

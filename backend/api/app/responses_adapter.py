@@ -35,7 +35,7 @@ def _body(*, model, messages, system, temperature, max_tokens, reasoning_enabled
     return body
 
 
-def _client(base_url, api_key, timeout_s, full_url):
+def _client(base_url, api_key, timeout_s, full_url, custom_headers=None):
     """沿用统一 URL 规则及完整 URL hook。"""
     from .llm.providers.common import (
         full_url_client_options,
@@ -43,11 +43,14 @@ def _client(base_url, api_key, timeout_s, full_url):
         safe_http_client_options,
     )
 
-    return openai.OpenAI(
-        api_key=api_key, timeout=timeout_s, max_retries=0,
-        base_url=normalize_base_url(base_url, "openai_responses", full_url=full_url),
+    options = {
+        "api_key": api_key, "timeout": timeout_s, "max_retries": 0,
+        "base_url": normalize_base_url(base_url, "openai_responses", full_url=full_url),
         **(full_url_client_options(base_url) if full_url else safe_http_client_options()),
-    )
+    }
+    if custom_headers:
+        options["default_headers"] = dict(custom_headers)
+    return openai.OpenAI(**options)
 
 
 def _calls(data):
@@ -72,7 +75,7 @@ def _error(exc):
     return AppError(ErrorCode.UPSTREAM, "Responses 上游调用失败或响应不完整")
 
 
-def call_responses(*, base_url, api_key, timeout_s, full_url=False, **kwargs):
+def call_responses(*, base_url, api_key, timeout_s, full_url=False, custom_headers=None, **kwargs):
     """执行一次非流式请求并拒绝失败、截断和损坏响应。"""
     from .adapters import AdapterResult, _close_quietly, _sdk_response_dict
 
@@ -80,7 +83,7 @@ def call_responses(*, base_url, api_key, timeout_s, full_url=False, **kwargs):
     client = None
     try:
         body = _body(**kwargs)
-        client = _client(base_url, api_key, timeout_s, full_url)
+        client = _client(base_url, api_key, timeout_s, full_url, custom_headers=custom_headers)
         data = _sdk_response_dict(client.responses.create(**body))
         return AdapterResult(text=response_text(data), usage=response_usage(data), raw=data,
                              latency_ms=round((time.perf_counter() - started) * 1000), tool_calls=_calls(data))
@@ -91,7 +94,7 @@ def call_responses(*, base_url, api_key, timeout_s, full_url=False, **kwargs):
             _close_quietly(client)
 
 
-def stream_responses(*, base_url, api_key, timeout_s, full_url=False, should_abort=None, **kwargs):
+def stream_responses(*, base_url, api_key, timeout_s, full_url=False, should_abort=None, custom_headers=None, **kwargs):
     """同步 SSE 桥接；只有成功终态才交付工具，取消和 EOF 不执行半截参数。"""
     from .adapters import (
         AdapterStreamEvent,
@@ -108,7 +111,7 @@ def stream_responses(*, base_url, api_key, timeout_s, full_url=False, should_abo
         if should_abort and should_abort():
             raise StreamAborted()
         body = _body(**kwargs)
-        client = _client(base_url, api_key, timeout_s, full_url)
+        client = _client(base_url, api_key, timeout_s, full_url, custom_headers=custom_headers)
         stream = client.responses.create(**body, stream=True)
         _ensure_sse_stream(stream)
         for event in stream:

@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from threading import RLock
 
+from shared.model_headers import encode_custom_headers, sanitize_custom_headers
 from shared.profile_env import (  # noqa: F401  （对外兼容导出）
     PLATFORM_MODEL_PROFILE_ID,
     GlobalLlmEnvValues,
@@ -263,6 +265,7 @@ def write_profile_env(
     reranker_base_url: str | None = None,
     reranker_model: str | None = None,
     reranker_api_key: str | None = None,
+    custom_headers: Mapping[str, object] | None = None,
     remove_api_key: bool = False,
     remove_embedding_api_key: bool = False,
     remove_reranker_api_key: bool = False,
@@ -297,6 +300,12 @@ def write_profile_env(
         for field, value in endpoint_values.items():
             if value is not None:
                 updates[keys[field]] = value
+        if custom_headers is not None:
+            cleaned_headers = sanitize_custom_headers(custom_headers)
+            if cleaned_headers:
+                updates[keys["custom_headers"]] = encode_custom_headers(cleaned_headers)
+            else:
+                removals.add(keys["custom_headers"])
         if remove_api_key:
             removals.add(keys["api_key"])
         if remove_embedding_api_key:

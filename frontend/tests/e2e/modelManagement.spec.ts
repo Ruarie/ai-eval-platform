@@ -26,9 +26,15 @@ const TEMPLATE = {
   description: '选择后发送真实请求验证。',
 }
 
-async function setup(page: Page, options: { admin?: boolean; profiles?: Profile[] } = {}) {
+async function setup(page: Page, options: {
+  admin?: boolean
+  profiles?: Profile[]
+  fetchedModels?: Array<{ id: string; name: string; owned_by?: string }>
+  quotaResult?: Record<string, unknown>
+} = {}) {
   const rows = (options.profiles || [BUILTIN, PERSONAL]).map(p => ({ ...p }))
   const writes: Array<{ path: string; method: string; body: Record<string, unknown> }> = []
+  const fetchRequests: Array<Record<string, unknown>> = []
   let templateCalls = 0
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }))
   await page.route('https://fonts.gstatic.com/**', route => route.fulfill({ body: '' }))
@@ -44,6 +50,19 @@ async function setup(page: Page, options: { admin?: boolean; profiles?: Profile[
       return route.fulfill({ json: { items: [TEMPLATE] } })
     }
     if (path === '/api/profiles' && req.method() === 'GET') return route.fulfill({ json: { items: rows, total: rows.length } })
+    if (path === '/api/profiles/fetch-models' && req.method() === 'POST') {
+      fetchRequests.push((req.postDataJSON() || {}) as Record<string, unknown>)
+      const models = options.fetchedModels || []
+      return route.fulfill({ json: { ok: true, models, total: models.length } })
+    }
+    if (path === '/api/profiles/model-metadata' && req.method() === 'POST') {
+      return route.fulfill({ json: { items: {}, pricing_available: false, synced_at: null } })
+    }
+    if (path.endsWith('/quota') && req.method() === 'POST') {
+      return route.fulfill({
+        json: options.quotaResult || { supported: false, ok: false, message: '暂不支持额度查询', console_url: null },
+      })
+    }
     if (path.startsWith('/api/profiles') && ['POST', 'PUT', 'DELETE'].includes(req.method())) {
       const body = (req.postDataJSON() || {}) as Record<string, unknown>
       writes.push({ path, method: req.method(), body })
@@ -72,7 +91,7 @@ async function setup(page: Page, options: { admin?: boolean; profiles?: Profile[
     }
     return route.fulfill({ json: {} })
   })
-  return { writes, templateCalls: () => templateCalls }
+  return { writes, fetchRequests, templateCalls: () => templateCalls }
 }
 
 async function fillThreeFields(page: Page) {
@@ -133,6 +152,30 @@ test('打开高级设置不会自动选择思考模板或改用探测添加', as
   expect(state.writes[0].path).toBe('/api/profiles')
 })
 
+test('高级设置可从 cc-switch 供应商预设填充 URL、协议和默认模型', async ({ page }) => {
+  const state = await setup(page)
+  await page.goto('/my-models')
+  await page.getByRole('button', { name: '添加我的模型', exact: true }).first().click()
+  await page.getByRole('button', { name: '高级设置（可选）', exact: true }).click()
+  const modal = page.locator('.n-modal')
+  await expect(modal.getByText('已收录 176 个 cc-switch 供应商/套餐预设', { exact: false })).toBeVisible()
+  const presetInput = modal.getByLabel('供应商预设').locator('input')
+  await presetInput.click()
+  await presetInput.fill('OpenRouter')
+  await page.locator('.n-base-select-option').filter({ hasText: 'OpenRouter' }).first().click()
+  await expect(modal.getByPlaceholder('https://api.example.com/v1')).toHaveValue('https://openrouter.ai/api/v1')
+  await expect(modal.getByPlaceholder('请输入模型 ID，例如 gpt-4.1')).toHaveValue('anthropic/claude-opus-5.5')
+  await modal.getByPlaceholder('请输入 API Key', { exact: true }).fill('unit-only-fake-key')
+  await modal.getByRole('button', { name: '添加模型', exact: true }).click()
+  await expect(modal).toHaveCount(0)
+  expect(state.writes[0].body).toMatchObject({
+    name: 'OpenRouter',
+    base_url: 'https://openrouter.ai/api/v1',
+    model: 'anthropic/claude-opus-5.5',
+    protocol: 'openai_chat',
+  })
+})
+
 test('旧模板编辑保留模板并走探测更新，目录推荐不覆盖原配置', async ({ page }) => {
   const legacy = { ...PERSONAL, reasoning_template_id: TEMPLATE.id, reasoning_template_name: TEMPLATE.name, reasoning_probe_status: 'passed' as const }
   const state = await setup(page, { profiles: [BUILTIN, legacy] })
@@ -191,4 +234,71 @@ test('新增缺少 Key 时不保存或调用上游', async ({ page }) => {
   await page.locator('.n-modal').getByRole('button', { name: '添加模型', exact: true }).click()
   await expect(page.getByText('请填写 API Key', { exact: true })).toBeVisible()
   expect(state.writes).toHaveLength(0)
+})
+
+test('模型目录展示预设元数据，禁用非对话模型并自动补全窗口', async ({ page }) => {
+  const state = await setup(page, {
+    fetchedModels: [
+      { id: 'qwen3.8-max', name: 'qwen3.8-max', owned_by: 'system' },
+      { id: 'wan3.0-video', name: 'wan3.0-video', owned_by: 'system' },
+    ],
+  })
+  await page.goto('/my-models')
+  await page.getByRole('button', { name: '添加我的模型', exact: true }).first().click()
+  const modal = page.locator('.n-modal')
+  await modal.getByPlaceholder('https://api.example.com/v1').fill('https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1')
+  await modal.getByPlaceholder('请输入 API Key', { exact: true }).fill('unit-only-fake-key')
+  await modal.getByRole('button', { name: '获取模型', exact: true }).click()
+
+  const picker = page.locator('.n-modal').filter({ hasText: '从端点获取的模型列表' })
+  const chatRow = picker.locator('.model-item-row').filter({ hasText: 'qwen3.8-max' })
+  const videoRow = picker.locator('.model-item-row').filter({ hasText: 'wan3.0-video' })
+  await expect(chatRow).toContainText('984K 上下文')
+  await expect(chatRow).toContainText('思考 low/medium/xhigh')
+  await expect(videoRow).toContainText('视频模型')
+  await expect(videoRow.getByRole('button', { name: '非对话模型', exact: true })).toBeDisabled()
+  await chatRow.getByRole('button', { name: '选用此模型', exact: true }).click()
+
+  await expect(modal.getByPlaceholder('请输入模型 ID，例如 gpt-4.1')).toHaveValue('qwen3.8-max')
+  await expect(modal.getByText('预设：984K 上下文 · 思考 low/medium/xhigh', { exact: false })).toBeVisible()
+  await modal.getByRole('button', { name: '添加模型', exact: true }).click()
+  await expect(modal).toHaveCount(0)
+  expect(state.fetchRequests[0]).toMatchObject({
+    base_url: 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1',
+    protocol: 'openai_chat',
+  })
+  expect(state.writes[0].body).toMatchObject({
+    model: 'qwen3.8-max',
+    context_window: 983616,
+  })
+})
+
+test('编辑旧模型可查看已配置请求头名称、替换请求头并查询额度', async ({ page }) => {
+  const state = await setup(page, {
+    profiles: [
+      BUILTIN,
+      { ...PERSONAL, can_check: true, custom_header_names: ['X-Tenant-Id'] },
+    ],
+    quotaResult: {
+      supported: true,
+      ok: true,
+      provider: 'deepseek',
+      kind: 'balance',
+      balances: [{ currency: 'CNY', total: 12.34 }],
+      is_available: true,
+      message: '余额查询成功',
+    },
+  })
+  await page.goto('/my-models')
+  await page.getByRole('button', { name: '编辑', exact: true }).click()
+  await page.getByRole('button', { name: '高级设置（可选）', exact: true }).click()
+  const modal = page.locator('.n-modal')
+  await expect(modal.getByText('已配置：X-Tenant-Id', { exact: false })).toBeVisible()
+  await modal.getByRole('button', { name: '查询额度', exact: true }).click()
+  await expect(modal.getByText('余额 CNY 12.34', { exact: true })).toBeVisible()
+  await modal.getByPlaceholder('每行一个，格式 Name: Value，例如 X-Tenant-Id: team-a').fill('X-Tenant-Id: team-b')
+  await modal.getByRole('button', { name: '保存修改', exact: true }).click()
+  await expect(modal).toHaveCount(0)
+  expect(state.writes).toHaveLength(1)
+  expect(state.writes[0].body.custom_headers).toEqual({ 'X-Tenant-Id': 'team-b' })
 })

@@ -30,7 +30,12 @@ from app.agent.log import agent_trace
 from app.config import settings
 from app.errors import AppError
 from app.harness.contracts import make_event
-from app.harness.memory import GraphState, SerializableRequest, rebuild_model_config
+from app.harness.memory import (
+    GraphState,
+    SerializableRequest,
+    credentials_custom_headers,
+    rebuild_model_config,
+)
 from app.harness.memory.state import EngineKind
 from app.harness.orchestration.budget import consume_model_call, from_dict
 
@@ -253,7 +258,11 @@ def _route_l1(
         budget = consume_model_call(from_dict(dict(state.get("budget") or {})))
         budget_data = budget.to_dict()
         model_config = replace(
-            rebuild_model_config(serializable, api_key=api_key),
+            rebuild_model_config(
+                serializable,
+                api_key=api_key,
+                custom_headers=credentials_custom_headers(configurable),
+            ),
             max_tokens=_L1_MAX_TOKENS,
             temperature=_L1_TEMPERATURE,
             timeout_s=_L1_TIMEOUT_S,

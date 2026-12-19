@@ -3,7 +3,7 @@
     <header class="page-head">
       <div>
         <h1 v-if="!inAppShell">用量中心</h1>
-        <p class="page-sub">按每次模型回复的上游 token 用量聚合：已写入消息的 turn_stats 直接计入；当前 Agent 对话若还没写入，则回读回合事实里的 usage。未配置逐模型单价，不展示费用。</p>
+        <p class="page-sub">按每次模型回复的上游 token 用量聚合；参考费用按 models.dev 与当前协议档端点匹配的公开单价估算（USD），未命中或未同步时留空，实际账单以供应商为准。</p>
       </div>
       <div class="page-actions">
         <div class="range-switch" role="group" aria-label="统计时间范围">
@@ -11,6 +11,9 @@
             {{ option.label }}
           </button>
         </div>
+        <button class="btn btn-secondary btn-sm" :disabled="syncingPricing" @click="syncPricing">
+          {{ syncingPricing ? '同步中…' : '同步价格目录' }}
+        </button>
         <button class="btn btn-secondary btn-sm" :disabled="loading" @click="load">刷新</button>
       </div>
     </header>
@@ -46,6 +49,20 @@
           <div class="kpi"><b>{{ formatTokens(data.completion_tokens) }}</b><span>输出 token</span></div>
         </section>
 
+        <div v-if="hasPricingPanel" class="panel pricing-strip">
+          <div class="pricing-main">
+            <span class="pricing-label">参考费用</span>
+            <b>{{ data.estimated_cost_usd != null ? formatUsd(data.estimated_cost_usd) : '—' }}</b>
+          </div>
+          <div class="pricing-detail">
+            <span class="small tertiary">
+              已定价 token {{ formatTokens(data.priced_tokens || 0) }}，未定价 {{ formatTokens(data.unpriced_tokens || 0) }}
+              <template v-if="data.pricing_synced_at"> · 目录同步于 {{ formatTime(data.pricing_synced_at) }}</template>
+            </span>
+            <span class="small tertiary">来源：models.dev 公开单价，仅作成本参考，不含套餐折扣、缓存计费差异或实际账单。</span>
+          </div>
+        </div>
+
         <section class="panel">
           <div class="panel-head">
             <div>
@@ -67,7 +84,7 @@
           <section class="panel">
             <div class="panel-head"><h3>按模型 / 协议档</h3></div>
             <table class="ds-table">
-              <thead><tr><th>模型</th><th>调用</th><th>会话</th><th>输入</th><th>输出</th><th>总 token</th><th>占比</th></tr></thead>
+              <thead><tr><th>模型</th><th>调用</th><th>会话</th><th>输入</th><th>输出</th><th>总 token</th><th>参考费用</th><th>占比</th></tr></thead>
               <tbody>
                 <tr v-for="item in data.by_model" :key="`${item.profile_id}-${item.model_name}`">
                   <td>
@@ -79,6 +96,7 @@
                   <td>{{ formatTokens(item.prompt_tokens) }}</td>
                   <td>{{ formatTokens(item.completion_tokens) }}</td>
                   <td>{{ formatTokens(item.total_tokens) }}</td>
+                  <td>{{ item.estimated_cost_usd != null ? formatUsd(item.estimated_cost_usd) : '—' }}</td>
                   <td>{{ share(item.total_tokens) }}</td>
                 </tr>
               </tbody>
@@ -124,6 +142,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useMessage } from 'naive-ui'
 
 import { api } from '../api/http'
 import type { UsageSummary } from '../api/types'
@@ -133,6 +152,7 @@ import { useTopbar } from '../composables/useTopbar'
 import { useScrollReveal } from '../composables/useScrollTimeline'
 
 const { inAppShell } = useTopbar('用量中心')
+const message = useMessage()
 const pageRef = ref<HTMLElement | null>(null)
 useScrollReveal(pageRef, '.kpi, .panel')
 
@@ -145,6 +165,7 @@ const days = ref(30)
 const data = ref<UsageSummary | null>(null)
 const loading = ref(false)
 const error = ref('')
+const syncingPricing = ref(false)
 let loadSeq = 0
 
 function scopeLabel(scope: string): string {
@@ -158,6 +179,23 @@ function scopeLabel(scope: string): string {
 
 const hasSeries = computed(() => (data.value?.series || []).some((item) => item.total_tokens > 0))
 const maxTokens = computed(() => Math.max(1, ...(data.value?.series || []).map((item) => item.total_tokens)))
+const hasPricingPanel = computed(() => Boolean(data.value?.pricing_source) || data.value?.estimated_cost_usd != null)
+
+const formatUsd = (value: number): string => `$${value < 0.01 ? value.toFixed(4) : value.toFixed(2)}`
+
+async function syncPricing(): Promise<void> {
+  if (syncingPricing.value) return
+  syncingPricing.value = true
+  try {
+    const result = await api.usage.syncPricing()
+    message.success(`价格目录已同步：${result.provider_count} 个供应商、${result.model_count} 个模型`)
+    await load()
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '价格目录同步失败，请稍后重试'))
+  } finally {
+    syncingPricing.value = false
+  }
+}
 
 async function load(): Promise<void> {
   const seq = ++loadSeq
@@ -227,6 +265,11 @@ onMounted(load)
 .panel-head h3 { margin: 0; font-size: var(--font-size-base); }
 .panel-head p { margin: 4px 0 0; }
 .usage-state { padding: 48px 20px; text-align: center; color: var(--text-tertiary); font-size: var(--font-size-md); }
+.pricing-strip { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.pricing-main { display: flex; align-items: baseline; gap: 10px; }
+.pricing-label { font-size: var(--font-size-sm); color: var(--text-secondary); }
+.pricing-main b { font-family: var(--font-mono); font-size: 22px; color: var(--text-primary); }
+.pricing-detail { display: flex; flex-direction: column; gap: 2px; align-items: flex-end; text-align: right; }
 .empty-inline { padding: 18px 4px; color: var(--text-tertiary); font-size: var(--font-size-sm); }
 .trend { display: flex; align-items: flex-end; gap: 6px; height: 170px; padding: 8px 2px 4px; overflow-x: auto; }
 .trend-col { flex: 1; min-width: 36px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 6px; }
@@ -242,4 +285,5 @@ onMounted(load)
 .link { color: var(--accent-ai); font-size: var(--font-size-sm); }
 @media (max-width: 1100px) { .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .two-col { grid-template-columns: 1fr; } }
 @media (max-width: 700px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .trend { height: 140px; } .trend-label { font-size: 11px; } }
+@media (max-width: 700px) { .pricing-detail { align-items: flex-start; text-align: left; } }
 </style>

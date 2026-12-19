@@ -21,7 +21,12 @@ from app.harness.context import (
     skill_hints_for_turn,
 )
 from app.harness.contracts import make_event
-from app.harness.memory import GraphState, SerializableRequest, rebuild_model_config
+from app.harness.memory import (
+    GraphState,
+    SerializableRequest,
+    credentials_custom_headers,
+    rebuild_model_config,
+)
 from app.harness.prompts import (
     DEFAULT_PROJECT_INSTRUCTIONS,
     SystemVars,
@@ -45,7 +50,11 @@ def chat_stream_node(state: GraphState, gateway: object) -> dict:
     run_config = get_config()
     configurable = (run_config or {}).get("configurable") or {}
     api_key = str(configurable.get("credentials", {}).get("api_key") or "")
-    model_config = rebuild_model_config(serializable, api_key=api_key)
+    model_config = rebuild_model_config(
+        serializable,
+        api_key=api_key,
+        custom_headers=credentials_custom_headers(configurable),
+    )
     persona = str(serializable.get("system") or "").strip() or build_system_prompt(
         SystemVars(
             skill_hints=tuple(skill_hints_for_turn()),

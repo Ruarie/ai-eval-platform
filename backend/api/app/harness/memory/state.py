@@ -183,6 +183,7 @@ def rebuild_model_config(
     serializable: SerializableRequest,
     *,
     api_key: str = "",
+    custom_headers: Mapping[str, str] | None = None,
 ) -> object:
     """从 SerializableRequest.config 投影重建 ModelConfig（api_key 即时注入）。"""
     from app.llm import ModelConfig
@@ -201,4 +202,20 @@ def rebuild_model_config(
         reasoning_enabled=bool(config.get("reasoning_enabled", True)),
         reasoning_effort=config.get("reasoning_effort", "medium"),  # type: ignore[arg-type]
         tool_call_mode=config.get("tool_call_mode", "native"),  # type: ignore[arg-type]
+        custom_headers=dict(custom_headers or {}),
     )
+
+
+def credentials_custom_headers(configurable: Mapping[str, object]) -> dict[str, str]:
+    """从 RunnableConfig.credentials 读取本轮即时注入的自定义请求头，不入 State。"""
+    credentials = configurable.get("credentials")
+    if not isinstance(credentials, Mapping):
+        return {}
+    raw = credentials.get("custom_headers")
+    if not isinstance(raw, Mapping):
+        return {}
+    return {
+        str(name): str(value)
+        for name, value in raw.items()
+        if isinstance(name, str) and isinstance(value, str)
+    }

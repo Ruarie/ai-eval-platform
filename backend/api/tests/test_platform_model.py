@@ -234,6 +234,37 @@ def test_three_field_create_is_personal_and_empty_edit_key_is_preserved(model_cl
     assert model_client.get(f"/api/profiles/{body['id']}").status_code == 404
 
 
+def test_custom_headers_are_write_only_and_reach_authorized_snapshot(model_client, model_db):
+    """自定义请求头值不回显，但会写入受控环境文件并进入模型调用配置快照。"""
+    response = model_client.post("/api/profiles", json={
+        "base_url": _URL, "api_key": "unit-header-key", "model": "my-header-model",
+        "custom_headers": {"X-Tenant-Id": "team-a"},
+    })
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["custom_header_names"] == ["X-Tenant-Id"]
+    assert "team-a" not in response.text
+    profile_id = body["id"]
+    assert read_profile_env(profile_id).custom_headers == {"X-Tenant-Id": "team-a"}
+    snapshot, _window = authorized_profile(model_db, {"profile_id": profile_id})
+    assert snapshot.config.custom_headers == {"X-Tenant-Id": "team-a"}
+
+    updated = model_client.put(f"/api/profiles/{profile_id}", json={"custom_headers": {"X-Tenant-Id": "team-b"}})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["custom_header_names"] == ["X-Tenant-Id"]
+    assert "team-b" not in updated.text
+    assert read_profile_env(profile_id).custom_headers == {"X-Tenant-Id": "team-b"}
+
+    cleared = model_client.put(f"/api/profiles/{profile_id}", json={"custom_headers": {}})
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["custom_header_names"] == []
+    assert read_profile_env(profile_id).custom_headers == {}
+
+    invalid = model_client.put(f"/api/profiles/{profile_id}", json={"custom_headers": {"Host": "evil.example"}})
+    assert invalid.status_code == 400
+    assert invalid.json()["code"] == "VALIDATION"
+
+
 @pytest.mark.parametrize("visibility", ["personal", "platform"])
 def test_discovery_does_not_borrow_another_profiles_key(model_env, model_db, monkeypatch, visibility):
     """同一个网关也不能按 URL 扫描另一个成员的密钥，内置 Key 只属于内置 ID。"""

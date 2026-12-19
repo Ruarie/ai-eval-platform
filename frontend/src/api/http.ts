@@ -129,6 +129,8 @@ import {
   type TraceTurn,
   type TraceTurnDetail,
   type UsageSummary,
+  type RemoteModelMetadataOut,
+  type ProfileQuotaResult,
   type GlobalSearchResult,
   type PilotFeedback,
   type PilotFeedbackInput,
@@ -735,6 +737,8 @@ export const api = {
       api_key?: string
       profile_id?: string
       anthropic_version?: string
+      models_url?: string
+      custom_headers?: Record<string, string>
     }): Promise<{ ok: boolean; models: RemoteModel[]; total: number }> {
       if (getDataMode() === 'mock') {
         return {
@@ -748,6 +752,29 @@ export const api = {
         }
       }
       const { data } = await http.post('/api/profiles/fetch-models', params, { timeout: PROFILE_TIMEOUT_MS })
+      return data
+    },
+    async fetchModelMetadata(params: {
+      protocol: string
+      base_url: string
+      models: string[]
+    }): Promise<RemoteModelMetadataOut> {
+      if (getDataMode() === 'mock') {
+        return { items: {}, pricing_available: false, synced_at: null }
+      }
+      const { data } = await http.post('/api/profiles/model-metadata', params, { timeout: PROFILE_TIMEOUT_MS })
+      return data
+    },
+    async quota(id: string): Promise<ProfileQuotaResult> {
+      if (getDataMode() === 'mock') {
+        return {
+          supported: false,
+          ok: false,
+          message: '该模型供应商暂不支持平台内额度查询，请前往供应商控制台查看',
+          console_url: null,
+        }
+      }
+      const { data } = await http.post(`/api/profiles/${id}/quota`, null, { timeout: PROFILE_TIMEOUT_MS })
       return data
     },
   },
@@ -1448,6 +1475,13 @@ export const api = {
 
   // 6.9 Token 用量中心（N-10）
   usage: {
+    async syncPricing(): Promise<{ ok: boolean; provider_count: number; model_count: number; synced_at: string }> {
+      if (getDataMode() === 'mock') {
+        return { ok: true, provider_count: 0, model_count: 0, synced_at: new Date().toISOString() }
+      }
+      const { data } = await http.post('/api/usage/pricing/sync', null, { timeout: PROFILE_TIMEOUT_MS })
+      return data
+    },
     async summary(days = 30): Promise<UsageSummary> {
       if (getDataMode() === 'mock') {
         return {
@@ -1460,6 +1494,11 @@ export const api = {
           prompt_tokens: 0,
           completion_tokens: 0,
           total_tokens: 0,
+          estimated_cost_usd: null,
+          priced_tokens: 0,
+          unpriced_tokens: 0,
+          pricing_source: null,
+          pricing_synced_at: null,
           truncated: false,
           series: [],
           by_model: [],

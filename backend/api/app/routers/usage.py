@@ -5,7 +5,8 @@
 - 当前 Agent 回合把同一份数字放在 ``assistant/message`` 事实的 ``data.usage``。
   历史消息若还没带 ``turn_stats``，从事实里只抽出 usage，不读正文；
 - 同一条事实已经投影进消息时只计一次；
-- 不做费用估算（当前没有可信的逐模型单价）。
+- 参考费用只使用 models.dev 与当前协议档端点匹配的公开单价（USD / 百万 token）；
+  未同步、未命中或没有公开单价时保持空值，不用原厂或其它网关价格代替。
 """
 
 from __future__ import annotations
@@ -22,7 +23,15 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..deps import get_current_user
-from ..models import AgentEvent, Message, User
+from ..errors import AppError, ErrorCode
+from ..model_catalog import (
+    ModelCatalogError,
+    estimate_cost_usd,
+    get_cached_catalog,
+    resolve_models_dev_pricing,
+    sync_catalog,
+)
+from ..models import AgentEvent, Message, ProtocolProfile, User
 from ..models import Session as AgentSession
 from ..permissions import ROLE_MEMBER, is_admin, is_owner, role_of
 from ..schemas import (
@@ -99,6 +108,22 @@ def _scope_query(query, session_column, scope: str, user: User, db: Session):
             .filter(User.disabled.is_(False))
         )
     return query
+
+
+@router.post("/pricing/sync")
+def sync_model_pricing(user: User = Depends(get_current_user)):
+    """手动同步 models.dev 公共价格目录；不读取任何用户凭据。"""
+    del user
+    try:
+        snapshot = sync_catalog(force=True)
+    except ModelCatalogError as exc:
+        raise AppError(ErrorCode.UPSTREAM, "价格目录同步失败，请稍后重试") from exc
+    return {
+        "ok": True,
+        "provider_count": len(snapshot.providers),
+        "model_count": snapshot.model_count,
+        "synced_at": snapshot.synced_at.isoformat(),
+    }
 
 
 @router.get("/summary", response_model=UsageSummaryOut, summary="Token 用量汇总")
@@ -279,18 +304,53 @@ def usage_summary(
             )
         )
 
-    by_model = [
-        UsageModelOut(
-            profile_id=key[0],
-            model_name=key[1],
-            calls=value["calls"],
-            sessions=len(value["sessions"]),
-            prompt_tokens=value["prompt"],
-            completion_tokens=value["completion"],
-            total_tokens=value["total"],
+    snapshot = get_cached_catalog()
+    profile_ids = {key[0] for key in model_map if key[0]}
+    profile_rows = (
+        db.query(ProtocolProfile.id, ProtocolProfile.base_url, ProtocolProfile.protocol)
+        .filter(ProtocolProfile.id.in_(profile_ids))
+        .all()
+        if profile_ids
+        else []
+    )
+    profile_endpoints = {row[0]: str(row[1] or "") for row in profile_rows}
+    cost_map: dict[tuple[str, str], dict[str, object] | None] = {}
+    for key in model_map:
+        endpoint = profile_endpoints.get(key[0])
+        if not endpoint or snapshot is None:
+            cost_map[key] = None
+            continue
+        meta = resolve_models_dev_pricing(key[1], endpoint, snapshot=snapshot)
+        raw_cost = meta.get("cost") if isinstance(meta, dict) else None
+        cost_map[key] = raw_cost if isinstance(raw_cost, dict) else None
+
+    estimated_total = 0.0
+    priced_tokens = 0
+    unpriced_tokens = 0
+    has_priced = False
+    by_model: list[UsageModelOut] = []
+    for key, value in model_map.items():
+        estimated = estimate_cost_usd(
+            cost_map.get(key), int(value["prompt"]), int(value["completion"])
         )
-        for key, value in model_map.items()
-    ]
+        if estimated is not None:
+            has_priced = True
+            estimated_total += estimated
+            priced_tokens += int(value["total"])
+        else:
+            unpriced_tokens += int(value["total"])
+        by_model.append(
+            UsageModelOut(
+                profile_id=key[0],
+                model_name=key[1],
+                calls=value["calls"],
+                sessions=len(value["sessions"]),
+                prompt_tokens=value["prompt"],
+                completion_tokens=value["completion"],
+                total_tokens=value["total"],
+                estimated_cost_usd=estimated,
+            )
+        )
     by_model.sort(key=lambda item: (item.total_tokens, item.calls), reverse=True)
 
     by_user = []
@@ -316,6 +376,11 @@ def usage_summary(
         prompt_tokens=total_prompt,
         completion_tokens=total_completion,
         total_tokens=total_tokens,
+        estimated_cost_usd=round(estimated_total, 6) if has_priced else None,
+        priced_tokens=priced_tokens,
+        unpriced_tokens=unpriced_tokens,
+        pricing_source="models.dev" if snapshot is not None else None,
+        pricing_synced_at=snapshot.synced_at if snapshot is not None else None,
         truncated=truncated,
         scanned_messages=len(facts),
         sample_limit=MAX_MESSAGES,

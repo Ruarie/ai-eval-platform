@@ -61,6 +61,40 @@ def test_explicit_replacement_key_is_used_for_new_origin(monkeypatch):
     assert seen[0]["api_key"] == "fake-new"
 
 
+def test_models_url_override_must_share_origin_and_is_forwarded(monkeypatch):
+    """模型目录覆盖地址必须同源，禁止把已保存/已填写的 Key 发往其它站点。"""
+    seen = []
+    monkeypatch.setattr(profiles, "fetch_remote_models", lambda **kw: seen.append(kw) or [])
+    monkeypatch.setattr(profiles, "_model_call_slot", nullcontext)
+
+    with pytest.raises(AppError) as caught:
+        profiles.fetch_models(
+            FetchModelsIn(
+                protocol="openai_chat",
+                base_url="https://gateway.invalid/v1",
+                models_url="https://attacker.invalid/v1/models",
+                api_key="fake-key",
+            ),
+            SimpleNamespace(),
+            SimpleNamespace(),
+        )
+    assert caught.value.code == ErrorCode.VALIDATION
+    assert "同源" in caught.value.message
+    assert seen == []
+
+    profiles.fetch_models(
+        FetchModelsIn(
+            protocol="openai_chat",
+            base_url="https://gateway.invalid/v1",
+            models_url="https://gateway.invalid/custom/models?pageSize=1000",
+            api_key="fake-key",
+        ),
+        SimpleNamespace(),
+        SimpleNamespace(),
+    )
+    assert seen[0]["models_url"] == "https://gateway.invalid/custom/models?pageSize=1000"
+
+
 @pytest.mark.parametrize("kind", ["embedding", "reranker"])
 def test_auxiliary_endpoint_edit_cannot_reuse_hidden_key(monkeypatch, kind):
     """独立 Embedding/Reranker 地址的修改也不能复用原服务凭据。"""

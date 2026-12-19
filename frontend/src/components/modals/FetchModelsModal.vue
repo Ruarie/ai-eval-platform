@@ -33,13 +33,20 @@
           v-for="m in filteredModels"
           :key="m.id"
           class="model-item-row"
-          :class="{ selected: selectedModelIds.includes(m.id) }"
+          :class="{
+            selected: selectedModelIds.includes(m.id),
+            'model-item-row--blocked': isNonChat(m.id),
+          }"
           @click="toggleSelect(m.id)"
         >
           <div class="model-meta">
             <div class="model-id-text mono">{{ m.id }}</div>
             <div class="model-sub-text">
               <span v-if="m.owned_by" class="tag-owned">{{ m.owned_by }}</span>
+              <span v-if="metadata?.[m.id]?.display_name" class="tag-meta">{{ metadata[m.id].display_name }}</span>
+              <span v-if="contextLabel(m.id)" class="tag-meta">{{ contextLabel(m.id) }}</span>
+              <span v-if="reasoningLabel(m.id)" class="tag-meta">{{ reasoningLabel(m.id) }}</span>
+              <span v-if="visualInputLabel(m.id)" class="tag-meta">{{ visualInputLabel(m.id) }}</span>
               <span
                 v-for="parameter in m.parameters || []"
                 :key="parameter.id"
@@ -47,14 +54,17 @@
               >
                 {{ parameter.id }}: {{ parameter.values.join(' / ') }}
               </span>
+              <span v-if="isNonChat(m.id)" class="tag-warning">{{ nonChatLabel(m.id) }}</span>
             </div>
           </div>
           <div class="model-actions" @click.stop>
             <button
               class="btn btn-secondary btn-xs"
+              :disabled="isNonChat(m.id)"
+              :title="isNonChat(m.id) ? '该模型不是对话/Agent 模型，不能添加到协议档' : ''"
               @click="handleSinglePick(m)"
             >
-              选用此模型
+              {{ isNonChat(m.id) ? '非对话模型' : '选用此模型' }}
             </button>
           </div>
         </div>
@@ -85,10 +95,13 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import type { RemoteModel } from '../../api/types'
+import { formatContextWindow, isNonChatModelSpec, type VendorModelSpec } from '../../utils/modelCatalog'
 
 const props = defineProps<{
   show: boolean
   models: RemoteModel[]
+  /** 预设里人工核对的模型元数据；仅用于展示与禁用已知非对话模型。 */
+  metadata?: Record<string, VendorModelSpec>
 }>()
 
 const emit = defineEmits<{
@@ -100,17 +113,57 @@ const emit = defineEmits<{
 const searchKeyword = ref('')
 const selectedModelIds = ref<string[]>([])
 
+function modelMeta(id: string): VendorModelSpec | undefined {
+  return props.metadata?.[id]
+}
+
+function isNonChat(id: string): boolean {
+  return isNonChatModelSpec(modelMeta(id))
+}
+
+function contextLabel(id: string): string {
+  const tokens = modelMeta(id)?.context_window
+  return typeof tokens === 'number' && tokens > 0 ? `${formatContextWindow(tokens)} 上下文` : ''
+}
+
+function reasoningLabel(id: string): string {
+  const meta = modelMeta(id)
+  if (!meta?.reasoning && !meta?.reasoning_levels?.length) return ''
+  return meta.reasoning_levels?.length ? `思考 ${meta.reasoning_levels.join('/')}` : '支持思考'
+}
+
+function visualInputLabel(id: string): string {
+  const inputs = modelMeta(id)?.input_modalities || []
+  if (inputs.includes('image') && inputs.includes('video')) return '图片/视频输入'
+  if (inputs.includes('image')) return '图片输入'
+  if (inputs.includes('audio')) return '音频输入'
+  return ''
+}
+
+function nonChatLabel(id: string): string {
+  const map: Record<string, string> = {
+    image: '图片模型',
+    video: '视频模型',
+    audio: '音频模型',
+    embedding: '向量模型',
+    rerank: '重排模型',
+  }
+  return map[modelMeta(id)?.kind || ''] || '非对话模型'
+}
+
 const filteredModels = computed(() => {
   const kw = searchKeyword.value.trim().toLowerCase()
   if (!kw) return props.models
   return props.models.filter(
     (m) =>
       m.id.toLowerCase().includes(kw) ||
+      (modelMeta(m.id)?.display_name || '').toLowerCase().includes(kw) ||
       (m.owned_by && m.owned_by.toLowerCase().includes(kw))
   )
 })
 
 function toggleSelect(id: string) {
+  if (isNonChat(id)) return
   const idx = selectedModelIds.value.indexOf(id)
   if (idx >= 0) {
     selectedModelIds.value.splice(idx, 1)
@@ -120,13 +173,15 @@ function toggleSelect(id: string) {
 }
 
 function handleSinglePick(model: RemoteModel) {
+  if (isNonChat(model.id)) return
   emit('select', model)
   emit('update:show', false)
 }
 
 function handleBatchAdd() {
-  if (selectedModelIds.value.length === 0) return
-  emit('batch-create', [...selectedModelIds.value])
+  const ids = selectedModelIds.value.filter(id => !isNonChat(id))
+  if (ids.length === 0) return
+  emit('batch-create', ids)
   emit('update:show', false)
 }
 </script>
@@ -183,6 +238,15 @@ function handleBatchAdd() {
   background-size: 200% 200%;
   animation: sel-glow 2.8s ease-in-out infinite;
 }
+.model-item-row--blocked {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+.model-item-row--blocked:hover {
+  background: var(--bg-card, #ffffff);
+  border-color: var(--border-subtle, rgba(229, 231, 235, 0.8));
+  transform: none;
+}
 .model-meta {
   display: flex;
   flex-direction: column;
@@ -201,6 +265,18 @@ function handleBatchAdd() {
 .tag-owned {
   background: rgba(100, 116, 139, 0.12);
   color: var(--text-secondary, #475569);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.tag-meta {
+  color: var(--text-secondary, #475569);
+  background: rgba(14, 165, 233, 0.08);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.tag-warning {
+  color: var(--accent-warning, #b45309);
+  background: rgba(245, 158, 11, 0.12);
   padding: 1px 6px;
   border-radius: 4px;
 }
@@ -223,5 +299,9 @@ function handleBatchAdd() {
   font-size: var(--font-size-sm);
   padding: 3px 8px;
   border-radius: 4px;
+}
+.btn-xs:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 </style>

@@ -16,12 +16,15 @@ from __future__ import annotations
 import json
 import os
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request
 
+from shared.model_headers import sanitize_custom_headers
+from shared.model_provider import is_aliyun_maas_url
 from shared.model_urls import model_request_url
 from shared.reasoning_templates import (
     TemplateConfigError,
@@ -183,6 +186,7 @@ def call_protocol(
     temperature: float = 0.2,
     max_tokens: int = 1024,
     anthropic_version: str | None = None,
+    custom_headers: Mapping[str, str] | None = None,
     timeout_s: float = DEFAULT_TIMEOUT_S,
     reasoning_template_id: str | None = None,
     reasoning_probe: object = None,
@@ -218,7 +222,7 @@ def call_protocol(
         }
         # 推理模型默认输出 thinking 块，小预算下会吃掉全部输出 tokens 导致正文为空。
         # 与 api 侧一致：xiaomimimo 系列与阿里云 MaaS 网关（deepseek-v4 / glm 等）显式关闭思考提速并避免正文为空
-        if not reasoning_template_id and ("xiaomimimo" in base or "maas.aliyuncs.com" in base):
+        if not reasoning_template_id and ("xiaomimimo" in base or is_aliyun_maas_url(base)):
             body["thinking"] = {"type": "disabled"}
         headers["Authorization"] = f"Bearer {api_key}"
 
@@ -237,10 +241,15 @@ def call_protocol(
             body["system"] = system
         # 推理模型默认输出 thinking 块，小预算下会吃掉全部输出 tokens 导致正文为空。
         # 阿里云 MaaS 网关（deepseek-v4 / glm 等）显式关闭思考，保证评测正文非空
-        if not reasoning_template_id and "maas.aliyuncs.com" in base:
+        if not reasoning_template_id and is_aliyun_maas_url(base):
             body["thinking"] = {"type": "disabled"}
         headers["x-api-key"] = api_key
         headers["anthropic-version"] = anthropic_version or "2023-06-01"
+
+    try:
+        headers.update(sanitize_custom_headers(custom_headers))
+    except ValueError as exc:
+        raise ProtocolCallError("VALIDATION", str(exc)) from exc
 
     if reasoning_template_id:
         apply_template_options(body, template_options, protocol, max_tokens)

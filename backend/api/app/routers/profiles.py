@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Query
 from fastapi import Request as FastApiRequest
+from shared.model_headers import sanitize_custom_headers
 from shared.model_urls import same_origin
 from shared.profile_env import PLATFORM_MODEL_PROFILE_ID, platform_model_ready
 from sqlalchemy.orm import Session
@@ -27,6 +28,8 @@ from ..llm.providers.reasoning_templates import (
     get_template,
     list_templates,
 )
+from ..model_catalog import get_or_load_catalog, resolve_model_metadata
+from ..model_quota import query_profile_quota
 from ..models import AuditLog, ProtocolProfile, Setting, User
 from ..profile_access import (
     PERSONAL,
@@ -53,6 +56,7 @@ from ..profile_probe import probe_reasoning_template
 from ..profile_reasoning import profile_reasoning
 from ..schemas import (
     FetchModelsIn,
+    ModelMetadataIn,
     ProfileCreate,
     ProfileOut,
     ProfileProbeCreate,
@@ -159,6 +163,14 @@ def _validate_profile_url(url: str, protocol: str, full_url: bool) -> None:
             _reject_internal_target(host)
     else:
         _reject_link_local_target(host)
+
+
+def _validated_custom_headers(headers: dict[str, str] | None) -> dict[str, str]:
+    """校验自定义请求头；非法输入归一为业务 VALIDATION 错误。"""
+    try:
+        return sanitize_custom_headers(headers)
+    except ValueError as exc:
+        raise AppError(ErrorCode.VALIDATION, str(exc)) from exc
 
 
 def _legacy_api_key(profile: ProtocolProfile) -> str | None:
@@ -294,6 +306,7 @@ def _profile_out(
             usages=list(profile.usages or []),
             anthropic_version=profile.anthropic_version,
             has_api_key=False,
+            custom_header_names=[],
             embedding_base_url=None,
             embedding_model=None,
             has_embedding_api_key=False,
@@ -364,6 +377,7 @@ def _profile_out(
         usages=profile.usages or [],
         anthropic_version=profile.anthropic_version,
         has_api_key=bool(api_key),
+        custom_header_names=sorted(getattr(env_values, "custom_headers", {}) or {}),
         embedding_base_url=env_values.embedding_base_url,
         embedding_model=env_values.embedding_model,
         has_embedding_api_key=bool(env_values.embedding_api_key),
@@ -447,6 +461,34 @@ def get_reasoning_templates(
     return {"items": items, "total": len(items)}
 
 
+@router.post("/model-metadata")
+def get_model_metadata(
+    body: ModelMetadataIn,
+    user: User = Depends(get_current_user),
+):
+    """返回能力登记表与 models.dev 目录元数据；外部目录不可用时自动降级。"""
+    del user  # 仅要求已登录；目录为公共只读数据，不读取任何协议档凭据。
+    base_url = body.base_url.strip()
+    if not base_url:
+        raise AppError(ErrorCode.VALIDATION, "请提供模型服务地址")
+    snapshot = get_or_load_catalog()
+    items: dict[str, object] = {}
+    for raw_model in list(dict.fromkeys(model.strip() for model in body.models if model.strip()))[:200]:
+        metadata = resolve_model_metadata(
+            raw_model,
+            base_url,
+            snapshot=snapshot,
+            protocol=body.protocol,
+        )
+        if metadata is not None:
+            items[raw_model] = metadata
+    return {
+        "items": items,
+        "pricing_available": snapshot is not None,
+        "synced_at": snapshot.synced_at.isoformat() if snapshot is not None else None,
+    }
+
+
 def _probe_model_config(
     body: ProfileProbeCreate,
     *,
@@ -476,6 +518,7 @@ def _probe_model_config(
         tool_call_mode=body.tool_call_mode,
         full_url=body.full_url,
         reasoning_template_id=template.id,
+        custom_headers=_validated_custom_headers(body.custom_headers),
     )
     try:
         # 仅包裹真实出站探测，参数校验与占槽失败都不伪装成模板配置错误。
@@ -559,6 +602,7 @@ def _create_profile(
 ):
     """创建协议档并把 URL、模型 ID、API Key 写入受控环境文件。"""
     _validate_profile_url(body.base_url, body.protocol, body.full_url)
+    custom_headers = _validated_custom_headers(body.custom_headers)
     visibility = assert_create_scope(user, body.visibility)
     profile = ProtocolProfile(
         name=body.name,
@@ -599,6 +643,7 @@ def _create_profile(
             ),
             reranker_model=body.reranker_model,
             reranker_api_key=body.reranker_api_key or None,
+            custom_headers=custom_headers or None,
             protocol=body.protocol,
             # 只有平台模型才同步全局别名；个人模型绝不能覆盖平台默认端点与密钥。
             write_global_aliases=visibility == PLATFORM,
@@ -619,6 +664,7 @@ def _create_profile(
                     "has_api_key": bool(body.api_key),
                     "has_embedding_api_key": bool(body.embedding_api_key),
                     "has_reranker_api_key": bool(body.reranker_api_key),
+                    "custom_header_names": sorted(custom_headers),
                     "reasoning_template_id": body.reasoning_template_id,
                     "reasoning_probe_status": reasoning_probe.get("status") if reasoning_probe else None,
                 },
@@ -695,10 +741,16 @@ def _update_profile(
     api_key = values.pop("api_key", None)
     embedding_api_key = values.pop("embedding_api_key", None)
     reranker_api_key = values.pop("reranker_api_key", None)
+    custom_headers_provided = "custom_headers" in values
+    next_custom_headers: dict[str, str] | None = (
+        _validated_custom_headers(values.pop("custom_headers", None))
+        if custom_headers_provided
+        else None
+    )
     changed_reasoning_inputs = bool(
         {"protocol", "base_url", "full_url", "model", "max_output_tokens", "reasoning_template_id", "anthropic_version"}
         & set(values)
-    ) or bool(api_key)  # 新凭据可能路由到不同通道，不能复用旧验证结果。
+    ) or bool(api_key) or custom_headers_provided  # 新凭据/请求头可能路由到不同通道，不能复用旧验证结果。
     current_env = read_profile_env(profile.id)
     full_url = values.pop("full_url", None)
     full_url = current_env.full_url if full_url is None else full_url
@@ -766,6 +818,7 @@ def _update_profile(
             reranker_base_url=next_reranker_base_url,
             reranker_model=next_reranker_model,
             reranker_api_key=next_reranker_api_key,
+            custom_headers=next_custom_headers if custom_headers_provided else None,
             protocol=profile.protocol,
             # 个人模型不写平台全局别名，避免覆盖其他成员的默认模型与密钥。
             write_global_aliases=getattr(profile, "visibility", PLATFORM) == PLATFORM,
@@ -781,6 +834,11 @@ def _update_profile(
                     "has_api_key": bool(next_api_key),
                     "has_embedding_api_key": bool(next_embedding_api_key),
                     "has_reranker_api_key": bool(next_reranker_api_key),
+                    "custom_header_names": (
+                        sorted(next_custom_headers or {})
+                        if custom_headers_provided
+                        else sorted(getattr(current_env, "custom_headers", {}) or {})
+                    ),
                     "reasoning_template_id": getattr(profile, "reasoning_template_id", None),
                     "reasoning_probe_status": reasoning_probe.get("status") if reasoning_probe else None,
                 },
@@ -896,7 +954,8 @@ def get_profile_models(
     """根据已有协议档 ID 直接获取该目标端点可用模型列表。"""
     # 权限必须先于读取环境文件、读取凭据与任何出站请求。
     profile = require_checkable_profile(db, profile_id, user)
-    if read_profile_env(profile.id).full_url:
+    env_values = read_profile_env(profile.id)
+    if env_values.full_url:
         raise AppError(ErrorCode.VALIDATION, "完整 URL 模式请手动填写模型标识")
     env_base_url, _model, env_api_key = _profile_connection(
         profile, allow_global_alias=_alias_allowed(profile)
@@ -918,6 +977,7 @@ def get_profile_models(
             api_key=api_key,
             anthropic_version=profile.anthropic_version,
             validate_url=validate_target,
+            custom_headers=getattr(env_values, "custom_headers", {}) or {},
         )
     return {"ok": True, "models": models, "total": len(models)}
 
@@ -936,11 +996,13 @@ def fetch_models(
     protocol = body.protocol
     base_url = body.base_url
     anthropic_version = body.anthropic_version
+    stored_headers: dict[str, str] = {}
 
     if body.profile_id:
         # 使用已保存协议的凭据拉目录同样受限：仅管理端或本人个人模型可发起。
         profile = require_checkable_profile(db, body.profile_id, user)
-        if body.full_url is None and read_profile_env(profile.id).full_url:
+        profile_env = read_profile_env(profile.id)
+        if body.full_url is None and profile_env.full_url:
             raise AppError(ErrorCode.VALIDATION, "完整 URL 模式请手动填写模型标识")
         protocol = profile.protocol
         # 兼容旧单模型环境；若该 profile 已有任一独立变量，则不会串用全局 Key。
@@ -951,10 +1013,25 @@ def fetch_models(
             base_url = env_base_url
         anthropic_version = profile.anthropic_version
         api_key = _reuse_api_key(env_base_url, base_url, env_api_key, api_key)
+        # 已保存的自定义请求头同样只在同源目标复用，不能随 URL 覆盖发给其它站点。
+        if env_base_url and base_url and same_origin(env_base_url, base_url):
+            stored_headers = getattr(profile_env, "custom_headers", {}) or {}
 
     if not base_url:
         raise AppError(ErrorCode.VALIDATION, "请提供目标服务的 Base URL")
     _validate_profile_url(base_url, protocol, False)
+    models_url = body.models_url.strip() if body.models_url else None
+    if models_url:
+        # 显式目录地址可能携带查询参数（如 Gemini pageSize），按完整地址校验格式与
+        # SSRF；必须与 base_url 同源，禁止把已保存的 Key 转发到其它站点。
+        if not same_origin(base_url, models_url):
+            raise AppError(ErrorCode.VALIDATION, "模型目录地址必须与服务地址同源")
+        _validate_profile_url(models_url, protocol, True)
+    request_headers = (
+        _validated_custom_headers(body.custom_headers)
+        if body.custom_headers is not None
+        else stored_headers
+    )
     # 不按 URL 扫描全库凭据：同一个网关下也可能存着其他成员的私有 Key。
 
     def validate_target(target: str) -> None:
@@ -968,6 +1045,8 @@ def fetch_models(
             api_key=api_key,
             anthropic_version=anthropic_version,
             validate_url=validate_target,
+            models_url=models_url,
+            custom_headers=request_headers,
         )
     return {"ok": True, "models": models, "total": len(models)}
 
@@ -988,7 +1067,8 @@ def check_profile(
     )
     if not api_key:
         raise AppError(ErrorCode.VALIDATION, "协议档未配置 API Key")
-    full_url = read_profile_env(profile.id).full_url
+    env_values = read_profile_env(profile.id)
+    full_url = env_values.full_url
     _validate_profile_url(base_url, profile.protocol, full_url)
     max_tokens = getattr(profile, "max_output_tokens", 8192) or 8192
     template_id = getattr(profile, "reasoning_template_id", None)
@@ -1005,4 +1085,23 @@ def check_profile(
             timeout_s=PROFILE_CHECK_TIMEOUT_S, reasoning_template_id=template_id,
             reasoning_enabled=effort != "off", reasoning_effort=effort if effort != "off" else "medium",
             reasoning_allowed_efforts=tuple(reasoning["allowed_efforts"]) if template_id else None,
+            custom_headers=getattr(env_values, "custom_headers", {}) or {},
         ))
+
+
+@router.post("/{profile_id}/quota")
+def get_profile_quota(
+    profile_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """查询已支持供应商的余额/Coding Plan 额度；不支持时返回控制台提示。"""
+    profile = require_checkable_profile(db, profile_id, user)
+    base_url, _model, api_key = _profile_connection(
+        profile, allow_global_alias=_alias_allowed(profile)
+    )
+    if not base_url:
+        raise AppError(ErrorCode.VALIDATION, "该协议档未配置目标服务 Base URL")
+    if not api_key:
+        raise AppError(ErrorCode.VALIDATION, "该协议档未配置 API Key")
+    return query_profile_quota(base_url, api_key)

@@ -117,6 +117,8 @@ class ProfileCreate(ApiModel):
     reranker_model: str | None = Field(default=None, max_length=256)
     reranker_api_key: str | None = Field(default=None, max_length=4096)
     anthropic_version: str | None = Field(default=None, max_length=64)
+    # 可选自定义请求头；值只写不回显，运行时与 API Key 一样保存在受控环境文件。
+    custom_headers: dict[str, str] | None = Field(default=None)
     usages: list[Literal["target", "agent", "judge"]] = Field(default_factory=lambda: ["agent"])
     context_window: int = Field(default=200000, ge=1000, le=10000000, description="上下文窗口大小 (Tokens)")
     max_output_tokens: int = Field(
@@ -173,6 +175,7 @@ class ProfileUpdate(ApiModel):
     reranker_model: str | None = Field(default=None, max_length=256)
     reranker_api_key: str | None = Field(default=None, max_length=4096)
     anthropic_version: str | None = Field(default=None, max_length=64)
+    custom_headers: dict[str, str] | None = Field(default=None)
     usages: list[Literal["target", "agent", "judge"]] | None = None
     context_window: int | None = Field(default=None, ge=1000, le=10000000, description="上下文窗口大小 (Tokens)")
     max_output_tokens: int | None = Field(
@@ -211,6 +214,7 @@ class ProfileOut(OrmOut):
     usages: list[str]
     anthropic_version: str | None = None
     has_api_key: bool = False
+    custom_header_names: list[str] = Field(default_factory=list)
     embedding_base_url: str | None = None
     embedding_model: str | None = None
     has_embedding_api_key: bool = False
@@ -265,10 +269,22 @@ class FetchModelsIn(ApiModel):
 
     protocol: Literal["openai_chat", "openai_responses", "anthropic_messages"] = "openai_chat"
     base_url: str | None = Field(default=None, max_length=1024)
+    # 可选：覆盖模型目录地址，必须与 base_url 同源；用于目录不在常规路径的网关。
+    models_url: str | None = Field(default=None, max_length=1024)
     full_url: bool | None = None  # 原样使用完整请求地址。
     api_key: str | None = Field(default=None, max_length=4096)
     profile_id: str | None = None
     anthropic_version: str | None = None
+    custom_headers: dict[str, str] | None = None
+
+
+class ModelMetadataIn(ApiModel):
+    """按入口与模型 ID 查询公共能力/价格元数据；不携带任何用户凭据。"""
+
+    protocol: Literal["openai_chat", "openai_responses", "anthropic_messages"] = "openai_chat"
+    base_url: str = Field(min_length=1, max_length=1024)
+    models: list[str] = Field(default_factory=list, max_length=200)
+
 
 class MediaMcpConfigUpdate(ApiModel):
     """协议档页面写入的媒体 MCP 配置；Key 只接收不回显。"""

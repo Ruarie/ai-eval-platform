@@ -43,6 +43,9 @@
             获取模型
           </n-button>
         </div>
+        <span v-if="selectedModelSpec" class="small tertiary model-preset-hint">
+          预设：{{ modelPresetSummary(selectedModelSpec) }}
+        </span>
       </div>
 
       <div v-if="modelParameterDefinitions.length" class="field">
@@ -73,8 +76,46 @@
       </n-button>
       <div v-show="advancedOpen" id="profile-advanced-settings" class="advanced-settings">
         <div class="field">
+          <label class="field-label">供应商预设（可选）</label>
+          <n-select
+            :value="selectedPresetId"
+            :options="providerPresetOptions"
+            filterable
+            clearable
+            placeholder="搜索供应商或套餐，自动填充 URL / 协议 / 默认 Model ID"
+            aria-label="供应商预设"
+            @update:value="applyProviderPreset"
+          />
+          <span class="small tertiary">
+            已收录 {{ CC_PROVIDER_PRESETS.length }} 个 cc-switch 供应商/套餐预设；选择后仍可手动修改，不支持当前协议的入口已标记并禁用。
+          </span>
+          <span v-if="selectedPreset?.api_key_url" class="small tertiary">
+            预设：{{ selectedPreset.name }} ·
+            <a :href="selectedPreset.api_key_url" target="_blank" rel="noopener noreferrer" class="quota-link">申请 API Key</a>
+          </span>
+        </div>
+        <div class="field">
           <label class="field-label">显示名称（可选）</label>
           <n-input v-model:value="form.name" maxlength="128" placeholder="默认使用 Model ID" />
+        </div>
+        <div class="field">
+          <label class="field-label">自定义请求头（可选）</label>
+          <n-input
+            v-model:value="customHeadersText"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 5 }"
+            placeholder="每行一个，格式 Name: Value，例如 X-Tenant-Id: team-a"
+            aria-label="自定义请求头"
+          />
+          <span v-if="savedCustomHeaderNames.length" class="small tertiary">
+            已配置：{{ savedCustomHeaderNames.join('、') }}；留空保持原值，填写后整体替换。
+          </span>
+          <span v-else class="small tertiary">仅支持非跳转类请求头；值只写不回显，会发送到当前服务 URL。</span>
+          <n-checkbox
+            v-if="isEdit && savedCustomHeaderNames.length"
+            v-model:checked="clearCustomHeaders"
+            label="清除已配置的自定义请求头"
+          />
         </div>
         <div class="field">
           <label class="field-label">接口协议</label>
@@ -107,8 +148,8 @@
 
       <div class="field">
         <label class="field-label">上下文窗口大小 (Context Window)</label>
-        <n-input-number v-model:value="form.context_window" :min="1000" :max="10000000" :precision="0" :show-button="false" aria-label="上下文窗口大小" />
-        <n-radio-group v-model:value="form.context_window" name="context_window_group" size="small">
+        <n-input-number v-model:value="form.context_window" :min="1000" :max="10000000" :precision="0" :show-button="false" aria-label="上下文窗口大小" @update:value="contextWindowTouched = true" />
+        <n-radio-group v-model:value="form.context_window" name="context_window_group" size="small" @update:value="contextWindowTouched = true">
           <n-space :size="8">
             <n-radio-button :value="200000">200k (默认)</n-radio-button>
             <n-radio-button :value="256000">256k</n-radio-button>
@@ -128,6 +169,7 @@
           :precision="0"
           aria-label="输出上限"
           style="width: 220px"
+          @update:value="maxOutputTouched = true"
         />
         <span class="small tertiary">模型单回合回答的最大输出 token 数（默认 8192）；长文档总结/导出类任务可调大，避免回答被截断。</span>
       </div>
@@ -153,6 +195,14 @@
           </n-space>
         </n-checkbox-group>
       </div>
+      <div v-if="isEdit && props.profile?.id && props.profile?.can_check" class="field">
+        <label class="field-label">供应商额度（只读）</label>
+        <div class="quota-row">
+          <n-button size="small" secondary :loading="quotaLoading" @click="handleQueryQuota">查询额度</n-button>
+          <span v-if="quotaSummary" class="small tertiary">{{ quotaSummary }}</span>
+          <a v-if="quotaResult?.console_url" :href="quotaResult.console_url" target="_blank" rel="noopener noreferrer" class="small quota-link">控制台</a>
+        </div>
+      </div>
       </div>
     </div>
 
@@ -169,13 +219,22 @@
   <FetchModelsModal
     v-model:show="showFetchModal"
     :models="fetchedModelList"
+    :metadata="fetchedModelMetadata"
     @select="onModelSelect"
     @batch-create="onBatchCreate"
   />
 </template>
 
 <script setup lang="ts">
-import { findPresetVendor } from '../../utils/profileVendors'
+import { findCcProviderPresetByBaseUrl, findPresetVendor, findProtocolPresetByUrl, PROFILE_MODEL_SOURCES } from '../../utils/profileVendors'
+import { CC_PROVIDER_PRESETS, type CcProviderPreset } from '../../utils/ccProviderPresets'
+import {
+  formatContextWindow,
+  isNonChatModelSpec,
+  presetFormDefaults,
+  resolvePresetModelSpec,
+  type VendorModelSpec,
+} from '../../utils/modelCatalog'
 import { getModelLogoKey } from '../../utils/providerLogo'
 import ProviderLogo from '../ProviderLogo.vue'
 
@@ -203,6 +262,8 @@ import type {
   ReasoningTemplate,
   RemoteModel,
   RemoteModelParameter,
+  RemoteModelMetadata,
+  ProfileQuotaResult,
   ToolCallMode,
 } from '../../api/types'
 import FetchModelsModal from './FetchModelsModal.vue'
@@ -240,6 +301,16 @@ const modelParameterDefinitions = ref<RemoteModelParameter[]>([])
 const modelParameterValues = ref<Record<string, string>>({})
 const reasoningTemplates = ref<ReasoningTemplate[]>([])
 const loadingTemplates = ref(false)
+const contextWindowTouched = ref(false)
+const maxOutputTouched = ref(false)
+const customHeadersText = ref('')
+const clearCustomHeaders = ref(false)
+const savedCustomHeaderNames = ref<string[]>([])
+const selectedPresetId = ref<string | null>(null)
+const remoteModelMetadata = ref<Record<string, RemoteModelMetadata>>({})
+let modelMetadataRequestId = 0
+const quotaLoading = ref(false)
+const quotaResult = ref<ProfileQuotaResult | null>(null)
 
 const isEdit = computed(() => !!props.profile?.id)
 
@@ -293,6 +364,162 @@ const form = ref<{
   reasoning_template_id: null,
   visibility: 'personal',
 })
+
+function remoteMetadataToSpec(metadata: RemoteModelMetadata | undefined): VendorModelSpec | undefined {
+  if (!metadata) return undefined
+  return {
+    display_name: metadata.display_name,
+    kind: metadata.kind,
+    context_window: metadata.context_window,
+    max_output_tokens: metadata.max_output_tokens,
+    reasoning: metadata.reasoning,
+    reasoning_levels: metadata.reasoning_levels,
+    default_reasoning_level: metadata.default_reasoning_level,
+    input_modalities: metadata.input_modalities,
+    output_modalities: metadata.output_modalities,
+    supports_parallel_tool_calls: metadata.supports_parallel_tool_calls,
+  }
+}
+
+function mergedModelSpec(modelId: string): VendorModelSpec | undefined {
+  const local = resolvePresetModelSpec(
+    modelId,
+    form.value.base_url,
+    form.value.protocol,
+    PROFILE_MODEL_SOURCES,
+  )
+  return local || remoteMetadataToSpec(remoteModelMetadata.value[modelId])
+}
+
+const selectedModelSpec = computed(() => mergedModelSpec(form.value.model))
+
+const providerPresetOptions = computed(() => CC_PROVIDER_PRESETS.map((preset) => ({
+  label: preset.unsupported_reason ? `${preset.name}（当前不支持）` : preset.name,
+  value: preset.id,
+  disabled: Boolean(preset.unsupported_reason) || Object.keys(preset.protocols).length === 0,
+})))
+
+const selectedPreset = computed<CcProviderPreset | null>(() => (
+  CC_PROVIDER_PRESETS.find((preset) => preset.id === selectedPresetId.value) || null
+))
+
+function applyProviderPreset(id: string | null) {
+  if (!id) {
+    selectedPresetId.value = null
+    return
+  }
+  const preset = CC_PROVIDER_PRESETS.find((item) => item.id === id)
+  if (!preset) return
+  if (preset.unsupported_reason) {
+    message.warning(preset.unsupported_reason)
+    return
+  }
+  const protocol = form.value.protocol && preset.protocols[form.value.protocol]
+    ? form.value.protocol
+    : (['openai_chat', 'openai_responses', 'anthropic_messages'] as ProtocolType[])
+      .find((candidate) => Boolean(preset.protocols[candidate]))
+  const connection = protocol ? preset.protocols[protocol] : undefined
+  if (!protocol || !connection) {
+    message.warning('该预设没有当前平台支持的协议入口，请手动填写服务 URL 与 Model ID')
+    return
+  }
+  selectedPresetId.value = preset.id
+  form.value.name = preset.name.slice(0, 128)
+  form.value.protocol = protocol
+  form.value.base_url = connection.base_url
+  form.value.model = connection.model
+  form.value.full_url = false
+  clearModelParameters()
+  if (connection.model) {
+    void loadRemoteModelMetadata([connection.model], connection.base_url, protocol)
+  }
+  message.success(connection.model
+    ? `已应用预设：${preset.name}，仍可手动修改`
+    : `已应用预设：${preset.name}，请填写或获取 Model ID`)
+}
+
+const fetchedModelMetadata = computed<Record<string, VendorModelSpec>>(() => {
+  const result: Record<string, VendorModelSpec> = {}
+  for (const model of fetchedModelList.value) {
+    const spec = mergedModelSpec(model.id)
+    if (spec) result[model.id] = spec
+  }
+  return result
+})
+
+const NON_CHAT_LABELS: Record<string, string> = {
+  image: '图片模型',
+  video: '视频模型',
+  audio: '音频模型',
+  embedding: '向量模型',
+  rerank: '重排模型',
+}
+
+function modelPresetSummary(spec: VendorModelSpec): string {
+  if (isNonChatModelSpec(spec)) {
+    return `${NON_CHAT_LABELS[spec.kind || ''] || '非对话模型'}（非对话模型，不能添加）`
+  }
+  const parts: string[] = []
+  if (spec.context_window) parts.push(`${formatContextWindow(spec.context_window)} 上下文`)
+  if (spec.reasoning_levels?.length) parts.push(`思考 ${spec.reasoning_levels.join('/')}`)
+  else if (spec.reasoning) parts.push('支持思考')
+  if (spec.input_modalities?.includes('image')) parts.push('支持图片输入')
+  if (spec.note) parts.push(spec.note)
+  return parts.join(' · ') || '已登记模型'
+}
+
+/** 新档选择已知模型时补全空着的窗口/输出上限；编辑旧档或用户手填过则不覆盖。 */
+function applyKnownModelDefaults(spec: VendorModelSpec | undefined): string[] {
+  if (!spec || isEdit.value || isNonChatModelSpec(spec)) return []
+  const defaults = presetFormDefaults(spec)
+  const filled: string[] = []
+  if (!contextWindowTouched.value && defaults.context_window !== undefined) {
+    form.value.context_window = defaults.context_window
+    filled.push(`上下文窗口 ${formatContextWindow(defaults.context_window)}`)
+  }
+  if (!maxOutputTouched.value && defaults.max_output_tokens !== undefined) {
+    form.value.max_output_tokens = defaults.max_output_tokens
+    filled.push(`输出上限 ${defaults.max_output_tokens}`)
+  }
+  return filled
+}
+
+watch(selectedModelSpec, (spec) => {
+  if (props.show) applyKnownModelDefaults(spec)
+})
+
+const quotaSummary = computed(() => {
+  const result = quotaResult.value
+  if (!result) return ''
+  if (result.ok && result.kind === 'balance' && result.balances?.length) {
+    const balances = result.balances.map(item => `${item.currency} ${item.total.toFixed(2)}`).join(' / ')
+    return result.is_available === false ? `余额 ${balances}（余额不足或不可用）` : `余额 ${balances}`
+  }
+  if (result.ok && result.kind === 'coding_plan') {
+    if (!result.tiers?.length) return result.message
+    const labels: Record<string, string> = {
+      five_hour: '5 小时', weekly_limit: '每周', month_total: '月总额', month_code: '月编程',
+    }
+    return result.tiers.map((tier) => {
+      const name = tier.name.startsWith('five_hour') ? '5 小时' : (labels[tier.name] || tier.name)
+      return `${name} ${tier.utilization_percent.toFixed(1)}%`
+    }).join(' · ')
+  }
+  return result.message
+})
+
+async function handleQueryQuota() {
+  if (!props.profile?.id || quotaLoading.value) return
+  quotaLoading.value = true
+  quotaResult.value = null
+  try {
+    quotaResult.value = await api.profiles.quota(props.profile.id)
+  } catch (err: unknown) {
+    message.error(getErrorMessage(err, '额度查询失败'))
+  } finally {
+    quotaLoading.value = false
+  }
+}
 
 const modalTitle = computed(() => {
   return isEdit.value ? '编辑模型' : '新增我的模型'
@@ -354,20 +581,75 @@ function handleProtocolChange(protocol: ProtocolType) {
   form.value.protocol = protocol
 }
 
+function parseCustomHeadersInput(): Record<string, string> | null {
+  const headers: Record<string, string> = {}
+  const seen = new Set<string>()
+  for (const rawLine of customHeadersText.value.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line) continue
+    const separator = line.indexOf(':')
+    if (separator <= 0) {
+      message.warning('自定义请求头格式应为 Name: Value')
+      return null
+    }
+    const name = line.slice(0, separator).trim()
+    const value = line.slice(separator + 1).trim()
+    if (!name) {
+      message.warning('自定义请求头名称不能为空')
+      return null
+    }
+    const lower = name.toLowerCase()
+    if (seen.has(lower)) {
+      message.warning(`自定义请求头 ${name} 重复`)
+      return null
+    }
+    seen.add(lower)
+    headers[name] = value
+  }
+  return headers
+}
+
+function customHeadersForSave(): Record<string, string> | undefined | null {
+  const parsed = parseCustomHeadersInput()
+  if (parsed === null) return null
+  if (Object.keys(parsed).length) return parsed
+  if (clearCustomHeaders.value) return {}
+  return undefined
+}
+
+async function loadRemoteModelMetadata(ids: string[], baseUrl: string, protocol: ProtocolType): Promise<void> {
+  const requestId = ++modelMetadataRequestId
+  remoteModelMetadata.value = {}
+  if (!ids.length || !baseUrl) return
+  try {
+    const result = await api.profiles.fetchModelMetadata({ protocol, base_url: baseUrl, models: ids })
+    if (requestId !== modelMetadataRequestId || !props.show) return
+    remoteModelMetadata.value = result.items || {}
+  } catch {
+    // 公共目录不可用时保留本地预设元数据，不阻断选模型。
+  }
+}
+
 async function handleFetchRemoteModels() {
   if (!form.value.base_url.trim()) {
     message.warning('请先填写服务 URL')
     return
   }
+  const headers = customHeadersForSave()
+  if (headers === null) return
   fetchingModels.value = true
   try {
+    const baseUrl = form.value.base_url.trim()
+    const preset = findProtocolPresetByUrl(baseUrl, form.value.protocol)
     const res = await api.profiles.fetchModels({
-      base_url: form.value.base_url.trim(),
+      base_url: baseUrl,
       full_url: form.value.full_url,
       protocol: form.value.protocol,
       api_key: form.value.api_key.trim() || undefined,
       profile_id: props.profile?.id,
       anthropic_version: form.value.anthropic_version?.trim() || undefined,
+      models_url: preset?.models_url,
+      custom_headers: headers,
     })
     const list = Array.isArray(res) ? res : res.models || []
     if (!list.length) {
@@ -376,6 +658,7 @@ async function handleFetchRemoteModels() {
     }
     fetchedModelList.value = list
     showFetchModal.value = true
+    void loadRemoteModelMetadata(list.map(item => item.id), baseUrl, form.value.protocol)
   } catch (err: unknown) {
     message.error(getErrorMessage(err, '获取远程模型列表失败，请检查 Base URL 与 API Key'))
   } finally {
@@ -420,16 +703,34 @@ function handleManualModelChange(model: string) {
 }
 
 function onModelSelect(model: RemoteModel) {
+  const spec = mergedModelSpec(model.id)
+  if (isNonChatModelSpec(spec)) {
+    message.warning('该模型不是对话/Agent 模型，不能添加到协议档')
+    return
+  }
   selectedModelId.value = model.id
   selectedModelOwner.value = model.owned_by?.toLowerCase()
   modelParameterDefinitions.value = model.parameters || []
   modelParameterValues.value = {}
   form.value.model = model.id
-  message.info(`已选用模型: ${model.id}`)
+  const filled = applyKnownModelDefaults(spec)
+  message.info(
+    filled.length
+      ? `已选用模型: ${model.id}；已按预设补全 ${filled.join('、')}，请核对`
+      : `已选用模型: ${model.id}`,
+  )
 }
 
 async function onBatchCreate(modelIds: string[]) {
   if (!modelIds.length) return
+  const parsedHeaders = customHeadersForSave()
+  if (parsedHeaders === null) return
+  const blocked = modelIds.filter((id) => isNonChatModelSpec(mergedModelSpec(id)))
+  if (blocked.length) {
+    message.warning(`已跳过非对话模型：${blocked.join('、')}`)
+  }
+  const allowedIds = modelIds.filter(id => !blocked.includes(id))
+  if (!allowedIds.length) return
   if (!form.value.base_url.trim() || !form.value.api_key.trim()) {
     message.warning('批量添加请填写服务 URL 和 API Key')
     return
@@ -438,8 +739,9 @@ async function onBatchCreate(modelIds: string[]) {
   let count = 0
   try {
     let toolFailures = 0
-    for (const mId of modelIds) {
+    for (const mId of allowedIds) {
       const payload = { ...modelPayload(mId), name: mId.slice(0, 128), visibility: form.value.visibility }
+      if (parsedHeaders !== undefined) payload.custom_headers = parsedHeaders
       if (form.value.reasoning_template_id) {
         const result = await api.profiles.probeCreate({ ...payload, reasoning_template_id: form.value.reasoning_template_id })
         if (!result.ok) {
@@ -474,6 +776,21 @@ watch(
       reasoningTemplates.value = []
       fetchedModelList.value = []
       showFetchModal.value = false
+      customHeadersText.value = ''
+      clearCustomHeaders.value = false
+      savedCustomHeaderNames.value = [...(profileVal?.custom_header_names || [])]
+      const presetBaseUrl = profileVal?.base_url || props.initialData?.base_url
+      const presetProtocol = profileVal?.protocol || props.initialData?.protocol
+      selectedPresetId.value = presetBaseUrl
+        ? (findCcProviderPresetByBaseUrl(presetBaseUrl, presetProtocol)?.id || null)
+        : null
+      remoteModelMetadata.value = {}
+      modelMetadataRequestId++
+      quotaResult.value = null
+      quotaLoading.value = false
+      // 编辑旧档时已有窗口/输出值是用户保存的配置，不自动覆盖；新档可随模型预设补全。
+      contextWindowTouched.value = Boolean(profileVal)
+      maxOutputTouched.value = Boolean(profileVal)
       // 有特殊协议或旧模板的编辑默认展开高级区，不丢弃已有验证配置。
       advancedOpen.value = Boolean(profileVal && (profileVal.protocol !== 'openai_chat' || profileVal.reasoning_template_id))
       if (profileVal) {
@@ -540,6 +857,13 @@ watch(
 
 /** 单个与批量添加共用默认值；名称自动取模型 ID，不再要求用户另填。 */
 function modelPayload(model = form.value.model.trim()): ProfileCreateIn {
+  const defaults = presetFormDefaults(mergedModelSpec(model))
+  const contextWindow = !contextWindowTouched.value && defaults.context_window !== undefined
+    ? defaults.context_window
+    : form.value.context_window
+  const maxOutputTokens = !maxOutputTouched.value && defaults.max_output_tokens !== undefined
+    ? defaults.max_output_tokens
+    : form.value.max_output_tokens
   return {
     name: form.value.name.trim() || model.slice(0, 128),
     protocol: form.value.protocol,
@@ -549,8 +873,8 @@ function modelPayload(model = form.value.model.trim()): ProfileCreateIn {
     api_key: form.value.api_key.trim(),
     anthropic_version: form.value.anthropic_version?.trim() || undefined,
     usages: form.value.usages,
-    context_window: form.value.context_window,
-    max_output_tokens: form.value.max_output_tokens,
+    context_window: contextWindow,
+    max_output_tokens: maxOutputTokens,
     tool_call_mode: form.value.tool_call_mode,
   }
 }
@@ -565,6 +889,12 @@ async function handleSave() {
     message.warning('请填写服务 URL 和 Model ID')
     return
   }
+  if (isNonChatModelSpec(selectedModelSpec.value)) {
+    message.warning('该模型不是对话/Agent 模型，不能添加到协议档')
+    return
+  }
+  const customHeaders = customHeadersForSave()
+  if (customHeaders === null) return
   if (!isEdit.value && !form.value.api_key.trim()) {
     message.warning('请填写 API Key')
     return
@@ -573,6 +903,7 @@ async function handleSave() {
   saving.value = true
   try {
     const payload = modelPayload()
+    if (customHeaders !== undefined) payload.custom_headers = customHeaders
     const templateId = form.value.reasoning_template_id
     if (templateId) {
       // 只有显式模板走探测；旧模板编辑仍必须验证，不静默沿用过期能力。
@@ -608,6 +939,9 @@ async function handleSave() {
 
 <style scoped>
 .url-mode{display:flex;align-items:center;gap:8px;font-size:var(--font-size-sm);color:var(--text-secondary)}
+.model-preset-hint { line-height: 1.5; }
+.quota-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.quota-link { color: var(--accent-ai); text-decoration: none; }
 .advanced-toggle { align-self: flex-start; }
 .advanced-settings { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border-color); }
 

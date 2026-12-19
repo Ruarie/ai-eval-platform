@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .model_headers import parse_stored_custom_headers
 from .model_urls import model_request_url, same_origin
 
 _PROFILE_ID_RE = re.compile(r"[^A-Za-z0-9]+")
@@ -39,6 +40,7 @@ class ProfileEnvValues:
     reranker_base_url: str | None = None
     reranker_model: str | None = None
     reranker_api_key: str | None = None
+    custom_headers: dict[str, str] = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,7 @@ def profile_env_keys(profile_id: str) -> dict[str, str]:
         "reranker_base_url": f"AI_PROFILE_{token}_RERANKER_BASE_URL",
         "reranker_model": f"AI_PROFILE_{token}_RERANKER_MODEL",
         "reranker_api_key": f"AI_PROFILE_{token}_RERANKER_API_KEY",
+        "custom_headers": f"AI_PROFILE_{token}_CUSTOM_HEADERS_JSON",
     }
 
 
@@ -127,6 +130,7 @@ def profile_values_from(values: Mapping[str, str], profile_id: str) -> ProfileEn
         reranker_base_url=values.get(keys["reranker_base_url"]) or values.get("AI_RERANKER_BASE_URL") or None,
         reranker_model=values.get(keys["reranker_model"]) or values.get("AI_RERANKER_MODEL") or None,
         reranker_api_key=values.get(keys["reranker_api_key"]) or values.get("AI_RERANKER_API_KEY") or None,
+        custom_headers=parse_stored_custom_headers(values.get(keys["custom_headers"])),
     )
 
 

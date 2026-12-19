@@ -21,10 +21,10 @@ from sqlalchemy.pool import StaticPool
 from app.db import get_db
 from app.deps import get_current_user
 from app.main import app
-from app.models import AgentEvent, Message, User
+from app.models import AgentEvent, Message, ProtocolProfile, User
 from app.models import Session as AgentSession
 
-_NEEDED_MODELS = (User, AgentSession, Message, AgentEvent)
+_NEEDED_MODELS = (User, AgentSession, Message, AgentEvent, ProtocolProfile)
 
 
 @pytest.fixture
@@ -174,6 +174,64 @@ def test_usage_summary_member_scope_is_self(usage_case):
     assert data["truncated"] is False
     assert data["scanned_messages"] == 2
     assert data["sample_limit"] == 5000
+
+
+def test_usage_summary_estimates_cost_only_for_matched_endpoint(usage_case, monkeypatch):
+    """仅在 models.dev 同端点命中时估算参考费用；未配置/未命中模型保持未知。"""
+    from app.model_catalog import _build_snapshot
+    from app.routers import usage as usage_router
+
+    with usage_case.factory.begin() as db:
+        db.add(
+            ProtocolProfile(
+                id="profile-a",
+                name="profile-a",
+                protocol="openai_chat",
+                base_url="https://api.example.com/v1",
+                model="model-a",
+                usages=["agent"],
+            )
+        )
+    snapshot = _build_snapshot(
+        {
+            "demo": {
+                "api": "https://api.example.com/v1",
+                "models": {
+                    "model-a": {
+                        "name": "Model A",
+                        "cost": {"input": 2.0, "output": 4.0},
+                    }
+                },
+            }
+        }
+    )
+    monkeypatch.setattr(usage_router, "get_cached_catalog", lambda: snapshot)
+    usage_case.as_user("admin")
+    response = usage_case.client.get("/api/usage/summary", params={"days": 30})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["pricing_source"] == "models.dev"
+    assert data["estimated_cost_usd"] == pytest.approx(0.00042)
+    assert data["priced_tokens"] == 180
+    assert data["unpriced_tokens"] == 100
+    models = {item["model_name"]: item for item in data["by_model"]}
+    assert models["model-a"]["estimated_cost_usd"] == pytest.approx(0.00042)
+    # profile-b 在数据库中没有协议档端点，不能冒用 model-a 的价格。
+    assert models["model-b"]["estimated_cost_usd"] is None
+
+
+def test_usage_pricing_sync_endpoint_returns_catalog_summary(usage_case, monkeypatch):
+    from app.model_catalog import _build_snapshot
+    from app.routers import usage as usage_router
+
+    snapshot = _build_snapshot(
+        {"demo": {"api": "https://api.example.com/v1", "models": {"m": {"cost": {"input": 1, "output": 2}}}}}
+    )
+    monkeypatch.setattr(usage_router, "sync_catalog", lambda force=True: snapshot)
+    response = usage_case.client.post("/api/usage/pricing/sync")
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["ok"] is True and data["provider_count"] == 1 and data["model_count"] == 1
 
 
 def test_usage_summary_owner_team_scope(usage_case):
