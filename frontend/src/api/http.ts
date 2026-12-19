@@ -130,6 +130,9 @@ import {
   type TraceTurnDetail,
   type UsageSummary,
   type GlobalSearchResult,
+  type PilotFeedback,
+  type PilotFeedbackInput,
+  type PilotFeedbackSummary,
 } from './types.ts'
 import {
   MOCK_PROFILES,
@@ -155,6 +158,7 @@ import {
 // 不再把演示数据打进首屏入口。
 // 部分命名空间的 mock 实现已抽到 src/api/mock/，抽离后同样随分支一并剔除。
 const MOCK_ALLOWED = __MOCK_ENABLED__
+let mockPilotFeedback: PilotFeedback | null = null
 
 // 数据模式判定：默认 live，可通过 URL ?data=mock 或 localStorage ae_data_mode 切换。
 // 沙箱 iframe 或禁用存储的 WebView 访问 localStorage 会抛 SecurityError：
@@ -1607,6 +1611,50 @@ export const api = {
         }
       }
       const { data } = await http.get('/api/metrics/casegen', { params: { days } })
+      return data
+    },
+  },
+
+  // 7.3.1 外部试点反馈（成员仅读写本人，管理员聚合走独立权限）
+  pilot: {
+    async myFeedback(): Promise<PilotFeedback | null> {
+      if (getDataMode() === 'mock') return mockPilotFeedback
+      const { data } = await http.get('/api/pilot/feedback/mine')
+      return data
+    },
+    async saveFeedback(payload: PilotFeedbackInput): Promise<PilotFeedback> {
+      if (getDataMode() === 'mock') {
+        const now = new Date().toISOString()
+        mockPilotFeedback = {
+          id: mockPilotFeedback?.id || `mock-pilot-${Date.now()}`,
+          user_id: mockPilotFeedback?.user_id || 'mock-user',
+          username: mockPilotFeedback?.username || '示例成员',
+          ...payload,
+          created_at: mockPilotFeedback?.created_at || now,
+          updated_at: now,
+        }
+        return mockPilotFeedback
+      }
+      const { data } = await http.post('/api/pilot/feedback', payload)
+      return data
+    },
+    async feedbackSummary(): Promise<PilotFeedbackSummary> {
+      if (getDataMode() === 'mock') {
+        const row = mockPilotFeedback
+        return {
+          total: row ? 1 : 0,
+          average_rating: row ? row.overall_rating : null,
+          independent_completion_rate: row ? (row.completed_without_help ? 1 : 0) : null,
+          recommend_rate: row ? (row.would_recommend ? 1 : 0) : null,
+          average_minutes: row ? row.minutes_spent : null,
+          by_valuable: ['generation', 'review', 'traceability', 'export', 'setup', 'other'].map(value => ({
+            value: value as PilotFeedback['most_valuable'],
+            count: row?.most_valuable === value ? 1 : 0,
+          })),
+          recent: row ? [row] : [],
+        }
+      }
+      const { data } = await http.get('/api/pilot/feedback/summary')
       return data
     },
   },

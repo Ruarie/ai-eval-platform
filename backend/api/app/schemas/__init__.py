@@ -173,6 +173,13 @@ from .kb import (  # noqa: F401
     KbQueryOut,
     KbUpdate,
 )
+from .pilot import (  # noqa: F401
+    PilotFeedbackIn,
+    PilotFeedbackOut,
+    PilotFeedbackSummaryOut,
+    PilotValue,
+    PilotValueCountOut,
+)
 
 __all__ = [
     "ApiModel",
@@ -310,6 +317,11 @@ __all__ = [
     "NotificationOut",
     "NotificationListOut",
     "NotificationUnreadOut",
+    "PilotValue",
+    "PilotFeedbackIn",
+    "PilotFeedbackOut",
+    "PilotValueCountOut",
+    "PilotFeedbackSummaryOut",
     "CaseAssetOut",
     "CaseAssetListOut",
     "CaseAssetTagsIn",

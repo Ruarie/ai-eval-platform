@@ -39,16 +39,27 @@ def test_new_session_engine_is_persisted_and_listed(pg_case):
 
 
 @pytest.mark.asyncio
-async def test_legacy_socket_rejects_v2_before_accept_or_model(pg_case, monkeypatch):
-    """旧入口不能给新会话回放旧事件或启动第二套循环。"""
+async def test_legacy_socket_rejects_v2_after_handshake_before_model(pg_case, monkeypatch):
+    """旧入口先交付 4400 关闭码，不能给新会话回放旧事件或启动第二套循环。"""
     sid = pg_case.session()
     monkeypatch.setattr(ws, "SessionLocal", pg_case.factory)
     monkeypatch.setattr(ws, "_consume_ws_ticket", lambda db, ticket: db.get(User, pg_case.user_id))
-    socket = SimpleNamespace(query_params={"ticket": "test-ticket", "session_id": sid},
-                             close=AsyncMock(), accept=AsyncMock())
+    events = []
+
+    async def accept():
+        events.append("accept")
+
+    async def close(**kwargs):
+        events.append(("close", kwargs["code"], kwargs["reason"]))
+
+    socket = SimpleNamespace(
+        query_params={"ticket": "test-ticket", "session_id": sid},
+        close=AsyncMock(side_effect=close),
+        accept=AsyncMock(side_effect=accept),
+    )
     await ws.agent_websocket(socket)
-    socket.accept.assert_not_awaited()
-    assert socket.close.await_args.kwargs["code"] == 4400
+    socket.accept.assert_awaited_once()
+    assert events == ["accept", ("close", 4400, "该会话请使用 WS v2 协议")]
 
 
 @pytest.mark.asyncio
@@ -57,10 +68,22 @@ async def test_legacy_socket_cannot_implicitly_create_new_session(monkeypatch):
     db = SimpleNamespace(close=Mock(), rollback=Mock())
     monkeypatch.setattr(ws, "SessionLocal", lambda: db)
     monkeypatch.setattr(ws, "_consume_ws_ticket", lambda db, ticket: SimpleNamespace(id="member"))
-    socket = SimpleNamespace(query_params={"ticket": "test-ticket"}, close=AsyncMock(), accept=AsyncMock())
+    events = []
+
+    async def accept():
+        events.append("accept")
+
+    async def close(**kwargs):
+        events.append(("close", kwargs["code"], kwargs["reason"]))
+
+    socket = SimpleNamespace(
+        query_params={"ticket": "test-ticket"},
+        close=AsyncMock(side_effect=close),
+        accept=AsyncMock(side_effect=accept),
+    )
     await ws.agent_websocket(socket)
-    socket.accept.assert_not_awaited()
-    assert socket.close.await_args.kwargs["code"] == 4400
+    socket.accept.assert_awaited_once()
+    assert events == ["accept", ("close", 4400, "新会话请使用 AgentLoop WS v2 协议")]
     # 替身没有 add/commit；若旧代码尝试隐式创建会话，此测试会立即失败。
     db.rollback.assert_not_called()
     db.close.assert_called_once()

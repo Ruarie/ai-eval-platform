@@ -40,6 +40,7 @@ from .routers import (
     metrics,
     notifications,
     owner,
+    pilot,
     profiles,
     reports,
     requirements,
@@ -72,6 +73,8 @@ APP_VERSION = "0.1.0"
 # 镜像构建时注入的运行版本（CI / deploy.sh 的 build-arg），本地源码直跑时为 unknown。
 BUILD_VERSION = os.environ.get("BUILD_VERSION", "").strip() or "unknown"
 BUILD_TIME = os.environ.get("BUILD_TIME", "").strip()
+# 部署目标提交可指向复用镜像的目标版本；镜像提交单独保留，便于区分“代码变更”与“仅配置重放”。
+DEPLOY_COMMIT = os.environ.get("DEPLOY_COMMIT", "").strip() or BUILD_VERSION
 
 
 def _bootstrap_admin() -> None:
@@ -357,6 +360,7 @@ app.include_router(collaborations.router)
 app.include_router(cases.folders_router)
 app.include_router(admin.router)
 app.include_router(owner.router)
+app.include_router(pilot.router)
 # P0-1：结果未知的工作区执行隔离需要可审计的人工解除入口（API.md §3.13）。
 app.include_router(workspace_guards.router)
 app.include_router(user_workspaces.router)
@@ -374,11 +378,12 @@ app.include_router(ws_v2.router)
 @app.get("/api/health")
 def health():
     # H5 批次 2：暴露实例标识，供网关按 session_id 粘性路由健康检查识别副本。
-    # commit/build_time 为镜像构建版本，供前端控制台与运维核查前后端版本一致性。
+    # commit 为当前部署目标；image_commit/build_time 为实际镜像版本，复用镜像时二者可不同。
     return {
         "status": "ok",
         "version": app.version,
-        "commit": BUILD_VERSION,
+        "commit": DEPLOY_COMMIT,
+        "image_commit": BUILD_VERSION,
         "build_time": BUILD_TIME,
         "instance_id": _resolve_instance_id(),
     }

@@ -871,6 +871,44 @@ class Notification(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
+class PilotFeedback(Base):
+    """外部试点反馈：每个成员只保留一份，复提更新同一行。"""
+
+    __tablename__ = "pilot_feedback"
+    __table_args__ = (
+        CheckConstraint("overall_rating BETWEEN 1 AND 5", name="ck_pilot_feedback_rating"),
+        CheckConstraint("minutes_spent BETWEEN 1 AND 480", name="ck_pilot_feedback_minutes"),
+        CheckConstraint(
+            "most_valuable IN ('generation','review','traceability','export','setup','other')",
+            name="ck_pilot_feedback_valuable",
+        ),
+    )
+
+    id = Column(String, primary_key=True, default=uuid_str)
+    user_id = Column(
+        String,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    overall_rating = Column(Integer, nullable=False)
+    completed_without_help = Column(Boolean, nullable=False, default=False)
+    minutes_spent = Column(Integer, nullable=False)
+    most_valuable = Column(String, nullable=False, default="other")
+    would_recommend = Column(Boolean, nullable=False, default=False)
+    pain_point = Column(Text, nullable=False, default="")
+    allow_follow_up = Column(Boolean, nullable=False, default=False)
+    case_set_id = Column(
+        String,
+        ForeignKey("case_sets.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+
 class AuditLog(Base):
     """安全与配置变更审计；明文凭据禁止写入 detail。"""
 

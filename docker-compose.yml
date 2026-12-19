@@ -61,6 +61,9 @@ services:
     environment:
       # 生产环境：启动安全守卫对默认 SECRET_KEY、弱引导口令 fail-fast；本地体验可设 development。
       APP_ENV: ${APP_ENV:-production}
+      # 当前部署目标提交：复用未变化镜像时，/api/health 仍可报告目标版本；
+      # image_commit 继续保留镜像构建提交，便于运维区分两者。
+      DEPLOY_COMMIT: ${DEPLOY_COMMIT:-}
       DATABASE_URL: postgresql://${POSTGRES_USER:-aieval}:${POSTGRES_PASSWORD:-aieval_pass}@postgres:5432/${POSTGRES_DB:-aieval}
       SECRET_KEY: ${SECRET_KEY:-dev-secret-change-me}
       BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-admin}

@@ -14,11 +14,22 @@ def test_health():
     body = resp.json()
     assert body["status"] == "ok"
     assert body["version"]
+    assert body["commit"]
+    assert body["image_commit"]
     # :8000 直连不经过 Nginx，API 自己也要带上同一组最小安全头。
     assert resp.headers["x-content-type-options"] == "nosniff"
     assert resp.headers["x-frame-options"] == "SAMEORIGIN"
     assert resp.headers["referrer-policy"] == "strict-origin-when-cross-origin"
     assert "frame-ancestors" in resp.headers["content-security-policy"]
+
+
+def test_health_reports_deploy_target_and_reused_image_separately(monkeypatch):
+    """复用未变化镜像时，部署目标与镜像构建提交分别可核对。"""
+    monkeypatch.setattr(main_module, "BUILD_VERSION", "image-commit")
+    monkeypatch.setattr(main_module, "DEPLOY_COMMIT", "deploy-commit")
+    body = TestClient(app).get("/api/health").json()
+    assert body["commit"] == "deploy-commit"
+    assert body["image_commit"] == "image-commit"
 
 
 class _BrokenSession:

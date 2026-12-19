@@ -1,5 +1,7 @@
 # AI 测试与评估平台 — API 契约
 
+> V2.109（2026-12-19）：受控试点反馈改为服务端持久化，新增 `GET /api/pilot/feedback/mine`、`POST /api/pilot/feedback`、`GET /api/pilot/feedback/summary` 与 `pilot_feedback` 表；`/api/health` 区分部署目标 `commit` 与复用镜像的 `image_commit`；旧 `/ws/agent` 在短票与账号已通过、但缺历史会话或误用 v2 会话时，先完成握手再返回约定关闭码 4400。
+
 > V2.108（2026-12-18）统一取消任务、成员管理和用例集写回执的可见字段与权限。需求关联受草稿期限约束。明确未指派通知、改派、账号在生成期间失效和数据集导入恢复语义。恢复导入的审计明细新增 `previous_import_id`，Owner 和 Admin 可见。无新增 REST/WS 路径、顶层字段或数据库迁移。
 
 > V2.107（2026-12-17）三端角色开发评审修订：管理概览增加 `users.by_role`（启用/停用分列，未知角色归 `unknown`）；`ProfileOut` 增加 `can_use/can_check`，Admin 查看他人个人模型时只返回名称/模型/归属/状态元数据；Owner 成员审计接口套用 Owner 动作白名单；取消待确认任务联动 `case_set_cancel` 审计与 `case_set_cancelled` 通知；目录工作台补齐导入/重试/拒绝/发布入口并修正受控解析器 ID。既有路径、错误码与数据库结构不变。
@@ -55,11 +57,11 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | V2.106 |
-| 本轮审查日期 | 2026-12-17（三端角色完整契约、Owner 审计、评审改派、通知、灰度计数与能力码快照） |
-| 上一轮审查 | 2026-12-17（V2.105 智能体用例生成模型与批次） |
+| 文档版本 | V2.109 |
+| 本轮审查日期 | 2026-12-19（试点服务端反馈、部署版本可观测性与旧 WS 关闭码） |
+| 上一轮审查 | 2026-12-18（V2.108 任务、成员与集合写回执统一裁剪） |
 | WS v2 修订日期 | 2026-09-26（§4A，摘要安全用量元数据与 v2.3 目录） |
-| 对应 PRD | V1.104（功能唯一权威） |
+| 对应 PRD | V1.110（功能唯一权威） |
 | 对应设计规范 | V1.37（用例工作台；确认后仍打开用例集，过期与废弃文案分开） |
 | 对应 Agent 说明书 | `AI测试与评估平台-Agent开发文档.md` V1.7.25（AgentLoop 单入口；JSON 仍以本文为准） |
 | 对应前端计划 | AgentLoop 前端计划 V0.5 |
@@ -5855,3 +5857,26 @@ Agent 附件和后台需求读取共用安全文档解析。会话工作区中�
 - `backend/api/app/routers/case_reviews.py`、`backend/shared/case_review_terminal.py` 统一个人与队列提醒的关闭操作，按审计事件区分重复改派。
 - `backend/api/app/routers/dataset_catalog.py` 检查导入执行资格、串行化恢复和重试、保留旧作业历史。`routers/_common.py` 将旧作业 ID 纳入负责人审计白名单。
 - `backend/worker/app/testcase.py` 在最终提交前重新读取并锁定账号，使用任务 ID 和 Worker ID 写失败终态。
+
+## V2.109 试点服务端反馈与运行版本（2026-12-19）
+
+### 试点反馈
+
+- `GET /api/pilot/feedback/mine`：所有已登录角色读取本人唯一一份反馈；未提交返回 `null`。同一成员重复 `POST /api/pilot/feedback` 原子更新原行，不产生多行。
+- `POST /api/pilot/feedback`：`overall_rating` 为 1–5 整数，`completed_without_help`、`would_recommend`、`allow_follow_up` 为布尔值，`minutes_spent` 为 1–480 整数，`most_valuable` 仅接受 `generation/review/traceability/export/setup/other`，`pain_point` 去首尾空白后最多 2000 字符，`case_set_id` 可空但必须是未删除的现存集合。审计 `pilot_feedback_submit` 只记录结构化字段，不复制痛点正文。
+- `GET /api/pilot/feedback/summary`：仅 Admin 可读；返回总份数、平均评分、独立完成率、推荐率、平均耗时、六桶价值分布和最近 20 条反馈。无有效分母时比率返回 `null`。
+- 迁移 `c8f4a7e2b901` 接 `7f3c4d9e2a11`：仅新增 `pilot_feedback` 单表与成员唯一索引，不改既有业务表。
+
+### 健康版本与旧 WS 关闭码
+
+- `GET /api/health`：`commit` 表示当前部署目标提交，`image_commit` 表示实际容器镜像构建提交，`build_time` 仍属于镜像构建时间。服务未变化而复用镜像时，`commit` 随部署目标更新，`image_commit` 保留原构建提交。
+- 旧 `/ws/agent`：短票和成员校验通过后，如果缺少历史 `session_id`，或指定会话已经是 `agent_loop_v2`，服务端先完成握手再以 4400 关闭，使浏览器能读取文档约定的业务关闭码；不创建会话、不回放事件、不启动模型。
+
+### 修改代码文件与作用清单
+
+- `backend/shared/models.py`、`backend/api/app/models.py`、新增迁移：`PilotFeedback` 单一模型与 `pilot_feedback` 表。
+- `backend/api/app/routers/pilot.py`、`schemas/pilot.py`、`main.py`：反馈读写、管理员聚合、路由注册与健康版本字段。
+- `backend/api/app/agent/ws_connection.py`：旧 WS 在安全校验通过后先握手再返回 4400。
+- `docker-compose.yml`、`deploy/tests/test_compose_consistency.py`：API 运行环境注入 `DEPLOY_COMMIT`。
+- `frontend/src/components/pilot/PilotFeedback.vue`、`api/{http,types}.ts`、`utils/pilot.ts`：账号反馈保存、回填、管理员聚合和本地报告兼容。
+- `backend/api/tests/test_pilot_feedback.py`、`test_health.py`、`test_loop_rollout.py`、`frontend/tests/pilot.test.mjs`、`frontend/tests/e2e/pilot.spec.ts`、`pilotResilience.spec.ts`：覆盖上述回归。

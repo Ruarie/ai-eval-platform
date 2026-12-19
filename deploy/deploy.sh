@@ -246,6 +246,15 @@ if [ "${#UPDATE_SERVICES[@]}" -eq 0 ]; then
     printf '%s\n' "$DEPLOY_COMMIT" > "$DEPLOY_MARKER"
     exit 0
 fi
+# 未变化的 API 镜像不重建，但部署目标提交通过运行环境注入 health；
+# 仅重启 API 容器即可刷新该值，浏览器端无需把复用镜像误判为版本漂移。
+case " ${UPDATE_SERVICES[*]} " in
+    *" api "*) ;;
+    *)
+        UPDATE_SERVICES+=(api)
+        echo "==> API 镜像可复用：补充重启以刷新 DEPLOY_COMMIT"
+        ;;
+esac
 echo "==> 本次构建：${BUILD_SERVICES[*]:-无}；配置应用：${UPDATE_SERVICES[*]:-无}"
 
 # H5 混合引擎生产前置检查：开启混合引擎时禁止以 memory 检查点部署，

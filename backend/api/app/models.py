@@ -50,6 +50,7 @@ from shared.models import (  # noqa: F401
     KnowledgeMemory,
     Message,
     Notification,
+    PilotFeedback,
     ProtocolProfile,
     Report,
     RequirementBaseline,
